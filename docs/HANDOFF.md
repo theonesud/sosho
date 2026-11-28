@@ -17,9 +17,9 @@ Work method: Claude Code acts as coordinator only. Sonnet subagents write code. 
 ## 2 State
 
 - Date of this state: 2026-11-28, evening. Branch `refactor`.
-- Commit `68e3a4b` (`229cd7e`) adds `packages/memory-graph` (`sosho-memory==0.1.0`) and `packages/engine/src/sosho_engine/memory_bridge.py`.
-- Commit `ca6a7aa` adds `packages/web` and the engine UI support (`web_ui.py`, `reconcile.py`, `run_delete.py`, always-live triggers).
-- `make test-fast` exits 0 with 107 Vitest tests, 493 engine and unit pytest tests, and 20 memory-graph unit tests.
+- Commit `68e3a4b` (`229cd7e`) adds `packages/memory-graph` (`sosho-memory==0.1.0`) and `packages/engine/src/sosho_engine/spec/catalog.py` (module `sosho_engine.spec.catalog`).
+- Commit `ca6a7aa` adds `packages/web` and the engine UI support (now `api/app.py`, `api/triggers.py`, and `delete_run` in `execution/runs.py`; always-live triggers).
+- `make test-fast` exits 0 with 240 Vitest tests, 604 engine and unit pytest tests, and 20 memory-graph unit tests.
 - Integration tests in `tests/integration/` (including the 7 live memory integration tests) wait for a live stack run with owner approval. Ask the owner before you run `make test`, commit, or push.
 - `compose.yaml` services: `model-download`, `llama-cpp`, `strata`, `litellm`, and `engine`. The `music` profile adds the `yue2-*` services. The services `postgres`, `phoenix-db-init`, and `phoenix` are in the same file. The volume `sosho_postgres` holds the data of `postgres`. - The engine listens on `127.0.0.1:8123`. Every route needs the bearer token `SOSHO_ENGINE_API_TOKEN`, except `GET /health` and the webhook route.
 - The DBOS system database `sosho_engine` lives on the `postgres` service. The host worker reaches it on `127.0.0.1:${SOSHO_POSTGRES_PORT:-5432}`.
@@ -37,7 +37,7 @@ Read `packages/engine/README.md` for the API and the run rules. This section lis
   - `trigger`, with modes `manual`, `cron`, `webhook`, and `workflow_finished`.
   - `llm`, `agent`, `skill`, and `tool`.
   - `router`, `map`, `join`, `human`, `subworkflow`, and `wait`.
-- Tools: only `echo` and `text_join`. Source: `packages/engine/src/sosho_engine/tools.py`.
+- Tools: only `echo` and `text_join`. Source: `packages/engine/src/sosho_engine/spec/catalog.py`.
 - Queues and slots:
   - `cloud-io`: 8.
   - `host-browser`: 2.
@@ -57,13 +57,13 @@ Read `packages/engine/README.md` for the API and the run rules. This section lis
 Execute [docs/workflow-refactor-plan.md](workflow-refactor-plan.md) first. It covers:
 
 - Condensing `packages/engine/src/sosho_engine` and `packages/web/src` into domain modules.
-- Removing the `/design-ref` showcase demo.
+- The `/design-ref` showcase demo is removed. No source file names it.
 - Fixing the 14 defects in `packages/engine` and `packages/web` from first principles.
 
 ### 1 Notes from 2026-11-26
 
 a) Prompt order change:
-   - `packages/engine/src/sosho_engine/host_node.py` sends node instructions in the first user message under `Instructions:`.
+   - `packages/engine/src/sosho_engine/host/pi.py` sends node instructions in the first user message under `Instructions:`.
    - `packages/engine/tests/test_pi_command.py`, `packages/engine/tests/pi_support.py`, `packages/engine/tests/test_host_nodes.py`, and `packages/engine/README.md` match this format.
 b) Checkpoint experiment on old llama.cpp Qwen3.6 preset:
    - `strata` now serves `local-uncensored`. Prefix cache behavior on `strata` is per conversation.
@@ -214,7 +214,7 @@ When the list changes, edit every file that names these paths. See `Makefile`, `
 - Run every pi probe with `</dev/null`. `pi -p` reads stdin when stdin is a pipe that stays open. It prints nothing until stdin closes. This is the probable cause of the two hung probes from 2026-11-25. Not verified for those runs. The engine uses `DEVNULL`.
 - The worker can take any workflow from the DBOS internal queue. This happens after a recovery, a resume, a fork, or a cron start. The worker is not only for host work.
 - Saved versions with the old `agent` fields `tools` and `max_requests` do not load. The node models reject extra fields.
-- In pi JSON mode, a model error exits 0 with `stopReason` `error`. The worker fails the node. See `packages/engine/src/sosho_engine/host_node.py:127`.
+- In pi JSON mode, a model error exits 0 with `stopReason` `error`. The worker fails the node. See `packages/engine/src/sosho_engine/host/pi.py:441`.
 - `decision` is a direct role set by `SOSHO_ENGINE_DIRECT_ROLES`. The engine and the worker must read the same value of `SOSHO_ENGINE_DIRECT_ROLES`. Its model Qwen3-1.7B runs with `ctx-size` 16384 and `parallel` 4. Each slot has 4096 tokens.
 - The worker sets `SOSHO_PI_STATE=root` in the pi environment. The launcher then uses the root `.pi` state and the root npm cache for a work folder outside the repository. Without it, each work folder gets its own `.pi/.cache/npm`. The pi docs path in the system prompt then differs for each session, and the llama.cpp prompt prefix does not match.
 - The memory and scratchpad extensions still create `.pi/memory` and `.pi/scratchpad` in the session folder.

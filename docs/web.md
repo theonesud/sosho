@@ -8,7 +8,7 @@ Read when: You edit code in `packages/web`. Also read `packages/web/DESIGN.md` a
 
 - Date of this state: 2026-11-28. Branch: `refactor`.
 - Commit `ca6a7aa` holds the initial web application and the engine user interface support. The abbreviation UI means user interface in this guide.
-- The fast checks pass. `make test-fast` exits 0 with 107 Vitest tests and 493 Python tests.
+- The fast checks pass. `make test-fast` exits 0 with 240 Vitest tests and 604 pytest tests in the engine.
 - The trigger node is the only node kind that has full per-kind form treatment and owner verification. All other node kinds wait for per-kind forms.
 - Read [docs/workflow-refactor-plan.md](workflow-refactor-plan.md) for the structural condensation and defect repair plan.
 
@@ -23,7 +23,7 @@ Use these commands to run or build the web application:
 
 - Use the fewest moving parts that do the most work.
 - `ui-sdk` is the only UI component library. `@dagrejs/dagre` is the only layout library. Use Zod for boundary validation.
-- Do not use icon packages or font packages. Draw icons as inline scalable vector graphics in `src/components/icon-paths.ts`.
+- Do not use icon packages or font packages. Draw icons as inline scalable vector graphics in `src/ui/primitives.tsx`.
 - Follow the "Graphite" design system in `packages/web/DESIGN.md`. Use glass only on floating layers.
 - Give each interaction and state change a short transition from the motion tokens. Respect reduced motion. Text and item sizes must not jump on a state change.
 - Show a control only when the user can use it. Otherwise hide it and set `inert`.
@@ -106,8 +106,8 @@ The heads-up display is a floating bar at the top center of the canvas:
 
 ## 5 Engine Support for the UI
 
-- `web_ui.py` serves `packages/web/dist` and sets the `sosho_session` cookie for client hosts in `SOSHO_ENGINE_SESSION_CLIENT_HOSTS`. The cookie value is a hash-based message authentication code of `SOSHO_ENGINE_API_TOKEN`.
+- `packages/engine/src/sosho_engine/api/app.py` serves `packages/web/dist` and sets the `sosho_session` cookie for client hosts in `SOSHO_ENGINE_SESSION_CLIENT_HOSTS`. The cookie value is a hash-based message authentication code of `SOSHO_ENGINE_API_TOKEN`.
 - `DELETE /runs/{id}` deletes a finished run. `DELETE /workflows/{id}` deletes a workflow and its runs, or returns 409 if a run is active.
-- Triggers are always live. Each save validates and binds the non-manual triggers of the new version. Startup reconciliation in `reconcile.py` repairs bindings.
+- Triggers are always live. Each save validates and binds the non-manual triggers of the new version. Startup reconciliation in `packages/engine/src/sosho_engine/api/triggers.py` repairs bindings.
 - `GET /workflows/{id}/triggers` returns schedules, webhooks with URL and plain-text token, and followers of the latest version.
 - `POST /workflows/{id}/webhooks/{node_id}/token` rotates a webhook token.

@@ -43,6 +43,7 @@ Rules for a graph:
 - A node that runs on the host worker accepts only the queue `host`. These are `agent` nodes, `skill` nodes, and `llm` nodes with a role that is not direct. No other node accepts `host`. The issue is `host_queue`.
 - The queue `local-gpu` does not exist. A node with `queue` set to `local-gpu` is refused with the message `queue local-gpu does not exist`. The save returns status 422.
 - Only `llm`, `agent`, `skill`, `tool`, `router`, and `join` nodes accept `retry`. The other kinds give the issue `retry_kind`.
+- A `tool` node with `retry` needs a tool registered with `idempotent=True`. Otherwise the save fails with the issue `retry_not_idempotent`. A retry can repeat the effect of a tool that is not idempotent.
 - The `role` of an `agent` node or a `skill` node must be `main`, `subagent`, `subagent-code`, `local-uncensored`, or `cloud-uncensored`. The `decision` role cannot run pi. Its context is 4096 tokens. The issue is `role_unsupported`.
 - Each skill name must be in the skill catalog. The issue is `unknown_skill`. See section 4.1.
 
@@ -160,7 +161,7 @@ Rules for a wave:
 - A failed node uses its reserved requests. A retry counts as one request.
 - If a node fails and has no `continue_on_error`, the run fails at once. The engine cancels the other child runs of the run.
 - If a node fails and has `continue_on_error`, its output is `{"error": text}`. Edges without `when` are taken. Edges with `when` are not taken. The run result lists each failure in `failures`.
-- Each wave reads the clock in the `clock` step. The `attempt` of an event is the DBOS recovery attempt.
+- Each wave reads the clock in the `clock` step. The `attempt` field of an event is the DBOS recovery attempt.
 - A failed run also cancels all its child runs that are still active.
 
 Rules for child runs of `map` and `subworkflow`:
@@ -182,13 +183,13 @@ Control a run:
 
 - Cancel stops the run and its child workflows.
 - Resume starts a cancelled run again. The steps that finished keep their results.
-- Delete removes a finished run and all its data. The engine uses `DBOS.delete_workflows_async` with `delete_children` set. It then removes the rows of the run index and of the human replies. The code is in `run_delete.py`. The engine does not cancel a run for you. It refuses to delete an active run, so the owner decides.
+- Delete removes a finished run and all its data. The engine uses `DBOS.delete_workflows_async` with `delete_children` set. It then removes the rows of the run index and of the human replies. The code is in `delete_run` in `execution/runs.py`. The engine does not cancel a run for you. It refuses to delete an active run, so the owner decides.
 - Fork starts a new run from an execution of a node. Set `occurrence` to choose the execution. The run replays the earlier steps from the record.
 - For a `map` node, set `item` to fork from the child run of that item index. Items before it keep their results. `occurrence` counts executions of the node.
 
 ## 6 API
 
-A run has one status name in every response, event, and filter: `pending`, `running`, `waiting`, `succeeded`, `failed`, or `cancelled`. `waiting` means a human node waits for an answer. The run summary also has `dbos_status` with the raw DBOS status. `GET /runs?status=` accepts only these names. Another value returns 400. A function in `run_status.py` maps the DBOS status to the name.
+A run has one status name in every response, event, and filter: `pending`, `running`, `waiting`, `succeeded`, `failed`, or `cancelled`. `waiting` means a human node waits for an answer. The run summary also has `dbos_status` with the raw DBOS status. `GET /runs?status=` accepts only these names. Another value returns 400. The function `engine_status` in `execution/model.py` maps the DBOS status to the name.
 
 Each route needs the header `Authorization: Bearer <SOSHO_ENGINE_API_TOKEN>`. Two routes are open: `GET /health` and the webhook route. The webhook route needs `X-Sosho-Token`.
 
@@ -204,7 +205,7 @@ Each route needs the header `Authorization: Bearer <SOSHO_ENGINE_API_TOKEN>`. Tw
 | `POST /workflows/{id}/runs` | Start a run from any trigger, whatever its mode. Use it to test a `cron`, `webhook`, or `workflow_finished` trigger. The run uses the given `input`. |
 | `GET /runs` | List runs. Filters: `status`, `workflow_id`, `limit`, `offset`. The engine keeps an index of runs for the `workflow_id` filter. |
 | `GET /runs/{id}` | Read a run, its progress, pending human requests, and steps. |
-| `GET /runs/{id}/events` | Stream run events as server-sent events. Each event has the id `<attempt>:<seq>`. Send the last id in `Last-Event-ID` to resume. The stream then skips every event up to that id. An id of another form returns 400. |
+| `GET /runs/{id}/events` | Stream run events as server-sent events. Each event has the `attempt` field and the id `<attempt>:<seq>`. Send the last id in `Last-Event-ID` to resume. The stream then skips every event up to that id. An id of another form returns 400. |
 | `POST /runs/{id}/input` | Answer a `human` node. A second answer to the same request returns 409. |
 | `DELETE /runs/{id}` | Delete one finished run, its child runs, steps, events, and streams. A run that is `pending`, `running`, or `waiting` returns 409. Cancel it first. An unknown run returns 404. The web interface does not offer this action. Use it through the API only. |
 | `POST /runs/{id}/cancel` | Cancel a run. |
@@ -233,7 +234,7 @@ Save and bind:
 
 Startup reconcile:
 
-- When the engine starts, `reconcile.py` compares each workflow with its bindings. Each latest version must be bound. Nothing else may be bound.
+- When the engine starts, `api/triggers.py` compares each workflow with its bindings. Each latest version must be bound. Nothing else may be bound.
 - It binds a workflow that is not in sync. It removes the bindings and the schedules of a workflow that does not exist. It unbinds a workflow whose latest version cannot bind, and it logs a warning.
 - A workflow that is in sync is not changed. A second run changes nothing.
 - It logs one line for each fix. The line has no token.

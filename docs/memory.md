@@ -7,7 +7,7 @@ Read when: You edit `packages/memory-graph` or memory bridge code.
 ## 1 Current State
 
 - Date of this state: 2026-11-28. Branch: `refactor`.
-- Package: `packages/memory-graph` with version `sosho-memory==0.1.0`, and engine adapter `packages/engine/src/sosho_engine/memory_bridge.py`.
+- Package: `packages/memory-graph` with version `sosho-memory==0.1.0`, and engine adapter `packages/engine/src/sosho_engine/spec/catalog.py`.
 - All eight implementation groups and all 20 Layer 1 offline unit tests in `packages/memory-graph/tests/` are complete. They pass `make test-fast` with zero model calls.
 - Seven live Layer 2 and Layer 3 integration tests in `tests/integration/test_memory_*.py` wait for a live stack run with owner approval.
 - Legacy `packages/memory` and its `.mcp.json` and `.pi/mcp.json` entries stay intact until the live integration tests pass and the owner approves cutover.
@@ -58,7 +58,7 @@ Run `python -m sosho_memory.mcp_server` over standard input and output to expose
 | `memory_audit` | Export `audit_log` entries for a session or a transaction. |
 | `memory_rollback` | Undo mutations for one `transaction_id` or `session_id`. |
 
-`sosho_engine.memory_bridge` connects `MemoryBridge` to `packages/engine` workflows with `inject_engine_memory_context` and `register_memory_tools`.
+`sosho_engine.spec.catalog` connects `MemoryBridge` to `packages/engine` workflows with `inject_engine_memory_context` and `register_memory_tools`.
 
 Local operations commands in `Makefile`:
 
