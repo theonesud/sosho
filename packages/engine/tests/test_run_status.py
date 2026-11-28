@@ -4,7 +4,7 @@ import pytest
 from engine_support import Api, dig, publish, run_to_end, start, wait_pending, wait_terminal
 from flows import Spec, draft, edge, tool, trigger, unique
 from pydantic import JsonValue
-from sosho_engine.run_status import dbos_statuses, engine_status
+from sosho_engine.execution.scheduler import dbos_statuses, engine_status
 
 
 @pytest.mark.parametrize(

@@ -9,11 +9,11 @@ from fastapi.testclient import TestClient
 from live_support import ROUTE, litellm_key
 from pydantic import BaseModel, JsonValue
 from pydantic_ai.models import Model
+from sosho_engine.execution.nodes import litellm_models
 from sosho_engine.lifecycle import build_runtime
-from sosho_engine.models import litellm_models
 from sosho_engine.runtime import Runtime
 from sosho_engine.settings import Settings
-from sosho_engine.tools import JsonDict, ToolRegistry, builtin_tools
+from sosho_engine.spec.catalog import JsonDict, ToolRegistry, builtin_tools
 
 TOKEN = "test-token-0123456789abcdef"  # noqa: S105
 AUTH = {"Authorization": f"Bearer {TOKEN}"}

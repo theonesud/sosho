@@ -3,10 +3,10 @@ import sys
 
 import uvicorn
 
-from sosho_engine import worker
-from sosho_engine.api_app import create_app
+from sosho_engine.api.app import create_app
+from sosho_engine.execution.nodes import litellm_models
+from sosho_engine.host import worker
 from sosho_engine.lifecycle import build_runtime
-from sosho_engine.models import litellm_models
 from sosho_engine.settings import Settings
 
 USAGE = "usage: python -m sosho_engine [serve|worker]"

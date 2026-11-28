@@ -1,10 +1,14 @@
 from flows import Spec, draft, edge, tool, trigger
 from pydantic import JsonValue
-from sosho_engine.conditions import evaluate
-from sosho_engine.scheduler import complete, new_state, settle
-from sosho_engine.spec import Workflow, WorkflowDraft, draft_to_workflow
-from sosho_engine.spec_nodes import Condition
-from sosho_engine.templating import render_template, render_value, resolve_path, template_paths
+from sosho_engine.execution.scheduler import complete, new_state, settle
+from sosho_engine.spec.models import Condition, Workflow, WorkflowDraft, draft_to_workflow
+from sosho_engine.spec.templating import (
+    evaluate,
+    render_template,
+    render_value,
+    resolve_path,
+    template_paths,
+)
 
 DATA: dict[str, JsonValue] = {
     "input": {"n": 5, "tags": ["a", "b"], "name": "Ann"},

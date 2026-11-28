@@ -4,8 +4,12 @@ from pathlib import Path
 
 import pytest
 from pydantic import JsonValue, SecretStr
-from sosho_engine.memory_bridge import inject_engine_memory_context, register_memory_tools
-from sosho_engine.tools import JsonDict, ToolRegistry
+from sosho_engine.spec.catalog import (
+    JsonDict,
+    ToolRegistry,
+    inject_engine_memory_context,
+    register_memory_tools,
+)
 from sosho_memory import (
     LiteLLMClient,
     MemoryBridge,

@@ -2,9 +2,9 @@ import asyncio
 import os
 
 from engine_support import test_tools
-from sosho_engine.catalog import QUEUES
-from sosho_engine.models import litellm_models
-from sosho_engine.worker import serve, worker_settings
+from sosho_engine.execution.nodes import litellm_models
+from sosho_engine.host.worker import serve, worker_settings
+from sosho_engine.spec.catalog import QUEUES
 
 slots = os.environ.get("SOSHO_TEST_HOST_SLOTS")
 if slots is not None:

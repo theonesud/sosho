@@ -7,11 +7,12 @@ from engine_support import TOKEN, live_models
 from flows import SHORT, draft, edge, llm, tool, trigger
 from live_support import ROUTE
 from pydantic import BaseModel, JsonValue
-from sosho_engine import lifecycle, runs
-from sosho_engine.jobs import RunParams
+from sosho_engine import lifecycle
+from sosho_engine.execution import runs
+from sosho_engine.execution.scheduler import RunParams
 from sosho_engine.settings import Settings
-from sosho_engine.spec import WorkflowDraft
-from sosho_engine.tools import JsonDict, builtin_tools
+from sosho_engine.spec.catalog import JsonDict, builtin_tools
+from sosho_engine.spec.models import WorkflowDraft
 
 POLL_ATTEMPTS = 600
 

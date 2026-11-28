@@ -5,9 +5,8 @@ from pathlib import Path
 
 import pytest
 from pydantic import SecretStr
-from sosho_engine.host_node import compose_prompt
-from sosho_engine.memory_bridge import inject_engine_memory_context
-from sosho_engine.pi_process import PiRun, run_pi
+from sosho_engine.host.pi import PiRun, compose_prompt, run_pi
+from sosho_engine.spec.catalog import inject_engine_memory_context
 from sosho_memory import (
     AgentRole,
     LiteLLMClient,

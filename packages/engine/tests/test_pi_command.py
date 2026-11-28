@@ -3,19 +3,19 @@ from pathlib import Path
 import pytest
 from flows import PI_ROLE
 from pydantic import JsonValue, ValidationError
-from sosho_engine.host_node import (
+from sosho_engine.execution.scheduler import NodeJob
+from sosho_engine.host.pi import (
     MAX_TEXT_CHARS,
+    PiTrace,
     build_argv,
     build_env,
     build_output,
     compose_prompt,
     safe_prompt,
+    workdir_for,
 )
-from sosho_engine.jobs import NodeJob
-from sosho_engine.pi_events import PiTrace
 from sosho_engine.settings import Settings
-from sosho_engine.spec_nodes import AgentNode, LlmNode, SkillNode
-from sosho_engine.workdir import workdir_for
+from sosho_engine.spec.models import AgentNode, LlmNode, SkillNode
 
 ROOT = Path("/opt/sosho")
 HEAD = ["--raw", "-p", "--no-session", "--mode", "json", "--provider", "litellm"]

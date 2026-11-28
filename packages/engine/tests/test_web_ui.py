@@ -4,9 +4,8 @@ from engine_support import AUTH, TOKEN
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import JsonValue
-from sosho_engine.api_support import SESSION_COOKIE, session_value
+from sosho_engine.api.app import SESSION_COOKIE, install_ui, session_value
 from sosho_engine.settings import Settings
-from sosho_engine.web_ui import install_ui
 
 LOCAL = "http://127.0.0.1:5173"
 

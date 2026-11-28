@@ -2,12 +2,18 @@ import pytest
 from engine_support import Api, dig, wait_terminal
 from flows import PI_ROLE, Spec, draft, edge, trigger, unique
 from pydantic import JsonValue
-from sosho_engine.budget import effective_policy, inherit_from, reserve
 from sosho_engine.errors import PolicyError
-from sosho_engine.host_node import check_skills_allowed
-from sosho_engine.spec import Policy, Workflow, WorkflowDraft, draft_to_workflow
-from sosho_engine.spec_nodes import AgentNode, SkillNode
-from sosho_engine.validation import PI_ROLES, validate_workflow
+from sosho_engine.execution.scheduler import effective_policy, inherit_from, reserve
+from sosho_engine.host.pi import check_skills_allowed
+from sosho_engine.spec.models import (
+    AgentNode,
+    Policy,
+    SkillNode,
+    Workflow,
+    WorkflowDraft,
+    draft_to_workflow,
+)
+from sosho_engine.spec.validation import PI_ROLES, validate_workflow
 
 Nodes = list[JsonValue]
 KNOWN = {"alpha", "beta"}

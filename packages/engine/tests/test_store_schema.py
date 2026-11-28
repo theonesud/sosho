@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from sosho_engine.store import Store
+from sosho_engine.store.repository import Store
 from sqlalchemy import create_engine, inspect, text
 
 

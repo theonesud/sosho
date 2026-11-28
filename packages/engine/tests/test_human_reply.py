@@ -4,7 +4,7 @@ from dbos import DBOS
 from engine_support import Api, dig, publish, start, wait_pending, wait_terminal
 from flows import Spec, draft, edge, tool, trigger, unique
 from pydantic import JsonValue
-from sosho_engine.human import HUMAN_TOPIC
+from sosho_engine.execution.nodes import HUMAN_TOPIC
 
 
 def _spec() -> Spec:

@@ -1,14 +1,35 @@
+import time
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 
 from pydantic_ai.models import Model
 
-from sosho_engine.ratelimit import RateLimiter
 from sosho_engine.settings import Settings
-from sosho_engine.store import Store
-from sosho_engine.tools import ToolRegistry
+from sosho_engine.spec.catalog import ToolRegistry
+from sosho_engine.store.repository import Store
 
 ModelFactory = Callable[[str], Model]
+
+
+class RateLimiter:
+    def __init__(
+        self, limit: int, window_seconds: float = 60.0, clock: Callable[[], float] = time.monotonic
+    ) -> None:
+        self._limit = limit
+        self._window = window_seconds
+        self._clock = clock
+        self._hits: dict[str, deque[float]] = {}
+
+    def allow(self, key: str) -> bool:
+        now = self._clock()
+        hits = self._hits.setdefault(key, deque())
+        while hits and now - hits[0] >= self._window:
+            hits.popleft()
+        if len(hits) >= self._limit:
+            return False
+        hits.append(now)
+        return True
 
 
 @dataclass(frozen=True)

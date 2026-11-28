@@ -3,10 +3,11 @@ from engine_support import Api, dig, publish
 from fastapi.testclient import TestClient
 from flows import Spec, draft, edge, tool, trigger, unique
 from pydantic import JsonValue
-from sosho_engine import runtime, triggers
-from sosho_engine.reconcile import reconcile_triggers
-from sosho_engine.spec import WorkflowDraft
-from sosho_engine.store_tables import TriggerRow
+from sosho_engine import runtime
+from sosho_engine.api import triggers
+from sosho_engine.api.triggers import reconcile_triggers
+from sosho_engine.spec.models import WorkflowDraft
+from sosho_engine.store.tables import TriggerRow
 
 
 def _spec(cron: str = "0 0 0 1 1 *", zone: str | None = None) -> Spec:

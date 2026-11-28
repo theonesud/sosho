@@ -3,7 +3,7 @@ from pathlib import Path
 from pydantic import AliasChoices, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from sosho_engine.placement import DEFAULT_DIRECT_ROLES
+from sosho_engine.spec.models import DEFAULT_DIRECT_ROLES
 from sosho_engine.version import PACKAGE_DIR, source_version
 
 REPO_ROOT = PACKAGE_DIR.parents[3]

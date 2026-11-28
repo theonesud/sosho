@@ -11,10 +11,9 @@ from flows import (
     unique,
 )
 from pydantic import JsonValue
-from sosho_engine.conditions import evaluate
-from sosho_engine.spec import WorkflowDraft, draft_to_workflow
-from sosho_engine.spec_nodes import Condition
-from sosho_engine.validation import validate_workflow
+from sosho_engine.spec.models import Condition, WorkflowDraft, draft_to_workflow
+from sosho_engine.spec.templating import evaluate
+from sosho_engine.spec.validation import validate_workflow
 
 Nodes = list[JsonValue]
 

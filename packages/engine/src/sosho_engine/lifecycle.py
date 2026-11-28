@@ -6,13 +6,11 @@ from psycopg import sql
 from sqlalchemy.engine import make_url
 
 from sosho_engine import runtime
-from sosho_engine.catalog import QUEUES
-from sosho_engine.queues import HOST_QUEUE
-from sosho_engine.ratelimit import RateLimiter
-from sosho_engine.runtime import ModelFactory, Runtime
+from sosho_engine.execution.scheduler import HOST_QUEUE
+from sosho_engine.runtime import ModelFactory, RateLimiter, Runtime
 from sosho_engine.settings import Settings
-from sosho_engine.store import Store
-from sosho_engine.tools import ToolRegistry, builtin_tools
+from sosho_engine.spec.catalog import QUEUES, ToolRegistry, builtin_tools
+from sosho_engine.store.repository import Store
 
 APP_NAME = "sosho-engine"
 

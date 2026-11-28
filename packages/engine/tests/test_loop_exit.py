@@ -4,8 +4,8 @@ import pytest
 from engine_support import Api, dig, publish, run_to_end, start, wait_pending, wait_terminal
 from flows import Spec, draft, edge, tool, trigger, unique
 from pydantic import JsonValue
-from sosho_engine.spec import Edge, Workflow, WorkflowDraft, draft_to_workflow
-from sosho_engine.validation import validate_workflow
+from sosho_engine.spec.models import Edge, Workflow, WorkflowDraft, draft_to_workflow
+from sosho_engine.spec.validation import validate_workflow
 
 Nodes = list[JsonValue]
 

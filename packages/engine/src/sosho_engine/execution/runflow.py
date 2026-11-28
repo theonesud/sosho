@@ -1,0 +1,573 @@
+import asyncio
+import json
+import time
+from collections import defaultdict
+from collections.abc import Awaitable, Callable, Iterable
+from dataclasses import dataclass, field
+
+from dbos import DBOS, SetWorkflowID, SetWorkflowTimeout, StepOptions, WorkflowHandleAsync
+from pydantic import BaseModel, JsonValue
+
+from sosho_engine import runtime
+from sosho_engine.errors import NodeFailedError, PolicyError, RunLimitError
+from sosho_engine.execution.nodes import node_workflow, run_inline_step
+from sosho_engine.execution.scheduler import (
+    FAILED,
+    HOST_QUEUE,
+    RUNNING,
+    SUCCEEDED,
+    WAITING,
+    Inherited,
+    NodeJob,
+    NodeResult,
+    RunParams,
+    RunState,
+    blocked_branches,
+    cancel_children,
+    complete,
+    effective_policy,
+    failure_charge,
+    get_queue,
+    inherit_from,
+    join_inputs,
+    limit_seconds,
+    new_state,
+    node_data,
+    remaining_seconds,
+    reserve,
+    run_options,
+    settle,
+    sum_calls,
+    terminal_outputs,
+)
+from sosho_engine.spec.catalog import JsonDict
+from sosho_engine.spec.models import (
+    MapNode,
+    Node,
+    SubworkflowNode,
+    TriggerNode,
+    Workflow,
+    is_host_node,
+)
+from sosho_engine.spec.templating import reachable, render_value, resolve_path
+from sosho_engine.spec.validation import check_policy
+
+LOG_STREAM = "log"
+PROGRESS_EVENT = "progress"
+PREVIEW_LIMIT = 4000
+
+
+def preview(value: JsonValue) -> JsonValue:
+    text = json.dumps(value, sort_keys=True)
+    if len(text) <= PREVIEW_LIMIT:
+        return value
+    return {"truncated": text[:PREVIEW_LIMIT]}
+
+
+@dataclass
+class Telemetry:
+    seq: int = 0
+
+    async def log(self, event_type: str, fields: dict[str, JsonValue]) -> None:
+        self.seq += 1
+        entry: dict[str, JsonValue] = {"seq": self.seq, "type": event_type, **fields}
+        await DBOS.write_stream_async(LOG_STREAM, entry)
+
+    async def progress(self, snapshot: dict[str, JsonValue]) -> None:
+        await DBOS.set_event_async(PROGRESS_EVENT, snapshot)
+
+    async def close(self) -> None:
+        await DBOS.close_stream_async(LOG_STREAM)
+
+
+Handle = WorkflowHandleAsync[JsonDict]
+Launcher = Callable[[JsonDict], Awaitable[Handle]]
+
+
+def _child(
+    node: MapNode | SubworkflowNode,
+    job: NodeJob,
+    depth: int,
+    data: JsonDict,
+    inherited: Inherited,
+) -> RunParams:
+    return RunParams(
+        workflow_id=node.workflow_id,
+        version=node.version,
+        input=data,
+        depth=depth + 1,
+        parent_run_id=job.run_id,
+        inherited=inherited,
+    )
+
+
+def plan_fanout(
+    node: MapNode | SubworkflowNode, job: NodeJob, spec: Workflow, depth: int
+) -> list[RunParams]:
+    if isinstance(node, SubworkflowNode):
+        rendered = render_value(dict(node.input), job.data)
+        if not isinstance(rendered, dict):
+            raise NodeFailedError(f"subworkflow {node.id} input is not an object")
+        return [_child(node, job, depth, rendered, inherit_from(spec, job.llm_left, 1))]
+    path = node.items.strip().removeprefix("{{").removesuffix("}}").strip()
+    items = resolve_path(job.data, path)
+    if not isinstance(items, list):
+        raise NodeFailedError(f"map {node.id} items path {node.items} is not a list")
+    if len(items) > node.max_items:
+        raise NodeFailedError(f"map {node.id} has {len(items)} items, above {node.max_items}")
+    parent_input = job.data.get("input")
+    inherited = inherit_from(spec, job.llm_left, len(items))
+    return [
+        _child(
+            node,
+            job,
+            depth,
+            {"item": item, "index": index, "parent_input": parent_input},
+            inherited,
+        )
+        for index, item in enumerate(items)
+    ]
+
+
+async def start_fanout(
+    launch: Launcher, params: list[RunParams], base_id: str, run_seconds: float | None
+) -> list[Handle]:
+    handles: list[Handle] = []
+    for index, item in enumerate(params):
+        with run_options(f"{base_id}:{index}", run_seconds):
+            handles.append(await launch(item.model_dump(mode="json")))
+    return handles
+
+
+def merge_fanout(node: MapNode | SubworkflowNode, results: list[JsonDict]) -> JsonDict:
+    if isinstance(node, SubworkflowNode):
+        return {"output": results[0].get("output"), "status": results[0].get("status")}
+    outputs: list[JsonValue] = [result.get("output") for result in results]
+    return {"results": outputs, "count": len(outputs)}
+
+
+class Launch(BaseModel):
+    params: RunParams
+    timeout: int
+
+
+def has_finished_cycle(links: Iterable[tuple[str, str]], workflow_id: str) -> bool:
+    adjacency: dict[str, list[str]] = defaultdict(list)
+    for source, follower in links:
+        adjacency[source].append(follower)
+    return workflow_id in reachable(adjacency.get(workflow_id, []), adjacency)
+
+
+async def finished_targets(
+    workflow_id: str, run_id: str, status: str, output: JsonValue, depth: int
+) -> list[JsonDict]:
+    store = runtime.current().store
+    targets: list[JsonDict] = []
+    for row in await asyncio.to_thread(store.finished_triggers, workflow_id):
+        spec = await asyncio.to_thread(store.get_version, row.workflow_id, row.version)
+        node = spec.node_map().get(row.node_id)
+        if not isinstance(node, TriggerNode) or node.on_status not in ("any", status):
+            continue
+        if depth + 1 > spec.policy.max_depth:
+            continue
+        payload: JsonDict = {"source_run_id": run_id, "status": status, "output": output}
+        params = RunParams(
+            workflow_id=row.workflow_id,
+            version=row.version,
+            trigger_node=row.node_id,
+            input=payload,
+            depth=depth + 1,
+            parent_run_id=run_id,
+        )
+        launch = Launch(params=params, timeout=spec.policy.max_run_seconds)
+        targets.append(launch.model_dump(mode="json"))
+    return targets
+
+
+async def prepare_scheduled(context: object) -> JsonDict:
+    params = RunParams.model_validate(context)
+    store = runtime.current().store
+    spec = await asyncio.to_thread(store.get_version, params.workflow_id, params.version)
+    pinned = params.model_copy(update={"version": spec.version})
+    return Launch(params=pinned, timeout=spec.policy.max_run_seconds).model_dump(mode="json")
+
+
+CHILD_KINDS = frozenset({"human", "wait"})
+TIMEOUT_GRACE_SECONDS = 30.0
+Announce = Callable[[dict[str, str]], Awaitable[None]]
+
+
+@dataclass(frozen=True)
+class RunContext:
+    run_id: str
+    spec: Workflow
+    params: RunParams
+    deadline_ms: int | None = None
+
+    def remaining(self) -> float | None:
+        return remaining_seconds(self.deadline_ms, int(time.time() * 1000))
+
+
+@dataclass
+class Outcome:
+    output: JsonDict | None = None
+    error: Exception | None = None
+    llm_calls: int = 0
+
+
+class WaveFailedError(Exception):
+    def __init__(self, node_id: str, error: Exception) -> None:
+        super().__init__(f"node {node_id} failed: {error}")
+        self.node_id = node_id
+        self.error = error
+
+
+@dataclass
+class Dispatch:
+    job: NodeJob
+    child: WorkflowHandleAsync[JsonDict] | None = None
+    fanout: list[Handle] | None = None
+    waiting_id: str | None = None
+    error: Exception | None = None
+
+    def is_inline(self) -> bool:
+        return self.child is None and self.fanout is None and self.error is None
+
+
+def make_jobs(ctx: RunContext, state: RunState, ready: list[str], llm_used: int) -> list[NodeJob]:
+    nodes = ctx.spec.node_map()
+    shares = reserve(
+        [nodes[node_id] for node_id in ready], ctx.spec.policy.max_llm_calls - llm_used
+    )
+    jobs: list[NodeJob] = []
+    for node_id in ready:
+        node = nodes[node_id]
+        inputs, dead = join_inputs(state, node_id) if node.kind == "join" else ({}, [])
+        jobs.append(
+            NodeJob(
+                run_id=ctx.run_id,
+                node=node,
+                data=node_data(state, node_id),
+                llm_left=shares[node_id],
+                allowed_tools=ctx.spec.policy.allowed_tools,
+                allowed_skills=ctx.spec.policy.allowed_skills,
+                join_inputs=inputs,
+                join_dead=dead,
+                blocked=blocked_branches(state, node_id),
+            )
+        )
+    return jobs
+
+
+def child_id(ctx: RunContext, state: RunState, node_id: str) -> str:
+    return f"{ctx.run_id}:{node_id}:{state.executions.get(node_id, 0) + 1}"
+
+
+def _is_child(job: NodeJob) -> bool:
+    node = job.node
+    if node.kind in CHILD_KINDS or (node.kind in ("llm", "tool") and node.queue is not None):
+        return True
+    return is_host_node(node, runtime.current().settings.direct_roles)
+
+
+async def _enqueue(queue: str | None, payload: dict[str, JsonValue]) -> Handle:
+    if queue is None:
+        return await DBOS.start_workflow_async(node_workflow, payload)
+    return await (await get_queue(queue)).enqueue_async(node_workflow, payload)
+
+
+async def _start_child(
+    job: NodeJob, cid: str, remaining: float | None
+) -> WorkflowHandleAsync[JsonDict]:
+    node = job.node
+    on_host = is_host_node(node, runtime.current().settings.direct_roles)
+    queue = HOST_QUEUE if on_host else node.queue
+    payload: dict[str, JsonValue] = job.model_dump(mode="json")
+    with SetWorkflowID(cid):
+        if on_host:
+            own = (
+                None
+                if node.timeout_seconds is None
+                else node.timeout_seconds + TIMEOUT_GRACE_SECONDS
+            )
+            with SetWorkflowTimeout(limit_seconds(own, remaining)):
+                return await _enqueue(queue, payload)
+        return await _enqueue(queue, payload)
+
+
+def _succeeded(raw: JsonDict) -> Outcome:
+    result = NodeResult.model_validate(raw)
+    return Outcome(result.output, None, result.llm_calls)
+
+
+async def _run_inline(job: NodeJob) -> Outcome:
+    try:
+        return _succeeded(await run_inline_step(job))
+    except Exception as error:
+        return Outcome(error=error, llm_calls=failure_charge(job, error))
+
+
+async def _result_of(handle: Handle) -> JsonDict:
+    try:
+        return await handle.get_result()
+    except asyncio.CancelledError as error:
+        current = asyncio.current_task()
+        if current is not None and current.cancelling() > 0:
+            raise
+        raise NodeFailedError(f"child run {handle.workflow_id} was cancelled") from error
+
+
+async def _collect_child(job: NodeJob, handle: Handle) -> Outcome:
+    try:
+        return _succeeded(await _result_of(handle))
+    except Exception as error:
+        return Outcome(error=error, llm_calls=failure_charge(job, error))
+
+
+async def _collect_fanout(
+    job: NodeJob, node: MapNode | SubworkflowNode, handles: list[Handle]
+) -> Outcome:
+    try:
+        results = [await _result_of(handle) for handle in handles]
+    except Exception as error:
+        return Outcome(error=error, llm_calls=failure_charge(job, error))
+    return Outcome(merge_fanout(node, results), None, sum_calls(results))
+
+
+async def _child_timeout(ctx: RunContext, node: MapNode | SubworkflowNode) -> float | None:
+    store = runtime.current().store
+    child = await asyncio.to_thread(store.get_version, node.workflow_id, node.version)
+    return limit_seconds(child.policy.max_run_seconds, ctx.remaining())
+
+
+async def _dispatch(ctx: RunContext, state: RunState, job: NodeJob, runner: Launcher) -> Dispatch:
+    node = job.node
+    cid = child_id(ctx, state, node.id)
+    if isinstance(node, (MapNode, SubworkflowNode)):
+        params = plan_fanout(node, job, ctx.spec, ctx.params.depth)
+        timeout = await _child_timeout(ctx, node)
+        return Dispatch(job, fanout=await start_fanout(runner, params, cid, timeout))
+    if _is_child(job):
+        waiting = cid if node.kind == "human" else None
+        child = await _start_child(job, cid, ctx.remaining())
+        return Dispatch(job, child=child, waiting_id=waiting)
+    return Dispatch(job)
+
+
+async def _settle(dispatch: Dispatch) -> Outcome:
+    if dispatch.is_inline():
+        return await _run_inline(dispatch.job)
+    if dispatch.error is not None:
+        return Outcome(error=dispatch.error)
+    node = dispatch.job.node
+    if dispatch.fanout is not None and isinstance(node, (MapNode, SubworkflowNode)):
+        return await _collect_fanout(dispatch.job, node, dispatch.fanout)
+    if dispatch.child is not None:
+        return await _collect_child(dispatch.job, dispatch.child)
+    return Outcome(error=RuntimeError(f"node {node.id} was not dispatched"))
+
+
+async def _await_outcomes(
+    ctx: RunContext, tasks: dict[str, asyncio.Task[Outcome]]
+) -> dict[str, Outcome]:
+    nodes = ctx.spec.node_map()
+    order = {task: index for index, task in enumerate(tasks.values())}
+    names = {task: node_id for node_id, task in tasks.items()}
+    pending = set(tasks.values())
+    outcomes: dict[str, Outcome] = {}
+    try:
+        while pending:
+            done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+            for task in sorted(done, key=lambda item: order[item]):
+                node_id = names[task]
+                outcomes[node_id] = task.result()
+                error = outcomes[node_id].error
+                if error is not None and not nodes[node_id].continue_on_error:
+                    raise WaveFailedError(node_id, error)
+    finally:
+        for task in pending:
+            task.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
+    return outcomes
+
+
+async def run_wave(
+    ctx: RunContext,
+    state: RunState,
+    jobs: list[NodeJob],
+    runner: Launcher,
+    announce: Announce,
+) -> dict[str, Outcome]:
+    dispatches: list[Dispatch] = []
+    for job in jobs:
+        try:
+            dispatches.append(await _dispatch(ctx, state, job, runner))
+        except Exception as error:
+            dispatches.append(Dispatch(job, error=error))
+    waiting = {d.job.node.id: d.waiting_id for d in dispatches if d.waiting_id}
+    if waiting:
+        await announce(waiting)
+    tasks = {d.job.node.id: asyncio.create_task(_settle(d)) for d in dispatches}
+    return await _await_outcomes(ctx, tasks)
+
+
+@dataclass
+class Run:
+    ctx: RunContext
+    state: RunState
+    tel: Telemetry = field(default_factory=Telemetry)
+    steps: int = 0
+    llm_calls: int = 0
+
+    def snapshot(self, status: str, running: list[str]) -> dict[str, JsonValue]:
+        nodes: dict[str, JsonValue] = {
+            node.id: self.state.statuses.get(node.id, "pending") for node in self.ctx.spec.nodes
+        }
+        nodes.update(dict.fromkeys(running, "running"))
+        return {"status": status, "nodes": nodes, "steps": self.steps, "llm_calls": self.llm_calls}
+
+
+async def _load_spec(run_id: str, workflow_id: str, version: int | None) -> JsonDict:
+    store = runtime.current().store
+    await asyncio.to_thread(store.register_run, run_id, workflow_id)
+    spec = await asyncio.to_thread(store.get_version, workflow_id, version)
+    return spec.model_dump(mode="json")
+
+
+def _inherit_policy(parsed: RunParams, spec: Workflow) -> Workflow:
+    if parsed.inherited is None:
+        return spec
+    limited = spec.model_copy(update={"policy": effective_policy(spec.policy, parsed.inherited)})
+    issues = check_policy(limited)
+    if issues:
+        raise PolicyError("; ".join(f"{issue.message} in node {issue.node}" for issue in issues))
+    return limited
+
+
+async def _begin(params: JsonDict) -> tuple[RunParams, Workflow, int | None]:
+    parsed = RunParams.model_validate(params)
+    options = StepOptions(name="load_spec")
+    run_id = current_run_id()
+    raw = await DBOS.run_step_async(options, _load_spec, run_id, parsed.workflow_id, parsed.version)
+    spec = _inherit_policy(parsed, Workflow.model_validate(raw))
+    if parsed.depth > spec.policy.max_depth:
+        raise RunLimitError(f"run depth {parsed.depth} is above {spec.policy.max_depth}")
+    trigger = spec.node_map().get(parsed.trigger_node or spec.entry)
+    if not isinstance(trigger, TriggerNode):
+        raise NodeFailedError(f"trigger node {parsed.trigger_node} is not a trigger")
+    status = await DBOS.get_workflow_status_async(run_id)
+    return parsed, spec, status.workflow_deadline_epoch_ms if status else None
+
+
+def current_run_id() -> str:
+    run_id = DBOS.workflow_id
+    if run_id is None:
+        raise NodeFailedError("a run must execute inside a DBOS workflow")
+    return run_id
+
+
+async def launch_run(payload: dict[str, JsonValue]) -> Handle:
+    return await DBOS.start_workflow_async(run_workflow, payload)
+
+
+async def _apply(run: Run, node: Node, outcome: Outcome) -> None:
+    run.llm_calls += outcome.llm_calls
+    if outcome.error is not None:
+        await run.tel.log("node_failed", {"node": node.id, "error": str(outcome.error)})
+        complete(run.state, node.id, {"error": str(outcome.error)})
+        return
+    output = outcome.output or {}
+    complete(run.state, node.id, output)
+    await run.tel.log("node_finished", {"node": node.id, "output": preview(output)})
+
+
+async def _wave(run: Run, ready: list[str]) -> None:
+    jobs = make_jobs(run.ctx, run.state, ready, run.llm_calls)
+    for node_id in ready:
+        await run.tel.log("node_started", {"node": node_id})
+    await run.tel.progress(run.snapshot(RUNNING, ready))
+
+    async def announce(waiting: dict[str, str]) -> None:
+        extra: dict[str, JsonValue] = {"waiting": dict(waiting)}
+        await run.tel.progress({**run.snapshot(WAITING, ready), **extra})
+
+    try:
+        outcomes = await run_wave(run.ctx, run.state, jobs, launch_run, announce)
+    except WaveFailedError as failed:
+        await run.tel.log("node_failed", {"node": failed.node_id, "error": str(failed.error)})
+        raise NodeFailedError(f"node {failed.node_id} failed: {failed.error}") from failed.error
+    nodes = run.ctx.spec.node_map()
+    for job in jobs:
+        await _apply(run, nodes[job.node.id], outcomes[job.node.id])
+    await run.tel.progress(run.snapshot(RUNNING, []))
+
+
+async def _drive(run: Run) -> None:
+    limit = run.ctx.spec.policy.max_steps
+    while ready := settle(run.state):
+        run.steps += len(ready)
+        if run.steps > limit:
+            raise RunLimitError(f"the run passed {limit} node executions")
+        await _wave(run, ready)
+
+
+async def _start_follow_ups(run: Run, status: str, output: JsonValue) -> None:
+    ctx = run.ctx
+    if ctx.params.inherited is not None:
+        return
+    targets = await DBOS.run_step_async(
+        StepOptions(name="finished_targets"),
+        finished_targets,
+        ctx.params.workflow_id,
+        ctx.run_id,
+        status,
+        output,
+        ctx.params.depth,
+    )
+    for index, raw in enumerate(targets):
+        launch = Launch.model_validate(raw)
+        with run_options(f"{ctx.run_id}:finished:{index}", launch.timeout):
+            await DBOS.start_workflow_async(run_workflow, launch.params.model_dump(mode="json"))
+
+
+async def _finish(run: Run, status: str, output: JsonValue) -> None:
+    await run.tel.log("run_finished", {"status": status})
+    await run.tel.progress(run.snapshot(status, []))
+    await _start_follow_ups(run, status, output)
+    await run.tel.close()
+
+
+@DBOS.workflow()
+async def run_workflow(params: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    parsed, spec, deadline_ms = await _begin(params)
+    ctx = RunContext(current_run_id(), spec, parsed, deadline_ms)
+    run = Run(ctx, new_state(spec, parsed.trigger_node or spec.entry, parsed.input))
+    await run.tel.log("run_started", {"workflow_id": spec.id, "version": spec.version})
+    try:
+        await _drive(run)
+    except Exception as error:
+        await cancel_children(ctx.run_id)
+        await _finish(run, FAILED, {"error": str(error)})
+        raise
+    output = terminal_outputs(run.state)
+    await _finish(run, SUCCEEDED, output)
+    statuses: dict[str, JsonValue] = dict(run.state.statuses)
+    return {
+        "status": SUCCEEDED,
+        "output": output,
+        "nodes": statuses,
+        "steps": run.steps,
+        "llm_calls": run.llm_calls,
+    }
+
+
+@DBOS.workflow()
+async def scheduled_run(scheduled_time: object, context: object) -> None:
+    del scheduled_time
+    raw = await DBOS.run_step_async(StepOptions(name="schedule_start"), prepare_scheduled, context)
+    launch = Launch.model_validate(raw)
+    with run_options(f"{current_run_id()}:run", launch.timeout):
+        await DBOS.start_workflow_async(run_workflow, launch.params.model_dump(mode="json"))
+
+
+REGISTERED = (run_workflow, node_workflow, scheduled_run)

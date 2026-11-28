@@ -18,12 +18,11 @@ from flows import (
 )
 from pydantic import JsonValue
 from pydantic_ai.exceptions import ModelHTTPError
-from sosho_engine.executors import run_llm
-from sosho_engine.host_node import llm_output
-from sosho_engine.jobs import NodeJob
-from sosho_engine.spec import Workflow, WorkflowDraft, draft_to_workflow
-from sosho_engine.spec_nodes import LlmNode
-from sosho_engine.validation import validate_workflow
+from sosho_engine.execution.nodes import run_llm
+from sosho_engine.execution.scheduler import NodeJob
+from sosho_engine.host.pi import llm_output
+from sosho_engine.spec.models import LlmNode, Workflow, WorkflowDraft, draft_to_workflow
+from sosho_engine.spec.validation import validate_workflow
 from worker_support import wait_pi
 
 KEYS = {"text", "role"}

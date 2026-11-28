@@ -5,14 +5,12 @@ import pytest
 from pydantic import JsonValue
 from sosho_engine import version
 from sosho_engine.errors import NodeFailedError
-from sosho_engine.health import worker_health
+from sosho_engine.host.pi import PiTrace, prepare_workdir, workdir_for
+from sosho_engine.host.worker import worker_health, worker_settings
 from sosho_engine.lifecycle import dbos_config
-from sosho_engine.pi_events import PiTrace
 from sosho_engine.settings import ENGINE_EXECUTOR, WORKER_EXECUTOR, Settings
-from sosho_engine.skills import discover_skills, link_skills
-from sosho_engine.store_tables import WorkerBeat
-from sosho_engine.workdir import prepare_workdir, workdir_for
-from sosho_engine.worker import worker_settings
+from sosho_engine.spec.catalog import discover_skills, link_skills
+from sosho_engine.store.tables import WorkerBeat
 
 TOKEN = "unit-token-0123456789abcdef"  # noqa: S105
 NOW = 1_000_000

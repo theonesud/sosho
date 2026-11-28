@@ -1,8 +1,8 @@
 import pytest
 from flows import Spec, draft, edge, llm, tool, trigger
 from pydantic import JsonValue, ValidationError
-from sosho_engine.spec import Workflow, WorkflowDraft, draft_to_workflow
-from sosho_engine.validation import SpecInvalidError, assert_valid, validate_workflow
+from sosho_engine.spec.models import Workflow, WorkflowDraft, draft_to_workflow
+from sosho_engine.spec.validation import SpecInvalidError, assert_valid, validate_workflow
 
 Nodes = list[JsonValue]
 

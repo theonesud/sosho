@@ -5,7 +5,7 @@ import pytest
 from engine_support import Api, make_runtime
 from fastapi.testclient import TestClient
 from live_support import PATIENCE_ATTEMPTS, require_live
-from sosho_engine.api_app import create_app
+from sosho_engine.api.app import create_app
 from worker_support import WorkerEnv, WorkerHandle, make_worker_env, wait_alive
 
 
