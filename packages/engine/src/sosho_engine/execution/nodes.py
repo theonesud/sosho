@@ -26,7 +26,6 @@ from sosho_engine.spec.kinds import (
     RouterNode,
     ToolNode,
     WaitNode,
-    is_host_node,
 )
 from sosho_engine.spec.templating import evaluate, render_template, render_value
 
@@ -123,6 +122,10 @@ async def _deadline(seconds: float) -> float:
     return time.time() + seconds
 
 
+async def _remaining(deadline: float) -> float:
+    return max(deadline - time.time(), 0.0)
+
+
 def _offered(node: HumanNode, job: NodeJob) -> list[HumanAction]:
     offered: list[HumanAction] = [a for a in node.actions if a not in job.blocked]
     if not offered:
@@ -138,12 +141,14 @@ def _valid_reply(message: JsonValue, offered: list[HumanAction]) -> HumanReply |
     return reply if reply.action in offered else None
 
 
-async def _await_reply(node: HumanNode, offered: list[HumanAction]) -> HumanReply | None:
+async def await_reply(node: HumanNode, offered: list[HumanAction]) -> HumanReply | None:
     deadline = await DBOS.run_step_async(
         StepOptions(name="human_deadline"), _deadline, node.wait_seconds
     )
     while True:
-        remaining = max(deadline - time.time(), 0.0)
+        remaining = await DBOS.run_step_async(
+            StepOptions(name="human_remaining"), _remaining, deadline
+        )
         message = await DBOS.recv_async(HUMAN_TOPIC, timeout_seconds=remaining)
         if message is None:
             return None
@@ -163,7 +168,7 @@ async def run_human_node(job: NodeJob, node: HumanNode) -> Succeeded:
         "wait_seconds": node.wait_seconds,
     }
     await DBOS.set_event_async(PENDING_EVENT, pending)
-    answer = await _await_reply(node, offered)
+    answer = await await_reply(node, offered)
     timed_out = answer is None
     reply = answer or HumanReply(action=fallback, value=node.default_value)
     await DBOS.set_event_async(PENDING_EVENT, None)
@@ -213,7 +218,7 @@ async def run_host_step(job: NodeJob) -> dict[str, JsonValue]:
 async def run_node_job(payload: dict[str, JsonValue]) -> dict[str, JsonValue]:
     job = NodeJob.model_validate(payload)
     node = job.node
-    if is_host_node(node, runtime.current().settings.direct_roles):
+    if job.on_host:
         return await run_host_step(job)
     if isinstance(node, HumanNode):
         return (await run_human_node(job, node)).model_dump(mode="json")

@@ -183,6 +183,7 @@ EVENT_LOG = "events.jsonl"
 STDERR_LOG = "stderr.log"
 STDERR_TAIL_BYTES = 2000
 KILL_WAIT_SECONDS = 5.0
+DRAIN_GRACE_SECONDS = 1.0
 ACTIVE: set["asyncio.subprocess.Process"] = set()
 
 
@@ -259,13 +260,24 @@ async def _read(stream: asyncio.StreamReader, run: PiRun, trace: PiTrace) -> Non
         await asyncio.to_thread(events.close)
 
 
-async def _supervise(reader: "asyncio.Task[None]", run: PiRun) -> None:
+async def _supervise(
+    reader: "asyncio.Task[None]",
+    exited: "asyncio.Task[int]",
+    proc: "asyncio.subprocess.Process",
+    run: PiRun,
+) -> None:
     loop = asyncio.get_running_loop()
     deadline = loop.time() + run.timeout_seconds
     while True:
-        done, _ = await asyncio.wait({reader}, timeout=run.poll_seconds)
-        if done:
+        done, _ = await asyncio.wait({reader, exited}, timeout=run.poll_seconds)
+        if reader in done:
             reader.result()
+            return
+        if exited in done:
+            _signal_group(proc, signal.SIGKILL)
+            await asyncio.wait({reader}, timeout=DRAIN_GRACE_SECONDS)
+            if reader.done():
+                reader.result()
             return
         if loop.time() >= deadline:
             raise PiTimeoutError(f"pi ran longer than {run.timeout_seconds} seconds")
@@ -301,16 +313,19 @@ async def _spawn(run: PiRun, errors: IO[bytes]) -> "asyncio.subprocess.Process":
 async def _drive(proc: "asyncio.subprocess.Process", run: PiRun, trace: PiTrace) -> None:
     ACTIVE.add(proc)
     reader: asyncio.Task[None] | None = None
+    exited: asyncio.Task[int] | None = None
     try:
         if proc.stdout is None:
             raise NodeFailedError("pi has no output stream")
         reader = asyncio.create_task(_read(proc.stdout, run, trace))
-        await _supervise(reader, run)
+        exited = asyncio.create_task(proc.wait())
+        await _supervise(reader, exited, proc, run)
         await _await_exit(proc)
     finally:
-        if reader is not None:
-            reader.cancel()
-            await asyncio.gather(reader, return_exceptions=True)
+        for task in (reader, exited):
+            if task is not None:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
         await terminate(proc)
         ACTIVE.discard(proc)
 

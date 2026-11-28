@@ -293,6 +293,7 @@ def make_jobs(ctx: RunContext, state: RunState, ready: list[str], llm_used: int)
                 join_inputs=inputs,
                 join_dead=dead,
                 blocked=blocked_branches(state, node_id),
+                on_host=is_host_node(node, ctx.plan.direct_roles),
             )
         )
     return jobs

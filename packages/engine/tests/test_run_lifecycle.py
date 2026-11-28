@@ -79,3 +79,14 @@ def test_workflow_delete_treats_an_indexed_run_without_a_dbos_row_as_deleted(api
     runtime.current().store.register_run(uuid.uuid4().hex, wid)
     assert api.delete(f"/workflows/{wid}").status == 204
     assert api.get(f"/workflows/{wid}").status == 404
+
+
+def test_run_delete_by_id_removes_a_phantom_index_row_and_keeps_404_for_unknown(api: Api) -> None:
+    wid = unique("e16c")
+    publish(api, draft([trigger(), tool("a", "echo")], [edge("start", "a")]), wid)
+    phantom = uuid.uuid4().hex
+    runtime.current().store.register_run(phantom, wid)
+    assert api.delete(f"/runs/{phantom}").status == 204
+    assert runtime.current().store.run_ids(wid, 10, 0) == []
+    assert api.delete(f"/runs/{phantom}").status == 404
+    assert api.delete("/runs/no-such-run").status == 404

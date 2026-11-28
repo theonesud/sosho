@@ -38,6 +38,7 @@ class NodeJob(BaseModel):
     join_inputs: dict[str, JsonValue] = {}
     join_dead: list[str] = []
     blocked: list[str] = []
+    on_host: bool = False
 
 
 class RunPlan(BaseModel):

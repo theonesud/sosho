@@ -12,7 +12,6 @@ from sosho_engine.host.pi import (
     ENV_ALLOWLIST,
     PiOutputError,
     PiRun,
-    PiTimeoutError,
     PiTrace,
     build_env,
     remove_run_workdirs,
@@ -100,8 +99,7 @@ def _request(script: str, cwd: Path, timeout: float) -> PiRun:
 def test_the_process_group_dies_when_the_leader_exits_first(tmp_path: Path) -> None:
     pid_file = tmp_path / "pid"
     script = f"sleep 60 & echo $! > {pid_file}; exit 0"
-    with pytest.raises(PiTimeoutError):
-        asyncio.run(run_pi(_request(script, tmp_path, 0.5)))
+    asyncio.run(run_pi(_request(script, tmp_path, 5)))
     child = int(pid_file.read_text())
     for _ in range(40):
         try:
@@ -111,6 +109,16 @@ def test_the_process_group_dies_when_the_leader_exits_first(tmp_path: Path) -> N
         time.sleep(0.05)
     os.kill(child, 9)
     pytest.fail("the child of the pi process group is still alive")
+
+
+def test_a_leader_that_exits_after_agent_end_does_not_wait_for_its_children(
+    tmp_path: Path,
+) -> None:
+    script = """(sleep 8) & echo '{"type":"agent_end","messages":[]}'; exit 0"""
+    started = time.monotonic()
+    trace = asyncio.run(run_pi(_request(script, tmp_path, 3)))
+    assert time.monotonic() - started < 2.5
+    assert trace.ended
 
 
 def test_pi_file_work_runs_off_the_event_loop(

@@ -45,10 +45,8 @@ def _case(
     }
 
 
-def _cases() -> list[dict[str, JsonValue]]:
-    loop = {"loop": True, "max_iterations": 3}
+def _entry_cases() -> list[dict[str, JsonValue]]:
     human: Spec = {"id": "ask", "kind": "human", "prompt": "ok?"}
-    join: Spec = {"id": "meet", "kind": "join"}
     return [
         _case("linear flow is valid", [_start(), _tool("a")], [_edge("start", "a")], []),
         _case(
@@ -81,6 +79,12 @@ def _cases() -> list[dict[str, JsonValue]]:
             [_edge("start", "ask"), _edge("ask", "a", when="approve")],
             [],
         ),
+    ]
+
+
+def _join_cases() -> list[dict[str, JsonValue]]:
+    join: Spec = {"id": "meet", "kind": "join"}
+    return [
         _case(
             "two forward inputs without a join",
             [_start(), _tool("a"), _tool("b"), _tool("c")],
@@ -105,6 +109,13 @@ def _cases() -> list[dict[str, JsonValue]]:
             [_edge("start", "a"), _edge("start", "a")],
             ["duplicate_edge", "missing_join"],
         ),
+    ]
+
+
+def _loop_cases() -> list[dict[str, JsonValue]]:
+    loop = {"loop": True, "max_iterations": 3}
+    join: Spec = {"id": "meet", "kind": "join"}
+    return [
         _case(
             "cycle without a loop edge",
             [_start(), join, _tool("a")],
@@ -129,6 +140,10 @@ def _cases() -> list[dict[str, JsonValue]]:
             [],
         ),
     ]
+
+
+def _cases() -> list[dict[str, JsonValue]]:
+    return [*_entry_cases(), *_join_cases(), *_loop_cases()]
 
 
 def _codes(workflow: JsonValue) -> list[str]:

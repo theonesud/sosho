@@ -41,6 +41,22 @@ Environment:
 EOF
 }
 
+is_engine_secret() {
+  case "$1" in
+    SOSHO_ENGINE_* | SOSHO_PG_* | SOSHO_POSTGRES_* | *DATABASE_URL | *_DB_URL) return 0 ;;
+  esac
+  return 1
+}
+
+filter_env_file() {
+  local file="$1" line key
+  while IFS= read -r line || [ -n "$line" ]; do
+    key="${line%%=*}"
+    if is_engine_secret "$key"; then continue; fi
+    printf '%s\n' "$line"
+  done <"$file"
+}
+
 load_env_file() {
   local file="$1" line key attrs
   while IFS= read -r line || [ -n "$line" ]; do
@@ -50,6 +66,7 @@ load_env_file() {
     key="${line%%=*}"
     [ "$key" != "$line" ] || continue
     [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+    if is_engine_secret "$key"; then continue; fi
     attrs="$(declare -p "$key" 2>/dev/null || true)"
     attrs="${attrs#declare }"
     attrs="${attrs%% *}"
@@ -255,7 +272,10 @@ mkdir -p "$WORKTREES_DIR" 2>/dev/null || true
 
 ENV_ARGS=()
 if [ -f "$WORKSPACE_ENV" ]; then
-  ENV_ARGS+=(--env-file "$WORKSPACE_ENV")
+  FILTERED_ENV="$SOSHO_PI/run/container/pi.env"
+  mkdir -p "$(dirname "$FILTERED_ENV")"
+  (umask 077 && filter_env_file "$WORKSPACE_ENV" >"$FILTERED_ENV")
+  ENV_ARGS+=(--env-file "$FILTERED_ENV")
 fi
 
 DOCKER_INTERACTIVE_FLAGS=()

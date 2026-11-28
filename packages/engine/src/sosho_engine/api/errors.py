@@ -1,4 +1,5 @@
 import json
+import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import asdict
 
@@ -19,6 +20,7 @@ from sosho_engine.errors import (
 )
 from sosho_engine.spec.validation import SpecInvalidError
 
+logger = logging.getLogger(__name__)
 PAYLOAD_TOO_LARGE = 413
 HTTP_CODES = {
     401: "unauthorized",
@@ -60,9 +62,20 @@ def _engine(status: int, code: str) -> Handler:
 
 async def _version_conflict(request: Request, error: Exception) -> JSONResponse:
     del request
-    current = error.current_version if isinstance(error, VersionConflictError) else 0
-    body = envelope("version_conflict", str(error), current_version=current)
+    if not isinstance(error, VersionConflictError):
+        return JSONResponse(envelope("conflict", str(error)), status_code=409)
+    body = envelope("version_conflict", str(error), current_version=error.current_version)
     return JSONResponse(body, status_code=409)
+
+
+async def _internal(request: Request, error: Exception) -> JSONResponse:
+    logger.error(
+        "unhandled error on %s %s",
+        request.method,
+        request.url.path,
+        exc_info=(type(error), error, error.__traceback__),
+    )
+    return JSONResponse(envelope("internal_error", "internal error"), status_code=500)
 
 
 async def _spec_invalid(request: Request, error: Exception) -> JSONResponse:
@@ -111,3 +124,4 @@ def install_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(SpecInvalidError, _spec_invalid)
     app.add_exception_handler(RequestValidationError, _request_invalid)
     app.add_exception_handler(HttpError, _http)
+    app.add_exception_handler(Exception, _internal)

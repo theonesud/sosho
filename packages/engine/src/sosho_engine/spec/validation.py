@@ -111,7 +111,7 @@ def _upstream(spec: Workflow, node_id: str) -> set[str]:
     return reachable(reverse.get(node_id, []), reverse)
 
 
-def _path_issues(node_id: str, path: str, known: set[str], upstream: set[str]) -> list[Issue]:
+def _path_issues(node_id: str, path: str, known: set[str]) -> list[Issue]:
     if path.split(".", maxsplit=1)[0] not in ROOTS:
         return [
             Issue(
@@ -144,7 +144,7 @@ def check_conditions(spec: Workflow) -> list[Issue]:
         upstream = _upstream(spec, node.id)
         for branch in node.branches:
             condition = branch.when
-            issues.extend(_path_issues(node.id, condition.path, known, upstream))
+            issues.extend(_path_issues(node.id, condition.path, known))
             refs = referenced_nodes([condition.path]) | referenced_nodes(
                 template_paths(condition.value)
             )

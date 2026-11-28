@@ -306,10 +306,10 @@ class Store:
             with self._engine.begin() as conn:
                 conn.execute(insert(RUNS).values(**values))
         except IntegrityError:
-            if not self._run_exists(run_id):
+            if not self.run_exists(run_id):
                 raise
 
-    def _run_exists(self, run_id: str) -> bool:
+    def run_exists(self, run_id: str) -> bool:
         with self._engine.connect() as conn:
             return (
                 conn.execute(select(RUNS.c.run_id).where(RUNS.c.run_id == run_id)).first()

@@ -367,13 +367,17 @@ async def _descendants(run_id: str) -> list[tuple[str, str]]:
     return found
 
 
+async def _is_indexed(run_id: str) -> bool:
+    return await asyncio.to_thread(runtime.current().store.run_exists, run_id)
+
+
 async def _delete_trees(run_ids: list[str], missing_ok: bool = False) -> None:
     tree: list[tuple[str, str]] = []
     present: list[str] = []
     gone: list[str] = []
     for run_id in run_ids:
         found = await DBOS.get_workflow_status_async(run_id)
-        if found is None and missing_ok:
+        if found is None and (missing_ok or await _is_indexed(run_id)):
             gone.append(run_id)
             continue
         present.append(run_id)
