@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { isJsonObject, isNode } from "../api/guards";
-import type { JsonObject, Node } from "../api/types";
+import type { JsonObject, Node } from "../api/schema";
+import { isJsonObject, isNode } from "../api/schema";
 
 const DEBOUNCE_MS = 350;
 

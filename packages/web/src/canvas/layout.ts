@@ -1,8 +1,9 @@
 import dagre from "@dagrejs/dagre";
-import type { Edge, Node } from "../api/types";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { Edge, Node } from "../api/schema";
 import { edgeKey } from "../state/graph";
-import type { Rect } from "./camera";
-import { DEFAULT_SIZE, type SizeMap } from "./sizes";
+import type { Rect, Size } from "./camera";
+import { placeEdges } from "./edges";
 
 const LABEL_SIZE = { width: 72, height: 18 };
 
@@ -54,4 +55,83 @@ export function layoutGraph(
   }
   const size = graph.graph();
   return { rects, width: size.width ?? 0, height: size.height ?? 0 };
+}
+
+export type SizeMap = ReadonlyMap<string, Size>;
+
+export const DEFAULT_SIZE: Size = { width: 176, height: 52 };
+
+export function sizesEqual(a: SizeMap, b: SizeMap): boolean {
+  if (a.size !== b.size) return false;
+  for (const [id, size] of a) {
+    const other = b.get(id);
+    if (!other || other.width !== size.width || other.height !== size.height) return false;
+  }
+  return true;
+}
+
+export function roundSize(width: number, height: number): Size {
+  return { width: Math.round(width), height: Math.round(height) };
+}
+
+type RefCallback = (element: HTMLElement | null) => void;
+
+export function useNodeSizes() {
+  const [state, setState] = useState<{ sizes: SizeMap; version: number }>({
+    sizes: new Map(),
+    version: 0,
+  });
+  const observer = useRef<ResizeObserver | null>(null);
+  const ids = useRef(new Map<Element, string>());
+  const refs = useRef(new Map<string, RefCallback>());
+
+  useEffect(() => {
+    const instance = new ResizeObserver((entries) => {
+      setState((current) => {
+        const next = new Map(current.sizes);
+        for (const entry of entries) {
+          const id = ids.current.get(entry.target);
+          const box = entry.borderBoxSize[0];
+          if (id === undefined || !box) continue;
+          next.set(id, roundSize(box.inlineSize, box.blockSize));
+        }
+        if (sizesEqual(current.sizes, next)) return current;
+        return { sizes: next, version: current.version + 1 };
+      });
+    });
+    observer.current = instance;
+    for (const element of ids.current.keys()) instance.observe(element);
+    return () => {
+      instance.disconnect();
+      observer.current = null;
+    };
+  }, []);
+
+  const sizeRef = useCallback((id: string): RefCallback => {
+    const cached = refs.current.get(id);
+    if (cached) return cached;
+    let current: HTMLElement | null = null;
+    const callback: RefCallback = (element) => {
+      if (current) {
+        observer.current?.unobserve(current);
+        ids.current.delete(current);
+      }
+      current = element;
+      if (element) {
+        ids.current.set(element, id);
+        observer.current?.observe(element);
+      }
+    };
+    refs.current.set(id, callback);
+    return callback;
+  }, []);
+
+  return { sizes: state.sizes, version: state.version, sizeRef };
+}
+
+export function useCanvasLayout(nodes: readonly Node[], edges: readonly Edge[]) {
+  const { sizes, version, sizeRef } = useNodeSizes();
+  const layout = useMemo(() => layoutGraph(nodes, edges, sizes), [nodes, edges, sizes]);
+  const placed = useMemo(() => placeEdges(edges, layout.rects), [edges, layout.rects]);
+  return { layout, placed, version, sizeRef };
 }

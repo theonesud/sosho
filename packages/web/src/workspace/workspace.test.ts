@@ -1,0 +1,238 @@
+import { describe, expect, it } from "vitest";
+import { ApiError } from "../api/client";
+import type { RunSummary } from "../api/schema";
+import type { KeyValueStore } from "../state/storage";
+import { type HudState, hudVisibility, type RunButtonInput, runButtonView } from "./hud";
+import {
+  ACTIVE_RUN_TEXT,
+  deleteFailure,
+  mergeRuns,
+  nextAfterDelete,
+  PANEL_KEY,
+  readCollapsed,
+  runRows,
+  sortRuns,
+  sortVersions,
+  writeCollapsed,
+} from "./panel";
+
+const idle: HudState = {
+  runMode: false,
+  editable: true,
+  canUndo: false,
+  canRedo: false,
+  canPaste: false,
+  hasSelection: false,
+  selectedCount: 0,
+  nodeCount: 3,
+};
+
+describe("hud visibility", () => {
+  it("shows only the select tool and select all on an idle graph", () => {
+    expect(hudVisibility(idle)).toEqual({
+      undo: false,
+      redo: false,
+      copy: false,
+      paste: false,
+      duplicate: false,
+      remove: false,
+      selectAll: true,
+      boxTool: true,
+      history: false,
+      clipboard: false,
+      selection: true,
+    });
+  });
+
+  it("follows history, selection, and the clipboard buffer", () => {
+    const v = hudVisibility({
+      ...idle,
+      canUndo: true,
+      canPaste: true,
+      hasSelection: true,
+      selectedCount: 1,
+    });
+    expect(v).toMatchObject({ undo: true, redo: false, copy: true, paste: true, remove: true });
+    expect(v.history && v.clipboard).toBe(true);
+  });
+
+  it("shows delete for a selected edge but not copy or duplicate", () => {
+    const v = hudVisibility({ ...idle, hasSelection: true });
+    expect(v).toMatchObject({ remove: true, copy: false, duplicate: false, clipboard: true });
+  });
+
+  it("hides select all when the graph is empty or fully selected", () => {
+    expect(hudVisibility({ ...idle, nodeCount: 0 }).selectAll).toBe(false);
+    expect(hudVisibility({ ...idle, selectedCount: 3, hasSelection: true }).selectAll).toBe(false);
+  });
+
+  it("hides every edit icon in run mode and on a read-only view", () => {
+    const busy = {
+      ...idle,
+      canUndo: true,
+      canRedo: true,
+      canPaste: true,
+      hasSelection: true,
+      selectedCount: 1,
+    };
+    for (const state of [
+      { ...busy, runMode: true },
+      { ...busy, editable: false },
+    ]) {
+      expect(Object.values(hudVisibility(state)).every((on) => !on)).toBe(true);
+    }
+  });
+});
+
+const run = (
+  run_id: string,
+  status: string,
+  created_at: number | null,
+  workflow_id: string | null = "w1",
+): RunSummary => ({
+  run_id,
+  status,
+  dbos_status: "SUCCESS",
+  workflow_id,
+  version: 2,
+  created_at,
+  updated_at: created_at,
+  app_version: null,
+  forked_from: null,
+  parent_run_id: null,
+});
+
+describe("panel rows", () => {
+  it("lists versions newest first", () => {
+    const versions = [1, 3, 2].map((version) => ({ version, name: "n", created_at: "t" }));
+    expect(sortVersions(versions).map((item) => item.version)).toEqual([3, 2, 1]);
+  });
+
+  it("sorts waiting runs first, then newest first", () => {
+    const runs = [
+      run("old", "succeeded", 1),
+      run("new", "failed", 9),
+      run("wait-old", "waiting", 2),
+      run("wait-new", "waiting", 8),
+      run("none", "running", null),
+    ];
+    expect(sortRuns(runs).map((item) => item.run_id)).toEqual([
+      "wait-new",
+      "wait-old",
+      "new",
+      "old",
+      "none",
+    ]);
+  });
+
+  it("builds run rows with the workflow name and a safe status", () => {
+    const names = new Map([["w1", "Daily"]]);
+    const rows = runRows([run("a", "succeeded", 5), run("b", "odd", 4, "gone")], names);
+    expect(rows[0]).toMatchObject({ name: "Daily", version: 2, status: "succeeded" });
+    expect(rows[1]).toMatchObject({ name: "gone", status: "pending" });
+  });
+
+  it("merges a further page without duplicates", () => {
+    const merged = mergeRuns(
+      [run("a", "failed", 3)],
+      [run("a", "failed", 3), run("b", "failed", 2)],
+    );
+    expect(merged.map((item) => item.run_id)).toEqual(["a", "b"]);
+  });
+});
+
+function memoryStore(): KeyValueStore & { readonly data: Map<string, string> } {
+  const data = new Map<string, string>();
+  return {
+    data,
+    getItem: (key) => data.get(key) ?? null,
+    setItem: (key, value) => void data.set(key, value),
+    removeItem: (key) => void data.delete(key),
+  };
+}
+
+describe("panel state", () => {
+  it("is open by default and remembers the choice", () => {
+    const store = memoryStore();
+    expect(readCollapsed(store)).toBe(false);
+    writeCollapsed(true, store);
+    expect(store.data.get(PANEL_KEY)).toBe("1");
+    expect(readCollapsed(store)).toBe(true);
+    writeCollapsed(false, store);
+    expect(readCollapsed(store)).toBe(false);
+  });
+
+  it("ignores the collapsed value of the old default key", () => {
+    const store = memoryStore();
+    store.setItem("sosho.panel.collapsed", "1");
+    expect(PANEL_KEY).not.toBe("sosho.panel.collapsed");
+    expect(readCollapsed(store)).toBe(false);
+  });
+
+  it("stays open when storage is missing", () => {
+    expect(readCollapsed(null)).toBe(false);
+    expect(() => writeCollapsed(true, null)).not.toThrow();
+  });
+
+  it("opens the next workflow after a delete, else the previous, else none", () => {
+    const items = [{ id: "a" }, { id: "b" }, { id: "c" }];
+    expect(nextAfterDelete(items, "b")).toBe("c");
+    expect(nextAfterDelete(items, "c")).toBe("b");
+    expect(nextAfterDelete([{ id: "a" }], "a")).toBeNull();
+    expect(nextAfterDelete(items, "z")).toBeNull();
+  });
+
+  it("explains a 409 delete failure", () => {
+    const busy = new ApiError(409, undefined, "run r1 is not finished", []);
+    expect(deleteFailure(busy)).toBe(ACTIVE_RUN_TEXT);
+    expect(deleteFailure(busy)).not.toContain("r1");
+    expect(deleteFailure(new Error("boom"))).toBe("boom");
+  });
+});
+
+const base: RunButtonInput = {
+  runMode: false,
+  status: null,
+  latest: 3,
+  dirty: false,
+  inputError: null,
+  starting: false,
+  busy: false,
+};
+
+describe("run button view", () => {
+  it("runs the latest saved version in edit mode", () => {
+    expect(runButtonView(base)).toEqual({ kind: "run", label: "Run", tip: null, disabled: false });
+    expect(runButtonView({ ...base, dirty: true }).tip).toBe(
+      "Runs v3. Unsaved edits are not included.",
+    );
+    expect(runButtonView({ ...base, starting: true }).disabled).toBe(true);
+  });
+
+  it("is disabled until a version is saved or when the input is bad", () => {
+    expect(runButtonView({ ...base, latest: null })).toMatchObject({
+      disabled: true,
+      tip: "Save first",
+    });
+    expect(runButtonView({ ...base, inputError: "Bad JSON" })).toMatchObject({
+      disabled: true,
+      tip: "Bad JSON",
+    });
+  });
+
+  it("cancels an active run and offers edit for an ended run", () => {
+    for (const status of ["pending", "running", "waiting"] as const) {
+      expect(runButtonView({ ...base, runMode: true, status }).kind).toBe("cancel");
+    }
+    for (const status of ["succeeded", "failed", "cancelled"] as const) {
+      expect(runButtonView({ ...base, runMode: true, status })).toMatchObject({
+        kind: "edit",
+        label: "Edit",
+        disabled: false,
+      });
+    }
+    expect(runButtonView({ ...base, runMode: true, status: "running", busy: true }).disabled).toBe(
+      true,
+    );
+  });
+});

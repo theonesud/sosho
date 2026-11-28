@@ -1,22 +1,32 @@
-import { type PointerEvent as ReactPointerEvent, useRef, useState } from "react";
-import type { Edge, Issue, Node } from "../api/types";
+import { Menu, MenuContent, MenuItem } from "@ui-sdk/react/menu";
+import { type PointerEvent as ReactPointerEvent, useMemo, useRef, useState } from "react";
+import type {
+  Catalog,
+  Edge,
+  Issue,
+  JsonValue,
+  KindEntry,
+  Node,
+  NodeKind,
+  TriggerInfo,
+  WorkflowSummary,
+} from "../api/schema";
+import { isJsonValue, isNodeKind } from "../api/schema";
 import { cssVars } from "../css-vars";
-import { type Selection, selectedIds, singleNode } from "../state/selection";
+import { IssueList } from "../form/controls";
+import { NodeForm } from "../form/schema-form";
+import { kindFormOf, nodeLabel } from "../form/trigger";
+import { kindMeta } from "../meta";
+import type { NodeStatus } from "../run/run-state";
+import { nodeStatusMeta, type RunInputApi, RunNodeBody, type RunNodeInfo } from "../run/run-views";
+import { type EdgePatch, type Selection, selectedIds, singleNode } from "../state/editor";
+import { validTargets } from "../state/graph";
+import { Icon, IconTip, JsonViewer } from "../ui/primitives";
 import type { Rect } from "./camera";
-import { EdgeGroup } from "./edge-group";
-import type { EditApi } from "./edit-api";
-import { HelpBox } from "./help-box";
-import { NodeLayer } from "./node-layer";
-import type { RunApi } from "./run-api";
-import type { SelectApi } from "./select-api";
-import { useBoxSelect } from "./use-box-select";
-import { useCamera } from "./use-camera";
-import { useCameraFollow } from "./use-camera-follow";
-import { useZoomControls } from "./use-canvas-controls";
-import { useCanvasInput } from "./use-canvas-input";
-import { useCanvasLayout } from "./use-canvas-layout";
-import { useConnectDrag } from "./use-connect-drag";
-import { ZoomControls } from "./zoom-controls";
+import { useCamera, useCameraFollow, useZoomControls, ZoomControls } from "./camera";
+import { EdgeGroup } from "./edges";
+import { HelpBox, useBoxSelect, useCanvasInput, useConnectDrag } from "./interaction";
+import { useCanvasLayout } from "./layout";
 
 interface CanvasProps {
   readonly nodes: readonly Node[];
@@ -141,4 +151,301 @@ export function Canvas(props: CanvasProps) {
       <ZoomControls onZoomIn={zoom.zoomIn} onZoomOut={zoom.zoomOut} onFit={zoom.fit} />
     </div>
   );
+}
+
+interface NodeLayerProps {
+  readonly nodes: readonly Node[];
+  readonly rects: ReadonlyMap<string, Rect>;
+  readonly expandedId: string | null;
+  readonly selectedIds: ReadonlySet<string>;
+  readonly connectTarget: string | null;
+  readonly edit: EditApi;
+  readonly invalid?: ReadonlyMap<string, readonly Issue[]> | undefined;
+  readonly run?: RunApi | undefined;
+  readonly sizeRef: (id: string) => (element: HTMLElement | null) => void;
+  readonly onHandleDown: (node: Node) => (event: ReactPointerEvent, onClick: () => void) => void;
+}
+
+export function NodeLayer(props: NodeLayerProps) {
+  const { nodes, rects, expandedId, selectedIds, connectTarget, edit, invalid, run } = props;
+  const taken = useMemo(() => new Set(nodes.map((node) => node.id)), [nodes]);
+  return nodes.map((node) => {
+    const rect = rects.get(node.id);
+    return rect ? (
+      <NodeCard
+        key={node.id}
+        node={node}
+        rect={rect}
+        expanded={node.id === expandedId}
+        selected={selectedIds.has(node.id)}
+        status={run?.statusOf(node.id)}
+        run={run?.infoOf(node.id)}
+        issues={invalid?.get(node.id)}
+        sizeRef={props.sizeRef(node.id)}
+        edit={edit}
+        taken={taken}
+        connectTarget={connectTarget === node.id}
+        onHandleDown={props.onHandleDown(node)}
+      />
+    ) : null;
+  });
+}
+
+interface NodeCardProps {
+  readonly node: Node;
+  readonly rect: Rect;
+  readonly expanded: boolean;
+  readonly selected: boolean;
+  readonly status?: NodeStatus | undefined;
+  readonly run?: RunNodeInfo | undefined;
+  readonly sizeRef: (element: HTMLElement | null) => void;
+  readonly issues?: readonly Issue[] | undefined;
+  readonly edit: EditApi;
+  readonly taken: ReadonlySet<string>;
+  readonly connectTarget: boolean;
+  readonly onHandleDown: (event: ReactPointerEvent, onClick: () => void) => void;
+}
+
+function nodeJson(node: Node): JsonValue | null {
+  const parsed: unknown = JSON.parse(JSON.stringify(node));
+  return isJsonValue(parsed) ? parsed : null;
+}
+
+function StatusSlot({ status }: { readonly status: NodeStatus | undefined }) {
+  if (!status) return <span className="cv-status" aria-hidden="true" />;
+  return (
+    <span
+      className="cv-status"
+      data-status={status}
+      role="img"
+      aria-label={nodeStatusMeta(status).label}
+    >
+      <Icon name={nodeStatusMeta(status).icon} size={14} />
+    </span>
+  );
+}
+
+function Placeholder({ node }: { readonly node: Node }) {
+  const json = nodeJson(node);
+  return json === null ? null : <JsonViewer value={json} label={`${node.id} settings`} />;
+}
+
+function NodeBody({
+  node,
+  issues,
+  edit,
+  taken,
+}: Pick<NodeCardProps, "node" | "issues" | "edit" | "taken">) {
+  const form = kindFormOf(node.kind);
+  if (form) return <form.Body node={node} issues={issues ?? []} edit={edit} />;
+  const schema = edit.catalog?.kinds.find((entry) => entry.kind === node.kind)?.json_schema;
+  return (
+    <>
+      <IssueList messages={(issues ?? []).map((issue) => issue.message)} />
+      {schema ? (
+        <NodeForm
+          node={node}
+          schema={schema}
+          catalog={edit.catalog}
+          taken={taken}
+          disabled={!edit.editable}
+          onChange={(next) => edit.updateNode(node.id, next)}
+        />
+      ) : (
+        <Placeholder node={node} />
+      )}
+    </>
+  );
+}
+
+function invalidMessages(node: Node, issues: readonly Issue[] | undefined, live: boolean) {
+  const form = kindFormOf(node.kind);
+  if (form && live) return form.messages(node, issues ?? []);
+  return (issues ?? []).map((issue) => issue.message);
+}
+
+export function NodeCard(props: NodeCardProps) {
+  const { node, rect, expanded, selected, status, run, sizeRef, issues, edit, connectTarget } =
+    props;
+  const { onHandleDown } = props;
+  const kind = kindMeta[node.kind];
+  const messages = invalidMessages(node, issues, edit.editable && !run);
+  const invalid = messages.length > 0;
+  const inline = kindFormOf(node.kind) !== undefined && expanded;
+  return (
+    <div
+      ref={sizeRef}
+      className="cv-node"
+      data-node-id={node.id}
+      data-kind={node.kind}
+      data-status={status}
+      data-expanded={expanded ? "" : undefined}
+      data-selected={selected ? "" : undefined}
+      data-invalid={invalid && !inline ? "" : undefined}
+      data-connect-target={connectTarget ? "" : undefined}
+      title={expanded ? undefined : messages.join("\n")}
+      style={cssVars({ "--x": `${rect.x}px`, "--y": `${rect.y}px` })}
+    >
+      <div className="cv-node-top">
+        <button type="button" className="cv-node-head" aria-expanded={expanded}>
+          <span className="cv-node-chip">
+            <Icon name={kind.icon} size={16} className="cv-node-icon" />
+          </span>
+          <span className="cv-node-name">{nodeLabel(node)}</span>
+          {invalid && !status ? (
+            <span className="cv-flag" role="img" aria-label="Has validation issues">
+              <Icon name="warning" size={14} />
+            </span>
+          ) : (
+            <StatusSlot status={status} />
+          )}
+        </button>
+        {expanded && edit.editable && !run ? (
+          <span className="cv-node-actions" data-no-pan>
+            <IconTip
+              icon="copy"
+              label="Copy node"
+              shortcut="mod+c"
+              onClick={() => void edit.copy()}
+            />
+            <IconTip
+              icon="duplicate"
+              label="Duplicate node"
+              shortcut="mod+d"
+              onClick={edit.duplicate}
+            />
+            <IconTip
+              icon="trash"
+              label="Delete node"
+              shortcut="delete"
+              onClick={() => edit.deleteNode(node.id)}
+            />
+          </span>
+        ) : null}
+      </div>
+      {expanded ? (
+        <div className="cv-node-body" data-no-pan>
+          {run ? (
+            <RunNodeBody node={node} info={run} />
+          ) : (
+            <NodeBody node={node} issues={issues} edit={edit} taken={props.taken} />
+          )}
+        </div>
+      ) : null}
+      {edit.editable && edit.catalog ? (
+        <OutputHandle
+          node={nodeLabel(node)}
+          kinds={edit.catalog.kinds}
+          hasTrigger={edit.hasTrigger}
+          onPointerDown={onHandleDown}
+          sourceKind={node.kind}
+          onAdd={(kindName) => edit.addAfter(node.id, kindName)}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+const TRIGGER_TIP = "A workflow has one trigger";
+
+interface OutputHandleProps {
+  readonly node: string;
+  readonly sourceKind: NodeKind;
+  readonly kinds: readonly KindEntry[];
+  readonly hasTrigger: boolean;
+  readonly onPointerDown: (event: ReactPointerEvent, onClick: () => void) => void;
+  readonly onAdd: (kind: string) => void;
+}
+
+export function OutputHandle({
+  node,
+  sourceKind,
+  kinds,
+  hasTrigger,
+  onPointerDown,
+  onAdd,
+}: OutputHandleProps) {
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  return (
+    <>
+      <button
+        ref={button}
+        type="button"
+        className="cv-handle"
+        data-no-pan
+        aria-label={`Add a node after ${node}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onPointerDown={(event) => onPointerDown(event, () => setOpen(true))}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" && event.key !== " ") return;
+          event.preventDefault();
+          setOpen(true);
+        }}
+      >
+        <Icon name="plus" size={12} />
+      </button>
+      <Menu open={open} onOpenChange={(next) => setOpen(next)}>
+        <MenuContent data-no-pan anchor={button.current} side="right" align="start" sideOffset={8}>
+          {validTargets(sourceKind, kinds).map((entry) => (
+            <MenuItem
+              key={entry.kind}
+              value={entry.kind}
+              disabled={entry.kind === "trigger" && hasTrigger}
+              {...(entry.kind === "trigger" && hasTrigger ? { title: TRIGGER_TIP } : {})}
+              onSelect={() => onAdd(entry.kind)}
+            >
+              <span className="cv-kind-item">
+                {isNodeKind(entry.kind) ? (
+                  <Icon name={kindMeta[entry.kind].icon} size={14} />
+                ) : null}
+                {entry.title}
+              </span>
+            </MenuItem>
+          ))}
+        </MenuContent>
+      </Menu>
+    </>
+  );
+}
+
+export interface TriggerApi {
+  readonly info: TriggerInfo | null;
+  readonly refresh: () => void;
+}
+
+export interface EditApi {
+  readonly triggers: TriggerApi;
+  readonly editable: boolean;
+  readonly catalog: Catalog | null;
+  readonly runInput: RunInputApi;
+  readonly hasTrigger: boolean;
+  readonly workflowId: string | null;
+  readonly workflows: readonly WorkflowSummary[];
+  readonly nodeCount: number;
+  readonly selectedCount: number;
+  readonly canDelete: boolean;
+  readonly canPaste: boolean;
+  readonly copy: () => Promise<void>;
+  readonly paste: () => void;
+  readonly duplicate: () => void;
+  readonly deleteSelected: () => void;
+  readonly selectAll: () => void;
+  readonly updateNode: (id: string, node: Node) => void;
+  readonly deleteNode: (id: string) => void;
+  readonly addAfter: (from: string, kind: string) => void;
+  readonly connect: (source: string, target: string) => void;
+  readonly patchEdge: (id: string, patch: EdgePatch) => void;
+}
+
+export interface RunApi {
+  readonly statusOf: (nodeId: string) => NodeStatus | undefined;
+  readonly infoOf: (nodeId: string) => RunNodeInfo;
+}
+
+export interface SelectApi {
+  readonly set: (selection: Selection) => void;
+  readonly toggle: (id: string) => void;
+  readonly many: (ids: readonly string[]) => void;
 }

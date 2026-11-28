@@ -1,5 +1,5 @@
-import type { IconName } from "./components/icon-paths";
-import type { NodeKind, RunStatus } from "./types";
+import type { NodeKind, RunStatus } from "./api/schema";
+import type { IconName } from "./ui/primitives";
 
 export const statusMeta: Readonly<Record<RunStatus, { label: string; icon: IconName }>> = {
   pending: { label: "Pending", icon: "ring" },

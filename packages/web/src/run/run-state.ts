@@ -1,6 +1,12 @@
-import { isJsonValue, isRecord } from "../api/guards";
-import type { JsonValue, PendingHuman, RunDetail, RunEvent, StepSummary } from "../api/types";
-import { type RunStatus, runStatuses } from "../types";
+import type {
+  JsonObject,
+  JsonValue,
+  PendingHuman,
+  RunDetail,
+  RunEvent,
+  StepSummary,
+} from "../api/schema";
+import { isJsonObject, isJsonValue, isRecord, type RunStatus, runStatuses } from "../api/schema";
 
 export type NodeStatus = RunStatus | "skipped";
 
@@ -193,4 +199,20 @@ export function forkTarget(
   if (failed) return failed[0];
   const last = state.events.findLast((event) => event.type === "node_finished" && ran(event.node));
   return last?.type === "node_finished" ? last.node : null;
+}
+
+export type ParsedInput =
+  | { readonly ok: true; readonly value: JsonObject }
+  | { readonly ok: false; readonly message: string };
+
+export function parseRunInput(text: string): ParsedInput {
+  if (text.trim() === "") return { ok: true, value: {} };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch (caught) {
+    return { ok: false, message: caught instanceof Error ? caught.message : "Invalid JSON." };
+  }
+  if (!isJsonObject(parsed)) return { ok: false, message: "The input must be a JSON object." };
+  return { ok: true, value: parsed };
 }

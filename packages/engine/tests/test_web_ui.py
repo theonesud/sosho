@@ -15,7 +15,7 @@ def loopback(client: TestClient) -> TestClient:
 
 
 def test_index_routes_assets_and_api_priority(client: TestClient) -> None:
-    for path in ("/", "/w/x", "/w/a/b", "/design-ref"):
+    for path in ("/", "/w/x", "/w/a/b"):
         page = client.get(path)
         assert page.status_code == 200
         assert "sosho" in page.text

@@ -166,7 +166,7 @@ async def _send_too_large(send: Send) -> None:
     await send({"type": "http.response.body", "body": TOO_LARGE_BODY})
 
 
-UI_PATHS = ["/", "/w/{page:path}", "/design-ref"]
+UI_PATHS = ["/", "/w/{page:path}"]
 
 
 def install_ui(app: FastAPI, settings: Settings) -> None:

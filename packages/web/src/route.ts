@@ -8,7 +8,6 @@ export type Route =
       readonly version: number | null;
       readonly runId: string | null;
     }
-  | { readonly kind: "design-ref" }
   | { readonly kind: "not-found" };
 
 const CHANGE_EVENT = "sosho:navigate";
@@ -20,7 +19,6 @@ export function parseRoute(pathname: string, search: string): Route {
   const asked = Number(params.get("v"));
   const version = Number.isInteger(asked) && asked > 0 ? asked : null;
   if (path === "/") return { kind: "home", runId };
-  if (path === "/design-ref") return { kind: "design-ref" };
   const match = /^\/w\/([^/]+)$/.exec(path);
   if (match?.[1]) {
     try {
@@ -45,8 +43,6 @@ export function formatRoute(route: Route): string {
       return `/${query(route.runId)}`;
     case "workflow":
       return `/w/${encodeURIComponent(route.id)}${query(route.runId, route.version)}`;
-    case "design-ref":
-      return "/design-ref";
     case "not-found":
       return "/";
   }

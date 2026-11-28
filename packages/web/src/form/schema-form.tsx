@@ -1,13 +1,108 @@
 import { Button } from "@ui-sdk/react/button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { FieldDescription, FieldLabel, Field as UiField } from "@ui-sdk/react/field";
-import { isJsonObject } from "../api/guards";
-import type { Catalog, JsonObject, JsonValue } from "../api/types";
-import { Icon } from "../components/icon";
-import { choicesFor, cronHint } from "./choices";
-import type { Field } from "./field-types";
-import { fieldValue, seedValue, setKey } from "./field-value";
-import { MultiSelect, SingleSelect } from "./select-controls";
-import { JsonControl, NumberControl, SwitchControl, TextControl } from "./value-controls";
+import { Input } from "@ui-sdk/react/input";
+import { useMemo, useState } from "react";
+import type { Catalog, JsonObject, JsonValue, Node } from "../api/schema";
+import { isJsonObject, isJsonValue } from "../api/schema";
+import { Icon } from "../ui/primitives";
+import {
+  JsonControl,
+  MultiSelect,
+  NumberControl,
+  SingleSelect,
+  SwitchControl,
+  TextControl,
+} from "./controls";
+import { useDraft } from "./use-draft";
+
+const ID_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
+
+interface IdFieldProps {
+  readonly id: string;
+  readonly taken: ReadonlySet<string>;
+  readonly disabled: boolean;
+  readonly onRename: (id: string) => void;
+}
+
+function IdField({ id, taken, disabled, onRename }: IdFieldProps) {
+  const [text, setText] = useState(id);
+  const [error, setError] = useState<string | null>(null);
+
+  function commit() {
+    if (text === id) return setError(null);
+    if (!ID_PATTERN.test(text))
+      return setError("Start with a letter. Use letters, digits, - or _.");
+    if (taken.has(text)) return setError("Another node uses this id.");
+    setError(null);
+    onRename(text);
+  }
+
+  return (
+    <UiField invalid={error !== null}>
+      <FieldLabel>Id</FieldLabel>
+      <Input
+        aria-label="Node id"
+        className="mono"
+        value={text}
+        disabled={disabled}
+        spellCheck={false}
+        onValueChange={setText}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") event.currentTarget.blur();
+        }}
+      />
+      {error === null ? null : <span className="form-error">{error}</span>}
+    </UiField>
+  );
+}
+
+interface NodeFormProps {
+  readonly node: Node;
+  readonly schema: JsonObject;
+  readonly catalog: Catalog | null;
+  readonly taken: ReadonlySet<string>;
+  readonly disabled: boolean;
+  readonly onChange: (node: Node) => void;
+}
+
+export function NodeForm({ node, schema, catalog, taken, disabled, onChange }: NodeFormProps) {
+  const { draft, change, flush } = useDraft(node, onChange);
+  const groups = useMemo(() => groupFields(fieldsFromSchema(schema)), [schema]);
+  const env: FormEnv = { catalog, disabled };
+  const idText = typeof draft.id === "string" ? draft.id : node.id;
+
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: blur flushes the pending edit
+    <div className="form" onBlur={flush}>
+      <IdField
+        key={idText}
+        id={idText}
+        taken={taken}
+        disabled={disabled}
+        onRename={(id) => change({ ...draft, id }, true)}
+      />
+      <FieldList fields={groups.main} value={draft} env={env} onChange={(next) => change(next)} />
+      {groups.advanced.length === 0 ? null : (
+        <Collapsible className="form-advanced">
+          <CollapsibleTrigger>
+            <span>Advanced</span>
+            <Icon name="chevronRight" size={14} />
+          </CollapsibleTrigger>
+          <CollapsiblePanel>
+            <FieldList
+              fields={groups.advanced}
+              value={draft}
+              env={env}
+              onChange={(next) => change(next)}
+            />
+          </CollapsiblePanel>
+        </Collapsible>
+      )}
+    </div>
+  );
+}
 
 export interface FormEnv {
   readonly catalog: Catalog | null;
@@ -197,4 +292,315 @@ export function FieldList({ fields, value, env, onChange }: FieldListProps) {
       ))}
     </div>
   );
+}
+
+const LONG_TEXT_KEYS: ReadonlySet<string> = new Set([
+  "prompt",
+  "system",
+  "instructions",
+  "task",
+  "description",
+]);
+const LONG_TEXT_LENGTH = 200;
+const MAX_FIELD_DEPTH = 6;
+
+function humanize(key: string): string {
+  const spaced = key.replaceAll("_", " ").trim();
+  return spaced === "" ? key : spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
+
+const numberOf = (value: JsonValue | undefined): number | undefined =>
+  typeof value === "number" ? value : undefined;
+
+function stringList(value: JsonValue | undefined): readonly string[] | null {
+  if (!Array.isArray(value)) return null;
+  return value.every((entry) => typeof entry === "string") ? value.map(String) : null;
+}
+
+function stringShape(schema: JsonObject, key: string): FieldShape {
+  const max = numberOf(schema.maxLength);
+  const multiline = LONG_TEXT_KEYS.has(key) || (max !== undefined && max > LONG_TEXT_LENGTH);
+  const pattern = typeof schema.pattern === "string" ? { pattern: schema.pattern } : {};
+  return { type: "string", multiline, ...pattern };
+}
+
+function numberShape(schema: JsonObject): FieldShape {
+  const min = numberOf(schema.minimum) ?? numberOf(schema.exclusiveMinimum);
+  const max = numberOf(schema.maximum) ?? numberOf(schema.exclusiveMaximum);
+  return {
+    type: "number",
+    integer: schema.type === "integer",
+    ...(min !== undefined ? { min } : {}),
+    ...(max !== undefined ? { max } : {}),
+  };
+}
+
+function shapeOf(schema: JsonObject, key: string, defs: JsonObject, depth: number): FieldShape {
+  if (schema.const !== undefined) return { type: "const", value: schema.const };
+  const options = stringList(schema.enum);
+  if (options) return { type: "enum", options };
+  switch (schema.type) {
+    case "string":
+      return stringShape(schema, key);
+    case "integer":
+    case "number":
+      return numberShape(schema);
+    case "boolean":
+      return { type: "boolean" };
+    case "array": {
+      const items = isJsonObject(schema.items) ? schema.items : {};
+      const item = buildField("", items, defs, true, depth + 1);
+      return { type: "array", item, minItems: numberOf(schema.minItems) ?? 0 };
+    }
+    case "object":
+      if (isJsonObject(schema.properties) && depth < MAX_FIELD_DEPTH) {
+        return { type: "object", fields: buildFields(schema, defs, depth + 1) };
+      }
+      return { type: "json" };
+    default:
+      return { type: "json" };
+  }
+}
+
+function buildField(
+  key: string,
+  raw: JsonObject,
+  defs: JsonObject,
+  required: boolean,
+  depth: number,
+): Field {
+  const { schema, nullable } = resolve(raw, defs);
+  const description =
+    typeof schema.description === "string" ? { description: schema.description } : {};
+  const defaultValue = isJsonValue(schema.default) ? { defaultValue: schema.default } : {};
+  const shape = shapeOf(schema, key, defs, depth);
+  return {
+    key,
+    label: humanize(key),
+    required,
+    nullable,
+    ...description,
+    ...defaultValue,
+    ...shape,
+  };
+}
+
+function buildFields(schema: JsonObject, defs: JsonObject, depth: number): readonly Field[] {
+  const props = isJsonObject(schema.properties) ? schema.properties : {};
+  const required = new Set(stringList(schema.required) ?? []);
+  const fields: Field[] = [];
+  for (const [key, value] of Object.entries(props)) {
+    if (isJsonObject(value)) fields.push(buildField(key, value, defs, required.has(key), depth));
+  }
+  return fields;
+}
+
+export function fieldsFromSchema(root: JsonObject): readonly Field[] {
+  const defs = isJsonObject(root.$defs) ? root.$defs : {};
+  return buildFields(root, defs, 0);
+}
+
+export interface FieldGroups {
+  readonly main: readonly Field[];
+  readonly advanced: readonly Field[];
+}
+
+export function groupFields(fields: readonly Field[]): FieldGroups {
+  const advanced = fields.filter((field) => ADVANCED_KEYS.includes(field.key));
+  const main = fields.filter(
+    (field) => !HIDDEN_KEYS.has(field.key) && !ADVANCED_KEYS.includes(field.key),
+  );
+  return { main, advanced };
+}
+
+export interface Resolved {
+  readonly schema: JsonObject;
+  readonly nullable: boolean;
+}
+
+const MAX_DEPTH = 8;
+const DEFS_PREFIX = "#/$defs/";
+
+function lookup(defs: JsonObject, ref: string): JsonObject | null {
+  if (!ref.startsWith(DEFS_PREFIX)) return null;
+  const found = defs[ref.slice(DEFS_PREFIX.length)];
+  return isJsonObject(found) ? found : null;
+}
+
+const isNullType = (schema: JsonValue): boolean => isJsonObject(schema) && schema.type === "null";
+
+function unionOf(schema: JsonObject): readonly JsonValue[] | null {
+  if (Array.isArray(schema.anyOf)) return schema.anyOf;
+  return Array.isArray(schema.oneOf) ? schema.oneOf : null;
+}
+
+function resolveRef(schema: JsonObject, ref: string, defs: JsonObject, depth: number): Resolved {
+  const { $ref: _ref, ...own } = schema;
+  const target = lookup(defs, ref);
+  return target
+    ? resolve({ ...target, ...own }, defs, depth + 1)
+    : { schema: own, nullable: false };
+}
+
+function resolveUnion(
+  schema: JsonObject,
+  union: readonly JsonValue[],
+  defs: JsonObject,
+  depth: number,
+): Resolved {
+  const nullable = union.some(isNullType);
+  const rest = union.filter((entry) => !isNullType(entry));
+  const { anyOf: _a, oneOf: _o, ...own } = schema;
+  const only = rest.length === 1 ? rest[0] : undefined;
+  if (only !== undefined && isJsonObject(only)) {
+    const inner = resolve({ ...only, ...own }, defs, depth + 1);
+    return { schema: inner.schema, nullable: nullable || inner.nullable };
+  }
+  return { schema: own, nullable };
+}
+
+function resolveTypeList(schema: JsonObject, types: readonly JsonValue[]): Resolved {
+  const real = types.filter((type) => type !== "null");
+  const [first] = real;
+  const { type: _type, ...own } = schema;
+  const single = real.length === 1 && first !== undefined ? { type: first } : {};
+  return { schema: { ...own, ...single }, nullable: real.length !== types.length };
+}
+
+export function resolve(schema: JsonObject, defs: JsonObject, depth = 0): Resolved {
+  if (depth > MAX_DEPTH) return { schema: {}, nullable: false };
+  if (typeof schema.$ref === "string") return resolveRef(schema, schema.$ref, defs, depth);
+  const union = unionOf(schema);
+  if (union) return resolveUnion(schema, union, defs, depth);
+  const [single] = Array.isArray(schema.allOf) ? schema.allOf : [];
+  if (isJsonObject(single) && Array.isArray(schema.allOf) && schema.allOf.length === 1) {
+    const { allOf: _all, ...own } = schema;
+    return resolve({ ...single, ...own }, defs, depth + 1);
+  }
+  if (Array.isArray(schema.type)) return resolveTypeList(schema, schema.type);
+  return { schema, nullable: false };
+}
+
+export interface FieldBase {
+  readonly key: string;
+  readonly label: string;
+  readonly description?: string;
+  readonly required: boolean;
+  readonly nullable: boolean;
+  readonly defaultValue?: JsonValue;
+}
+
+export type FieldShape =
+  | { readonly type: "string"; readonly multiline: boolean; readonly pattern?: string }
+  | { readonly type: "enum"; readonly options: readonly string[] }
+  | {
+      readonly type: "number";
+      readonly integer: boolean;
+      readonly min?: number;
+      readonly max?: number;
+    }
+  | { readonly type: "boolean" }
+  | { readonly type: "array"; readonly item: Field; readonly minItems: number }
+  | { readonly type: "object"; readonly fields: readonly Field[] }
+  | { readonly type: "json" }
+  | { readonly type: "const"; readonly value: JsonValue };
+
+export type Field = FieldBase & FieldShape;
+
+export const HIDDEN_KEYS: ReadonlySet<string> = new Set(["id", "kind"]);
+export const ADVANCED_KEYS: readonly string[] = [
+  "retry",
+  "timeout_seconds",
+  "queue",
+  "continue_on_error",
+];
+
+function seedArray(field: Field & { readonly type: "array" }): JsonValue {
+  const seed = seedValue({ ...field.item, required: true });
+  return seed === undefined ? [] : Array.from({ length: field.minItems }, () => seed);
+}
+
+export function seedValue(field: Field): JsonValue | undefined {
+  if (!field.required) return undefined;
+  if (field.defaultValue !== undefined) return field.defaultValue;
+  switch (field.type) {
+    case "string":
+      return "";
+    case "enum":
+      return field.options[0] ?? "";
+    case "number":
+      return field.min ?? 0;
+    case "boolean":
+      return false;
+    case "array":
+      return seedArray(field);
+    case "object":
+      return seedObject(field.fields);
+    case "const":
+      return field.value;
+    case "json":
+      return null;
+  }
+}
+
+function seedObject(fields: readonly Field[]): JsonObject {
+  const out: Record<string, JsonValue> = {};
+  for (const field of fields) {
+    const value = seedValue(field);
+    if (value !== undefined) out[field.key] = value;
+  }
+  return out;
+}
+
+export function nodeFromSchema(schema: JsonObject, kind: string, id: string): JsonObject {
+  const fields = fieldsFromSchema(schema).filter((field) => !HIDDEN_KEYS.has(field.key));
+  return { id, kind, ...seedObject(fields) };
+}
+
+function isEmpty(field: Field, value: JsonValue | undefined): boolean {
+  if (value === undefined || value === null) return true;
+  return (field.type === "string" || field.type === "enum") && value === "";
+}
+
+export function setKey(object: JsonObject, field: Field, value: JsonValue | undefined): JsonObject {
+  const { [field.key]: _old, ...rest } = object;
+  if (value === undefined || (!field.required && isEmpty(field, value))) return rest;
+  return { ...rest, [field.key]: value };
+}
+
+export function fieldValue(field: Field, object: JsonObject): JsonValue | undefined {
+  const own = object[field.key];
+  return own === undefined ? field.defaultValue : own;
+}
+
+export const NONE = "__none__";
+
+export function choicesFor(key: string, catalog: Catalog | null): readonly string[] | null {
+  if (catalog === null) return null;
+  switch (key) {
+    case "tool":
+      return catalog.tools.map((tool) => tool.name);
+    case "skill":
+    case "skills":
+      return catalog.skills;
+    case "queue":
+      return Object.keys(catalog.queues);
+    case "role":
+    case "model":
+      return catalog.pi_roles;
+    default:
+      return null;
+  }
+}
+
+export function cronHint(value: string): string {
+  const parts = value.trim().split(/\s+/);
+  if (value.trim() === "") return "Six fields: second, minute, hour, day, month, weekday.";
+  if (parts.length !== 6) return `${parts.length} fields. A cron string needs 6.`;
+  const [second, minute, hour, day, month, weekday] = parts;
+  const every = [day, month, weekday].every((part) => part === "*");
+  if (every && [second, minute, hour].every((part) => /^\d+$/.test(part ?? ""))) {
+    return `Every day at ${hour?.padStart(2, "0")}:${minute?.padStart(2, "0")}:${second?.padStart(2, "0")}.`;
+  }
+  return "Fields: second, minute, hour, day, month, weekday.";
 }

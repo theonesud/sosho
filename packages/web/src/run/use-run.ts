@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { getRun } from "../api";
-import { openRunEvents } from "../api/sse";
-import type { RunEvent } from "../api/types";
+import { getRun, listRuns, openRunEvents } from "../api/client";
+import type { RunEvent, RunSummary } from "../api/schema";
+import { isMuted } from "../state/storage";
 import {
   initialRunState,
   isTerminal,
@@ -120,4 +120,134 @@ export function useRun(runId: string | null) {
   }, []);
 
   return { state, status, statuses, link, error, refresh, reopen, setHumanIds };
+}
+
+const WAITING_POLL_MS = 5000;
+const NO_RUNS: readonly RunSummary[] = [];
+
+export function useWaiting() {
+  const [runs, setRuns] = useState(NO_RUNS);
+  const seen = useRef<ReadonlySet<string> | null>(null);
+
+  useEffect(() => unlockAudioOnGesture(), []);
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setInterval> | null = null;
+    let controller: AbortController | null = null;
+    let alive = true;
+
+    const poll = () => {
+      controller?.abort();
+      const own = new AbortController();
+      controller = own;
+      listRuns({ status: "waiting", limit: WAITING_LIMIT }, own.signal).then(
+        (next) => {
+          if (!alive || own.signal.aborted) return;
+          if (newWaitingIds(seen.current, next).length > 0) playChime();
+          seen.current = new Set(next.map((run) => run.run_id));
+          setRuns(next);
+        },
+        () => undefined,
+      );
+    };
+    const stop = () => {
+      if (timer !== null) clearInterval(timer);
+      timer = null;
+    };
+    const sync = () => {
+      stop();
+      if (document.visibilityState !== "visible") return;
+      poll();
+      timer = setInterval(poll, WAITING_POLL_MS);
+    };
+
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      alive = false;
+      stop();
+      controller?.abort();
+      document.removeEventListener("visibilitychange", sync);
+    };
+  }, []);
+
+  return useMemo(() => groupWaiting(runs), [runs]);
+}
+
+export const WAITING_LIMIT = 200;
+
+export type WaitingMap = ReadonlyMap<string, readonly RunSummary[]>;
+
+const age = (run: RunSummary): number => run.created_at ?? Number.POSITIVE_INFINITY;
+
+export function groupWaiting(runs: readonly RunSummary[]): WaitingMap {
+  const map = new Map<string, RunSummary[]>();
+  for (const run of runs) {
+    if (run.workflow_id === null) continue;
+    const list = map.get(run.workflow_id);
+    if (list) list.push(run);
+    else map.set(run.workflow_id, [run]);
+  }
+  for (const list of map.values()) list.sort((a, b) => age(a) - age(b));
+  return map;
+}
+
+export function newWaitingIds(
+  previous: ReadonlySet<string> | null,
+  runs: readonly RunSummary[],
+): readonly string[] {
+  if (previous === null) return [];
+  return runs.map((run) => run.run_id).filter((id) => !previous.has(id));
+}
+
+export const waitingCount = (waiting: WaitingMap): number => {
+  let total = 0;
+  for (const list of waiting.values()) total += list.length;
+  return total;
+};
+
+export const waitingLabel = (count: number): string =>
+  count === 1 ? "1 run waits for you" : `${count} runs wait for you`;
+
+const TONES = [660, 880] as const;
+const TONE_S = 0.075;
+const GAIN = 0.04;
+
+let context: AudioContext | null = null;
+
+function ensureContext(): void {
+  try {
+    context ??= new AudioContext();
+    if (context.state === "suspended") context.resume().catch(() => undefined);
+  } catch {
+    context = null;
+  }
+}
+
+export function unlockAudioOnGesture(): () => void {
+  const events = ["pointerdown", "keydown"] as const;
+  const unlock = () => ensureContext();
+  for (const name of events) window.addEventListener(name, unlock, { once: true });
+  return () => {
+    for (const name of events) window.removeEventListener(name, unlock);
+  };
+}
+
+export function playChime(): void {
+  if (isMuted() || context === null || context.state !== "running") return;
+  const ctx = context;
+  const start = ctx.currentTime;
+  TONES.forEach((hz, index) => {
+    const at = start + index * TONE_S;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.value = hz;
+    gain.gain.setValueAtTime(0, at);
+    gain.gain.linearRampToValueAtTime(GAIN, at + 0.01);
+    gain.gain.linearRampToValueAtTime(0, at + TONE_S);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(at);
+    osc.stop(at + TONE_S);
+  });
 }

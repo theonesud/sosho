@@ -9,8 +9,7 @@
     [data-slot="pagination-previous"],
     [data-slot="pagination-next"],
     .nav-link,
-    .sort-button,
-    .palette-trigger
+    .sort-button
   ) {
     transition: var(--transition-press);
 
@@ -34,9 +33,7 @@
     [data-slot="number-input-control"],
     [data-slot="token-input-host"],
     [data-slot="command-input"],
-    [data-slot="hover-card-trigger"],
-    .workflow-card,
-    .data-table td
+    [data-slot="hover-card-trigger"]
   ) {
     transition: var(--transition-interactive);
   }
@@ -347,7 +344,6 @@
     animation: enter-up var(--duration-enter) var(--ease-out) backwards;
   }
 
-  .data-table tbody tr { animation: enter-fade var(--duration-enter) var(--ease-out) backwards; }
   .badge-swap { animation: enter-fade var(--duration-base) var(--ease-out) backwards; }
 
   .empty-state[data-after-collapse] {
@@ -356,34 +352,6 @@
 }
 
 @layer motion {
-  .graph-edge path {
-    transition:
-      stroke var(--duration-base) var(--ease-out),
-      stroke-width var(--duration-base) var(--ease-out);
-  }
-
-  .graph-node-body {
-    transition:
-      stroke var(--duration-base) var(--ease-out),
-      stroke-width var(--duration-base) var(--ease-out),
-      fill var(--duration-fast) var(--ease-out),
-      filter var(--duration-base) var(--ease-out);
-    filter: drop-shadow(0 0 0 transparent);
-  }
-
-  .graph-node:hover .graph-node-body { fill: var(--surface-3); }
-
-  .graph-node[data-selected] .graph-node-body,
-  .graph-node:focus-visible .graph-node-body {
-    filter: drop-shadow(0 0 var(--glow-blur) var(--accent-soft));
-  }
-
-  .graph-node-dot {
-    transition:
-      fill var(--duration-base) var(--ease-out),
-      stroke var(--duration-base) var(--ease-out);
-  }
-
   .badge {
     transition:
       color var(--duration-base) var(--ease-out),
@@ -417,13 +385,6 @@
     &:target, &[aria-current="true"] { background: transparent; }
   }
 
-  .trigger-row .trigger-body,
-  .trigger-row .trigger-icon {
-    transition: opacity var(--duration-base) var(--ease-out);
-  }
-
-  .trigger-row[data-inactive] :is(.trigger-body, .trigger-icon) { opacity: 0.55; }
-
   .icon-swap {
     display: inline-grid;
     place-items: center;
@@ -449,30 +410,6 @@
   .sort-icon { transition: rotate var(--duration-base) var(--ease-out); }
   .sort-icon[data-direction="ascending"] { rotate: 180deg; }
 
-  .resolve {
-    interpolate-size: allow-keywords;
-    height: auto;
-    transition:
-      height var(--duration-collapse) var(--ease-in-out) var(--delay-resolve),
-      opacity var(--duration-collapse) var(--ease-in) var(--delay-resolve),
-      visibility 0s linear var(--delay-resolve);
-
-    &[data-resolved] {
-      height: 0;
-      opacity: 0;
-      overflow: hidden;
-      visibility: hidden;
-    }
-  }
-
-  .inbox-card .badge { transition-duration: var(--duration-base); }
-
-  .inbox-actions {
-    transition: opacity var(--duration-base) var(--ease-out);
-
-    &[data-resolved] { opacity: 0.4; pointer-events: none; }
-  }
-
   @media (max-width: 52rem) {
     .nav-indicator { display: none; }
     .nav-link:is(:target, [aria-current="true"]) { background: var(--surface-2); }
@@ -481,8 +418,6 @@
   @media (prefers-reduced-motion: reduce) {
     .live-dot,
     .badge[data-status="running"] .badge-icon,
-    .graph-node[data-status="running"] .graph-node-dot,
-    .graph-edge[data-active] path,
     .cv-edge[data-active] .cv-edge-line,
     .skeleton { animation: none; }
 
@@ -494,7 +429,6 @@
       &:is([data-starting-style], [data-ending-style]) { height: auto; }
     }
 
-    .resolve { transition-property: opacity, visibility; }
     .nav-indicator, [data-slot="tabs-indicator"][data-visible] { transition-property: opacity; }
     [data-slot="switch-thumb"] { transition-property: background-color; }
     [data-slot="slider-thumb"] { transition: var(--transition-interactive); }

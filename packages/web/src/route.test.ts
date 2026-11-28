@@ -19,7 +19,6 @@ describe("route", () => {
     });
     expect(parseRoute("/w/a", "?v=0")).toMatchObject({ version: null });
     expect(parseRoute("/w/a", "?v=x")).toMatchObject({ version: null });
-    expect(parseRoute("/design-ref/", "")).toEqual({ kind: "design-ref" });
     expect(parseRoute("/w/x/y", "")).toEqual({ kind: "not-found" });
     expect(parseRoute("/workflows", "")).toEqual({ kind: "not-found" });
   });
