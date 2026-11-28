@@ -15,15 +15,33 @@ need_systemd() {
   }
 }
 
+trim() {
+  local value="$1"
+  value="${value#"${value%%[![:space:]]*}"}"
+  printf '%s' "${value%"${value##*[![:space:]]}"}"
+}
+
+unquote() {
+  local value="$1" first last
+  first="${value:0:1}"
+  last="${value: -1}"
+  if [ "${#value}" -ge 2 ] && [ "$first" = "$last" ] && { [ "$first" = '"' ] || [ "$first" = "'" ]; }; then
+    value="${value:1:${#value}-2}"
+  fi
+  printf '%s' "$value"
+}
+
 load_secrets() {
-  local line key attrs
+  local line key value attrs
   [ -f "$SECRETS_FILE" ] || return 0
   while IFS= read -r line || [ -n "$line" ]; do
+    line="$(trim "$line")"
     case "$line" in
-      '' | '#'*) continue ;;
+      '' | '#'* | ';'*) continue ;;
     esac
     key="${line%%=*}"
     [ "$key" != "$line" ] || continue
+    key="$(trim "$key")"
     [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
     attrs="$(declare -p "$key" 2>/dev/null || true)"
     attrs="${attrs#declare }"
@@ -31,7 +49,8 @@ load_secrets() {
     case "$attrs" in
       -*r*) continue ;;
     esac
-    export "${line?}"
+    value="$(unquote "$(trim "${line#*=}")")"
+    export "$key=$value"
   done <"$SECRETS_FILE"
 }
 
@@ -58,43 +77,49 @@ WantedBy=default.target
 EOF
 }
 
-case "${1:-}" in
-  run)
-    load_secrets
-    export SOSHO_ROOT="$ROOT"
-    exec "$PYTHON" -m sosho_engine worker
-    ;;
-  install)
-    need_systemd
-    [ -x "$PYTHON" ] || {
-      echo "Error: $PYTHON not found. Run make setup first." >&2
-      exit 1
-    }
-    write_unit
-    systemctl --user daemon-reload
-    systemctl --user enable --now "$UNIT_NAME"
-    echo "Installed and started $UNIT_PATH"
-    ;;
-  uninstall)
-    need_systemd
-    systemctl --user disable --now "$UNIT_NAME" 2>/dev/null || true
-    rm -f "$UNIT_PATH"
-    systemctl --user daemon-reload
-    echo "Removed $UNIT_PATH"
-    ;;
-  restart)
-    command -v systemctl >/dev/null 2>&1 || exit 0
-    [ -f "$UNIT_PATH" ] || exit 0
-    if systemctl --user restart "$UNIT_NAME"; then
-      echo "Restarted $UNIT_NAME"
-    fi
-    ;;
-  logs)
-    need_systemd
-    exec journalctl --user -u "$UNIT_NAME" -f
-    ;;
-  *)
-    echo "Usage: worker-service.sh run|install|uninstall|restart|logs" >&2
-    exit 2
-    ;;
-esac
+main() {
+  case "${1:-}" in
+    run)
+      load_secrets
+      export SOSHO_ROOT="$ROOT"
+      exec "$PYTHON" -m sosho_engine worker
+      ;;
+    install)
+      need_systemd
+      [ -x "$PYTHON" ] || {
+        echo "Error: $PYTHON not found. Run make setup first." >&2
+        exit 1
+      }
+      write_unit
+      systemctl --user daemon-reload
+      systemctl --user enable --now "$UNIT_NAME"
+      echo "Installed and started $UNIT_PATH"
+      ;;
+    uninstall)
+      need_systemd
+      systemctl --user disable --now "$UNIT_NAME" 2>/dev/null || true
+      rm -f "$UNIT_PATH"
+      systemctl --user daemon-reload
+      echo "Removed $UNIT_PATH"
+      ;;
+    restart)
+      command -v systemctl >/dev/null 2>&1 || exit 0
+      [ -f "$UNIT_PATH" ] || exit 0
+      if systemctl --user restart "$UNIT_NAME"; then
+        echo "Restarted $UNIT_NAME"
+      fi
+      ;;
+    logs)
+      need_systemd
+      exec journalctl --user -u "$UNIT_NAME" -f
+      ;;
+    *)
+      echo "Usage: worker-service.sh run|install|uninstall|restart|logs" >&2
+      exit 2
+      ;;
+  esac
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  main "$@"
+fi
