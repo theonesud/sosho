@@ -1,6 +1,6 @@
 import { Button } from "@ui-sdk/react/button";
 import { Tooltip, TooltipContent, TooltipShortcut, TooltipTrigger } from "@ui-sdk/react/tooltip";
-import type { ReactNode, SVGProps } from "react";
+import type { ReactElement, ReactNode, SVGProps } from "react";
 import { useEffect, useState } from "react";
 import type { JsonValue, RunStatus } from "../api/schema";
 import { statusMeta } from "../meta";
@@ -91,6 +91,24 @@ export function Icon({ name, size = 16, ...rest }: IconProps) {
     >
       <path d={iconPaths[name]} />
     </svg>
+  );
+}
+
+interface HintProps {
+  readonly label: ReactNode;
+  readonly side?: "top" | "right" | "bottom" | "left";
+  readonly render: ReactElement;
+  readonly children?: ReactNode;
+}
+
+export function Hint({ label, side = "bottom", render, children }: HintProps) {
+  return (
+    <Tooltip>
+      <TooltipTrigger data-hint="" render={render}>
+        {children}
+      </TooltipTrigger>
+      <TooltipContent side={side}>{label}</TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -210,7 +228,7 @@ const DONE_MS = 1600;
 
 export function CopyButton({ value, label }: CopyButtonProps) {
   const [done, setDone] = useState(false);
-  const { note, notify } = useNote();
+  const { note, tone, notify } = useNote();
 
   useEffect(() => {
     if (!done) return;
@@ -222,7 +240,7 @@ export function CopyButton({ value, label }: CopyButtonProps) {
     try {
       await navigator.clipboard.writeText(value);
     } catch {
-      notify("Copy failed. The browser blocked clipboard access.");
+      notify("Copy failed. The browser blocked clipboard access.", "danger");
       return;
     }
     setDone(true);
@@ -240,7 +258,7 @@ export function CopyButton({ value, label }: CopyButtonProps) {
         <TooltipContent side="bottom">{label}</TooltipContent>
       </Tooltip>
       {note === null ? null : (
-        <span className="muted" role="status">
+        <span className="muted" role="status" data-tone={tone}>
           {note}
         </span>
       )}

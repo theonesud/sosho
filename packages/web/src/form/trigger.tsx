@@ -32,7 +32,7 @@ import type { EditApi, TriggerApi } from "../canvas/canvas";
 import { workflowDisplayName } from "../display";
 import { parseRunInput } from "../run/run-state";
 import { TriggerRunInput } from "../run/run-views";
-import { useNote } from "../ui/note";
+import { type Notify, useNote } from "../ui/note";
 import { CopyButton, IconTip } from "../ui/primitives";
 import { Segmented } from "./controls";
 import {
@@ -417,13 +417,13 @@ export function SourceField({
 }
 
 export function OutputHint({ keys }: { readonly keys: readonly string[] }) {
-  const { note, notify } = useNote();
+  const { note, tone, notify } = useNote();
   async function copy(text: string) {
     try {
       await navigator.clipboard.writeText(text);
       notify(`Copied ${text} to the clipboard.`);
     } catch {
-      notify("Copy failed. The browser blocked clipboard access.");
+      notify("Copy failed. The browser blocked clipboard access.", "danger");
     }
   }
   return (
@@ -450,7 +450,7 @@ export function OutputHint({ keys }: { readonly keys: readonly string[] }) {
         </span>
       )}
       {note === null ? null : (
-        <span className="muted" role="status">
+        <span className="muted" role="status" data-tone={tone}>
           {note}
         </span>
       )}
@@ -461,12 +461,12 @@ export function OutputHint({ keys }: { readonly keys: readonly string[] }) {
 const SAVE_WEBHOOK = "Save to create this webhook.";
 const SAVE_SCHEDULE = "Save to schedule this trigger.";
 
-async function copySecret(text: string, notify: (text: string) => void) {
+async function copySecret(text: string, notify: Notify) {
   try {
     await navigator.clipboard.writeText(text);
     notify("Copied the curl command.");
   } catch {
-    notify("Copy failed. The browser blocked clipboard access.");
+    notify("Copy failed. The browser blocked clipboard access.", "danger");
   }
 }
 
@@ -551,7 +551,7 @@ function TokenRow({ token, onRegenerate }: TokenRowProps) {
 function WebhookDetails({ workflowId, hook, refresh }: DetailsProps) {
   const [asking, setAsking] = useState(false);
   const [pending, setPending] = useState(false);
-  const { note, notify } = useNote();
+  const { note, tone, notify } = useNote();
 
   async function regenerate() {
     setPending(true);
@@ -560,7 +560,10 @@ function WebhookDetails({ workflowId, hook, refresh }: DetailsProps) {
       refresh();
       setAsking(false);
     } catch (caught) {
-      notify(`Regenerate failed. ${caught instanceof Error ? caught.message : String(caught)}`);
+      notify(
+        `Regenerate failed. ${caught instanceof Error ? caught.message : String(caught)}`,
+        "danger",
+      );
     } finally {
       setPending(false);
     }
@@ -581,7 +584,7 @@ function WebhookDetails({ workflowId, hook, refresh }: DetailsProps) {
       </Row>
       <TokenRow key={hook.token} token={hook.token} onRegenerate={() => setAsking(true)} />
       {note === null ? null : (
-        <span className="muted" role="status">
+        <span className="muted" role="status" data-tone={tone}>
           {note}
         </span>
       )}

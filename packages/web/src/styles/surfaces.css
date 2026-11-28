@@ -3,8 +3,8 @@
     --tone: var(--text-2);
     display: inline-flex;
     align-items: center;
-    gap: 0.3rem;
-    padding: 0.1rem 0.5rem 0.1rem 0.4rem;
+    gap: var(--space-1);
+    padding: 0.1rem var(--space-2);
     border-radius: var(--radius-1);
     background: color-mix(in oklch, var(--tone) 10%, transparent);
     color: var(--tone);
@@ -29,8 +29,6 @@
 
   .badge[data-kind] .badge-icon { color: var(--text-3); }
 
-  .badge[data-status="cancelled"] .badge-label { text-decoration: line-through; }
-
   .badge[data-status="running"] .badge-icon {
     fill: currentColor;
     animation: pulse var(--duration-pulse) var(--ease-out) infinite;
@@ -40,6 +38,8 @@
     0%, 100% { opacity: 1; }
     50% { opacity: 0.4; }
   }
+
+  .muted[data-tone="danger"] { color: var(--status-failed); }
 
   .live-dot {
     width: 0.4rem;
@@ -138,8 +138,8 @@
     position: absolute;
     left: 0.125rem;
     top: 0.35rem;
-    width: 0.5rem;
-    height: 0.5rem;
+    width: var(--space-2);
+    height: var(--space-2);
     border-radius: var(--radius-round);
     background: var(--marker);
   }

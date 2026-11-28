@@ -423,7 +423,6 @@ export function HelpBox({ runMode }: { readonly runMode: boolean }) {
                   {row.keys.map((keys) => (
                     <Keys key={keys} keys={keys} mac={mac} />
                   ))}
-                  {row.text ? <span className="cv-help-text">{row.text}</span> : null}
                 </dd>
               </div>
             ))}
@@ -437,7 +436,6 @@ export function HelpBox({ runMode }: { readonly runMode: boolean }) {
 export interface HelpRow {
   readonly action: string;
   readonly keys: readonly string[];
-  readonly text?: string;
   readonly run: boolean;
 }
 
@@ -456,7 +454,6 @@ export const HELP_ROWS: readonly HelpRow[] = [
   { action: "Collapse or clear", keys: ["escape"], run: true },
   { action: "Connect from the plus", keys: ["Drag"], run: false },
   { action: "Add a node with the plus", keys: ["Click"], run: false },
-  { action: "Fit the graph", keys: [], text: "Fit button", run: true },
 ];
 
 export function helpRows(runMode: boolean): readonly HelpRow[] {

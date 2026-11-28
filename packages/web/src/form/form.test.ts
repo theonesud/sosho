@@ -298,7 +298,8 @@ describe("trigger info text", () => {
     );
     expect(statusPhrase("any")).toBe("finishes");
     expect(statusPhrase("failed")).toBe("failed");
-    expect(formatNextFire("2026-01-01T09:00:00+00:00", "Asia/Tokyo")).toMatch(/18:00:00|6:00:00/);
+    expect(formatNextFire("2026-01-01T09:00:00+00:00", "Asia/Tokyo")).toBe("6:00pm 1 Jan GMT+9");
+    expect(formatNextFire("2026-01-01T09:00:00+00:00", null)).toBe("9:00am 1 Jan UTC");
     expect(formatNextFire("nope", "UTC")).toBeNull();
     expect(formatNextFire("2026-01-01T09:00:00+00:00", "Bad/Zone")).toBeNull();
   });

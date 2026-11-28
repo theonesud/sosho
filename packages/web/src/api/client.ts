@@ -111,7 +111,7 @@ function failure(status: number, body: unknown, nodes: NodeIds): ApiError {
   const parsed = errorBody.safeParse(body);
   const fields = parsed.success
     ? parsed.data.error
-    : { code: "", message: `HTTP ${status}`, issues: [], current_version: undefined };
+    : { code: "", message: `HTTP ${status}.`, issues: [], current_version: undefined };
   const { message, current_version: version } = fields;
   if (status === 409) {
     const init: ApiErrorInit = { kind: "conflict", message, status, body };
@@ -119,7 +119,7 @@ function failure(status: number, body: unknown, nodes: NodeIds): ApiError {
   }
   const issues = toIssues(fields.issues, nodes);
   if (status === 422 || issues.length > 0) {
-    const summary = issues.length > 0 ? "The request has invalid fields" : message;
+    const summary = issues.length > 0 ? "The request has invalid fields." : message;
     return new ApiError({ kind: "validation", message: summary, status, body, issues });
   }
   const kind = status === 404 ? "not_found" : "http";
@@ -155,7 +155,7 @@ async function send(options: RequestOptions<unknown>): Promise<Response> {
     if (isAbort(error)) throw error;
     throw new ApiError({
       kind: "network",
-      message: `Cannot reach the engine at ${options.path}`,
+      message: `Cannot reach the engine at ${options.path}.`,
       cause: error,
     });
   }

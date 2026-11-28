@@ -7,7 +7,7 @@ import type { RunStatus } from "../api/schema";
 import type { EditApi } from "../canvas/canvas";
 import { availableActions, isTerminal, type RunAvailability } from "../run/run-state";
 import type { IconName } from "../ui/primitives";
-import { Icon, IconTip, Reveal, RunStatusBadge } from "../ui/primitives";
+import { Hint, Icon, IconTip, Reveal, RunStatusBadge } from "../ui/primitives";
 import { InlineRename } from "./inline-rename";
 
 export interface HudProps {
@@ -18,7 +18,6 @@ export interface HudProps {
   readonly saving: boolean;
   readonly canSave: boolean;
   readonly saveLabel: string;
-  readonly issues: readonly string[];
   readonly onRename: (name: string) => Promise<string | null>;
   readonly onSave: () => void;
   readonly runButton: RunButtonProps;
@@ -26,7 +25,7 @@ export interface HudProps {
   readonly tools: Omit<HudToolsProps, "runMode">;
 }
 
-function WorkflowIssues({ messages }: { readonly messages: readonly string[] }) {
+export function WorkflowIssues({ messages }: { readonly messages: readonly string[] }) {
   if (messages.length === 0) return null;
   return (
     <ul className="hud-issues" aria-label="Workflow issues">
@@ -47,16 +46,14 @@ export function Hud(props: HudProps) {
       <div className="hud" role="toolbar" aria-label="Workflow">
         <NameField name={props.name} disabled={runMode} onRename={props.onRename} />
         {props.version === null ? null : (
-          <span className="hud-version" title="Opened version">
+          <Hint label="Opened version" render={<span className="hud-version" />}>
             v{props.version}
-          </span>
+          </Hint>
         )}
         {dirty ? (
-          <span
-            className="hud-dirty"
-            role="img"
-            aria-label="Unsaved changes"
-            title="Unsaved changes"
+          <Hint
+            label="Unsaved changes"
+            render={<span className="hud-dirty" role="img" aria-label="Unsaved changes" />}
           />
         ) : null}
         {runMode ? <RunBar {...props.runBar} /> : null}
@@ -67,7 +64,6 @@ export function Hud(props: HudProps) {
         </Button>
         <RunButton {...props.runButton} />
       </div>
-      <WorkflowIssues messages={props.issues} />
     </div>
   );
 }

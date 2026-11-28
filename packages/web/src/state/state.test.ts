@@ -785,7 +785,7 @@ describe("browser storage", () => {
       },
     };
     const result = saveDraft({ workflowId: "a", baseVersion: 1, workflow: base }, full);
-    expect(result).toEqual({ ok: false, message: "Browser storage failed: quota exceeded" });
+    expect(result).toEqual({ ok: false, message: "Browser storage failed: quota exceeded." });
     expect(saveRunInput("a", "{}", full).ok).toBe(false);
     expect(rememberSentInput("r", {}, full).ok).toBe(false);
   });

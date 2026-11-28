@@ -8,9 +8,9 @@ import { navigate, useRoute } from "../route";
 import { useWaiting, waitingCount } from "../run/use-run";
 import { baseVersionOf, useEditor } from "../state/editor";
 import { canSave, issuesByNode, latestOfList, nextVersion, workflowIssues } from "../state/graph";
-import { useNote } from "../ui/note";
+import { type NoteTone, useNote } from "../ui/note";
 import { Callout, EmptyState } from "../ui/primitives";
-import { Hud } from "./hud";
+import { Hud, WorkflowIssues } from "./hud";
 import {
   type Conflict,
   conflictText,
@@ -252,7 +252,7 @@ function useSources(route: Route) {
 
 function useWorkspace() {
   const route = useRoute();
-  const { note, notify } = useNote();
+  const { note, tone, notify } = useNote();
   const editor = useEditor(notify);
   const { state } = editor;
   const sources = useSources(route);
@@ -300,7 +300,17 @@ function useWorkspace() {
     notify,
     triggers,
   });
-  return { ...derived, ...sources, note, editor, actions, loaded, summaryName, runMode };
+  return {
+    ...derived,
+    ...sources,
+    note,
+    noteTone: tone,
+    editor,
+    actions,
+    loaded,
+    summaryName,
+    runMode,
+  };
 }
 
 type Model = ReturnType<typeof useWorkspace>;
@@ -343,7 +353,7 @@ function WorkflowHud({
 }: BoxToolProps & {
   readonly model: Model;
 }) {
-  const { editor, actions, data, latest, summaryName, general } = model;
+  const { editor, actions, data, latest, summaryName } = model;
   const { state, dirty } = editor;
   const name = summaryName ?? state.workflow.name;
   const editing = state.mode.kind === "edit";
@@ -362,7 +372,6 @@ function WorkflowHud({
       saving={actions.saving}
       canSave={canSave(save) && editing}
       saveLabel={`Save as v${nextVersion(latest)}`}
-      issues={general}
       onRename={actions.rename}
       onSave={() => actions.save(name)}
       runButton={model.runMode.runButton}
@@ -430,9 +439,11 @@ function WorkspaceMain({ model, boxTool, onBoxTool }: WorkspaceMainProps) {
         noVersion={data.summary.data?.id === workflowId && data.summaryN === null}
         actionError={actions.error ?? model.runMode.runError}
         issues={model.refusedIssues}
+        general={model.general}
         conflict={actions.conflict}
         onReload={actions.reload}
         note={model.note}
+        noteTone={model.noteTone}
       />
     </main>
   );
@@ -472,21 +483,32 @@ interface NoticesProps {
   readonly noVersion: boolean;
   readonly actionError: string | null;
   readonly issues: readonly { readonly code: string; readonly message: string }[];
+  readonly general: readonly string[];
   readonly conflict: Conflict | null;
   readonly onReload: () => void;
   readonly note: string | null;
+  readonly noteTone: NoteTone;
 }
 
 function Notices(props: NoticesProps) {
-  const { loadError, noVersion, actionError, issues, conflict, onReload, note } = props;
+  const { loadError, noVersion, actionError, issues, general, conflict, onReload } = props;
+  const { note, noteTone } = props;
   const text = loadError ?? actionError;
-  if (text === null && !noVersion && issues.length === 0 && note === null && conflict === null) {
+  if (
+    text === null &&
+    !noVersion &&
+    issues.length === 0 &&
+    general.length === 0 &&
+    note === null &&
+    conflict === null
+  ) {
     return null;
   }
   return (
     <div className="hud-notice">
+      <WorkflowIssues messages={general} />
       {note === null ? null : (
-        <p className="hud-quiet" role="status">
+        <p className="hud-quiet" role="status" data-tone={noteTone}>
           {note}
         </p>
       )}

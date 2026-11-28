@@ -169,7 +169,7 @@ describe("api errors", () => {
     ]);
     reply(500, "boom");
     const http = await failure(() => getRun("r1"));
-    expect([http.kind, http.status, http.message]).toEqual(["http", 500, "HTTP 500"]);
+    expect([http.kind, http.status, http.message]).toEqual(["http", 500, "HTTP 500."]);
     reply(404, envelope("not_found", "run r1 not found"));
     const missing = await failure(() => getRun("r1"));
     expect([missing.kind, missing.status, missing.message]).toEqual([

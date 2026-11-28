@@ -14,10 +14,11 @@ import type { FetchState } from "../api/client";
 import { ApiError, listRuns, listVersions, useFetch } from "../api/client";
 import type { RunStatus, RunSummary, VersionSummary, WorkflowSummary } from "../api/schema";
 import { workflowDisplayName } from "../display";
+import { formatTimestamp } from "../format-time";
 import { navigate } from "../route";
 import { waitingLabel } from "../run/use-run";
 import { defaultStorage, isMuted, type KeyValueStore, PANEL_KEY, setMuted } from "../state/storage";
-import { Callout, EmptyState, Icon, IconTip, RunStatusBadge } from "../ui/primitives";
+import { Callout, EmptyState, Hint, Icon, IconTip, RunStatusBadge } from "../ui/primitives";
 import { InlineRename } from "./inline-rename";
 import type { DuplicateSource } from "./session";
 
@@ -126,15 +127,19 @@ export function PanelTabs(props: PanelTabsProps) {
         <TabsTab value="runs">
           Runs
           {waitingCount > 0 ? (
-            <span
-              className="badge wp-count"
-              data-status="waiting"
-              role="status"
-              aria-label={waitingLabel(waitingCount)}
-              title={waitingLabel(waitingCount)}
+            <Hint
+              label={waitingLabel(waitingCount)}
+              render={
+                <span
+                  className="badge wp-count"
+                  data-status="waiting"
+                  role="status"
+                  aria-label={waitingLabel(waitingCount)}
+                />
+              }
             >
               {waitingCount}
-            </span>
+            </Hint>
           ) : null}
         </TabsTab>
         <TabsIndicator />
@@ -170,15 +175,20 @@ export function PanelRail({
     <div className="wp-rail">
       <IconTip icon="chevronRight" label="Expand panel" side="right" onClick={onExpand} />
       {waitingCount > 0 ? (
-        <span
-          className="wp-rail-dot"
-          data-status="waiting"
-          role="status"
-          aria-label={waitingLabel(waitingCount)}
-          title={waitingLabel(waitingCount)}
+        <Hint
+          label={waitingLabel(waitingCount)}
+          side="right"
+          render={
+            <span
+              className="wp-rail-dot"
+              data-status="waiting"
+              role="status"
+              aria-label={waitingLabel(waitingCount)}
+            />
+          }
         >
           {waitingCount}
-        </span>
+        </Hint>
       ) : null}
     </div>
   );
@@ -264,8 +274,6 @@ interface WorkflowGroupProps extends GroupActions {
 const plainClick = (event: React.MouseEvent): boolean =>
   !(event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0);
 
-const formatDate = (iso: string): string => iso.slice(0, 16).replace("T", " ");
-
 function hrefOf(id: string, version: number | null): string {
   return `/w/${encodeURIComponent(id)}${version === null ? "" : `?v=${version}`}`;
 }
@@ -298,16 +306,21 @@ function Header(props: WorkflowGroupProps & { readonly empty: boolean }) {
   const current = empty && active && openedVersion === null;
   return (
     <div className="wp-group-head" data-active={active ? "" : undefined}>
-      <a
-        className="nav-link wp-link wp-group-link"
-        data-open={current ? "" : undefined}
-        href={hrefOf(item.id, null)}
-        aria-current={current ? "true" : undefined}
-        title={item.name}
-        onClick={openOnClick(item.id, null)}
+      <Hint
+        label={item.name}
+        side="right"
+        render={
+          <a
+            className="nav-link wp-link wp-group-link"
+            data-open={current ? "" : undefined}
+            href={hrefOf(item.id, null)}
+            aria-current={current ? "true" : undefined}
+            onClick={openOnClick(item.id, null)}
+          />
+        }
       >
         <span className="wp-name">{item.name}</span>
-      </a>
+      </Hint>
       <RowMenu
         label={item.name}
         items={[
@@ -338,17 +351,22 @@ interface VersionRowProps {
 function VersionRow({ item, entry, current, busy, onDuplicate }: VersionRowProps) {
   return (
     <li className="wp-item" data-row="version">
-      <a
-        className="nav-link wp-link"
-        data-open={current ? "" : undefined}
-        href={hrefOf(item.id, entry.version)}
-        aria-current={current ? "true" : undefined}
-        title={`${item.name} v${entry.version}, saved ${formatDate(entry.created_at)}`}
-        onClick={openOnClick(item.id, entry.version)}
+      <Hint
+        label={`${item.name} v${entry.version}, saved ${formatTimestamp(entry.created_at)}`}
+        side="right"
+        render={
+          <a
+            className="nav-link wp-link"
+            data-open={current ? "" : undefined}
+            href={hrefOf(item.id, entry.version)}
+            aria-current={current ? "true" : undefined}
+            onClick={openOnClick(item.id, entry.version)}
+          />
+        }
       >
         <span className="wp-name">v{entry.version}</span>
-        <span className="wp-version">{formatDate(entry.created_at)}</span>
-      </a>
+        <span className="wp-version">{formatTimestamp(entry.created_at)}</span>
+      </Hint>
       <RowMenu
         label={`${item.name} v${entry.version}`}
         items={[{ value: "duplicate", label: "Duplicate from this version", disabled: busy }]}
@@ -409,16 +427,6 @@ interface RunsTabProps {
   readonly activeRunId: string | null;
 }
 
-const sameDay = (a: Date, b: Date): boolean => a.toDateString() === b.toDateString();
-
-function formatTime(ms: number | null): string {
-  if (ms === null) return "";
-  const date = new Date(ms);
-  const time = date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-  if (sameDay(date, new Date())) return time;
-  return `${date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}, ${time}`;
-}
-
 function Row({ row, current }: { readonly row: RunRow; readonly current: boolean }) {
   const { workflowId } = row;
   const body = (
@@ -429,7 +437,7 @@ function Row({ row, current }: { readonly row: RunRow; readonly current: boolean
       </span>
       <span className="wp-run-sub">
         <RunStatusBadge status={row.status} />
-        <span className="wp-run-time muted">{formatTime(row.startedAt)}</span>
+        <span className="wp-run-time muted">{formatTimestamp(row.startedAt)}</span>
       </span>
     </>
   );

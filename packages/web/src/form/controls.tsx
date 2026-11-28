@@ -172,15 +172,13 @@ export function SingleSelect({ label, value, options, optional, disabled, onChan
     <Select
       value={current}
       disabled={disabled}
-      placeholder="Choose"
+      placeholder="None"
       onValueChange={(next) => {
         if (typeof next === "string") onChange(next === NONE ? null : next);
       }}
     >
       <SelectTrigger aria-label={label}>
-        <SelectValue>
-          {current === null ? "Choose" : current === NONE ? "None" : current}
-        </SelectValue>
+        <SelectValue>{current === null || current === NONE ? "None" : current}</SelectValue>
       </SelectTrigger>
       <SelectContent>
         {optional ? <SelectItem value={NONE}>None</SelectItem> : null}

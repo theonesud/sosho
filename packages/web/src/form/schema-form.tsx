@@ -39,9 +39,9 @@ function IdField({ id, taken, disabled, onRename }: IdFieldProps) {
 
   return (
     <UiField invalid={error !== null}>
-      <FieldLabel>Id</FieldLabel>
+      <FieldLabel>Reference id</FieldLabel>
       <Input
-        aria-label="Node id"
+        aria-label="Reference id"
         className="mono"
         value={text}
         disabled={disabled}
@@ -52,6 +52,7 @@ function IdField({ id, taken, disabled, onRename }: IdFieldProps) {
           if (event.key === "Enter") event.currentTarget.blur();
         }}
       />
+      <FieldDescription>Templates use this id to refer to the node.</FieldDescription>
       {error === null ? null : <span className="form-error">{error}</span>}
     </UiField>
   );
@@ -85,30 +86,30 @@ export function NodeForm({ node, schema, catalog, taken, disabled, onChange }: N
 
   return (
     <div className="form">
-      <IdField
-        key={idText}
-        id={idText}
-        taken={taken}
-        disabled={disabled}
-        onRename={(id) => change({ ...draft, id })}
-      />
       <FieldList fields={groups.main} value={draft} env={env} onChange={(next) => change(next)} />
-      {advanced.length === 0 ? null : (
-        <Collapsible className="form-advanced">
-          <CollapsibleTrigger>
-            <span>Advanced</span>
-            <Icon name="chevronRight" size={14} />
-          </CollapsibleTrigger>
-          <CollapsiblePanel>
+      <Collapsible className="form-advanced">
+        <CollapsibleTrigger>
+          <span>Advanced</span>
+          <Icon name="chevronRight" size={14} />
+        </CollapsibleTrigger>
+        <CollapsiblePanel>
+          <div className="form-fields">
+            <IdField
+              key={idText}
+              id={idText}
+              taken={taken}
+              disabled={disabled}
+              onRename={(id) => change({ ...draft, id })}
+            />
             <FieldList
               fields={advanced}
               value={draft}
               env={env}
               onChange={(next) => change(next)}
             />
-          </CollapsiblePanel>
-        </Collapsible>
-      )}
+          </div>
+        </CollapsiblePanel>
+      </Collapsible>
     </div>
   );
 }

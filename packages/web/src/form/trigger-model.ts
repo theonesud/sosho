@@ -7,6 +7,7 @@ import type {
   TriggerNode,
   TriggerSchedule,
 } from "../api/schema";
+import { formatTimestamp } from "../format-time";
 
 export type TriggerMode = NonNullable<TriggerNode["mode"]>;
 
@@ -243,19 +244,9 @@ export function statusPhrase(onStatus: string): string {
 }
 
 export function formatNextFire(iso: string, timezone: string | null): string | null {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return null;
+  if (Number.isNaN(new Date(iso).getTime())) return null;
   try {
-    return new Intl.DateTimeFormat(undefined, {
-      year: "numeric",
-      month: "short",
-      day: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
-      second: "2-digit",
-      timeZone: timezone ?? "UTC",
-      timeZoneName: "short",
-    }).format(date);
+    return formatTimestamp(iso, timezone ?? "UTC", true);
   } catch {
     return null;
   }

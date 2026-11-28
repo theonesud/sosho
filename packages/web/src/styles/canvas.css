@@ -190,14 +190,24 @@
   }
 
   .cv-node-top, .cv-edge-label { user-select: none; }
-  .cv-node-chip { display: contents; }
+  .cv-node-chip { display: inline-grid; place-items: center; flex: none; width: 1.5rem; height: 1.5rem; margin-block: -0.25rem; border-radius: var(--radius-1); background: var(--kind-soft, transparent); }
   .cv-node-icon { color: var(--text-3); flex: none; }
+  .cv-node[data-kind="trigger"] { --kind-soft: var(--kind-trigger-soft); }
+  .cv-node[data-kind="llm"] { --kind-soft: var(--kind-llm-soft); }
+  .cv-node[data-kind="agent"] { --kind-soft: var(--kind-agent-soft); }
+  .cv-node[data-kind="skill"] { --kind-soft: var(--kind-skill-soft); }
+  .cv-node[data-kind="tool"] { --kind-soft: var(--kind-tool-soft); }
+  .cv-node[data-kind="router"] { --kind-soft: var(--kind-router-soft); }
+  .cv-node[data-kind="map"] { --kind-soft: var(--kind-map-soft); }
+  .cv-node[data-kind="join"] { --kind-soft: var(--kind-join-soft); }
+  .cv-node[data-kind="human"] { --kind-soft: var(--kind-human-soft); }
+  .cv-node[data-kind="subworkflow"] { --kind-soft: var(--kind-subworkflow-soft); }
+  .cv-node[data-kind="wait"] { --kind-soft: var(--kind-wait-soft); }
   .cv-node[data-kind="trigger"] {
     background: color-mix(in oklch, var(--kind-trigger-soft) 45%, var(--surface-2));
     &:hover { background: color-mix(in oklch, var(--kind-trigger-soft) 45%, var(--surface-3)); }
     &[data-expanded] { background: color-mix(in oklch, var(--kind-trigger-soft) 30%, var(--surface-1)); }
     &:not([data-selected], [data-expanded], [data-invalid], [data-status], [data-connect-target]) { border-color: var(--kind-trigger-line); }
-    & .cv-node-chip { display: inline-grid; place-items: center; flex: none; width: 1.5rem; height: 1.5rem; margin-block: -0.25rem; border-radius: var(--radius-1); background: var(--kind-trigger-soft); }
     & .cv-node-icon { color: var(--kind-trigger); }
   }
   .cv-node-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -290,7 +300,7 @@
     z-index: var(--z-popup);
     margin: var(--space-1) 0 0;
     padding: var(--space-1) var(--space-2);
-    border-radius: var(--radius-1);
+    border-radius: var(--radius-2);
     background: var(--float);
     color: var(--status-failed);
     font-size: var(--text-xs);
@@ -383,7 +393,7 @@
     left: 0;
     margin: var(--space-2) 0 0;
     padding: var(--space-1) var(--space-2);
-    border-radius: var(--radius-1);
+    border-radius: var(--radius-2);
     background: var(--float);
     color: var(--status-failed);
     font-size: var(--text-xs);
@@ -429,12 +439,14 @@
     margin: 0;
     padding: var(--space-1) var(--space-3);
     border: 1px solid var(--line-2);
-    border-radius: var(--radius-1);
+    border-radius: var(--radius-2);
     background: var(--float);
     backdrop-filter: var(--backdrop-float);
     color: var(--text-2);
     font-size: var(--text-xs);
   }
+
+  .hud-quiet[data-tone="danger"] { color: var(--status-failed); }
 
   .cv-help {
     position: absolute;
@@ -447,12 +459,11 @@
   .cv-help-trigger {
     padding-inline: var(--space-3);
     border: 1px solid var(--line-2);
-    border-radius: var(--radius-2);
+    border-radius: var(--radius-1);
     background: var(--float);
     backdrop-filter: var(--backdrop-float);
     box-shadow: var(--shadow-float);
     color: var(--text-2);
-    font-size: var(--text-xs);
   }
   .cv-help-pop {
     box-sizing: border-box;
@@ -461,14 +472,13 @@
     color: var(--text-2);
     font-size: var(--text-xs);
   }
-  .cv-help-pop [data-slot="popover-title"] { font-size: var(--text-xs); color: var(--text-1); }
+  .cv-help-pop [data-slot="popover-title"] { color: var(--text-1); }
   .cv-help-list { display: flex; flex-direction: column; margin: 0; padding: var(--space-1) 0; }
-  .cv-help kbd, .cv-help-pop kbd { padding: 0 0.25rem; font-size: 0.6875rem; line-height: 1.25rem; }
+  .cv-help kbd, .cv-help-pop kbd { padding: 0 var(--space-1); font-size: var(--text-xs); line-height: 1.25rem; }
   .cv-help-row { display: flex; min-height: 1.3125rem; align-items: center; justify-content: space-between; gap: var(--space-2); }
   .cv-help-row dt, .cv-help-row dd { margin: 0; }
   .cv-help-row dd { display: flex; align-items: center; gap: var(--space-2); }
   .cv-help-keys { display: inline-flex; align-items: center; gap: 0.125rem; }
-  .cv-help-text { color: var(--text-3); }
 
   .cv-empty { display: grid; place-items: center; height: 100%; }
 }

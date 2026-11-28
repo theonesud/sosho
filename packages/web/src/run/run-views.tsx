@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { HumanAction, JsonObject, JsonValue, Node, PendingHuman } from "../api/schema";
 import { nodeDisplayName } from "../display";
 import { TextControl } from "../form/controls";
+import { formatTimestamp } from "../format-time";
 import { statusMeta } from "../meta";
 import type { IconName } from "../ui/primitives";
 import { Callout, Icon, JsonViewer } from "../ui/primitives";
@@ -20,9 +21,6 @@ export interface RunNodeInfo {
   readonly onReply: ReplyFn;
 }
 
-const clock = (ms: number | null): string =>
-  ms === null ? "-" : new Date(ms).toLocaleTimeString(undefined, { hour12: false });
-
 interface RunNodeBodyProps {
   readonly node: Node;
   readonly info: RunNodeInfo;
@@ -33,9 +31,9 @@ function Times({ step }: { readonly step: NodeStep | null }) {
   return (
     <dl className="run-times mono muted">
       <dt>Start</dt>
-      <dd>{clock(step.startedAt)}</dd>
+      <dd>{formatTimestamp(step.startedAt)}</dd>
       <dt>End</dt>
-      <dd>{clock(step.completedAt)}</dd>
+      <dd>{formatTimestamp(step.completedAt)}</dd>
     </dl>
   );
 }

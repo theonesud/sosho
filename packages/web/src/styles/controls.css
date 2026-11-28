@@ -1,5 +1,6 @@
 @layer controls {
   [data-slot="button"],
+  [data-slot="alert-dialog-close"],
   [data-slot="toggle"],
   [data-slot="toolbar-button"] {
     height: var(--control-height);
@@ -7,6 +8,7 @@
     border-radius: var(--radius-1);
     background: var(--surface-2);
     color: var(--text-1);
+    font-size: var(--text-sm);
     font-weight: var(--weight-medium);
     &:hover:not([data-disabled]) {
       background: var(--surface-3);
@@ -57,7 +59,7 @@
     padding: 0;
   }
 
-  [data-slot="button"][data-variant="danger"] {
+  :is([data-slot="button"], [data-slot="alert-dialog-close"])[data-variant="danger"] {
     background: transparent;
     border-color: color-mix(in oklch, var(--status-failed) 55%, transparent);
     color: var(--status-failed);

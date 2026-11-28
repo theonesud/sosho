@@ -322,12 +322,7 @@
     from { opacity: 0; translate: 0 var(--shift-item); }
   }
 
-  .run-btn {
-    transition:
-      background-color var(--duration-base) var(--ease-in-out),
-      border-color var(--duration-base) var(--ease-in-out),
-      color var(--duration-base) var(--ease-in-out);
-  }
+  .run-btn { transition: var(--transition-press); }
 
   .run-btn-face { animation: run-face-in var(--duration-enter) var(--ease-out); }
 

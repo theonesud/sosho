@@ -21,7 +21,7 @@ import { kindMeta } from "../meta";
 import type { NodeStatus } from "../run/run-state";
 import { nodeStatusMeta, type RunInputApi, RunNodeBody, type RunNodeInfo } from "../run/run-views";
 import { type EdgePatch, type Selection, selectedIds, singleNode } from "../state/editor";
-import { Icon, IconTip, JsonViewer } from "../ui/primitives";
+import { Hint, Icon, IconTip, JsonViewer } from "../ui/primitives";
 import { useCamera, useCameraFollow, useZoomControls, ZoomControls } from "./camera";
 import { EdgeGroup } from "./edges";
 import type { Rect } from "./geometry";
@@ -284,19 +284,26 @@ function NodeActions({ nodeId, edit }: { readonly nodeId: string; readonly edit:
 
 interface NodeHeadProps {
   readonly node: Node;
+  readonly messages: readonly string[];
   readonly expanded: boolean;
   readonly flagged: boolean;
   readonly status: NodeCardProps["status"];
 }
 
-function NodeHead({ node, expanded, flagged, status }: NodeHeadProps) {
+function NodeHead({ node, messages, expanded, flagged, status }: NodeHeadProps) {
   const kind = kindMeta[node.kind];
+  const name = nodeDisplayName(node);
+  const lines = expanded ? [name] : [name, ...messages];
+  const label = lines.map((line) => <div key={line}>{line}</div>);
   return (
-    <button type="button" className="cv-node-head" aria-expanded={expanded}>
+    <Hint
+      label={label}
+      render={<button type="button" className="cv-node-head" aria-expanded={expanded} />}
+    >
       <span className="cv-node-chip">
         <Icon name={kind.icon} size={16} className="cv-node-icon" />
       </span>
-      <span className="cv-node-name">{nodeDisplayName(node)}</span>
+      <span className="cv-node-name">{name}</span>
       {flagged ? (
         <span className="cv-flag" role="img" aria-label="Has validation issues">
           <Icon name="warning" size={14} />
@@ -304,7 +311,7 @@ function NodeHead({ node, expanded, flagged, status }: NodeHeadProps) {
       ) : (
         <StatusSlot status={status} />
       )}
-    </button>
+    </Hint>
   );
 }
 
@@ -326,11 +333,16 @@ export function NodeCard(props: NodeCardProps) {
       data-selected={selected ? "" : undefined}
       data-invalid={invalid && !inline ? "" : undefined}
       data-connect-target={connectTarget ? "" : undefined}
-      title={expanded ? undefined : messages.join("\n")}
       style={cssVars({ "--x": `${rect.x}px`, "--y": `${rect.y}px` })}
     >
       <div className="cv-node-top">
-        <NodeHead node={node} expanded={expanded} flagged={invalid && !status} status={status} />
+        <NodeHead
+          node={node}
+          messages={messages}
+          expanded={expanded}
+          flagged={invalid && !status}
+          status={status}
+        />
         {expanded && edit.editable && !run ? <NodeActions nodeId={node.id} edit={edit} /> : null}
       </div>
       {expanded ? (

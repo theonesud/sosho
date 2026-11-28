@@ -5,7 +5,7 @@ import { kindMeta } from "./meta";
 export function nodeDisplayName(node: Node): string {
   if (node.kind === "trigger") return triggerLabel(node);
   const name = node.name?.trim();
-  return name ? name : `Untitled ${kindMeta[node.kind].label} step`;
+  return name ? name : `Untitled ${kindMeta[node.kind].label} node`;
 }
 
 export function workflowDisplayName(name: string | null | undefined): string {
@@ -15,5 +15,5 @@ export function workflowDisplayName(name: string | null | undefined): string {
 
 export function nodeNameIn(nodes: readonly Node[], id: string): string {
   const found = nodes.find((node) => node.id === id);
-  return found === undefined ? "Deleted step" : nodeDisplayName(found);
+  return found === undefined ? "Deleted node" : nodeDisplayName(found);
 }

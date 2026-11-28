@@ -428,8 +428,8 @@ describe("display names", () => {
     const llm: Node = { kind: "llm", id: "n_1", role: "r", prompt: "p" };
     const wait: Node = { kind: "wait", id: "n_2", seconds: 1 };
     const trigger: Node = { kind: "trigger", id: "n_3" };
-    expect(nodeDisplayName(llm)).toBe("Untitled LLM step");
-    expect(nodeDisplayName({ ...wait, name: "  " })).toBe("Untitled Wait step");
+    expect(nodeDisplayName(llm)).toBe("Untitled LLM node");
+    expect(nodeDisplayName({ ...wait, name: "  " })).toBe("Untitled Wait node");
     expect(nodeDisplayName({ ...wait, name: "Pause" })).toBe("Pause");
     expect(nodeDisplayName(trigger)).toBe("Manual");
     expect(workflowDisplayName("Daily")).toBe("Daily");

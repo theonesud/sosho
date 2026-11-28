@@ -46,7 +46,7 @@ function attempt(task: () => void): StorageResult {
     return OK;
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    return { ok: false, message: `Browser storage failed: ${reason}` };
+    return { ok: false, message: `Browser storage failed: ${reason}.` };
   }
 }
 

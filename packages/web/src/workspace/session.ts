@@ -74,6 +74,7 @@ import {
   saveRunInput,
   sentInput,
 } from "../state/storage";
+import type { Notify } from "../ui/note";
 import type { RunBarProps, RunButtonInput, RunButtonProps } from "./hud";
 import { runButtonView } from "./hud";
 import {
@@ -306,7 +307,7 @@ interface EditingOptions {
   readonly runInput: RunInputApi;
   readonly workflowId: string | null;
   readonly workflows: readonly WorkflowSummary[];
-  readonly notify: (text: string) => void;
+  readonly notify: Notify;
   readonly triggers: TriggerApi;
   readonly clock?: () => number;
 }
@@ -548,10 +549,10 @@ interface RunModeOptions {
   readonly dispatch: (action: EditorAction) => void;
   readonly refreshRuns: () => void;
   readonly openedNodes: readonly Node[];
-  readonly notify: (text: string) => void;
+  readonly notify: Notify;
 }
 
-function useRunInput(workflowId: string | null, notify: (text: string) => void) {
+function useRunInput(workflowId: string | null, notify: Notify) {
   const [text, setText] = useState(() => (workflowId ? loadRunInput(workflowId) : "{}"));
   useEffect(() => {
     if (workflowId !== null) setText(loadRunInput(workflowId));
@@ -561,7 +562,7 @@ function useRunInput(workflowId: string | null, notify: (text: string) => void) 
       setText(next);
       if (workflowId === null) return;
       const result = saveRunInput(workflowId, next);
-      if (!result.ok) notify(result.message);
+      if (!result.ok) notify(result.message, "danger");
     },
     [workflowId, notify],
   );
@@ -607,7 +608,7 @@ interface StartOptions {
   readonly openedNodes: readonly Node[];
   readonly parsed: ReturnType<typeof parseRunInput>;
   readonly refreshRuns: () => void;
-  readonly notify: (text: string) => void;
+  readonly notify: Notify;
   readonly setError: SetText;
 }
 
@@ -629,7 +630,7 @@ function useStartRun(options: StartOptions) {
         ...(triggerNode === null ? {} : { trigger_node: triggerNode }),
       });
       const kept = rememberSentInput(ref.run_id, parsed.value);
-      if (!kept.ok) notify(kept.message);
+      if (!kept.ok) notify(kept.message, "danger");
       refreshRuns();
       navigate({
         kind: "workflow",
