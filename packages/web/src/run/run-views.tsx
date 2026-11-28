@@ -2,6 +2,7 @@ import { Button } from "@ui-sdk/react/button";
 import { FieldDescription, FieldError, FieldLabel, Field as UiField } from "@ui-sdk/react/field";
 import { useState } from "react";
 import type { HumanAction, JsonObject, JsonValue, Node, PendingHuman } from "../api/schema";
+import { nodeDisplayName } from "../display";
 import { TextControl } from "../form/controls";
 import { statusMeta } from "../meta";
 import type { IconName } from "../ui/primitives";
@@ -15,6 +16,7 @@ export interface RunNodeInfo {
   readonly failure: string | null;
   readonly pending: PendingHuman | null;
   readonly input: JsonObject | null;
+  readonly sent: boolean;
   readonly onReply: ReplyFn;
 }
 
@@ -50,7 +52,7 @@ function TriggerInput({ input }: { readonly input: JsonObject | null }) {
 }
 
 export function RunNodeBody({ node, info }: RunNodeBodyProps) {
-  const { status, step, failure, pending, input, onReply } = info;
+  const { status, step, failure, pending, input, sent, onReply } = info;
   const error = failure ?? (status === "failed" ? "The node failed." : null);
   return (
     <div className="run-body stack-tight">
@@ -62,7 +64,9 @@ export function RunNodeBody({ node, info }: RunNodeBodyProps) {
         )}
         <Times step={step} />
       </div>
-      {pending ? <HumanPanel key={pending.run_id} pending={pending} onReply={onReply} /> : null}
+      {pending ? (
+        <HumanPanel key={pending.run_id} pending={pending} sent={sent} onReply={onReply} />
+      ) : null}
       {node.kind === "trigger" ? <TriggerInput input={input} /> : null}
       {error !== null ? (
         <Callout tone="danger" title="Error">
@@ -70,7 +74,7 @@ export function RunNodeBody({ node, info }: RunNodeBodyProps) {
         </Callout>
       ) : null}
       {step?.output !== undefined ? (
-        <JsonViewer value={step.output} label={`${node.id} output`} />
+        <JsonViewer value={step.output} label={`${nodeDisplayName(node)} output`} />
       ) : null}
     </div>
   );
@@ -110,14 +114,16 @@ const actionOf = (value: string): HumanAction | null =>
 
 interface HumanPanelProps {
   readonly pending: PendingHuman;
+  readonly sent: boolean;
   readonly onReply: ReplyFn;
 }
 
-export function HumanPanel({ pending, onReply }: HumanPanelProps) {
+export function HumanPanel({ pending, sent, onReply }: HumanPanelProps) {
   const [choice, setChoice] = useState<HumanAction | null>(null);
   const [text, setText] = useState(pending.show ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const locked = busy || sent;
 
   async function send(action: HumanAction, value?: JsonValue) {
     setBusy(true);
@@ -145,7 +151,7 @@ export function HumanPanel({ pending, onReply }: HumanPanelProps) {
             <Button
               key={name}
               data-variant={action === "approve" ? "primary" : "secondary"}
-              disabled={busy}
+              disabled={locked}
               aria-pressed={choice === action ? true : undefined}
               onClick={() => pick(action)}
             >
@@ -160,19 +166,24 @@ export function HumanPanel({ pending, onReply }: HumanPanelProps) {
             label={choice === "edit" ? "Edited value" : "Input value"}
             value={text}
             multiline
-            disabled={busy}
+            disabled={locked}
             onChange={setText}
           />
           <div className="human-actions">
-            <Button data-variant="primary" disabled={busy} onClick={() => void send(choice, text)}>
+            <Button
+              data-variant="primary"
+              disabled={locked}
+              onClick={() => void send(choice, text)}
+            >
               Send {choice === "edit" ? "edit" : "input"}
             </Button>
-            <Button data-variant="ghost" disabled={busy} onClick={() => setChoice(null)}>
+            <Button data-variant="ghost" disabled={locked} onClick={() => setChoice(null)}>
               Cancel
             </Button>
           </div>
         </div>
       ) : null}
+      {sent ? <p className="muted">Reply sent. Waiting for the run to continue.</p> : null}
       {error !== null ? (
         <Callout tone="danger" title="Reply refused">
           {error}

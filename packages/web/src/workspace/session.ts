@@ -31,17 +31,20 @@ import {
   resolveShortcut,
   type ShortcutContext,
 } from "../canvas/interaction";
+import { nodeNameIn } from "../display";
 import { nodeFromSchema } from "../form/schema-form";
 import { normalizeTrigger } from "../form/trigger-model";
 import { navigate } from "../route";
 import {
   availableActions,
+  expansionsFor,
   failureOf,
   forkTarget,
   isTerminal,
   nodeStep,
   parseRunInput,
   pendingFor,
+  reconcileSent,
 } from "../run/run-state";
 import type { ReplyFn, RunInputApi } from "../run/run-views";
 import { useRun } from "../run/use-run";
@@ -571,21 +574,16 @@ const humanIdsOf = (nodes: readonly Node[]): ReadonlySet<string> =>
 
 function useAutoExpand(
   runId: string | null,
-  pending: readonly { readonly run_id: string; readonly node_id: string }[],
+  pending: readonly { readonly node_id: string }[],
   dispatch: (action: EditorAction) => void,
 ) {
-  const handled = useRef(new Set<string>());
-  // biome-ignore lint/correctness/useExhaustiveDependencies: forget handled requests for a new run
+  const handled = useRef<ReadonlySet<string>>(new Set());
   useEffect(() => {
-    handled.current = new Set();
-  }, [runId]);
-  useEffect(() => {
-    for (const item of pending) {
-      if (handled.current.has(item.run_id)) continue;
-      handled.current.add(item.run_id);
-      dispatch({ type: "selectNodes", ids: [item.node_id] });
-    }
-  }, [pending, dispatch]);
+    if (runId === null) return;
+    const next = expansionsFor(handled.current, runId, pending);
+    handled.current = next.handled;
+    for (const id of next.ids) dispatch({ type: "selectNodes", ids: [id] });
+  }, [runId, pending, dispatch]);
 }
 
 export function useRunMode(options: RunModeOptions) {
@@ -694,6 +692,8 @@ export function useRunMode(options: RunModeOptions) {
           });
         });
 
+  const [repliesSent, setSent] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => setSent((current) => reconcileSent(current, detail)), [detail]);
   const reply: ReplyFn = useCallback(
     async (item, action, value) => {
       if (runId === null) return "No run is open.";
@@ -702,6 +702,7 @@ export function useRunMode(options: RunModeOptions) {
           node_id: item.node_id,
           reply: value === undefined ? { action } : { action, value },
         });
+        setSent((current) => new Set(current).add(item.run_id));
         await refresh();
         return null;
       } catch (caught) {
@@ -713,7 +714,7 @@ export function useRunMode(options: RunModeOptions) {
 
   const runApi: RunApi | undefined = useMemo(() => {
     if (runId === null) return undefined;
-    const sent = sentInput(runId);
+    const runInput = sentInput(runId);
     return {
       statusOf: (id) => statuses.get(id),
       infoOf: (id) => ({
@@ -721,11 +722,12 @@ export function useRunMode(options: RunModeOptions) {
         step: nodeStep(detail, id),
         failure: statuses.get(id) === "failed" ? failureOf(state, id) : null,
         pending: isTerminal(status) ? null : pendingFor(state, id),
-        input: triggerIds.has(id) ? sent : null,
+        input: triggerIds.has(id) ? runInput : null,
+        sent: repliesSent.has(pendingFor(state, id)?.run_id ?? ""),
         onReply: reply,
       }),
     };
-  }, [runId, status, statuses, detail, state, triggerIds, reply]);
+  }, [runId, status, statuses, detail, state, triggerIds, reply, repliesSent]);
 
   const view = runButtonView({
     runMode: runId !== null,
@@ -751,6 +753,7 @@ export function useRunMode(options: RunModeOptions) {
     updatedAt: detail?.summary.updated_at ?? null,
     actions: availableActions(status, detail?.summary.dbos_status ?? null),
     forkNode,
+    forkName: forkNode === null ? null : nodeNameIn(nodes ?? [], forkNode),
     busy,
     onResume: () => void onResume(),
     onFork: () => void onFork(),

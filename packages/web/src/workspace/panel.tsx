@@ -14,6 +14,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FetchState } from "../api/client";
 import { ApiError, listRuns, listVersions, useFetch } from "../api/client";
 import type { RunStatus, RunSummary, VersionSummary, WorkflowSummary } from "../api/schema";
+import { workflowDisplayName } from "../display";
 import { navigate } from "../route";
 import { waitingLabel } from "../run/use-run";
 import { MAX_NAME } from "../state/graph";
@@ -594,10 +595,7 @@ export function runRows(
   return sortRuns(runs).map((run) => ({
     runId: run.run_id,
     workflowId: run.workflow_id,
-    name:
-      (run.workflow_id === null ? null : names.get(run.workflow_id)) ??
-      run.workflow_id ??
-      "Unknown workflow",
+    name: workflowDisplayName(run.workflow_id === null ? null : names.get(run.workflow_id)),
     version: run.version,
     startedAt: run.created_at,
     status: run.status,

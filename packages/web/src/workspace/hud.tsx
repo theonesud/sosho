@@ -376,6 +376,7 @@ export interface RunBarProps {
   readonly forkNode: string | null;
   readonly busy: boolean;
   readonly onResume: () => void;
+  readonly forkName: string | null;
   readonly onFork: () => void;
 }
 
@@ -425,7 +426,7 @@ export function RunBar(props: RunBarProps) {
       {actions.fork ? (
         <IconTip
           icon="branch"
-          label={props.forkNode === null ? "No node to fork from" : `Fork from ${props.forkNode}`}
+          label={props.forkName === null ? "No node to fork from" : `Fork from ${props.forkName}`}
           disabled={busy || props.forkNode === null}
           onClick={props.onFork}
         />

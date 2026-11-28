@@ -13,9 +13,10 @@ import type {
 } from "../api/schema";
 import { isJsonValue, isNodeKind } from "../api/schema";
 import { cssVars } from "../css-vars";
+import { nodeDisplayName } from "../display";
 import { IssueList } from "../form/controls";
 import { NodeForm } from "../form/schema-form";
-import { kindFormOf, nodeLabel } from "../form/trigger";
+import { kindFormOf } from "../form/trigger";
 import { kindMeta } from "../meta";
 import type { NodeStatus } from "../run/run-state";
 import { nodeStatusMeta, type RunInputApi, RunNodeBody, type RunNodeInfo } from "../run/run-views";
@@ -227,7 +228,9 @@ function StatusSlot({ status }: { readonly status: NodeStatus | undefined }) {
 
 function Placeholder({ node }: { readonly node: Node }) {
   const json = nodeJson(node);
-  return json === null ? null : <JsonViewer value={json} label={`${node.id} settings`} />;
+  return json === null ? null : (
+    <JsonViewer value={json} label={`${nodeDisplayName(node)} settings`} />
+  );
 }
 
 function NodeBody({
@@ -291,7 +294,7 @@ export function NodeCard(props: NodeCardProps) {
           <span className="cv-node-chip">
             <Icon name={kind.icon} size={16} className="cv-node-icon" />
           </span>
-          <span className="cv-node-name">{nodeLabel(node)}</span>
+          <span className="cv-node-name">{nodeDisplayName(node)}</span>
           {invalid && !status ? (
             <span className="cv-flag" role="img" aria-label="Has validation issues">
               <Icon name="warning" size={14} />
@@ -334,7 +337,7 @@ export function NodeCard(props: NodeCardProps) {
       ) : null}
       {edit.editable && edit.catalog ? (
         <OutputHandle
-          node={nodeLabel(node)}
+          node={nodeDisplayName(node)}
           kinds={edit.catalog.kinds}
           canAdd={(kindName) => isNodeKind(kindName) && edit.canAddAfter(node.id, kindName)}
           onPointerDown={onHandleDown}

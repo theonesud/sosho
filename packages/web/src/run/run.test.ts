@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { RunDetail, RunEvent, RunStatus, RunSummary } from "../api/schema";
+import type { Node, RunDetail, RunEvent, RunStatus, RunSummary } from "../api/schema";
+import { nodeDisplayName, workflowDisplayName } from "../display";
 import type { KeyValueStore } from "../state/storage";
 import {
   DEFAULT_INPUT,
@@ -10,10 +11,13 @@ import {
 } from "../state/storage";
 import {
   availableActions,
+  expansionsFor,
   initialRunState,
+  isCurrentTicket,
   nodeStatuses,
   nodeStep,
   parseRunInput,
+  reconcileSent,
   runReducer,
   runStatus,
   unexplained,
@@ -95,15 +99,64 @@ describe("run status from snapshot plus events", () => {
     expect(nodeStatuses(state).get("b")).toBe("running");
   });
 
-  it("lets a settled snapshot beat a lagging running event", () => {
+  it("lets a running event beat a snapshot of the same attempt", () => {
     const state = apply(
       { type: "event", event: started(1, "a") },
       { type: "detail", detail: detail("running", { t: "done", a: "done", b: "pending" }) },
     );
     const statuses = nodeStatuses(state);
     expect(statuses.get("t")).toBe("succeeded");
-    expect(statuses.get("a")).toBe("succeeded");
+    expect(statuses.get("a")).toBe("running");
     expect(statuses.get("b")).toBe("pending");
+  });
+
+  it("lets the higher attempt win between the snapshot and the events", () => {
+    const later = detail("running", { a: "done" });
+    const ahead = {
+      ...later,
+      progress: later.progress && {
+        ...later.progress,
+        nodes: { a: { status: "done" as const, attempt: 2 } },
+      },
+    };
+    const stale = apply(
+      { type: "event", event: started(5, "a") },
+      { type: "detail", detail: ahead },
+    );
+    expect(nodeStatuses(stale).get("a")).toBe("succeeded");
+    const newer = apply(
+      { type: "detail", detail: ahead },
+      { type: "event", event: { attempt: 3, seq: 1, type: "node_started", node: "a" } },
+    );
+    expect(nodeStatuses(newer).get("a")).toBe("running");
+  });
+
+  it("derives the run status from the detail only", () => {
+    const state = apply(
+      { type: "event", event: { attempt: 0, seq: 9, type: "run_finished", status: "failed" } },
+      { type: "detail", detail: detail("running", { a: "running" }) },
+    );
+    expect(runStatus(state)).toBe("running");
+    expect(runStatus(apply({ type: "event", event: started(1, "a") }))).toBeNull();
+  });
+
+  it("keeps events of another attempt and clears them on reopen", () => {
+    const again: RunEvent = { attempt: 1, seq: 1, type: "node_started", node: "a" };
+    const state = apply(
+      { type: "event", event: started(1, "a") },
+      { type: "event", event: again },
+      { type: "event", event: again },
+    );
+    expect(state.events.map((event) => [event.attempt, event.seq])).toEqual([
+      [0, 1],
+      [1, 1],
+    ]);
+    const cleared = runReducer(
+      runReducer(state, { type: "detail", detail: detail("running", {}) }),
+      { type: "clearEvents" },
+    );
+    expect(cleared.events).toEqual([]);
+    expect(cleared.detail?.summary.run_id).toBe("r1");
   });
 
   it("marks failed, skipped, waiting, and cancelled nodes", () => {
@@ -283,5 +336,69 @@ describe("grouping", () => {
   it("words the count", () => {
     expect(waitingLabel(1)).toBe("1 run waits for you");
     expect(waitingLabel(2)).toBe("2 runs wait for you");
+  });
+});
+
+describe("stale detail guard", () => {
+  it("accepts a detail only for the open run and generation", () => {
+    const ticket = { runId: "r1", generation: 2 };
+    expect(isCurrentTicket(ticket, { runId: "r1", generation: 2 })).toBe(true);
+    expect(isCurrentTicket(ticket, { runId: "r2", generation: 2 })).toBe(false);
+    expect(isCurrentTicket(ticket, { runId: "r1", generation: 3 })).toBe(false);
+    expect(isCurrentTicket(ticket, { runId: null, generation: 2 })).toBe(false);
+  });
+});
+
+describe("sent human replies", () => {
+  const waiting = detail(
+    "waiting",
+    { h: "running" },
+    {
+      pending_human: [
+        {
+          node_id: "h",
+          run_id: "r1:h:1",
+          prompt: "p",
+          show: null,
+          actions: ["approve"],
+          wait_seconds: 1,
+        },
+      ],
+    },
+  );
+
+  it("keeps a request marked until a detail without it arrives", () => {
+    const sent = new Set(["r1:h:1"]);
+    expect([...reconcileSent(sent, waiting)]).toEqual(["r1:h:1"]);
+    expect([...reconcileSent(sent, detail("running", { h: "done" }))]).toEqual([]);
+    expect([...reconcileSent(sent, null)]).toEqual(["r1:h:1"]);
+  });
+});
+
+describe("auto expand once for each run and node", () => {
+  const item = (node_id: string, run_id: string) => ({ node_id, run_id });
+
+  it("dedupes by run and node, not by the child run", () => {
+    const first = expansionsFor(new Set(), "r1", [item("h", "r1:h:1")]);
+    expect(first.ids).toEqual(["h"]);
+    const again = expansionsFor(first.handled, "r1", [item("h", "r1:h:2"), item("k", "r1:k:1")]);
+    expect(again.ids).toEqual(["k"]);
+    const other = expansionsFor(again.handled, "r2", [item("h", "r2:h:1")]);
+    expect(other.ids).toEqual(["h"]);
+  });
+});
+
+describe("display names", () => {
+  it("falls back to the kind and never to an identifier", () => {
+    const llm: Node = { kind: "llm", id: "n_1", role: "r", prompt: "p" };
+    const wait: Node = { kind: "wait", id: "n_2", seconds: 1 };
+    const trigger: Node = { kind: "trigger", id: "n_3" };
+    expect(nodeDisplayName(llm)).toBe("Untitled LLM step");
+    expect(nodeDisplayName({ ...wait, name: "  " })).toBe("Untitled Wait step");
+    expect(nodeDisplayName({ ...wait, name: "Pause" })).toBe("Pause");
+    expect(nodeDisplayName(trigger)).toBe("Manual");
+    expect(workflowDisplayName("Daily")).toBe("Daily");
+    expect(workflowDisplayName(undefined)).toBe("Deleted workflow");
+    expect(workflowDisplayName(null)).toBe("Deleted workflow");
   });
 });

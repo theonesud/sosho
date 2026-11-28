@@ -17,6 +17,7 @@ export interface RunState {
 
 export type RunAction =
   | { readonly type: "reset" }
+  | { readonly type: "clearEvents" }
   | { readonly type: "detail"; readonly detail: RunDetail }
   | { readonly type: "event"; readonly event: RunEvent };
 
@@ -33,15 +34,19 @@ const SNAPSHOT_NAMES: Readonly<Record<string, NodeStatus>> = {
 export const isTerminal = (status: RunStatus | null): boolean =>
   status !== null && TERMINAL.has(status);
 
+const sameEvent = (a: RunEvent, b: RunEvent): boolean => a.attempt === b.attempt && a.seq === b.seq;
+
 function insertEvent(events: readonly RunEvent[], event: RunEvent): readonly RunEvent[] {
-  if (events.some((item) => item.seq === event.seq)) return events;
-  return [...events, event].sort((a, b) => a.seq - b.seq);
+  if (events.some((item) => sameEvent(item, event))) return events;
+  return [...events, event].sort((a, b) => a.attempt - b.attempt || a.seq - b.seq);
 }
 
 export function runReducer(state: RunState, action: RunAction): RunState {
   switch (action.type) {
     case "reset":
       return initialRunState;
+    case "clearEvents":
+      return { ...state, events: [] };
     case "detail":
       return { ...state, detail: action.detail };
     case "event":
@@ -49,32 +54,40 @@ export function runReducer(state: RunState, action: RunAction): RunState {
   }
 }
 
-function snapshotNodes(detail: RunDetail | null): Readonly<Record<string, string>> {
-  const nodes: Record<string, string> = {};
+interface NodeMark {
+  readonly status: NodeStatus;
+  readonly attempt: number;
+}
+
+function snapshotNodes(detail: RunDetail | null): Map<string, NodeMark> {
+  const nodes = new Map<string, NodeMark>();
   for (const [id, value] of Object.entries(detail?.progress?.nodes ?? {})) {
-    nodes[id] = value.status;
+    nodes.set(id, { status: SNAPSHOT_NAMES[value.status] ?? "pending", attempt: value.attempt });
   }
   return nodes;
 }
 
-function foldEvents(events: readonly RunEvent[]): Map<string, NodeStatus> {
-  const folded = new Map<string, NodeStatus>();
+function eventStatus(event: RunEvent): NodeStatus | null {
+  if (event.type === "node_started") return "running";
+  if (event.type === "node_finished") return "succeeded";
+  if (event.type === "node_failed") return "failed";
+  return null;
+}
+
+function foldEvents(events: readonly RunEvent[]): Map<string, NodeMark> {
+  const folded = new Map<string, NodeMark>();
   for (const event of events) {
-    if (event.type === "node_started") folded.set(event.node, "running");
-    else if (event.type === "node_finished") folded.set(event.node, "succeeded");
-    else if (event.type === "node_failed") folded.set(event.node, "failed");
+    const status = eventStatus(event);
+    if (status !== null && "node" in event)
+      folded.set(event.node, { status, attempt: event.attempt });
   }
   return folded;
 }
 
 export function runStatus(state: RunState): RunStatus | null {
   const reported = state.detail?.summary.status ?? null;
-  if (isTerminal(reported)) return reported;
-  const finished = state.events.findLast((event) => event.type === "run_finished");
-  const final = finished?.type === "run_finished" ? finished.status : null;
-  if (final !== null && isTerminal(final)) return final;
   if (reported === "running" && (state.detail?.pending_human.length ?? 0) > 0) return "waiting";
-  return reported ?? (state.events.length > 0 ? "running" : null);
+  return reported;
 }
 
 export function nodeStatuses(state: RunState): ReadonlyMap<string, NodeStatus> {
@@ -82,12 +95,13 @@ export function nodeStatuses(state: RunState): ReadonlyMap<string, NodeStatus> {
   const folded = foldEvents(state.events);
   const overall = runStatus(state);
   const result = new Map<string, NodeStatus>();
-  for (const id of new Set([...Object.keys(snapshot), ...folded.keys()])) {
-    const fromSnapshot = SNAPSHOT_NAMES[snapshot[id] ?? "pending"] ?? "pending";
+  for (const id of new Set([...snapshot.keys(), ...folded.keys()])) {
+    const fromSnapshot = snapshot.get(id);
     const fromEvents = folded.get(id);
-    const lagging = fromEvents === undefined || fromEvents === "running";
-    const settled = fromSnapshot === "succeeded" || fromSnapshot === "skipped";
-    result.set(id, lagging && settled ? fromSnapshot : (fromEvents ?? fromSnapshot));
+    if (fromSnapshot === undefined) result.set(id, fromEvents?.status ?? "pending");
+    else if (fromEvents === undefined || fromSnapshot.attempt > fromEvents.attempt) {
+      result.set(id, fromSnapshot.status);
+    } else result.set(id, fromEvents.status);
   }
   for (const pending of state.detail?.pending_human ?? []) {
     if (!isTerminal(overall)) result.set(pending.node_id, "waiting");
@@ -105,7 +119,7 @@ export function nodeStatuses(state: RunState): ReadonlyMap<string, NodeStatus> {
 export function unexplained(state: RunState, event: RunEvent): boolean {
   if (state.detail === null) return true;
   if (event.type === "run_started" || event.type === "run_finished") return false;
-  return !(event.node in snapshotNodes(state.detail));
+  return !snapshotNodes(state.detail).has(event.node);
 }
 
 export interface RunAvailability {
@@ -210,4 +224,45 @@ export function parseRunInput(text: string): ParsedInput {
   }
   if (!isJsonObject(parsed)) return { ok: false, message: "The input must be a JSON object." };
   return { ok: true, value: parsed };
+}
+
+export interface FetchTicket {
+  readonly runId: string | null;
+  readonly generation: number;
+}
+
+export const isCurrentTicket = (ticket: FetchTicket, current: FetchTicket): boolean =>
+  ticket.runId !== null &&
+  ticket.runId === current.runId &&
+  ticket.generation === current.generation;
+
+export function reconcileSent(
+  sent: ReadonlySet<string>,
+  detail: RunDetail | null,
+): ReadonlySet<string> {
+  if (detail === null) return sent;
+  const listed = new Set(detail.pending_human.map((item) => item.run_id));
+  const kept = [...sent].filter((id) => listed.has(id));
+  return kept.length === sent.size ? sent : new Set(kept);
+}
+
+export interface Expansions {
+  readonly ids: readonly string[];
+  readonly handled: ReadonlySet<string>;
+}
+
+export function expansionsFor(
+  handled: ReadonlySet<string>,
+  runId: string,
+  pending: readonly { readonly node_id: string }[],
+): Expansions {
+  const next = new Set(handled);
+  const ids: string[] = [];
+  for (const item of pending) {
+    const key = JSON.stringify([runId, item.node_id]);
+    if (next.has(key)) continue;
+    next.add(key);
+    ids.push(item.node_id);
+  }
+  return { ids, handled: next };
 }

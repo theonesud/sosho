@@ -3,7 +3,9 @@ import { getRun, listRuns, openRunEvents } from "../api/client";
 import type { RunEvent, RunSummary } from "../api/schema";
 import { isMuted } from "../state/storage";
 import {
+  type FetchTicket,
   initialRunState,
+  isCurrentTicket,
   isTerminal,
   nodeStatuses,
   runReducer,
@@ -36,14 +38,19 @@ export function useRun(runId: string | null) {
   const humans = useRef(humanIds);
   humans.current = humanIds;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const open = useRef<FetchTicket>({ runId, generation: 0 });
+  const abort = useRef(new AbortController());
 
   const refresh = useCallback(async () => {
     if (runId === null) return;
+    const ticket: FetchTicket = { runId, generation: open.current.generation };
     try {
-      const detail = await getRun(runId);
+      const detail = await getRun(runId, abort.current.signal);
+      if (!isCurrentTicket(ticket, open.current)) return;
       dispatch({ type: "detail", detail });
       setError(null);
     } catch (caught) {
+      if (!isCurrentTicket(ticket, open.current)) return;
       setError(caught instanceof Error ? caught.message : String(caught));
     }
   }, [runId]);
@@ -59,8 +66,10 @@ export function useRun(runId: string | null) {
     [refresh],
   );
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reset only when the run changes
   useEffect(() => {
+    abort.current.abort();
+    abort.current = new AbortController();
+    open.current = { runId, generation: open.current.generation + 1 };
     dispatch({ type: "reset" });
     setLink("connecting");
     setError(null);
@@ -72,6 +81,7 @@ export function useRun(runId: string | null) {
     if (runId === null) return;
     void refresh();
     const stream = openRunEvents(runId, {
+      onOpen: () => setLink("live"),
       onEvent: (event) => {
         setLink("live");
         const surprise = unexplained(latest.current, event);
@@ -115,6 +125,7 @@ export function useRun(runId: string | null) {
   }, [polling, refresh]);
 
   const reopen = useCallback(() => {
+    dispatch({ type: "clearEvents" });
     setLink("connecting");
     setEpoch((value) => value + 1);
   }, []);

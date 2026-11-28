@@ -10,6 +10,7 @@ import {
   getRun,
   idleState,
   issuesFromDetail,
+  openRunEvents,
   parseRunEvent,
   saveVersion,
 } from "./client";
@@ -328,5 +329,28 @@ describe("dev proxy paths", () => {
     }
     expect(API_PATHS.test("/webhooks/w/n")).toBe(true);
     expect(API_PATHS.test("/src/main.tsx")).toBe(false);
+  });
+});
+
+describe("run event stream link", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("reports open as soon as the stream opens", () => {
+    class FakeSource {
+      static last: FakeSource | null = null;
+      onopen: (() => void) | null = null;
+      onmessage: ((message: MessageEvent) => void) | null = null;
+      onerror: (() => void) | null = null;
+      constructor() {
+        FakeSource.last = this;
+      }
+      addEventListener() {}
+      close() {}
+    }
+    vi.stubGlobal("EventSource", FakeSource);
+    const opened = vi.fn();
+    openRunEvents("r1", { onEvent: () => {}, onEnd: () => {}, onOpen: opened });
+    FakeSource.last?.onopen?.();
+    expect(opened).toHaveBeenCalledTimes(1);
   });
 });

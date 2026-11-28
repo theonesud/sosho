@@ -278,6 +278,7 @@ export const forkRun = (
 export interface RunEventHandlers {
   readonly onEvent: (event: RunEvent) => void;
   readonly onEnd: () => void;
+  readonly onOpen?: () => void;
   readonly onError?: (reason: "connection" | "malformed") => void;
 }
 
@@ -309,6 +310,7 @@ export function openRunEvents(runId: string, handlers: RunEventHandlers): RunEve
     source.close();
   };
 
+  source.onopen = () => handlers.onOpen?.();
   source.onmessage = (message) => {
     const id = Number(message.lastEventId);
     if (Number.isFinite(id) && id > 0) {

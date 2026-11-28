@@ -137,7 +137,7 @@ describe("panel rows", () => {
     const names = new Map([["w1", "Daily"]]);
     const rows = runRows([run("a", "succeeded", 5), run("b", "pending", 4, "gone")], names);
     expect(rows[0]).toMatchObject({ name: "Daily", version: 2, status: "succeeded" });
-    expect(rows[1]).toMatchObject({ name: "gone", status: "pending" });
+    expect(rows[1]).toMatchObject({ name: "Deleted workflow", status: "pending" });
   });
 
   it("merges a further page without duplicates", () => {

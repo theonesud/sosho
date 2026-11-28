@@ -29,6 +29,7 @@ import type {
   WorkflowSummary,
 } from "../api/schema";
 import type { EditApi, TriggerApi } from "../canvas/canvas";
+import { workflowDisplayName } from "../display";
 import { parseRunInput } from "../run/run-state";
 import { TriggerRunInput } from "../run/run-views";
 import { useNote } from "../ui/note";
@@ -59,7 +60,6 @@ import {
   type TriggerSpec,
   toTrigger,
   triggerIssueView,
-  triggerLabel,
   triggerMessages,
   triggerMode,
 } from "./trigger-model";
@@ -72,23 +72,17 @@ export interface KindBodyProps {
 
 export interface KindForm {
   readonly Body: ComponentType<KindBodyProps>;
-  readonly label: (node: Node) => string | null;
   readonly messages: (node: Node, issues: readonly Issue[]) => readonly string[];
 }
 
 const triggerForm: KindForm = {
   Body: TriggerBody,
-  label: (node) => (node.kind === "trigger" ? triggerLabel(node) : null),
   messages: (node, issues) => (node.kind === "trigger" ? triggerMessages(node, issues) : []),
 };
 
 const KIND_FORMS: Partial<Record<NodeKind, KindForm>> = { trigger: triggerForm };
 
 export const kindFormOf = (kind: NodeKind): KindForm | undefined => KIND_FORMS[kind];
-
-export function nodeLabel(node: Node): string {
-  return kindFormOf(node.kind)?.label(node) ?? node.name ?? node.id;
-}
 
 const INPUT_NOTES: Readonly<Record<TriggerMode, string>> = {
   manual: "JSON object sent as the run input.",
@@ -369,7 +363,7 @@ export function SourceField({
   onChange,
 }: SourceProps) {
   const others = workflows.filter((entry) => entry.id !== currentId);
-  const nameOf = (id: string) => others.find((entry) => entry.id === id)?.name ?? id;
+  const nameOf = (id: string) => workflowDisplayName(others.find((entry) => entry.id === id)?.name);
   return (
     <Row label="Source workflow" required error={error}>
       <Select
@@ -611,9 +605,9 @@ export function FollowerLine({
   const status = followerStatus(spec, triggers.info);
   if (status.kind === "unsaved") return <p className="muted">{SAVE_SCHEDULE}</p>;
   const follower = status.entry;
-  const source =
-    workflows.find((entry) => entry.id === follower.source_workflow_id)?.name ??
-    follower.source_workflow_id;
+  const source = workflowDisplayName(
+    workflows.find((entry) => entry.id === follower.source_workflow_id)?.name,
+  );
   return (
     <p className="muted">
       Follows {source} when it {statusPhrase(follower.on_status)}.
