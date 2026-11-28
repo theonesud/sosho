@@ -4,7 +4,7 @@ import { FieldDescription, FieldLabel, Field as UiField } from "@ui-sdk/react/fi
 import { Input } from "@ui-sdk/react/input";
 import { useMemo, useState } from "react";
 import type { Catalog, JsonObject, JsonValue, Node } from "../api/schema";
-import { isJsonObject, isJsonValue } from "../api/schema";
+import { isJsonObject, isJsonValue, isNode, jsonObject } from "../api/schema";
 import { Icon } from "../ui/primitives";
 import {
   JsonControl,
@@ -14,7 +14,6 @@ import {
   SwitchControl,
   TextControl,
 } from "./controls";
-import { useDraft } from "./use-draft";
 
 const ID_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 
@@ -67,21 +66,28 @@ interface NodeFormProps {
   readonly onChange: (node: Node) => void;
 }
 
+export function toObject(node: Node): JsonObject {
+  const parsed = jsonObject.safeParse(node);
+  return parsed.success ? parsed.data : {};
+}
+
 export function NodeForm({ node, schema, catalog, taken, disabled, onChange }: NodeFormProps) {
-  const { draft, change, flush } = useDraft(node, onChange);
+  const draft = useMemo(() => toObject(node), [node]);
+  const change = (next: JsonObject) => {
+    if (isNode(next)) onChange(next);
+  };
   const groups = useMemo(() => groupFields(fieldsFromSchema(schema)), [schema]);
   const env: FormEnv = { catalog, disabled };
-  const idText = typeof draft.id === "string" ? draft.id : node.id;
+  const idText = node.id;
 
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: blur flushes the pending edit
-    <div className="form" onBlur={flush}>
+    <div className="form">
       <IdField
         key={idText}
         id={idText}
         taken={taken}
         disabled={disabled}
-        onRename={(id) => change({ ...draft, id }, true)}
+        onRename={(id) => change({ ...draft, id })}
       />
       <FieldList fields={groups.main} value={draft} env={env} onChange={(next) => change(next)} />
       {groups.advanced.length === 0 ? null : (

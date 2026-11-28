@@ -20,7 +20,6 @@ import { kindMeta } from "../meta";
 import type { NodeStatus } from "../run/run-state";
 import { nodeStatusMeta, type RunInputApi, RunNodeBody, type RunNodeInfo } from "../run/run-views";
 import { type EdgePatch, type Selection, selectedIds, singleNode } from "../state/editor";
-import { validTargets } from "../state/graph";
 import { Icon, IconTip, JsonViewer } from "../ui/primitives";
 import type { Rect } from "./camera";
 import { useCamera, useCameraFollow, useZoomControls, ZoomControls } from "./camera";
@@ -131,6 +130,7 @@ export function Canvas(props: CanvasProps) {
           editable={edit.editable}
           preview={connecting.drag}
           statusOf={run?.statusOf}
+          canLabel={edit.canLabel}
           onPatch={edit.patchEdge}
         />
         <NodeLayer
@@ -336,9 +336,8 @@ export function NodeCard(props: NodeCardProps) {
         <OutputHandle
           node={nodeLabel(node)}
           kinds={edit.catalog.kinds}
-          hasTrigger={edit.hasTrigger}
+          canAdd={(kindName) => isNodeKind(kindName) && edit.canAddAfter(node.id, kindName)}
           onPointerDown={onHandleDown}
-          sourceKind={node.kind}
           onAdd={(kindName) => edit.addAfter(node.id, kindName)}
         />
       ) : null}
@@ -346,25 +345,15 @@ export function NodeCard(props: NodeCardProps) {
   );
 }
 
-const TRIGGER_TIP = "A workflow has one trigger";
-
 interface OutputHandleProps {
   readonly node: string;
-  readonly sourceKind: NodeKind;
   readonly kinds: readonly KindEntry[];
-  readonly hasTrigger: boolean;
+  readonly canAdd: (kind: string) => boolean;
   readonly onPointerDown: (event: ReactPointerEvent, onClick: () => void) => void;
   readonly onAdd: (kind: string) => void;
 }
 
-export function OutputHandle({
-  node,
-  sourceKind,
-  kinds,
-  hasTrigger,
-  onPointerDown,
-  onAdd,
-}: OutputHandleProps) {
+export function OutputHandle({ node, kinds, canAdd, onPointerDown, onAdd }: OutputHandleProps) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   return (
@@ -388,22 +377,18 @@ export function OutputHandle({
       </button>
       <Menu open={open} onOpenChange={(next) => setOpen(next)}>
         <MenuContent data-no-pan anchor={button.current} side="right" align="start" sideOffset={8}>
-          {validTargets(sourceKind, kinds).map((entry) => (
-            <MenuItem
-              key={entry.kind}
-              value={entry.kind}
-              disabled={entry.kind === "trigger" && hasTrigger}
-              {...(entry.kind === "trigger" && hasTrigger ? { title: TRIGGER_TIP } : {})}
-              onSelect={() => onAdd(entry.kind)}
-            >
-              <span className="cv-kind-item">
-                {isNodeKind(entry.kind) ? (
-                  <Icon name={kindMeta[entry.kind].icon} size={14} />
-                ) : null}
-                {entry.title}
-              </span>
-            </MenuItem>
-          ))}
+          {kinds
+            .filter((entry) => canAdd(entry.kind))
+            .map((entry) => (
+              <MenuItem key={entry.kind} value={entry.kind} onSelect={() => onAdd(entry.kind)}>
+                <span className="cv-kind-item">
+                  {isNodeKind(entry.kind) ? (
+                    <Icon name={kindMeta[entry.kind].icon} size={14} />
+                  ) : null}
+                  {entry.title}
+                </span>
+              </MenuItem>
+            ))}
         </MenuContent>
       </Menu>
     </>
@@ -420,7 +405,8 @@ export interface EditApi {
   readonly editable: boolean;
   readonly catalog: Catalog | null;
   readonly runInput: RunInputApi;
-  readonly hasTrigger: boolean;
+  readonly canAddAfter: (source: string, kind: NodeKind) => boolean;
+  readonly canLabel: (edge: Edge) => boolean;
   readonly workflowId: string | null;
   readonly workflows: readonly WorkflowSummary[];
   readonly nodeCount: number;

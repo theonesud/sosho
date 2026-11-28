@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 export type JsonValue =
   | string
   | number
@@ -6,6 +8,12 @@ export type JsonValue =
   | readonly JsonValue[]
   | { readonly [key: string]: JsonValue };
 export type JsonObject = { readonly [key: string]: JsonValue };
+
+export const jsonValue: z.ZodType<JsonValue> = z.lazy(() =>
+  z.union([z.string(), z.number(), z.boolean(), z.null(), z.array(jsonValue), jsonRecord]),
+);
+const jsonRecord: z.ZodType<JsonObject> = z.lazy(() => z.record(z.string(), jsonValue));
+export const jsonObject = jsonRecord;
 
 export const NODE_KINDS = [
   "trigger",
@@ -20,7 +28,8 @@ export const NODE_KINDS = [
   "subworkflow",
   "wait",
 ] as const;
-export type NodeKind = (typeof NODE_KINDS)[number];
+export const nodeKind = z.enum(NODE_KINDS);
+export type NodeKind = z.infer<typeof nodeKind>;
 
 export const runStatuses = [
   "pending",
@@ -30,602 +39,380 @@ export const runStatuses = [
   "failed",
   "cancelled",
 ] as const;
-export type RunStatus = (typeof runStatuses)[number];
+export const runStatus = z.enum(runStatuses);
+export type RunStatus = z.infer<typeof runStatus>;
 
-export type QueueName = "cloud-io" | "host-browser" | "host";
-export type HumanAction = "approve" | "reject" | "input" | "edit";
-export type ThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+export const queueName = z.enum(["cloud-io", "host-browser", "host"]);
+export type QueueName = z.infer<typeof queueName>;
+export const humanAction = z.enum(["approve", "reject", "input", "edit"]);
+export type HumanAction = z.infer<typeof humanAction>;
+export const thinkingLevel = z.enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
+export type ThinkingLevel = z.infer<typeof thinkingLevel>;
+export const triggerMode = z.enum(["manual", "cron", "webhook", "workflow_finished"]);
+export type TriggerMode = z.infer<typeof triggerMode>;
+export const onStatus = z.enum(["succeeded", "failed", "any"]);
+export type OnStatus = z.infer<typeof onStatus>;
 
-export interface RetryPolicy {
-  readonly max_attempts?: number;
-  readonly interval_seconds?: number;
-  readonly backoff_rate?: number;
-}
+const text = z.string();
+const optText = z.string().nullable().optional();
+const num = z.number();
 
-interface NodeBase {
-  readonly id: string;
-  readonly name?: string | null;
-  readonly queue?: QueueName | null;
-  readonly retry?: RetryPolicy;
-  readonly timeout_seconds?: number | null;
-  readonly continue_on_error?: boolean;
-}
+export const retryPolicy = z.strictObject({
+  max_attempts: num.optional(),
+  interval_seconds: num.optional(),
+  backoff_rate: num.optional(),
+});
+export type RetryPolicy = z.infer<typeof retryPolicy>;
 
-export interface TriggerNode extends NodeBase {
-  readonly kind: "trigger";
-  readonly mode?: "manual" | "cron" | "webhook" | "workflow_finished";
-  readonly cron?: string | null;
-  readonly cron_timezone?: string | null;
-  readonly source_workflow_id?: string | null;
-  readonly on_status?: "succeeded" | "failed" | "any";
-}
+const nodeBase = {
+  id: text,
+  name: optText,
+  queue: queueName.nullable().optional(),
+  retry: retryPolicy.optional(),
+  timeout_seconds: num.nullable().optional(),
+  continue_on_error: z.boolean().optional(),
+};
 
-export interface LlmNode extends NodeBase {
-  readonly kind: "llm";
-  readonly role: string;
-  readonly prompt: string;
-  readonly system?: string | null;
-  readonly temperature?: number | null;
-  readonly max_tokens?: number | null;
-  readonly json_output?: boolean;
-  readonly thinking?: ThinkingLevel | null;
-}
+export const conditionOp = z.enum([
+  "eq",
+  "ne",
+  "gt",
+  "gte",
+  "lt",
+  "lte",
+  "in",
+  "contains",
+  "truthy",
+  "exists",
+]);
+export type ConditionOp = z.infer<typeof conditionOp>;
 
-export interface AgentNode extends NodeBase {
-  readonly kind: "agent";
-  readonly role: string;
-  readonly prompt: string;
-  readonly instructions?: string | null;
-  readonly skills?: readonly string[];
-  readonly max_turns?: number;
-  readonly thinking?: ThinkingLevel | null;
-}
+export const condition = z.strictObject({
+  path: text,
+  op: conditionOp.optional(),
+  value: jsonValue.optional(),
+});
+export type Condition = z.infer<typeof condition>;
 
-export interface SkillNode extends NodeBase {
-  readonly kind: "skill";
-  readonly skill: string;
-  readonly task: string;
-  readonly role: string;
-  readonly max_turns?: number;
-  readonly thinking?: ThinkingLevel | null;
-}
+export const branch = z.strictObject({ name: text, when: condition });
+export type Branch = z.infer<typeof branch>;
 
-export interface ToolNode extends NodeBase {
-  readonly kind: "tool";
-  readonly tool: string;
-  readonly args?: JsonObject;
-}
+const triggerNode = z.strictObject({
+  ...nodeBase,
+  kind: z.literal("trigger"),
+  mode: triggerMode.optional(),
+  cron: optText,
+  cron_timezone: optText,
+  source_workflow_id: optText,
+  on_status: onStatus.optional(),
+});
+const llmNode = z.strictObject({
+  ...nodeBase,
+  kind: z.literal("llm"),
+  role: text,
+  prompt: text,
+  system: optText,
+  temperature: num.nullable().optional(),
+  max_tokens: num.nullable().optional(),
+  json_output: z.boolean().optional(),
+  thinking: thinkingLevel.nullable().optional(),
+});
+const agentNode = z.strictObject({
+  ...nodeBase,
+  kind: z.literal("agent"),
+  role: text,
+  prompt: text,
+  instructions: optText,
+  skills: z.array(text).readonly().optional(),
+  max_turns: num.optional(),
+  thinking: thinkingLevel.nullable().optional(),
+});
+const skillNode = z.strictObject({
+  ...nodeBase,
+  kind: z.literal("skill"),
+  skill: text,
+  task: text,
+  role: text,
+  max_turns: num.optional(),
+  thinking: thinkingLevel.nullable().optional(),
+});
+const toolNode = z.strictObject({
+  ...nodeBase,
+  kind: z.literal("tool"),
+  tool: text,
+  args: jsonObject.optional(),
+});
+const routerNode = z.strictObject({
+  ...nodeBase,
+  kind: z.literal("router"),
+  branches: z.array(branch).readonly(),
+  default: optText,
+});
+const mapNode = z.strictObject({
+  ...nodeBase,
+  kind: z.literal("map"),
+  items: text,
+  workflow_id: text,
+  version: num,
+  max_items: num.optional(),
+});
+const joinNode = z.strictObject({
+  ...nodeBase,
+  kind: z.literal("join"),
+  require_all: z.boolean().optional(),
+});
+const humanNode = z.strictObject({
+  ...nodeBase,
+  kind: z.literal("human"),
+  prompt: text,
+  actions: z.array(humanAction).readonly().optional(),
+  wait_seconds: num.optional(),
+  default_action: humanAction.optional(),
+  default_value: jsonValue.optional(),
+  show: optText,
+});
+const subworkflowNode = z.strictObject({
+  ...nodeBase,
+  kind: z.literal("subworkflow"),
+  workflow_id: text,
+  version: num,
+  input: jsonObject.optional(),
+});
+const waitNode = z.strictObject({ ...nodeBase, kind: z.literal("wait"), seconds: num });
 
-export type ConditionOp =
-  | "eq"
-  | "ne"
-  | "gt"
-  | "gte"
-  | "lt"
-  | "lte"
-  | "in"
-  | "contains"
-  | "truthy"
-  | "exists";
+export const node = z
+  .discriminatedUnion("kind", [
+    triggerNode,
+    llmNode,
+    agentNode,
+    skillNode,
+    toolNode,
+    routerNode,
+    mapNode,
+    joinNode,
+    humanNode,
+    subworkflowNode,
+    waitNode,
+  ])
+  .readonly();
+export type Node = z.infer<typeof node>;
+export type TriggerNode = Extract<Node, { readonly kind: "trigger" }>;
 
-export interface Condition {
-  readonly path: string;
-  readonly op?: ConditionOp;
-  readonly value?: JsonValue;
-}
+export const edge = z.strictObject({
+  source: text,
+  target: text,
+  when: optText,
+  loop: z.boolean().optional(),
+  max_iterations: num.nullable().optional(),
+  on_limit: z.enum(["exit", "fail"]).optional(),
+});
+export type Edge = z.infer<typeof edge>;
 
-export interface Branch {
-  readonly name: string;
-  readonly when: Condition;
-}
+export const policy = z.strictObject({
+  allowed_kinds: z.array(nodeKind).readonly().nullable().optional(),
+  allowed_tools: z.array(text).readonly().nullable().optional(),
+  allowed_skills: z.array(text).readonly().nullable().optional(),
+  max_steps: num.optional(),
+  max_run_seconds: num.optional(),
+  max_llm_calls: num.optional(),
+  max_depth: num.optional(),
+});
+export type Policy = z.infer<typeof policy>;
 
-export interface RouterNode extends NodeBase {
-  readonly kind: "router";
-  readonly branches: readonly Branch[];
-  readonly default?: string | null;
-}
+const draftShape = {
+  name: text,
+  description: optText,
+  nodes: z.array(node).readonly(),
+  edges: z.array(edge).readonly().optional(),
+  entry: text,
+  policy: policy.optional(),
+};
+export const workflowDraft = z.strictObject(draftShape);
+export type WorkflowDraft = z.infer<typeof workflowDraft>;
+export const workflow = z.strictObject({ ...draftShape, id: text, version: num });
+export type Workflow = z.infer<typeof workflow>;
 
-export interface MapNode extends NodeBase {
-  readonly kind: "map";
-  readonly items: string;
-  readonly workflow_id: string;
-  readonly version: number;
-  readonly max_items?: number;
-}
+export const triggerSchedule = z.strictObject({
+  name: text,
+  cron: text,
+  timezone: text.nullable(),
+  next_fire: text.nullable(),
+});
+export const triggerWebhook = z.strictObject({ node_id: text, url: text, token: text });
+export type TriggerWebhook = z.infer<typeof triggerWebhook>;
+export const triggerFollower = z.strictObject({ source_workflow_id: text, on_status: onStatus });
+export const triggerInfo = z.strictObject({
+  version: num.nullable(),
+  schedules: z.array(triggerSchedule).readonly(),
+  webhooks: z.array(triggerWebhook).readonly(),
+  followers: z.array(triggerFollower).readonly(),
+});
+export type TriggerInfo = z.infer<typeof triggerInfo>;
 
-export interface JoinNode extends NodeBase {
-  readonly kind: "join";
-  readonly require_all?: boolean;
-}
+export const scheduleInfo = z.strictObject({
+  name: text,
+  schedule: text,
+  status: text,
+  context: jsonObject,
+});
+export const workerHealth = z.strictObject({
+  alive: z.boolean(),
+  version: text.nullable(),
+  version_mismatch: z.boolean(),
+});
+export const health = z.strictObject({ status: text, app_version: text, worker: workerHealth });
 
-export interface HumanNode extends NodeBase {
-  readonly kind: "human";
-  readonly prompt: string;
-  readonly actions?: readonly HumanAction[];
-  readonly wait_seconds?: number;
-  readonly default_action?: HumanAction;
-  readonly default_value?: JsonValue;
-  readonly show?: string | null;
-}
+export const workflowSummary = z.strictObject({
+  id: text,
+  name: text,
+  description: text.nullable(),
+  latest_version: num.nullable(),
+  created_at: text,
+});
+export type WorkflowSummary = z.infer<typeof workflowSummary>;
+export const versionSummary = z.strictObject({ version: num, name: text, created_at: text });
+export type VersionSummary = z.infer<typeof versionSummary>;
 
-export interface SubworkflowNode extends NodeBase {
-  readonly kind: "subworkflow";
-  readonly workflow_id: string;
-  readonly version: number;
-  readonly input?: JsonObject;
-}
+export const kindEntry = z.strictObject({
+  kind: text,
+  title: text,
+  description: text,
+  json_schema: jsonObject,
+});
+export type KindEntry = z.infer<typeof kindEntry>;
+export const toolEntry = z.strictObject({
+  name: text,
+  description: text,
+  side_effect: z.boolean(),
+  json_schema: jsonObject,
+});
+export const catalog = z.strictObject({
+  kinds: z.array(kindEntry).readonly(),
+  tools: z.array(toolEntry).readonly(),
+  queues: z.record(z.string(), z.record(z.string(), num)),
+  skills: z.array(text).readonly(),
+  pi_roles: z.array(text).readonly(),
+});
+export type Catalog = z.infer<typeof catalog>;
 
-export interface WaitNode extends NodeBase {
-  readonly kind: "wait";
-  readonly seconds: number;
-}
+export const issue = z.strictObject({
+  code: text,
+  message: text,
+  node: text.nullable(),
+  field: text.optional(),
+});
+export type Issue = z.infer<typeof issue>;
+export const validateResponse = z.strictObject({
+  valid: z.boolean(),
+  issues: z.array(issue).readonly(),
+});
+export type ValidateResponse = z.infer<typeof validateResponse>;
 
-export type Node =
-  | TriggerNode
-  | LlmNode
-  | AgentNode
-  | SkillNode
-  | ToolNode
-  | RouterNode
-  | MapNode
-  | JoinNode
-  | HumanNode
-  | SubworkflowNode
-  | WaitNode;
+export const runSummary = z.strictObject({
+  run_id: text,
+  status: runStatus,
+  dbos_status: text,
+  workflow_id: text.nullable(),
+  version: num.nullable(),
+  created_at: num.nullable(),
+  updated_at: num.nullable(),
+  app_version: text.nullable(),
+  forked_from: text.nullable(),
+  parent_run_id: text.nullable(),
+});
+export type RunSummary = z.infer<typeof runSummary>;
 
-export interface Edge {
-  readonly source: string;
-  readonly target: string;
-  readonly when?: string | null;
-  readonly loop?: boolean;
-  readonly max_iterations?: number | null;
-  readonly on_limit?: "exit" | "fail";
-}
+export const stepSummary = z.strictObject({
+  step: num,
+  name: text,
+  child_run_id: text.nullable(),
+  error: text.nullable(),
+  started_at: num.nullable(),
+  completed_at: num.nullable(),
+  output: jsonValue,
+});
+export type StepSummary = z.infer<typeof stepSummary>;
 
-export interface Policy {
-  readonly allowed_kinds?: readonly NodeKind[] | null;
-  readonly allowed_tools?: readonly string[] | null;
-  readonly allowed_skills?: readonly string[] | null;
-  readonly max_steps?: number;
-  readonly max_run_seconds?: number;
-  readonly max_llm_calls?: number;
-  readonly max_depth?: number;
-}
+export const pendingHuman = z.strictObject({
+  node_id: text,
+  run_id: text,
+  prompt: text,
+  show: text.nullable(),
+  actions: z.array(humanAction).readonly(),
+  wait_seconds: num,
+});
+export type PendingHuman = z.infer<typeof pendingHuman>;
 
-export interface WorkflowDraft {
-  readonly name: string;
-  readonly description?: string | null;
-  readonly nodes: readonly Node[];
-  readonly edges?: readonly Edge[];
-  readonly entry: string;
-  readonly policy?: Policy;
-}
+export const nodeStatus = z.enum(["pending", "running", "done", "skipped"]);
+export type NodeStatus = z.infer<typeof nodeStatus>;
+export const nodeProgress = z.strictObject({ status: nodeStatus, attempt: num });
+export const progressSnapshot = z.strictObject({
+  status: runStatus,
+  nodes: z.record(z.string(), nodeProgress),
+  steps: num,
+  llm_calls: num,
+  waiting: z.record(z.string(), text),
+});
+export type ProgressSnapshot = z.infer<typeof progressSnapshot>;
 
-export interface Workflow extends WorkflowDraft {
-  readonly id: string;
-  readonly version: number;
-}
+export const runDetail = z.strictObject({
+  summary: runSummary,
+  output: jsonValue,
+  error: text.nullable(),
+  progress: progressSnapshot.nullable(),
+  pending_human: z.array(pendingHuman).readonly(),
+  steps: z.array(stepSummary).readonly(),
+});
+export type RunDetail = z.infer<typeof runDetail>;
 
-export interface TriggerSchedule {
-  readonly name: string;
-  readonly cron: string;
-  readonly timezone: string | null;
-  readonly next_fire: string | null;
-}
+export const runRef = z.strictObject({ run_id: text });
+export type RunRef = z.infer<typeof runRef>;
 
-export interface TriggerWebhook {
-  readonly node_id: string;
-  readonly url: string;
-  readonly token: string;
-}
+export const inputRequest = z.strictObject({
+  node_id: text,
+  reply: z.strictObject({ action: humanAction, value: jsonValue.optional() }),
+});
+export type InputRequest = z.infer<typeof inputRequest>;
+export const startRequest = z.strictObject({
+  version: num.nullable().optional(),
+  input: jsonObject.optional(),
+  trigger_node: text.nullable().optional(),
+});
+export type StartRequest = z.infer<typeof startRequest>;
 
-export interface TriggerFollower {
-  readonly source_workflow_id: string;
-  readonly on_status: string;
-}
+const eventBase = { attempt: num, seq: num };
+export const runEvent = z.discriminatedUnion("type", [
+  z.strictObject({
+    ...eventBase,
+    type: z.literal("run_started"),
+    workflow_id: text,
+    version: num,
+  }),
+  z.strictObject({ ...eventBase, type: z.literal("node_started"), node: text }),
+  z.strictObject({
+    ...eventBase,
+    type: z.literal("node_finished"),
+    node: text,
+    output: jsonValue,
+  }),
+  z.strictObject({ ...eventBase, type: z.literal("node_failed"), node: text, error: text }),
+  z.strictObject({ ...eventBase, type: z.literal("run_finished"), status: runStatus }),
+]);
+export type RunEvent = z.infer<typeof runEvent>;
 
-export interface TriggerInfo {
-  readonly version: number | null;
-  readonly schedules: readonly TriggerSchedule[];
-  readonly webhooks: readonly TriggerWebhook[];
-  readonly followers: readonly TriggerFollower[];
-}
-
-export interface WorkflowSummary {
-  readonly id: string;
-  readonly name: string;
-  readonly description: string | null;
-  readonly latest_version: number | null;
-  readonly created_at: string;
-}
-
-export interface VersionSummary {
-  readonly version: number;
-  readonly name: string;
-  readonly created_at: string;
-}
-
-export interface KindEntry {
-  readonly kind: string;
-  readonly title: string;
-  readonly description: string;
-  readonly json_schema: JsonObject;
-}
-
-export interface ToolEntry {
-  readonly name: string;
-  readonly description: string;
-  readonly side_effect: boolean;
-  readonly json_schema: JsonObject;
-}
-
-export interface Catalog {
-  readonly kinds: readonly KindEntry[];
-  readonly tools: readonly ToolEntry[];
-  readonly queues: { readonly [queue: string]: { readonly [limit: string]: number } };
-  readonly skills: readonly string[];
-  readonly pi_roles: readonly string[];
-}
-
-export interface Issue {
-  readonly code: string;
-  readonly message: string;
-  readonly node: string | null;
-  readonly field?: string;
-}
-
-export interface ValidateResponse {
-  readonly valid: boolean;
-  readonly issues: readonly Issue[];
-}
-
-export interface RunSummary {
-  readonly run_id: string;
-  readonly status: string;
-  readonly dbos_status: string;
-  readonly workflow_id: string | null;
-  readonly version: number | null;
-  readonly created_at: number | null;
-  readonly updated_at: number | null;
-  readonly app_version: string | null;
-  readonly forked_from: string | null;
-  readonly parent_run_id: string | null;
-}
-
-export interface StepSummary {
-  readonly step: number;
-  readonly name: string;
-  readonly child_run_id: string | null;
-  readonly error: string | null;
-  readonly started_at: number | null;
-  readonly completed_at: number | null;
-  readonly output: JsonValue;
-}
-
-export interface PendingHuman {
-  readonly node_id: string;
-  readonly run_id: string;
-  readonly prompt: string;
-  readonly show: string | null;
-  readonly actions: readonly HumanAction[];
-  readonly wait_seconds: number;
-}
-
-export interface RunDetail {
-  readonly summary: RunSummary;
-  readonly output: JsonValue;
-  readonly error: string | null;
-  readonly progress: JsonValue;
-  readonly pending_human: readonly PendingHuman[];
-  readonly steps: readonly StepSummary[];
-}
-
-export interface InputRequest {
-  readonly node_id: string;
-  readonly reply: { readonly action: HumanAction; readonly value?: JsonValue };
-}
-
-export interface StartRequest {
-  readonly version?: number | null;
-  readonly input?: JsonObject;
-  readonly trigger_node?: string | null;
-}
-
-export interface RunRef {
-  readonly run_id: string;
-}
-
-export interface RunStartedEvent {
-  readonly seq: number;
-  readonly type: "run_started";
-  readonly workflow_id: string;
-  readonly version: number;
-}
-
-export interface NodeStartedEvent {
-  readonly seq: number;
-  readonly type: "node_started";
-  readonly node: string;
-}
-
-export interface NodeFinishedEvent {
-  readonly seq: number;
-  readonly type: "node_finished";
-  readonly node: string;
-  readonly output: JsonValue;
-}
-
-export interface NodeFailedEvent {
-  readonly seq: number;
-  readonly type: "node_failed";
-  readonly node: string;
-  readonly error: string;
-}
-
-export interface RunFinishedEvent {
-  readonly seq: number;
-  readonly type: "run_finished";
-  readonly status: string;
-}
-
-export type RunEvent =
-  | RunStartedEvent
-  | NodeStartedEvent
-  | NodeFinishedEvent
-  | NodeFailedEvent
-  | RunFinishedEvent;
-
-export type Guard<T> = (value: unknown) => value is T;
-type Rec = { readonly [key: string]: unknown };
+export type Rec = { readonly [key: string]: unknown };
 
 export function isRecord(value: unknown): value is Rec {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-const isString = (value: unknown): value is string => typeof value === "string";
-const isNumber = (value: unknown): value is number =>
-  typeof value === "number" && Number.isFinite(value);
-const isBoolean = (value: unknown): value is boolean => typeof value === "boolean";
-const nullable =
-  <T>(guard: Guard<T>): Guard<T | null> =>
-  (value): value is T | null =>
-    value === null || guard(value);
+const guard =
+  <T>(schema: z.ZodType<T>) =>
+  (value: unknown): value is T =>
+    schema.safeParse(value).success;
 
-export function arrayOf<T>(guard: Guard<T>): Guard<readonly T[]> {
-  return (value): value is readonly T[] => Array.isArray(value) && value.every(guard);
-}
-
-export function isJsonValue(value: unknown): value is JsonValue {
-  if (value === null || isString(value) || isNumber(value) || isBoolean(value)) return true;
-  if (Array.isArray(value)) return value.every(isJsonValue);
-  return isRecord(value) && Object.values(value).every(isJsonValue);
-}
-
-export function isJsonObject(value: unknown): value is JsonObject {
-  return isRecord(value) && isJsonValue(value);
-}
-
-function optional(value: Rec, key: string, guard: Guard<unknown>): boolean {
-  return !(key in value) || guard(value[key]);
-}
-
-export function isNodeKind(value: unknown): value is NodeKind {
-  return NODE_KINDS.some((kind) => kind === value);
-}
-
-const isOptString = (value: unknown) => value === undefined || value === null || isString(value);
-
-const kindChecks: { readonly [K in NodeKind]: (node: Rec) => boolean } = {
-  trigger: (n) => optional(n, "mode", isString) && optional(n, "cron", isOptString),
-  llm: (n) => isString(n.role) && isString(n.prompt),
-  agent: (n) => isString(n.role) && isString(n.prompt) && optional(n, "skills", arrayOf(isString)),
-  skill: (n) => isString(n.skill) && isString(n.task) && isString(n.role),
-  tool: (n) => isString(n.tool) && optional(n, "args", isJsonObject),
-  router: (n) => Array.isArray(n.branches) && n.branches.every(isRecord),
-  map: (n) => isString(n.items) && isString(n.workflow_id) && isNumber(n.version),
-  join: (n) => optional(n, "require_all", isBoolean),
-  human: (n) => isString(n.prompt) && optional(n, "actions", arrayOf(isString)),
-  subworkflow: (n) => isString(n.workflow_id) && isNumber(n.version),
-  wait: (n) => isNumber(n.seconds),
-};
-
-export function isNode(value: unknown): value is Node {
-  if (!isRecord(value) || !isString(value.id) || !isNodeKind(value.kind)) return false;
-  return optional(value, "name", isOptString) && kindChecks[value.kind](value);
-}
-
-export function isEdge(value: unknown): value is Edge {
-  return (
-    isRecord(value) &&
-    isString(value.source) &&
-    isString(value.target) &&
-    optional(value, "when", isOptString) &&
-    optional(value, "loop", isBoolean)
-  );
-}
-
-export function isWorkflowDraft(value: unknown): value is WorkflowDraft {
-  return (
-    isRecord(value) &&
-    isString(value.name) &&
-    isString(value.entry) &&
-    arrayOf(isNode)(value.nodes) &&
-    optional(value, "edges", arrayOf(isEdge)) &&
-    optional(value, "policy", isRecord) &&
-    optional(value, "description", isOptString)
-  );
-}
-
-export function isWorkflow(value: unknown): value is Workflow {
-  return isWorkflowDraft(value) && isRecord(value) && isString(value.id) && isNumber(value.version);
-}
-
-const isTriggerSchedule = (value: unknown): value is TriggerSchedule =>
-  isRecord(value) &&
-  isString(value.name) &&
-  isString(value.cron) &&
-  nullable(isString)(value.timezone) &&
-  nullable(isString)(value.next_fire);
-
-export const isTriggerWebhook = (value: unknown): value is TriggerWebhook =>
-  isRecord(value) && isString(value.node_id) && isString(value.url) && isString(value.token);
-
-const isTriggerFollower = (value: unknown): value is TriggerFollower =>
-  isRecord(value) && isString(value.source_workflow_id) && isString(value.on_status);
-
-export function isTriggerInfo(value: unknown): value is TriggerInfo {
-  return (
-    isRecord(value) &&
-    nullable(isNumber)(value.version) &&
-    arrayOf(isTriggerSchedule)(value.schedules) &&
-    arrayOf(isTriggerWebhook)(value.webhooks) &&
-    arrayOf(isTriggerFollower)(value.followers)
-  );
-}
-
-export function isIssue(value: unknown): value is Issue {
-  return (
-    isRecord(value) &&
-    isString(value.code) &&
-    isString(value.message) &&
-    nullable(isString)(value.node)
-  );
-}
-
-export function isValidateResponse(value: unknown): value is ValidateResponse {
-  return isRecord(value) && isBoolean(value.valid) && arrayOf(isIssue)(value.issues);
-}
-
-export function isWorkflowSummary(value: unknown): value is WorkflowSummary {
-  return (
-    isRecord(value) &&
-    isString(value.id) &&
-    isString(value.name) &&
-    isOptString(value.description) &&
-    nullable(isNumber)(value.latest_version) &&
-    isString(value.created_at)
-  );
-}
-
-function isVersionSummary(value: unknown): value is VersionSummary {
-  return (
-    isRecord(value) && isNumber(value.version) && isString(value.name) && isString(value.created_at)
-  );
-}
-
-function isKindEntry(value: unknown): value is KindEntry {
-  return (
-    isRecord(value) &&
-    isString(value.kind) &&
-    isString(value.title) &&
-    isString(value.description) &&
-    isJsonObject(value.json_schema)
-  );
-}
-
-function isToolEntry(value: unknown): value is ToolEntry {
-  return (
-    isRecord(value) &&
-    isString(value.name) &&
-    isString(value.description) &&
-    isBoolean(value.side_effect) &&
-    isJsonObject(value.json_schema)
-  );
-}
-
-const isQueues = (value: unknown): value is Catalog["queues"] =>
-  isRecord(value) &&
-  Object.values(value).every((limits) => isRecord(limits) && Object.values(limits).every(isNumber));
-
-export function isCatalog(value: unknown): value is Catalog {
-  return (
-    isRecord(value) &&
-    arrayOf(isKindEntry)(value.kinds) &&
-    arrayOf(isToolEntry)(value.tools) &&
-    isQueues(value.queues) &&
-    arrayOf(isString)(value.skills) &&
-    arrayOf(isString)(value.pi_roles)
-  );
-}
-
-function isRunSummary(value: unknown): value is RunSummary {
-  const optNumber = nullable(isNumber);
-  const optText = nullable(isString);
-  return (
-    isRecord(value) &&
-    isString(value.run_id) &&
-    isString(value.status) &&
-    isString(value.dbos_status) &&
-    optText(value.workflow_id) &&
-    optNumber(value.version) &&
-    optNumber(value.created_at) &&
-    optNumber(value.updated_at) &&
-    optText(value.app_version) &&
-    optText(value.forked_from) &&
-    optText(value.parent_run_id)
-  );
-}
-
-function isStepSummary(value: unknown): value is StepSummary {
-  const optNumber = nullable(isNumber);
-  return (
-    isRecord(value) &&
-    isNumber(value.step) &&
-    isString(value.name) &&
-    nullable(isString)(value.child_run_id) &&
-    nullable(isString)(value.error) &&
-    optNumber(value.started_at) &&
-    optNumber(value.completed_at) &&
-    isJsonValue(value.output)
-  );
-}
-
-function isPendingHuman(value: unknown): value is PendingHuman {
-  return (
-    isRecord(value) &&
-    isString(value.node_id) &&
-    isString(value.run_id) &&
-    isString(value.prompt) &&
-    nullable(isString)(value.show) &&
-    arrayOf(isString)(value.actions) &&
-    isNumber(value.wait_seconds)
-  );
-}
-
-export function isRunDetail(value: unknown): value is RunDetail {
-  return (
-    isRecord(value) &&
-    isRunSummary(value.summary) &&
-    isJsonValue(value.output) &&
-    nullable(isString)(value.error) &&
-    isJsonValue(value.progress) &&
-    arrayOf(isPendingHuman)(value.pending_human) &&
-    arrayOf(isStepSummary)(value.steps)
-  );
-}
-
-export function isRunRef(value: unknown): value is RunRef {
-  return isRecord(value) && isString(value.run_id);
-}
-
-export function isRunEvent(value: unknown): value is RunEvent {
-  if (!isRecord(value) || !isNumber(value.seq)) return false;
-  switch (value.type) {
-    case "run_started":
-      return isString(value.workflow_id) && isNumber(value.version);
-    case "node_started":
-      return isString(value.node);
-    case "node_finished":
-      return isString(value.node) && isJsonValue(value.output);
-    case "node_failed":
-      return isString(value.node) && isString(value.error);
-    case "run_finished":
-      return isString(value.status);
-    default:
-      return false;
-  }
-}
-
-export const isWorkflowSummaryList = arrayOf(isWorkflowSummary);
-export const isVersionSummaryList = arrayOf(isVersionSummary);
-export const isRunSummaryList = arrayOf(isRunSummary);
+export const isJsonValue = guard(jsonValue);
+export const isJsonObject = guard(jsonObject);
+export const isNode = guard(node);
+export const isEdge = guard(edge);
+export const isNodeKind = guard(nodeKind);

@@ -17,6 +17,7 @@ interface EdgeGroupProps {
   readonly editable: boolean;
   readonly statusOf?: ((nodeId: string) => NodeStatus | undefined) | undefined;
   readonly preview: ConnectDrag | null;
+  readonly canLabel: (edge: Edge) => boolean;
   readonly onPatch: (id: string, patch: EdgePatch) => void;
 }
 
@@ -27,6 +28,7 @@ export function EdgeGroup({
   editable,
   statusOf,
   preview,
+  canLabel,
   onPatch,
 }: EdgeGroupProps) {
   const selected = placed.find((item) => item.id === selectedId);
@@ -38,6 +40,7 @@ export function EdgeGroup({
         selectedId={selectedId}
         hoveredId={hoveredId}
         editable={editable}
+        canLabel={canLabel}
         onPatch={onPatch}
       />
       {selected && editable ? <EdgePanel item={selected} onPatch={onPatch} /> : null}
@@ -128,6 +131,7 @@ interface EdgeLabelsProps {
   readonly selectedId: string | null;
   readonly hoveredId: string | null;
   readonly editable: boolean;
+  readonly canLabel: (edge: Edge) => boolean;
   readonly onPatch: (id: string, patch: EdgePatch) => void;
 }
 
@@ -140,10 +144,11 @@ interface LabelProps {
   readonly selected: boolean;
   readonly visible: boolean;
   readonly editable: boolean;
+  readonly offerable: boolean;
   readonly onWhen: (when: string) => void;
 }
 
-function EdgeLabel({ item, selected, visible, editable, onWhen }: LabelProps) {
+function EdgeLabel({ item, selected, visible, editable, offerable, onWhen }: LabelProps) {
   const { edge, id, mid } = item;
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState("");
@@ -182,7 +187,7 @@ function EdgeLabel({ item, selected, visible, editable, onWhen }: LabelProps) {
       />
     );
   }
-  if (!labelled && !(editable && visible)) return null;
+  if (!labelled && !(editable && visible && offerable)) return null;
   return (
     <button
       type="button"
@@ -198,7 +203,14 @@ function EdgeLabel({ item, selected, visible, editable, onWhen }: LabelProps) {
   );
 }
 
-export function EdgeLabels({ placed, selectedId, hoveredId, editable, onPatch }: EdgeLabelsProps) {
+export function EdgeLabels({
+  placed,
+  selectedId,
+  hoveredId,
+  editable,
+  canLabel,
+  onPatch,
+}: EdgeLabelsProps) {
   return placed.map((item) => (
     <EdgeLabel
       key={item.id}
@@ -206,6 +218,7 @@ export function EdgeLabels({ placed, selectedId, hoveredId, editable, onPatch }:
       selected={item.id === selectedId}
       visible={item.id === selectedId || item.id === hoveredId}
       editable={editable}
+      offerable={canLabel(item.edge)}
       onWhen={(when) => onPatch(item.id, { when: when === "" ? null : when })}
     />
   ));

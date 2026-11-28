@@ -7,17 +7,11 @@ import { navigate, useRoute } from "../route";
 import { useWaiting, waitingCount } from "../run/use-run";
 import { useEditor } from "../state/editor";
 import { canSave, issuesByNode, latestOfList, nextVersion, workflowIssues } from "../state/graph";
+import { useNote } from "../ui/note";
 import { Callout } from "../ui/primitives";
 import { Hud } from "./hud";
 import { usePanelCollapsed, useRunList, WorkflowPanel } from "./panel";
-import {
-  useActions,
-  useEditing,
-  useNote,
-  useRunMode,
-  useTriggerInfo,
-  useValidation,
-} from "./session";
+import { useActions, useEditing, useRunMode, useTriggerInfo, useValidation } from "./session";
 
 const NO_ITEMS: readonly never[] = [];
 

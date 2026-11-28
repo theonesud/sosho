@@ -48,12 +48,12 @@ import { useRun } from "../run/use-run";
 import type { EditorAction, EditorState, Selection } from "../state/editor";
 import { selectedIds, singleNode } from "../state/editor";
 import {
+  canAddAfter,
+  canLabel,
   copySelection,
   duplicateId,
   duplicateName,
   freshIssues,
-  hasTrigger,
-  issuesFromDetail,
   MAX_NAME,
   minimalDraft,
   newWorkflowId,
@@ -155,7 +155,7 @@ function useSaveActions(
         refresh();
         return saved.version;
       } catch (caught) {
-        if (caught instanceof ApiError && caught.status === 422) {
+        if (caught instanceof ApiError && caught.kind === "validation") {
           setIssues(caught.issues, workflow.nodes);
           setError(caught.issues.length === 0 ? caught.message : null);
         } else setError(messageOf(caught));
@@ -268,6 +268,7 @@ interface EditingOptions {
   readonly workflows: readonly WorkflowSummary[];
   readonly notify: (text: string) => void;
   readonly triggers: TriggerApi;
+  readonly clock?: () => number;
 }
 
 function contextOf(editable: boolean, target: EventTarget | null): ShortcutContext {
@@ -379,14 +380,28 @@ function useEditingKeys(
   }, [dispatch, notify, clipboard]);
 }
 
+function addAfter(
+  catalog: Catalog | null,
+  dispatch: (action: EditorAction) => void,
+  from: string,
+  kind: string,
+): void {
+  const entry = catalog?.kinds.find((item) => item.kind === kind);
+  if (!entry) return;
+  const node = nodeFromSchema(entry.json_schema, kind, kind);
+  if (!isNode(node)) return;
+  const added = node.kind === "trigger" ? normalizeTrigger(node) : node;
+  dispatch({ type: "addNode", node: added, from });
+}
+
 export function useEditing(options: EditingOptions): EditApi {
   const { state, dispatch, catalog, editable, runInput, workflowId, workflows, triggers } = options;
+  const clock = options.clock ?? Date.now;
   const clipboard = useClipboardActions(options);
   useEditingKeys(options, clipboard);
   const selectedCount = selectedIds(state.selection).length;
   const nodeCount = state.workflow.nodes.length;
   const canDelete = state.selection.kind !== null;
-  const triggerTaken = hasTrigger(state.workflow);
   const canPaste = useClipboardBuffer();
 
   return useMemo(
@@ -397,7 +412,8 @@ export function useEditing(options: EditingOptions): EditApi {
       workflowId,
       workflows,
       triggers,
-      hasTrigger: triggerTaken,
+      canAddAfter: (from, kind) => canAddAfter(state.workflow, from, kind),
+      canLabel: (edge) => canLabel(state.workflow, edge),
       nodeCount,
       selectedCount,
       canDelete,
@@ -407,19 +423,12 @@ export function useEditing(options: EditingOptions): EditApi {
       duplicate: clipboard.duplicate,
       deleteSelected: () => dispatch({ type: "deleteSelection" }),
       selectAll: () => dispatch({ type: "selectAll" }),
-      updateNode: (id, node) => dispatch({ type: "updateNode", id, node }),
+      updateNode: (id, node) => dispatch({ type: "updateNode", id, node, at: clock() }),
       deleteNode: (id) => {
         dispatch({ type: "selectNodes", ids: [id] });
         dispatch({ type: "deleteSelection" });
       },
-      addAfter: (from, kind) => {
-        const entry = catalog?.kinds.find((item) => item.kind === kind);
-        if (!entry) return;
-        const node = nodeFromSchema(entry.json_schema, kind, kind);
-        if (!isNode(node)) return;
-        const added = node.kind === "trigger" ? normalizeTrigger(node) : node;
-        dispatch({ type: "addNode", node: added, from });
-      },
+      addAfter: (from, kind) => addAfter(catalog, dispatch, from, kind),
       connect: (source, target) => dispatch({ type: "connect", source, target }),
       patchEdge: (id, patch) => dispatch({ type: "patchEdge", id, patch }),
     }),
@@ -432,7 +441,8 @@ export function useEditing(options: EditingOptions): EditApi {
       triggers,
       dispatch,
       clipboard,
-      triggerTaken,
+      state.workflow,
+      clock,
       nodeCount,
       selectedCount,
       canDelete,
@@ -450,10 +460,8 @@ interface Checked {
 
 const NONE: Checked = { issues: [], nodes: [] };
 
-function failureIssues(error: unknown, draft: WorkflowDraft): readonly Issue[] {
+function failureIssues(error: unknown): readonly Issue[] {
   if (error instanceof ApiError && error.issues.length > 0) return error.issues;
-  const detail = error instanceof ApiError ? issuesFromDetail(error.body, draft.nodes) : [];
-  if (detail.length > 0) return detail;
   const message = error instanceof Error ? error.message : String(error);
   return [{ code: "validate_failed", message: `Validation failed: ${message}`, node: null }];
 }
@@ -479,7 +487,7 @@ export function useValidation(
         },
         (error: unknown) => {
           if (controller.signal.aborted) return;
-          setChecked({ issues: failureIssues(error, draft), nodes: draft.nodes });
+          setChecked({ issues: failureIssues(error), nodes: draft.nodes });
         },
       );
     }, VALIDATE_DELAY_MS);
@@ -731,17 +739,4 @@ export function useTriggerInfo(workflowId: string | null, savedVersion: number |
     `triggers:${id}:${savedVersion ?? 0}`,
   );
   return { info: fetched.data, refresh: fetched.refetch };
-}
-
-const NOTE_MS = 4000;
-
-export function useNote() {
-  const [note, setNote] = useState<{ readonly text: string; readonly at: number } | null>(null);
-  const notify = useCallback((text: string) => setNote({ text, at: Date.now() }), []);
-  useEffect(() => {
-    if (note === null) return;
-    const timer = setTimeout(() => setNote(null), NOTE_MS);
-    return () => clearTimeout(timer);
-  }, [note]);
-  return { note: note?.text ?? null, notify };
 }

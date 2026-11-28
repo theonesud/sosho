@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { RunDetail, RunEvent, RunSummary } from "../api/schema";
+import type { RunDetail, RunEvent, RunStatus, RunSummary } from "../api/schema";
 import type { KeyValueStore } from "../state/storage";
 import {
   DEFAULT_INPUT,
@@ -20,7 +20,13 @@ import {
 } from "./run-state";
 import { groupWaiting, newWaitingIds, waitingCount, waitingLabel } from "./use-run";
 
-function detail(status: string, nodes: Record<string, string>, extra: Partial<RunDetail> = {}) {
+type Snapshot = "pending" | "running" | "done" | "skipped";
+
+function detail(
+  status: RunStatus,
+  nodes: Record<string, Snapshot>,
+  extra: Partial<RunDetail> = {},
+) {
   const base: RunDetail = {
     summary: {
       run_id: "r1",
@@ -36,21 +42,36 @@ function detail(status: string, nodes: Record<string, string>, extra: Partial<Ru
     },
     output: null,
     error: null,
-    progress: { status, nodes },
+    progress: {
+      status,
+      nodes: Object.fromEntries(
+        Object.entries(nodes).map(([id, node]) => [id, { status: node, attempt: 0 }]),
+      ),
+      steps: 0,
+      llm_calls: 0,
+      waiting: {},
+    },
     pending_human: [],
     steps: [],
   };
   return { ...base, ...extra };
 }
 
-const started = (seq: number, node: string): RunEvent => ({ seq, type: "node_started", node });
+const started = (seq: number, node: string): RunEvent => ({
+  attempt: 0,
+  seq,
+  type: "node_started",
+  node,
+});
 const finished = (seq: number, node: string): RunEvent => ({
+  attempt: 0,
   seq,
   type: "node_finished",
   node,
   output: {},
 });
 const failed = (seq: number, node: string): RunEvent => ({
+  attempt: 0,
   seq,
   type: "node_failed",
   node,

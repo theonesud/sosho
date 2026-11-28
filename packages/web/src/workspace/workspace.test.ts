@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../api/client";
-import type { RunSummary } from "../api/schema";
+import type { RunStatus, RunSummary } from "../api/schema";
 import type { KeyValueStore } from "../state/storage";
 import { type HudState, hudVisibility, type RunButtonInput, runButtonView } from "./hud";
 import {
@@ -86,7 +86,7 @@ describe("hud visibility", () => {
 
 const run = (
   run_id: string,
-  status: string,
+  status: RunStatus,
   created_at: number | null,
   workflow_id: string | null = "w1",
 ): RunSummary => ({
@@ -125,9 +125,9 @@ describe("panel rows", () => {
     ]);
   });
 
-  it("builds run rows with the workflow name and a safe status", () => {
+  it("builds run rows with the workflow name and the run status", () => {
     const names = new Map([["w1", "Daily"]]);
-    const rows = runRows([run("a", "succeeded", 5), run("b", "odd", 4, "gone")], names);
+    const rows = runRows([run("a", "succeeded", 5), run("b", "pending", 4, "gone")], names);
     expect(rows[0]).toMatchObject({ name: "Daily", version: 2, status: "succeeded" });
     expect(rows[1]).toMatchObject({ name: "gone", status: "pending" });
   });
@@ -183,7 +183,7 @@ describe("panel state", () => {
   });
 
   it("explains a 409 delete failure", () => {
-    const busy = new ApiError(409, undefined, "run r1 is not finished", []);
+    const busy = new ApiError({ kind: "conflict", status: 409, message: "run r1 is not finished" });
     expect(deleteFailure(busy)).toBe(ACTIVE_RUN_TEXT);
     expect(deleteFailure(busy)).not.toContain("r1");
     expect(deleteFailure(new Error("boom"))).toBe("boom");

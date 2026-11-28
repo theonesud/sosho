@@ -6,7 +6,7 @@ import type {
   RunEvent,
   StepSummary,
 } from "../api/schema";
-import { isJsonObject, isJsonValue, isRecord, type RunStatus, runStatuses } from "../api/schema";
+import { isJsonObject, isJsonValue, isRecord, type RunStatus } from "../api/schema";
 
 export type NodeStatus = RunStatus | "skipped";
 
@@ -33,9 +33,6 @@ const SNAPSHOT_NAMES: Readonly<Record<string, NodeStatus>> = {
 export const isTerminal = (status: RunStatus | null): boolean =>
   status !== null && TERMINAL.has(status);
 
-export const asRunStatus = (value: string): RunStatus | null =>
-  runStatuses.find((status) => status === value) ?? null;
-
 function insertEvent(events: readonly RunEvent[], event: RunEvent): readonly RunEvent[] {
   if (events.some((item) => item.seq === event.seq)) return events;
   return [...events, event].sort((a, b) => a.seq - b.seq);
@@ -53,11 +50,9 @@ export function runReducer(state: RunState, action: RunAction): RunState {
 }
 
 function snapshotNodes(detail: RunDetail | null): Readonly<Record<string, string>> {
-  const progress = detail?.progress;
-  if (!isRecord(progress) || !isRecord(progress.nodes)) return {};
   const nodes: Record<string, string> = {};
-  for (const [id, value] of Object.entries(progress.nodes)) {
-    if (typeof value === "string") nodes[id] = value;
+  for (const [id, value] of Object.entries(detail?.progress?.nodes ?? {})) {
+    nodes[id] = value.status;
   }
   return nodes;
 }
@@ -73,10 +68,10 @@ function foldEvents(events: readonly RunEvent[]): Map<string, NodeStatus> {
 }
 
 export function runStatus(state: RunState): RunStatus | null {
-  const reported = state.detail ? asRunStatus(state.detail.summary.status) : null;
+  const reported = state.detail?.summary.status ?? null;
   if (isTerminal(reported)) return reported;
   const finished = state.events.findLast((event) => event.type === "run_finished");
-  const final = finished?.type === "run_finished" ? asRunStatus(finished.status) : null;
+  const final = finished?.type === "run_finished" ? finished.status : null;
   if (final !== null && isTerminal(final)) return final;
   if (reported === "running" && (state.detail?.pending_human.length ?? 0) > 0) return "waiting";
   return reported ?? (state.events.length > 0 ? "running" : null);

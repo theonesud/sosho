@@ -27,19 +27,17 @@ import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useStat
 import { regenerateWebhookToken } from "../api/client";
 import type {
   Issue,
-  JsonObject,
   Node,
   NodeKind,
   TriggerNode,
   TriggerWebhook,
   WorkflowSummary,
 } from "../api/schema";
-import { isNode } from "../api/schema";
 import type { EditApi, TriggerApi } from "../canvas/canvas";
 import { parseRunInput } from "../run/run-state";
 import { TriggerRunInput } from "../run/run-views";
+import { useNote } from "../ui/note";
 import { CopyButton, IconTip } from "../ui/primitives";
-import { useNote } from "../workspace/session";
 import {
   browserZone,
   createTypeaheadBuffer,
@@ -65,7 +63,6 @@ import {
   triggerMessages,
   triggerMode,
 } from "./trigger-model";
-import { toObject, useDraft } from "./use-draft";
 
 export interface KindBodyProps {
   readonly node: Node;
@@ -106,27 +103,25 @@ function inputKeys(text: string): readonly string[] {
 }
 
 function TriggerForm({ node, issues, edit }: KindBodyProps & { readonly node: TriggerNode }) {
-  const { draft, change, flush } = useDraft(node, (next) => edit.updateNode(node.id, next));
-  const spec = draftSpec(draft, node);
+  const spec = node;
   const mode = triggerMode(spec);
   const view = triggerIssueView(spec, issues);
   const disabled = !edit.editable;
-  const apply = (next: TriggerNode, immediate = false) => change(toObject(next), immediate);
+  const apply = (next: TriggerNode) => edit.updateNode(node.id, next);
 
   const needsZone = mode === "cron" && !spec.cron_timezone && !disabled;
   // biome-ignore lint/correctness/useExhaustiveDependencies: fill the zone once when it is missing
   useEffect(() => {
-    if (needsZone) apply(setTriggerField(spec, "cron_timezone", browserZone()), true);
+    if (needsZone) apply(setTriggerField(spec, "cron_timezone", browserZone()));
   }, [needsZone]);
 
   function onMode(next: TriggerMode) {
-    apply(switchMode(spec, next), true);
+    apply(switchMode(spec, next));
     if (isSampleInput(edit.runInput.text)) edit.runInput.onChange(sampleInput(next));
   }
 
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: blur flushes the pending edit
-    <div className="form" onBlur={flush}>
+    <div className="form">
       <Row label="Name" error={view.fields.name}>
         <Input
           aria-label="Name"
@@ -159,7 +154,7 @@ function TriggerForm({ node, issues, edit }: KindBodyProps & { readonly node: Tr
             value={spec.cron_timezone ?? browserZone()}
             disabled={disabled}
             error={view.fields.cron_timezone}
-            onChange={(zone) => apply(setTriggerField(spec, "cron_timezone", zone), true)}
+            onChange={(zone) => apply(setTriggerField(spec, "cron_timezone", zone))}
           />
           <NextRun triggers={edit.triggers} />
         </>
@@ -173,7 +168,7 @@ function TriggerForm({ node, issues, edit }: KindBodyProps & { readonly node: Tr
             currentId={edit.workflowId}
             disabled={disabled}
             error={view.fields.source_workflow_id}
-            onChange={(id) => apply(setTriggerField(spec, "source_workflow_id", id), true)}
+            onChange={(id) => apply(setTriggerField(spec, "source_workflow_id", id))}
           />
           <Row label="On status" error={view.fields.on_status}>
             <Segmented
@@ -181,7 +176,7 @@ function TriggerForm({ node, issues, edit }: KindBodyProps & { readonly node: Tr
               value={spec.on_status ?? "succeeded"}
               options={STATUS_OPTIONS}
               disabled={disabled}
-              onChange={(status) => apply({ ...spec, on_status: status }, true)}
+              onChange={(status) => apply({ ...spec, on_status: status })}
             />
           </Row>
           <FollowerLine triggers={edit.triggers} workflows={edit.workflows} />
@@ -191,10 +186,6 @@ function TriggerForm({ node, issues, edit }: KindBodyProps & { readonly node: Tr
       <OutputHint keys={inputKeys(edit.runInput.text)} />
     </div>
   );
-}
-
-function draftSpec(draft: JsonObject, fallback: TriggerNode): TriggerNode {
-  return isNode(draft) && draft.kind === "trigger" ? draft : fallback;
 }
 
 export function TriggerBody(props: KindBodyProps) {

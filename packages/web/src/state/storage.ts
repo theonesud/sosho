@@ -1,5 +1,6 @@
-import type { JsonObject, WorkflowDraft } from "../api/schema";
-import { isJsonObject, isRecord, isWorkflowDraft } from "../api/schema";
+import { z } from "zod";
+import type { JsonObject } from "../api/schema";
+import { isJsonObject, workflowDraft } from "../api/schema";
 
 const DRAFT_PREFIX = "sosho.draft.";
 
@@ -8,10 +9,8 @@ export const draftKey = (workflowId: string, baseVersion: number | null): string
 
 export type KeyValueStore = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
-export interface StoredDraft {
-  readonly baseVersion: number | null;
-  readonly workflow: WorkflowDraft;
-}
+const storedDraft = z.strictObject({ baseVersion: z.number().nullable(), workflow: workflowDraft });
+export type StoredDraft = z.infer<typeof storedDraft>;
 
 export function defaultStorage(): KeyValueStore | null {
   try {
@@ -46,13 +45,8 @@ export function loadDraft(
   }
   if (!raw) return null;
   try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!isRecord(parsed) || !isWorkflowDraft(parsed.workflow)) return null;
-    const version = parsed.baseVersion;
-    return {
-      baseVersion: typeof version === "number" ? version : null,
-      workflow: parsed.workflow,
-    };
+    const parsed = storedDraft.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : null;
   } catch {
     return null;
   }

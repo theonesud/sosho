@@ -15,7 +15,6 @@ import type { FetchState } from "../api/client";
 import { ApiError, listRuns, listVersions, useFetch } from "../api/client";
 import type { RunStatus, RunSummary, VersionSummary, WorkflowSummary } from "../api/schema";
 import { navigate } from "../route";
-import { asRunStatus } from "../run/run-state";
 import { waitingLabel } from "../run/use-run";
 import { MAX_NAME } from "../state/graph";
 import { defaultStorage, isMuted, type KeyValueStore, setMuted } from "../state/storage";
@@ -601,7 +600,7 @@ export function runRows(
       "Unknown workflow",
     version: run.version,
     startedAt: run.created_at,
-    status: asRunStatus(run.status) ?? "pending",
+    status: run.status,
   }));
 }
 
@@ -648,7 +647,7 @@ export const ACTIVE_RUN_TEXT =
   "This workflow has an active run. Cancel the run, then delete the workflow.";
 
 export function deleteFailure(error: unknown): string {
-  if (error instanceof ApiError && error.status === 409) return ACTIVE_RUN_TEXT;
+  if (error instanceof ApiError && error.kind === "conflict") return ACTIVE_RUN_TEXT;
   return error instanceof Error ? error.message : String(error);
 }
 

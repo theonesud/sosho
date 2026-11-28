@@ -2,9 +2,9 @@ import { Button } from "@ui-sdk/react/button";
 import { Tooltip, TooltipContent, TooltipShortcut, TooltipTrigger } from "@ui-sdk/react/tooltip";
 import type { ReactNode, SVGProps } from "react";
 import { useEffect, useState } from "react";
-import type { RunStatus } from "../api/schema";
+import type { JsonValue, RunStatus } from "../api/schema";
 import { statusMeta } from "../meta";
-import { useNote } from "../workspace/session";
+import { useNote } from "./note";
 
 export const iconPaths = {
   workflow: "M5 4h4v4H5zM15 4h4v4h-4zM10 16h4v4h-4zM7 8v3h10V8M12 11v5",
@@ -245,14 +245,6 @@ export function CopyButton({ value, label }: CopyButtonProps) {
     </>
   );
 }
-
-export type JsonValue =
-  | string
-  | number
-  | boolean
-  | null
-  | readonly JsonValue[]
-  | { readonly [key: string]: JsonValue };
 
 const INDENT = 2;
 

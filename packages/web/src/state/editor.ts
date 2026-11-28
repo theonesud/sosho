@@ -1,10 +1,26 @@
 import { useCallback, useEffect, useReducer, useRef } from "react";
-import type { Edge, Node, Workflow, WorkflowDraft } from "../api/schema";
-import { isEdge } from "../api/schema";
-import { edgeKey, emptyDraft, hasTrigger, planPaste, toDraft, uniqueId } from "./graph";
+import type { Node, Workflow, WorkflowDraft } from "../api/schema";
+import {
+  addNodeTo,
+  connectEdge,
+  edgeKey,
+  edgesOf,
+  emptyDraft,
+  pasteNodes,
+  patchedEdge,
+  removeNodes,
+  renameNode,
+  toDraft,
+} from "./graph";
 import { clearDraft, loadDraft, saveDraft } from "./storage";
 
 export const HISTORY_LIMIT = 100;
+export const MERGE_WINDOW_MS = 500;
+
+export interface LastEdit {
+  readonly nodeId: string;
+  readonly at: number;
+}
 
 export interface EdgePatch {
   readonly when?: string | null;
@@ -24,6 +40,7 @@ export interface EditorState {
   readonly mode: Mode;
   readonly past: readonly WorkflowDraft[];
   readonly future: readonly WorkflowDraft[];
+  readonly lastEdit: LastEdit | null;
 }
 
 export type EditorAction =
@@ -42,7 +59,7 @@ export type EditorAction =
       readonly from?: string;
       readonly when?: string;
     }
-  | { readonly type: "updateNode"; readonly id: string; readonly node: Node }
+  | { readonly type: "updateNode"; readonly id: string; readonly node: Node; readonly at: number }
   | { readonly type: "deleteSelection" }
   | {
       readonly type: "connect";
@@ -73,6 +90,7 @@ export function initialState(): EditorState {
     mode: { kind: "edit" },
     past: [],
     future: [],
+    lastEdit: null,
   };
 }
 
@@ -90,61 +108,33 @@ function commit(state: EditorState, next: WorkflowDraft, selection?: Selection):
   };
 }
 
-const edgesOf = (workflow: WorkflowDraft): readonly Edge[] => workflow.edges ?? [];
-const idsOf = (workflow: WorkflowDraft): Set<string> => new Set(workflow.nodes.map((n) => n.id));
-
-function withEdge(workflow: WorkflowDraft, edge: Edge): WorkflowDraft {
-  return { ...workflow, edges: [...edgesOf(workflow), edge] };
-}
-
-function newEdge(source: string, target: string, when: string | undefined): Edge {
-  return when ? { source, target, when } : { source, target };
-}
-
 function addNode(state: EditorState, node: Node, from?: string, when?: string): EditorState {
-  const { workflow } = state;
-  const taken = idsOf(workflow);
-  if (from !== undefined && !taken.has(from)) return state;
-  if (node.kind === "trigger" && hasTrigger(workflow)) return state;
-  const added = { ...node, id: uniqueId(node.id, taken) };
-  let next: WorkflowDraft = { ...workflow, nodes: [...workflow.nodes, added] };
-  if (workflow.entry === "") next = { ...next, entry: added.id };
-  if (from !== undefined) next = withEdge(next, newEdge(from, added.id, when));
-  return commit(state, next, nodesSelection([added.id]));
+  const added = addNodeTo(state.workflow, node, from, when);
+  if (added === null) return state;
+  return commit(state, added.workflow, nodesSelection([added.id]));
 }
 
-function updateNode(state: EditorState, id: string, node: Node): EditorState {
-  const { workflow } = state;
-  if (!workflow.nodes.some((n) => n.id === id)) return state;
-  const renamed = node.id !== id;
-  if (renamed && idsOf(workflow).has(node.id)) return state;
-  const rename = (value: string) => (value === id ? node.id : value);
-  const next: WorkflowDraft = {
-    ...workflow,
-    nodes: workflow.nodes.map((n) => (n.id === id ? node : n)),
-    entry: rename(workflow.entry),
-    edges: edgesOf(workflow).map((e) => ({
-      ...e,
-      source: rename(e.source),
-      target: rename(e.target),
-    })),
-  };
+function updateNode(state: EditorState, id: string, node: Node, at: number): EditorState {
+  const next = renameNode(state.workflow, id, node);
+  if (next === null) return state;
   const ids = selectedIds(state.selection);
   const selection = ids.includes(id)
     ? nodesSelection(ids.map((item) => (item === id ? node.id : item)))
     : undefined;
-  return commit(state, next, selection);
+  const merged = state.lastEdit?.nodeId === id && at - state.lastEdit.at <= MERGE_WINDOW_MS;
+  const lastEdit = { nodeId: node.id, at };
+  if (merged) {
+    return { ...state, workflow: next, selection: selection ?? state.selection, lastEdit };
+  }
+  return { ...commit(state, next, selection), lastEdit };
 }
 
 function deleteSelection(state: EditorState): EditorState {
   const { workflow, selection } = state;
   if (selection.kind === "nodes") {
     const gone = new Set(selection.ids);
-    const nodes = workflow.nodes.filter((n) => !gone.has(n.id));
-    if (nodes.length === workflow.nodes.length) return state;
-    const edges = edgesOf(workflow).filter((e) => !gone.has(e.source) && !gone.has(e.target));
-    const entry = gone.has(workflow.entry) ? (nodes[0]?.id ?? "") : workflow.entry;
-    return commit(state, { ...workflow, nodes, edges, entry }, NO_SELECTION);
+    if (!workflow.nodes.some((n) => gone.has(n.id))) return state;
+    return commit(state, removeNodes(workflow, gone), NO_SELECTION);
   }
   if (selection.kind === "edge") {
     const edges = edgesOf(workflow).filter((e) => edgeKey(e) !== selection.id);
@@ -155,30 +145,19 @@ function deleteSelection(state: EditorState): EditorState {
 }
 
 function connect(state: EditorState, source: string, target: string, when?: string): EditorState {
-  const ids = idsOf(state.workflow);
-  const edge = newEdge(source, target, when);
-  const exists = edgesOf(state.workflow).some((e) => edgeKey(e) === edgeKey(edge));
-  if (!ids.has(source) || !ids.has(target) || exists) return state;
-  return commit(state, withEdge(state.workflow, edge), { kind: "edge", id: edgeKey(edge) });
-}
-
-function applyEdgePatch(edge: Edge, patch: EdgePatch): Edge {
-  const merged: Record<string, unknown> = { ...edge, ...patch };
-  for (const key of ["when", "max_iterations"]) {
-    if (merged[key] === null || merged[key] === "") delete merged[key];
-  }
-  if (merged.loop !== true) {
-    delete merged.loop;
-    delete merged.max_iterations;
-    delete merged.on_limit;
-  }
-  return isEdge(merged) ? merged : edge;
+  const edge = connectEdge(state.workflow, source, target, when);
+  if (edge === null) return state;
+  const next = { ...state.workflow, edges: [...edgesOf(state.workflow), edge] };
+  return commit(state, next, { kind: "edge", id: edgeKey(edge) });
 }
 
 function patchEdge(state: EditorState, id: string, patch: EdgePatch): EditorState {
   const { workflow } = state;
-  if (!edgesOf(workflow).some((e) => edgeKey(e) === id)) return state;
-  const edges = edgesOf(workflow).map((e) => (edgeKey(e) === id ? applyEdgePatch(e, patch) : e));
+  const current = edgesOf(workflow).find((e) => edgeKey(e) === id);
+  if (current === undefined) return state;
+  const patched = patchedEdge(workflow, current, patch);
+  if (patched === null) return state;
+  const edges = edgesOf(workflow).map((e) => (e === current ? patched : e));
   return commit(state, { ...workflow, edges });
 }
 
@@ -187,16 +166,9 @@ function updateEdge(state: EditorState, id: string, when: string | null): Editor
 }
 
 function paste(state: EditorState, text: string): EditorState {
-  const plan = planPaste(state.workflow, text);
-  const first = plan?.nodes[0];
-  if (!plan || !first) return state;
-  let next: WorkflowDraft = {
-    ...state.workflow,
-    nodes: [...state.workflow.nodes, ...plan.nodes],
-    edges: [...edgesOf(state.workflow), ...plan.edges],
-  };
-  if (next.entry === "") next = { ...next, entry: first.id };
-  return commit(state, next, nodesSelection(plan.nodes.map((node) => node.id)));
+  const pasted = pasteNodes(state.workflow, text);
+  if (pasted === null) return state;
+  return commit(state, pasted.workflow, nodesSelection(pasted.ids));
 }
 
 function undo(state: EditorState): EditorState {
@@ -235,7 +207,7 @@ function load(state: EditorState, action: Extract<EditorAction, { type: "load" }
   };
 }
 
-export function reduce(state: EditorState, action: EditorAction): EditorState {
+function step(state: EditorState, action: EditorAction): EditorState {
   switch (action.type) {
     case "load":
       return load(state, action);
@@ -263,7 +235,7 @@ export function reduce(state: EditorState, action: EditorAction): EditorState {
     case "addNode":
       return addNode(state, action.node, action.from, action.when);
     case "updateNode":
-      return updateNode(state, action.id, action.node);
+      return updateNode(state, action.id, action.node, action.at);
     case "deleteSelection":
       return deleteSelection(state);
     case "connect":
@@ -287,6 +259,12 @@ export function reduce(state: EditorState, action: EditorAction): EditorState {
     default:
       return state;
   }
+}
+
+export function reduce(state: EditorState, action: EditorAction): EditorState {
+  const next = step(state, action);
+  if (action.type === "updateNode" || next.lastEdit === null) return next;
+  return { ...next, lastEdit: null };
 }
 
 export type Selection =

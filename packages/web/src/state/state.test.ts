@@ -1,5 +1,9 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import type { Edge, Node, WorkflowDraft } from "../api/schema";
+import { workflow as workflowSchema } from "../api/schema";
 import {
   type EditorAction,
   HISTORY_LIMIT,
@@ -13,20 +17,24 @@ import {
 import {
   bufferHasNodes,
   CLIPBOARD_KEY,
+  canAddAfter,
+  canLabel,
+  canLink,
   canSave,
   copySelection,
   duplicateId,
   duplicateName,
   freshIssues,
+  graphIssues,
   issuesByNode,
-  issuesFromDetail,
   latestOfList,
   minimalDraft,
   nextVersion,
+  parseClipboard,
   planPaste,
   readBuffer,
   reid,
-  validTargets,
+  uniqueId,
   workflowIssues,
   writeBuffer,
 } from "./graph";
@@ -52,30 +60,38 @@ function run(actions: readonly EditorAction[]) {
 
 describe("editor reducer", () => {
   it("edits the graph, tracks selection, and undoes and redoes", () => {
+    const pick: Node = {
+      id: "pick",
+      kind: "router",
+      branches: [{ name: "yes", when: { path: "input.x", op: "truthy" } }],
+    };
     let s = run([
-      { type: "addNode", node: wait("a"), from: "t", when: "x" },
-      { type: "addNode", node: wait("a"), from: "a" },
-      { type: "connect", source: "t", target: "a_2" },
-      { type: "updateEdge", id: "t>a_2", when: "y" },
+      { type: "addNode", node: pick, from: "t" },
+      { type: "addNode", node: wait("a"), from: "pick", when: "yes" },
+      { type: "addNode", node: wait("a"), from: "pick" },
+      { type: "updateEdge", id: "pick>a_2", when: "y" },
     ]);
-    expect(s.workflow.nodes.map((n) => n.id)).toEqual(["t", "a", "a_2"]);
+    expect(s.workflow.nodes.map((n) => n.id)).toEqual(["t", "pick", "a", "a_2"]);
     expect(s.workflow.edges).toEqual([
-      { source: "t", target: "a", when: "x" },
-      { source: "a", target: "a_2" },
-      { source: "t", target: "a_2", when: "y" },
+      { source: "t", target: "pick" },
+      { source: "pick", target: "a", when: "yes" },
+      { source: "pick", target: "a_2", when: "y" },
     ]);
     expect(isDirty(s)).toBe(true);
     expect(reduce(s, { type: "connect", source: "t", target: "a_2" })).toBe(s);
 
-    s = reduce(s, { type: "updateNode", id: "a", node: wait("b") });
-    expect(s.workflow.edges?.[0]).toEqual({ source: "t", target: "b", when: "x" });
+    s = reduce(s, { type: "updateNode", id: "a", node: wait("b"), at: 0 });
+    expect(s.workflow.edges?.[1]).toEqual({ source: "pick", target: "b", when: "yes" });
     s = reduce(s, { type: "selectNodes", ids: ["b"] });
     s = reduce(s, { type: "deleteSelection" });
-    expect(s.workflow.nodes.map((n) => n.id)).toEqual(["t", "a_2"]);
-    expect(s.workflow.edges).toEqual([{ source: "t", target: "a_2", when: "y" }]);
+    expect(s.workflow.nodes.map((n) => n.id)).toEqual(["t", "pick", "a_2"]);
+    expect(s.workflow.edges).toEqual([
+      { source: "t", target: "pick" },
+      { source: "pick", target: "a_2", when: "y" },
+    ]);
 
     const undone = reduce(s, { type: "undo" });
-    expect(undone.workflow.nodes).toHaveLength(3);
+    expect(undone.workflow.nodes).toHaveLength(4);
     expect(reduce(undone, { type: "redo" }).workflow).toBe(s.workflow);
     const reset = Array.from({ length: 6 }).reduce<typeof s>(
       (acc) => reduce(acc, { type: "undo" }),
@@ -129,16 +145,38 @@ describe("editor reducer", () => {
     expect(saved.baseVersion).toBe(4);
   });
 
-  it("patches an edge with loop settings and clears them when loop is off", () => {
+  it("patches a loop edge and refuses to turn the loop off when that makes a cycle", () => {
+    const gate: Node = {
+      id: "gate",
+      kind: "router",
+      branches: [{ name: "again", when: { path: "input.x", op: "truthy" } }],
+    };
     let s = run([
       { type: "addNode", node: wait("a"), from: "t" },
-      { type: "patchEdge", id: "t>a", patch: { loop: true, max_iterations: 3, when: "x" } },
+      { type: "addNode", node: gate, from: "a" },
+      { type: "connect", source: "gate", target: "a" },
     ]);
-    expect(s.workflow.edges).toEqual([
-      { source: "t", target: "a", when: "x", loop: true, max_iterations: 3 },
-    ]);
-    s = reduce(s, { type: "patchEdge", id: "t>a", patch: { loop: false, when: null } });
-    expect(s.workflow.edges).toEqual([{ source: "t", target: "a" }]);
+    expect(s.workflow.edges?.at(-1)).toEqual({
+      source: "gate",
+      target: "a",
+      loop: true,
+      max_iterations: 3,
+      on_limit: "exit",
+    });
+    s = reduce(s, {
+      type: "patchEdge",
+      id: "gate>a",
+      patch: { when: "again", max_iterations: 5, on_limit: "fail" },
+    });
+    expect(s.workflow.edges?.at(-1)).toEqual({
+      source: "gate",
+      target: "a",
+      when: "again",
+      loop: true,
+      max_iterations: 5,
+      on_limit: "fail",
+    });
+    expect(reduce(s, { type: "patchEdge", id: "gate>a", patch: { loop: false } })).toBe(s);
   });
 });
 
@@ -172,29 +210,6 @@ describe("workflow ops", () => {
       ]),
     ).toBe("b");
     expect(latestOfList([])).toBeNull();
-  });
-
-  it("maps a schema 422 detail to the node and field", () => {
-    const body = {
-      detail: [
-        {
-          type: "string_pattern_mismatch",
-          loc: ["body", "draft", "nodes", 1, "router", "branches", 0, "name"],
-          msg: "String should match pattern",
-        },
-        { type: "missing", loc: ["body", "draft", "entry"], msg: "Field required" },
-      ],
-    };
-    expect(issuesFromDetail(body, [{ id: "a" }, { id: "r" }])).toEqual([
-      {
-        code: "string_pattern_mismatch",
-        message: "branches.0.name: String should match pattern",
-        node: "r",
-        field: "branches",
-      },
-      { code: "missing", message: "entry: Field required", node: null },
-    ]);
-    expect(issuesFromDetail("oops", [])).toEqual([]);
   });
 
   it("enables Save as vN for edits or for an opened old version", () => {
@@ -291,11 +306,6 @@ describe("multi-select", () => {
     expect(s.past).toHaveLength(1);
     s = reduce(s, { type: "undo" });
     expect(s.workflow).toBe(s.baseline);
-  });
-
-  it("moves the entry when the entry node is deleted", () => {
-    const s = runOn([{ type: "selectNodes", ids: ["t", "a"] }, { type: "deleteSelection" }]);
-    expect(s.workflow.entry).toBe("b");
   });
 });
 
@@ -437,18 +447,240 @@ describe("in-app clipboard buffer", () => {
   });
 });
 
-const kinds = ["trigger", "llm", "agent", "router"].map((kind) => ({ kind }));
+const human = (id: string, prompt: string): Node => ({ id, kind: "human", prompt });
+const router = (id: string, path: string): Node => ({
+  id,
+  kind: "router",
+  branches: [{ name: "yes", when: { path, op: "truthy" } }],
+});
+const refs: WorkflowDraft = {
+  name: "refs",
+  nodes: [
+    trigger("t"),
+    wait("a"),
+    human("h", "Use {{ nodes.a.output.text }} now"),
+    router("r", "nodes.a.ok"),
+  ],
+  edges: [edge("t", "a"), edge("a", "h"), edge("h", "r")],
+  entry: "t",
+};
 
-describe("validTargets", () => {
-  it("hides trigger as a target of a trigger", () => {
-    expect(validTargets("trigger", kinds).map((entry) => entry.kind)).toEqual([
-      "llm",
-      "agent",
-      "router",
-    ]);
+describe("W8 references follow identifier changes", () => {
+  it("rewrites template references and condition paths when a node is renamed", () => {
+    const s = runOn([{ type: "updateNode", id: "a", node: wait("x"), at: 0 }], refs);
+    const prompts = s.workflow.nodes.map((n) => (n.kind === "human" ? n.prompt : null));
+    expect(prompts).toContain("Use {{ nodes.x.output.text }} now");
+    const branch = s.workflow.nodes.find((n) => n.kind === "router");
+    expect(branch?.kind === "router" ? branch.branches[0]?.when.path : null).toBe("nodes.x.ok");
   });
 
-  it("keeps the current list for other kinds", () => {
-    expect(validTargets("llm", kinds)).toEqual(kinds);
+  it("does not touch a longer identifier that starts with the renamed one", () => {
+    const longer = { ...refs, nodes: [...refs.nodes, human("h2", "{{ nodes.a2.output }}")] };
+    const s = runOn([{ type: "updateNode", id: "a", node: wait("x"), at: 0 }], longer);
+    const last = s.workflow.nodes.at(-1);
+    expect(last?.kind === "human" ? last.prompt : null).toBe("{{ nodes.a2.output }}");
+  });
+
+  it("drops references to a deleted node", () => {
+    const s = runOn([{ type: "selectNodes", ids: ["a"] }, { type: "deleteSelection" }], refs);
+    const prompts = s.workflow.nodes.map((n) => (n.kind === "human" ? n.prompt : null));
+    expect(prompts).toContain("Use  now");
+  });
+
+  it("remaps references inside a pasted set to the new identifiers", () => {
+    const text = copySelection(refs, ["a", "h"]) ?? "";
+    const s = reduce(start(refs), { type: "paste", text });
+    const pasted = s.workflow.nodes.find((n) => n.id === "h_2");
+    expect(pasted?.kind === "human" ? pasted.prompt : null).toBe(
+      "Use {{ nodes.a_2.output.text }} now",
+    );
+  });
+});
+
+describe("W9 the entry is always the trigger", () => {
+  it("clears the entry when the trigger is deleted", () => {
+    const s = runOn([{ type: "selectNodes", ids: ["t", "a"] }, { type: "deleteSelection" }]);
+    expect(s.workflow.entry).toBe("");
+  });
+
+  it("does not use a non-trigger node as the entry", () => {
+    const empty: WorkflowDraft = { name: "x", nodes: [], edges: [], entry: "" };
+    const s = runOn([{ type: "addNode", node: wait("a") }], empty);
+    expect(s.workflow.entry).toBe("");
+    const withTrigger = reduce(s, { type: "addNode", node: trigger("go") });
+    expect(withTrigger.workflow.entry).toBe("go");
+  });
+
+  it("keeps the entry on the trigger when a paste adds nodes to an empty workflow", () => {
+    const empty: WorkflowDraft = { name: "x", nodes: [], edges: [], entry: "" };
+    const text = copySelection(graph, ["a", "t"]) ?? "";
+    const s = reduce(start(empty), { type: "paste", text });
+    expect(s.workflow.entry).toBe("t");
+  });
+
+  it("follows the trigger when it is renamed", () => {
+    const s = runOn([{ type: "updateNode", id: "t", node: trigger("go"), at: 0 }]);
+    expect(s.workflow.entry).toBe("go");
+  });
+});
+
+describe("W10 connect uses the link rules", () => {
+  it("refuses an edge into a trigger", () => {
+    const s = runOn([{ type: "addNode", node: wait("d"), from: "c" }]);
+    expect(reduce(s, { type: "connect", source: "d", target: "t" })).toBe(s);
+  });
+
+  it("refuses a second forward input into a node that is not a join", () => {
+    const s = start();
+    expect(reduce(s, { type: "connect", source: "t", target: "c" })).toBe(s);
+  });
+
+  it("refuses a when label on an edge from a source that is not a router or human", () => {
+    const s = start();
+    expect(reduce(s, { type: "patchEdge", id: "t>a", patch: { when: "yes" } })).toBe(s);
+  });
+});
+
+const linkCases = z
+  .array(
+    z.strictObject({
+      name: z.string(),
+      workflow: workflowSchema,
+      expected_issue_codes: z.array(z.string()),
+    }),
+  )
+  .parse(
+    JSON.parse(readFileSync(join(import.meta.dirname, "fixtures", "link-cases.json"), "utf8")),
+  );
+
+describe("graph rules match the engine link cases", () => {
+  it("has the committed cases", () => {
+    expect(linkCases).toHaveLength(11);
+  });
+
+  it.each(linkCases.map((item) => [item.name, item] as const))(
+    "gives the engine result for %s",
+    (_name, item) => {
+      expect(graphIssues(item.workflow)).toEqual(item.expected_issue_codes);
+    },
+  );
+
+  const LINK_CODES = new Set(["trigger_input", "when_source", "missing_join", "cycle"]);
+
+  it.each(linkCases.map((item) => [item.name, item] as const))(
+    "canLink agrees with the engine on the edges of %s",
+    (_name, item) => {
+      const edges = item.workflow.edges ?? [];
+      const accepted = edges.map((edge) =>
+        canLink(
+          { ...item.workflow, edges: edges.filter((other) => other !== edge) },
+          edge.source,
+          edge.target,
+          { when: edge.when, loop: edge.loop === true },
+        ),
+      );
+      const linkRule = item.expected_issue_codes.some((code) => LINK_CODES.has(code));
+      if (linkRule) expect(accepted).toContain(false);
+      if (item.expected_issue_codes.length === 0) expect(accepted).not.toContain(false);
+    },
+  );
+});
+
+describe("canLink is the one link check", () => {
+  it("rejects an edge into a trigger, a self edge, an unknown node, and a duplicate", () => {
+    expect(canLink(graph, "a", "t")).toBe(false);
+    expect(canLink(graph, "a", "a")).toBe(false);
+    expect(canLink(graph, "a", "zzz")).toBe(false);
+    expect(canLink(graph, "a", "b")).toBe(false);
+  });
+
+  it("rejects a second forward input unless the target is a join", () => {
+    expect(canLink(graph, "t", "c")).toBe(false);
+    const withJoin: WorkflowDraft = {
+      ...graph,
+      nodes: [...graph.nodes, { id: "j", kind: "join" }],
+      edges: [...(graph.edges ?? []), edge("a", "j")],
+    };
+    expect(canLink(withJoin, "b", "j")).toBe(true);
+  });
+
+  it("rejects a forward cycle and accepts a loop edge that points back", () => {
+    expect(canLink(graph, "c", "a")).toBe(false);
+    expect(canLink(graph, "c", "a", { loop: true })).toBe(true);
+    expect(canLink(graph, "a", "c", { loop: true })).toBe(false);
+  });
+
+  it("allows when only on router and human sources", () => {
+    const wf: WorkflowDraft = {
+      name: "w",
+      nodes: [trigger("t"), human("h", "ok"), wait("a"), wait("b")],
+      edges: [edge("t", "h")],
+      entry: "t",
+    };
+    expect(canLink(wf, "h", "a", { when: "approve" })).toBe(true);
+    expect(canLink(wf, "t", "a", { when: "x" })).toBe(false);
+    expect(canLabel(graph, edge("a", "b"))).toBe(false);
+    expect(canLabel(wf, edge("t", "h"))).toBe(false);
+  });
+
+  it("offers every kind except trigger after a node", () => {
+    expect(canAddAfter(graph, "a", "llm")).toBe(true);
+    expect(canAddAfter(graph, "a", "join")).toBe(true);
+    expect(canAddAfter(graph, "a", "trigger")).toBe(false);
+    expect(canAddAfter(graph, "zzz", "llm")).toBe(false);
+  });
+});
+
+describe("generated identifiers and clipboard identifiers", () => {
+  it("caps a generated identifier at 64 characters", () => {
+    const long = "n".repeat(80);
+    expect(uniqueId(long, new Set()).length).toBe(64);
+    const taken = new Set([long.slice(0, 64)]);
+    const next = uniqueId(long, taken);
+    expect(next.length).toBe(64);
+    expect(next.endsWith("_2")).toBe(true);
+  });
+
+  it("rejects a clipboard payload with duplicate identifiers", () => {
+    const text = JSON.stringify({ tag: "sosho.nodes", nodes: [wait("a"), wait("a")], edges: [] });
+    expect(parseClipboard(text)).toBeNull();
+    expect(planPaste(graph, text)).toBeNull();
+  });
+});
+
+describe("W1 edits merge into one history step", () => {
+  const edit = (name: string, at: number): EditorAction => ({
+    type: "updateNode",
+    id: "a",
+    node: { ...wait("a"), name },
+    at,
+  });
+
+  it("merges edits of one node within 500 milliseconds", () => {
+    const s = runOn([edit("x", 1000), edit("xy", 1400), edit("xyz", 1899)]);
+    expect(s.past).toHaveLength(1);
+    expect(s.workflow.nodes[1]).toMatchObject({ name: "xyz" });
+    expect(s.lastEdit).toEqual({ nodeId: "a", at: 1899 });
+    expect(reduce(s, { type: "undo" }).workflow).toBe(s.baseline);
+  });
+
+  it("starts a new history step after the window or for another node", () => {
+    expect(runOn([edit("x", 1000), edit("xy", 1501)]).past).toHaveLength(2);
+    const other: EditorAction = { type: "updateNode", id: "b", node: wait("b"), at: 1100 };
+    expect(runOn([edit("x", 1000), other]).past).toHaveLength(2);
+  });
+
+  it("clears lastEdit on any other action", () => {
+    const s = runOn([edit("x", 1000), { type: "selectNodes", ids: ["a"] }]);
+    expect(s.lastEdit).toBeNull();
+    expect(runOn([edit("x", 1000), { type: "selectAll" }, edit("y", 1100)]).past).toHaveLength(2);
+    expect(runOn([edit("x", 1000), { type: "undo" }]).lastEdit).toBeNull();
+  });
+
+  it("follows a renamed node", () => {
+    const rename: EditorAction = { type: "updateNode", id: "a", node: wait("z"), at: 1100 };
+    const s = runOn([edit("x", 1000), rename]);
+    expect(s.past).toHaveLength(1);
+    expect(s.lastEdit).toEqual({ nodeId: "z", at: 1100 });
   });
 });

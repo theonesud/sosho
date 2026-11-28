@@ -1,110 +1,230 @@
-import { describe, expect, it } from "vitest";
-import { ApiError, type FetchState, fetchReducer, idleState, parseRunEvent } from "./client";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { z } from "zod";
 import {
-  isCatalog,
-  isNode,
-  isRunDetail,
-  isTriggerInfo,
-  isTriggerWebhook,
-  isValidateResponse,
-  isWorkflow,
-  isWorkflowDraft,
+  ApiError,
+  type FetchState,
+  fetchReducer,
+  getRun,
+  idleState,
+  issuesFromDetail,
+  parseRunEvent,
+  saveVersion,
+} from "./client";
+import {
+  catalog,
+  health,
+  isRecord,
+  jsonValue,
+  node,
+  pendingHuman,
+  progressSnapshot,
+  runDetail,
+  runEvent,
+  runRef,
+  runSummary,
+  scheduleInfo,
+  stepSummary,
+  triggerInfo,
+  triggerWebhook,
+  validateResponse,
+  versionSummary,
+  workflow,
+  workflowSummary,
 } from "./schema";
 
-const summary = {
-  run_id: "r1",
-  status: "running",
-  dbos_status: "PENDING",
-  workflow_id: "demo",
-  version: 1,
-  created_at: 1,
-  updated_at: null,
-  app_version: null,
-  forked_from: null,
-  parent_run_id: null,
-};
-const workflow = {
-  id: "demo",
-  version: 2,
-  name: "Demo",
-  description: null,
-  nodes: [
-    { id: "t", kind: "trigger", mode: "manual", retry: { max_attempts: 1 } },
-    { id: "r", kind: "router", branches: [{ name: "b", when: { path: "x", op: "truthy" } }] },
-  ],
-  edges: [{ source: "t", target: "r", when: null, loop: false }],
-  entry: "t",
-  policy: { max_steps: 200 },
+const FIXTURES = join(import.meta.dirname, "fixtures");
+const schemas: Readonly<Record<string, z.ZodType>> = {
+  catalog,
+  health,
+  "pending-human": pendingHuman,
+  "progress-snapshot": progressSnapshot,
+  "run-detail": runDetail,
+  "run-event-node-failed": runEvent,
+  "run-event-node-finished": runEvent,
+  "run-event-node-started": runEvent,
+  "run-event-run-finished": runEvent,
+  "run-event-run-started": runEvent,
+  "run-ref": runRef,
+  "run-summary": runSummary,
+  "schedule-info": scheduleInfo,
+  "step-summary": stepSummary,
+  "trigger-state": triggerInfo,
+  "validate-response": validateResponse,
+  "version-summary": versionSummary,
+  "webhook-state": triggerWebhook,
+  workflow,
+  "workflow-summary": workflowSummary,
 };
 
-describe("api guards", () => {
-  it("accepts engine shaped payloads and rejects broken ones", () => {
-    expect(isWorkflow(workflow)).toBe(true);
-    expect(isWorkflowDraft({ ...workflow, id: undefined, version: undefined })).toBe(true);
-    expect(isWorkflow({ ...workflow, id: undefined })).toBe(false);
-    expect(isNode({ id: "x", kind: "llm", role: "r" })).toBe(false);
-    expect(isNode({ id: "x", kind: "bogus" })).toBe(false);
-    expect(
-      isValidateResponse({ valid: false, issues: [{ code: "c", message: "m", node: null }] }),
-    ).toBe(true);
-    expect(isValidateResponse({ valid: false, issues: [{ code: "c" }] })).toBe(false);
-    const detail = {
-      summary,
-      output: { a: [1] },
-      error: null,
-      progress: null,
-      pending_human: [],
-      steps: [],
-    };
-    expect(isRunDetail(detail)).toBe(true);
-    expect(isRunDetail({ ...detail, summary: { ...summary, status: 1 } })).toBe(false);
-    const catalog = {
-      kinds: [{ kind: "wait", title: "Wait", description: "d", json_schema: { type: "object" } }],
-      tools: [],
-      queues: { host: { global_concurrency: 4 } },
-      skills: [],
-      pi_roles: ["a"],
-    };
-    expect(isCatalog(catalog)).toBe(true);
-    expect(isCatalog({ ...catalog, queues: { host: "x" } })).toBe(false);
+function fixture(name: string): unknown {
+  return JSON.parse(readFileSync(join(FIXTURES, `${name}.json`), "utf8"));
+}
+
+function fields(name: string): Record<string, unknown> {
+  const value = fixture(name);
+  if (!isRecord(value)) throw new Error(`fixture ${name} is not an object`);
+  return { ...value };
+}
+
+describe("response fixtures", () => {
+  const names = readdirSync(FIXTURES)
+    .filter((file) => file.endsWith(".json"))
+    .map((file) => file.slice(0, -".json".length));
+
+  it("has a schema for every committed fixture and a fixture for every schema", () => {
+    expect([...names].sort()).toEqual(Object.keys(schemas).sort());
   });
 
-  it("parses run events and carries issues on an api error", () => {
-    expect(parseRunEvent('{"seq":1,"type":"node_failed","node":"a","error":"boom"}')).toEqual({
-      seq: 1,
+  it.each(names)("parses %s with the strict schema", (name) => {
+    const schema = schemas[name];
+    expect(schema).toBeDefined();
+    const result = schema?.safeParse(fixture(name));
+    expect(result?.error?.issues ?? []).toEqual([]);
+  });
+
+  it("rejects a field that the engine does not send", () => {
+    expect(runDetail.safeParse({ ...fields("run-detail"), extra: 1 }).success).toBe(false);
+    const flow = fields("workflow");
+    const policy = { ...(isRecord(flow.policy) ? flow.policy : {}), extra: 1 };
+    expect(workflow.safeParse({ ...flow, policy }).success).toBe(false);
+  });
+
+  it("rejects an unknown human action and a router branch with an extra key", () => {
+    const pending = { ...fields("pending-human"), actions: ["approve", "shout"] };
+    expect(pendingHuman.safeParse(pending).success).toBe(false);
+    const router = {
+      id: "r",
+      kind: "router",
+      branches: [{ name: "b", when: { path: "x", op: "truthy" }, extra: 1 }],
+    };
+    expect(node.safeParse(router).success).toBe(false);
+    expect(node.safeParse({ id: "r", kind: "bogus" }).success).toBe(false);
+    expect(node.safeParse({ id: "x", kind: "llm", role: "r" }).success).toBe(false);
+  });
+
+  it("accepts only json values", () => {
+    expect(jsonValue.safeParse({ a: [1, "b", null, { c: true }] }).success).toBe(true);
+    expect(jsonValue.safeParse({ a: undefined }).success).toBe(false);
+    expect(jsonValue.safeParse(Number.NaN).success).toBe(false);
+  });
+});
+
+function reply(status: number, body: unknown): void {
+  const text = typeof body === "string" ? body : JSON.stringify(body);
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(text, { status })));
+}
+
+async function failure(call: () => Promise<unknown>): Promise<ApiError> {
+  const caught = await call().then(
+    () => null,
+    (error: unknown) => error,
+  );
+  if (!(caught instanceof ApiError)) throw new Error("expected an ApiError");
+  return caught;
+}
+
+const draft = {
+  name: "d",
+  nodes: [
+    { id: "t", kind: "trigger" },
+    { id: "r", kind: "router", branches: [] },
+  ],
+  entry: "t",
+} as const;
+
+describe("api errors", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("maps a failed connection to network", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("fetch failed")));
+    const error = await failure(() => getRun("r1"));
+    expect(error.kind).toBe("network");
+    expect(error.status).toBeNull();
+    expect(error.cause).toBeInstanceOf(TypeError);
+  });
+
+  it("maps 409 to conflict and other statuses to http", async () => {
+    reply(409, { error: "run r1 is not finished" });
+    const conflict = await failure(() => getRun("r1"));
+    expect([conflict.kind, conflict.status, conflict.message]).toEqual([
+      "conflict",
+      409,
+      "run r1 is not finished",
+    ]);
+    reply(500, "boom");
+    const http = await failure(() => getRun("r1"));
+    expect([http.kind, http.status, http.message]).toEqual(["http", 500, "HTTP 500"]);
+  });
+
+  it("maps an engine issue list on 422 to validation issues", async () => {
+    const issues = [{ code: "cycle", message: "m", node: null }];
+    reply(422, { error: "invalid", issues });
+    const error = await failure(() => saveVersion("a", draft));
+    expect(error.kind).toBe("validation");
+    expect(error.issues).toEqual(issues);
+  });
+
+  it("maps a FastAPI 422 detail array to validation issues, not HTTP 422", async () => {
+    reply(422, {
+      detail: [
+        {
+          type: "string_pattern_mismatch",
+          loc: ["body", "nodes", 1, "router", "branches", 0, "name"],
+          msg: "String should match pattern",
+        },
+        { type: "missing", loc: ["body", "entry"], msg: "Field required" },
+      ],
+    });
+    const error = await failure(() => saveVersion("a", draft));
+    expect(error.kind).toBe("validation");
+    expect(error.message).not.toContain("HTTP 422");
+    expect(error.issues).toEqual([
+      {
+        code: "string_pattern_mismatch",
+        message: "branches.0.name: String should match pattern",
+        node: "r",
+        field: "branches",
+      },
+      { code: "missing", message: "entry: Field required", node: null },
+    ]);
+  });
+
+  it("maps a response that fails the schema to unexpected", async () => {
+    reply(200, { summary: {} });
+    const error = await failure(() => getRun("r1"));
+    expect(error.kind).toBe("unexpected");
+    expect(error.status).toBe(200);
+  });
+
+  it("returns the parsed value for a valid response", async () => {
+    reply(200, fixture("run-detail"));
+    const detail = await getRun("run1");
+    expect(detail.progress?.nodes.gate).toEqual({ status: "running", attempt: 0 });
+    expect(detail.pending_human[0]?.actions).toEqual(["approve", "edit"]);
+  });
+
+  it("maps detail entries without a node to a field free issue", () => {
+    expect(issuesFromDetail([{ loc: ["body", "draft", "entry"], msg: "bad" }], [])).toEqual([
+      { code: "invalid", message: "entry: bad", node: null },
+    ]);
+  });
+});
+
+describe("run events", () => {
+  it("parses an event with attempt and seq and rejects a broken one", () => {
+    const text = '{"attempt":1,"seq":2,"type":"node_failed","node":"a","error":"boom"}';
+    expect(parseRunEvent(text)).toEqual({
+      attempt: 1,
+      seq: 2,
       type: "node_failed",
       node: "a",
       error: "boom",
     });
-    expect(parseRunEvent('{"seq":1,"type":"run_finished"}')).toBeNull();
+    expect(parseRunEvent('{"seq":1,"type":"run_finished","status":"failed"}')).toBeNull();
+    expect(parseRunEvent('{"attempt":0,"seq":1,"type":"run_finished"}')).toBeNull();
     expect(parseRunEvent("nope")).toBeNull();
-    const error = new ApiError(422, {}, "bad", [{ code: "c", message: "m", node: "a" }]);
-    expect(error.status).toBe(422);
-    expect(error.issues[0]?.node).toBe("a");
-  });
-
-  it("checks trigger info and webhook token guards", () => {
-    const info = {
-      version: 3,
-      schedules: [
-        {
-          name: "wf.a.t",
-          cron: "0 9 * * *",
-          timezone: "UTC",
-          next_fire: "2026-01-01T09:00:00+00:00",
-        },
-      ],
-      webhooks: [{ node_id: "t", url: "http://x/webhooks/a/t", token: "tok" }],
-      followers: [{ source_workflow_id: "b", on_status: "succeeded" }],
-    };
-    expect(isTriggerInfo(info)).toBe(true);
-    expect(
-      isTriggerInfo({ ...info, version: null, schedules: [], webhooks: [], followers: [] }),
-    ).toBe(true);
-    expect(isTriggerInfo({ ...info, version: "3" })).toBe(false);
-    expect(isTriggerInfo({ ...info, webhooks: [{ node_id: "t", url: "u" }] })).toBe(false);
-    expect(isTriggerWebhook(info.webhooks[0])).toBe(true);
-    expect(isTriggerWebhook({ node_id: "t", url: "u", token: 1 })).toBe(false);
   });
 });
 
