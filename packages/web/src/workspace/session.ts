@@ -33,7 +33,7 @@ import {
 } from "../canvas/interaction";
 import { nodeNameIn } from "../display";
 import { nodeFromSchema } from "../form/schema-form";
-import { normalizeTrigger } from "../form/trigger-model";
+import { normalizeTrigger, triggerLoadMessage } from "../form/trigger-model";
 import { navigate } from "../route";
 import {
   availableActions,
@@ -312,7 +312,7 @@ interface EditingOptions {
 }
 
 function contextOf(editable: boolean, target: EventTarget | null): ShortcutContext {
-  return { editable, typing: isTypingTarget(target) };
+  return { editable, typing: isTypingTarget(target), form: isFormTarget(target) };
 }
 
 function countLabel(count: number): string {
@@ -377,8 +377,10 @@ function useEditingKeys(
       if (shortcut === "undo" || shortcut === "redo") {
         event.preventDefault();
         dispatch({ type: shortcut });
-      } else if (isFormTarget(event.target)) {
-        return;
+      } else if (shortcut === "escape") {
+        if (!event.defaultPrevented && latest.current.state.selection.kind !== null) {
+          dispatch({ type: "select", selection: { kind: null } });
+        }
       } else if (shortcut === "delete") {
         event.preventDefault();
         dispatch({ type: "deleteSelection" });
@@ -774,5 +776,5 @@ export function useTriggerInfo(workflowId: string | null, savedVersion: number |
     workflowId === null ? null : (signal) => getTriggers(id, signal),
     `triggers:${id}:${savedVersion ?? 0}`,
   );
-  return { info: fetched.data, refresh: fetched.refetch };
+  return { info: fetched.data, error: triggerLoadMessage(fetched.error), refresh: fetched.refetch };
 }

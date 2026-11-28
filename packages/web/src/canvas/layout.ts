@@ -70,6 +70,11 @@ export function sizesEqual(a: SizeMap, b: SizeMap): boolean {
   return true;
 }
 
+export function pruneSizes(sizes: SizeMap, ids: ReadonlySet<string>): SizeMap {
+  const kept = [...sizes].filter(([id]) => ids.has(id));
+  return kept.length === sizes.size ? sizes : new Map(kept);
+}
+
 export function roundSize(width: number, height: number): Size {
   return { width: Math.round(width), height: Math.round(height) };
 }
@@ -107,6 +112,14 @@ export function useNodeSizes() {
     };
   }, []);
 
+  const prune = useCallback((ids: ReadonlySet<string>) => {
+    setState((current) => {
+      const sizes = pruneSizes(current.sizes, ids);
+      return sizes === current.sizes ? current : { sizes, version: current.version + 1 };
+    });
+    for (const id of refs.current.keys()) if (!ids.has(id)) refs.current.delete(id);
+  }, []);
+
   const sizeRef = useCallback((id: string): RefCallback => {
     const cached = refs.current.get(id);
     if (cached) return cached;
@@ -126,11 +139,12 @@ export function useNodeSizes() {
     return callback;
   }, []);
 
-  return { sizes: state.sizes, version: state.version, sizeRef };
+  return { sizes: state.sizes, version: state.version, sizeRef, prune };
 }
 
 export function useCanvasLayout(nodes: readonly Node[], edges: readonly Edge[]) {
-  const { sizes, version, sizeRef } = useNodeSizes();
+  const { sizes, version, sizeRef, prune } = useNodeSizes();
+  useEffect(() => prune(new Set(nodes.map((node) => node.id))), [nodes, prune]);
   const layout = useMemo(() => layoutGraph(nodes, edges, sizes), [nodes, edges, sizes]);
   const placed = useMemo(() => placeEdges(edges, layout.rects), [edges, layout.rects]);
   return { layout, placed, version, sizeRef };

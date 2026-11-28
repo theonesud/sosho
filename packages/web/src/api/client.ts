@@ -284,7 +284,17 @@ export interface RunEventHandlers {
 
 export interface RunEventStream {
   readonly close: () => void;
-  readonly lastId: () => number;
+  readonly lastId: () => string;
+}
+
+const EVENT_ID = /^(\d+):(\d+)$/;
+
+export function compareEventIds(a: string, b: string): number | null {
+  const left = EVENT_ID.exec(a);
+  const right = EVENT_ID.exec(b);
+  if (!left || !right) return null;
+  const attempt = Number(left[1]) - Number(right[1]);
+  return attempt !== 0 ? attempt : Number(left[2]) - Number(right[2]);
 }
 
 export function parseRunEvent(data: string): RunEvent | null {
@@ -302,7 +312,7 @@ export function openRunEvents(runId: string, handlers: RunEventHandlers): RunEve
   const source = new EventSource(`/runs/${encodeURIComponent(runId)}/events`, {
     withCredentials: false,
   });
-  let last = 0;
+  let last = "";
   let closed = false;
 
   const close = () => {
@@ -312,11 +322,12 @@ export function openRunEvents(runId: string, handlers: RunEventHandlers): RunEve
 
   source.onopen = () => handlers.onOpen?.();
   source.onmessage = (message) => {
-    const id = Number(message.lastEventId);
-    if (Number.isFinite(id) && id > 0) {
-      if (id <= last) return;
-      last = id;
+    const id = message.lastEventId;
+    if (last !== "") {
+      const order = compareEventIds(id, last);
+      if (order !== null && order <= 0) return;
     }
+    if (compareEventIds(id, "0:0") !== null) last = id;
     const event = parseRunEvent(message.data);
     if (event) handlers.onEvent(event);
     else handlers.onError?.("malformed");

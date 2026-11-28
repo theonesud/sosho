@@ -1,4 +1,4 @@
-from engine_support import Api, dig, publish, run_to_end
+from engine_support import AUTH, Api, dig, publish, run_to_end
 from flows import SHORT, Spec, draft, edge, llm, tool, trigger, unique
 from pydantic import JsonValue
 
@@ -165,3 +165,17 @@ def test_run_events_stream_lists_node_events_in_order(api: Api) -> None:
     assert response.status == 200
     assert types == ["run_started", "node_started", "node_finished", "run_finished"]
     assert "event: end" in response.text
+
+
+def test_run_events_carry_attempt_and_seq_ids_and_resume_after_one(api: Api) -> None:
+    wid = unique("sseid")
+    nodes: list[JsonValue] = [trigger(), tool("a", "echo", value=1)]
+    publish(api, draft(nodes, [edge("start", "a")]), wid)
+    run_id = dig(run_to_end(api, wid), "summary", "run_id")
+    full = api.get(f"/runs/{run_id}/events").text
+    ids = [line[4:] for line in full.splitlines() if line.startswith("id: ")]
+    assert ids == ["0:1", "0:2", "0:3", "0:4"]
+    headers = {**AUTH, "Last-Event-ID": "0:2"}
+    resumed = api.get_with(f"/runs/{run_id}/events", headers).text
+    assert [line[4:] for line in resumed.splitlines() if line.startswith("id: ")] == ["0:3", "0:4"]
+    assert api.get_with(f"/runs/{run_id}/events", {**AUTH, "Last-Event-ID": "x"}).status == 400

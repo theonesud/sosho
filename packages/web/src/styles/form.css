@@ -49,6 +49,7 @@
   }
   .token-eye { flex: none; height: 1.75rem; width: 1.75rem; margin-inline-end: 0.125rem; padding: 0; }
   .zone-list [data-slot="select-list"] { max-height: 16rem; overflow-y: auto; }
+  .zone-list [data-zone-marked] { background: var(--surface-2); }
   .trigger-output { display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--text-xs); }
   .trigger-output-label { color: var(--text-2); font-weight: var(--weight-medium); }
   .trigger-output-keys { display: flex; flex-wrap: wrap; gap: var(--space-1); }

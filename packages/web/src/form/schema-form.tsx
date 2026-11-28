@@ -170,10 +170,10 @@ function Control(props: FieldViewProps) {
           label={field.label}
           value={typeof value === "number" ? value : null}
           integer={field.integer}
-          min={field.min}
-          max={field.max}
+          min={numberBounds(field).min}
+          max={numberBounds(field).max}
           disabled={disabled}
-          onChange={(next) => onChange(next ?? (field.required ? (field.min ?? 0) : undefined))}
+          onChange={(next) => onChange(numberEdit(next))}
         />
       );
     case "boolean":
@@ -260,7 +260,7 @@ function ArrayControl({ field, value, env, onChange }: FieldViewProps) {
 export function FieldView(props: FieldViewProps) {
   const { field } = props;
   if (field.type === "const") return null;
-  const hint = field.key === "cron" ? cronHint(asText(props.value)) : field.description;
+  const hint = field.description;
   const grouped = field.type === "object" || field.type === "array";
   if (field.type === "boolean") {
     return (
@@ -334,15 +334,28 @@ function stringShape(schema: JsonObject, key: string): FieldShape {
 }
 
 function numberShape(schema: JsonObject): FieldShape {
-  const min = numberOf(schema.minimum) ?? numberOf(schema.exclusiveMinimum);
-  const max = numberOf(schema.maximum) ?? numberOf(schema.exclusiveMaximum);
+  const inclusiveMin = numberOf(schema.minimum);
+  const inclusiveMax = numberOf(schema.maximum);
+  const min = inclusiveMin ?? numberOf(schema.exclusiveMinimum);
+  const max = inclusiveMax ?? numberOf(schema.exclusiveMaximum);
   return {
     type: "number",
     integer: schema.type === "integer",
-    ...(min !== undefined ? { min } : {}),
-    ...(max !== undefined ? { max } : {}),
+    ...(min !== undefined ? { min, minExclusive: inclusiveMin === undefined } : {}),
+    ...(max !== undefined ? { max, maxExclusive: inclusiveMax === undefined } : {}),
   };
 }
+
+export function numberBounds(field: Field): { min?: number; max?: number } {
+  if (field.type !== "number") return {};
+  const step = field.integer ? 1 : 0;
+  return {
+    ...(field.min !== undefined ? { min: field.minExclusive ? field.min + step : field.min } : {}),
+    ...(field.max !== undefined ? { max: field.maxExclusive ? field.max - step : field.max } : {}),
+  };
+}
+
+export const numberEdit = (next: number | null): number | undefined => next ?? undefined;
 
 function shapeOf(schema: JsonObject, key: string, defs: JsonObject, depth: number): FieldShape {
   if (schema.const !== undefined) return { type: "const", value: schema.const };
@@ -513,6 +526,8 @@ export type FieldShape =
       readonly integer: boolean;
       readonly min?: number;
       readonly max?: number;
+      readonly minExclusive?: boolean;
+      readonly maxExclusive?: boolean;
     }
   | { readonly type: "boolean" }
   | { readonly type: "array"; readonly item: Field; readonly minItems: number }
@@ -552,7 +567,7 @@ export function seedValue(field: Field): JsonValue | undefined {
     case "enum":
       return field.options[0] ?? "";
     case "number":
-      return field.min ?? 0;
+      return numberBounds(field).min ?? 0;
     case "boolean":
       return false;
     case "array":
@@ -609,21 +624,8 @@ export function choicesFor(key: string, catalog: Catalog | null): readonly strin
     case "queue":
       return Object.keys(catalog.queues);
     case "role":
-    case "model":
       return catalog.pi_roles;
     default:
       return null;
   }
-}
-
-export function cronHint(value: string): string {
-  const parts = value.trim().split(/\s+/);
-  if (value.trim() === "") return "Six fields: second, minute, hour, day, month, weekday.";
-  if (parts.length !== 6) return `${parts.length} fields. A cron string needs 6.`;
-  const [second, minute, hour, day, month, weekday] = parts;
-  const every = [day, month, weekday].every((part) => part === "*");
-  if (every && [second, minute, hour].every((part) => /^\d+$/.test(part ?? ""))) {
-    return `Every day at ${hour?.padStart(2, "0")}:${minute?.padStart(2, "0")}:${second?.padStart(2, "0")}.`;
-  }
-  return "Fields: second, minute, hour, day, month, weekday.";
 }

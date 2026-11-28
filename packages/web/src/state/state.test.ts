@@ -86,7 +86,7 @@ describe("editor reducer", () => {
       { type: "addNode", node: pick, from: "t" },
       { type: "addNode", node: wait("a"), from: "pick", when: "yes" },
       { type: "addNode", node: wait("a"), from: "pick" },
-      { type: "updateEdge", id: "pick>a_2", when: "y" },
+      { type: "patchEdge", id: "pick>a_2", patch: { when: "y" } },
     ]);
     expect(s.workflow.nodes.map((n) => n.id)).toEqual(["t", "pick", "a", "a_2"]);
     expect(s.workflow.edges).toEqual([
@@ -240,7 +240,7 @@ describe("workflow ops", () => {
     expect(nextVersion(null)).toBe(1);
   });
 
-  it("a replaced draft is dirty and save clears it", () => {
+  it("a loaded draft is dirty and save clears it", () => {
     let s = reduce(initialState(), {
       type: "load",
       workflowId: "demo",
@@ -248,7 +248,13 @@ describe("workflow ops", () => {
       baseVersion: 3,
     });
     expect(isDirty(s)).toBe(false);
-    s = reduce(s, { type: "replace", workflow: { ...saved, name: "v1" } });
+    s = reduce(s, {
+      type: "load",
+      workflowId: "demo",
+      baseline: { ...saved, name: "v3" },
+      baseVersion: 3,
+      draft: { ...saved, name: "v1" },
+    });
     expect(isDirty(s)).toBe(true);
     s = reduce(s, { type: "markSaved", version: 4, saved: s.workflow });
     expect(isDirty(s)).toBe(false);

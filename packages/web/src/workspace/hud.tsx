@@ -1,5 +1,4 @@
 import { Button } from "@ui-sdk/react/button";
-import { Input } from "@ui-sdk/react/input";
 import { Separator } from "@ui-sdk/react/separator";
 import { Toggle } from "@ui-sdk/react/toggle";
 import { Tooltip, TooltipContent, TooltipShortcut, TooltipTrigger } from "@ui-sdk/react/tooltip";
@@ -7,9 +6,9 @@ import { useEffect, useState } from "react";
 import type { RunStatus } from "../api/schema";
 import type { EditApi } from "../canvas/canvas";
 import { availableActions, isTerminal, type RunAvailability } from "../run/run-state";
-import { MAX_NAME } from "../state/graph";
 import type { IconName } from "../ui/primitives";
 import { Icon, IconTip, Reveal, RunStatusBadge } from "../ui/primitives";
+import { InlineRename } from "./inline-rename";
 
 export interface HudProps {
   readonly name: string;
@@ -81,86 +80,35 @@ interface NameFieldProps {
 
 export function NameField({ name, disabled, onRename }: NameFieldProps) {
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(name);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
-  function open() {
-    setDraft(name);
-    setError(null);
-    setEditing(true);
-  }
-  function cancel() {
-    setEditing(false);
-    setError(null);
-  }
-  async function commit() {
-    const next = draft.trim();
-    if (pending) return;
-    if (next === "" || next === name) {
-      cancel();
-      return;
-    }
-    setPending(true);
-    setError(null);
-    const failure = await onRename(next);
-    setPending(false);
-    if (failure === null) setEditing(false);
-    else setError(failure);
-  }
-
-  if (!editing) {
+  if (editing) {
     return (
-      <div className="hud-name" data-disabled={disabled ? "" : undefined}>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <button type="button" className="hud-name-view" disabled={disabled} onClick={open} />
-            }
-          >
-            <span className="hud-name-text">{name}</span>
-          </TooltipTrigger>
-          <TooltipContent side="bottom">{name}</TooltipContent>
-        </Tooltip>
-        {disabled ? null : (
-          <button type="button" className="hud-name-pencil" aria-label="Edit name" onClick={open}>
-            <Icon name="pencil" size={14} />
-          </button>
-        )}
-      </div>
+      <InlineRename
+        name={name}
+        label="Workflow name"
+        variant="hud"
+        onRename={onRename}
+        onClose={() => setEditing(false)}
+      />
     );
   }
+  const open = () => setEditing(true);
   return (
-    <div className="hud-name" data-editing="">
-      <Input
-        className="hud-name-input"
-        aria-label="Workflow name"
-        value={draft}
-        maxLength={MAX_NAME}
-        disabled={pending}
-        autoFocus
-        aria-invalid={error !== null}
-        onValueChange={(value) => setDraft(value)}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") void commit();
-          if (event.key === "Escape") {
-            event.stopPropagation();
-            cancel();
+    <div className="hud-name" data-disabled={disabled ? "" : undefined}>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <button type="button" className="hud-name-view" disabled={disabled} onClick={open} />
           }
-        }}
-      />
-      <Button
-        data-variant="primary"
-        aria-label="Save name"
-        disabled={pending}
-        onClick={() => void commit()}
-      >
-        {pending ? <span className="spinner" aria-hidden="true" /> : <Icon name="tick" />}
-      </Button>
-      {error === null ? null : (
-        <p className="hud-name-error" role="alert">
-          {error}
-        </p>
+        >
+          <span className="hud-name-text">{name}</span>
+        </TooltipTrigger>
+        <TooltipContent side="bottom">{name}</TooltipContent>
+      </Tooltip>
+      {disabled ? null : (
+        <button type="button" className="hud-name-pencil" aria-label="Edit name" onClick={open}>
+          <Icon name="pencil" size={14} />
+        </button>
       )}
     </div>
   );

@@ -165,3 +165,7 @@
 @layer layout {
   .grid-2 > *, .grid-3 > *, .stack > *, .section-body > * { min-width: 0; }
 }
+
+@layer layout {
+  .not-found { display: grid; min-height: 100dvh; place-items: center; }
+}

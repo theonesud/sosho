@@ -47,7 +47,6 @@ import {
   formatNextFire,
   isSampleInput,
   maskToken,
-  matchZone,
   renameTrigger,
   STATUS_OPTIONS,
   sampleInput,
@@ -62,6 +61,7 @@ import {
   triggerIssueView,
   triggerMessages,
   triggerMode,
+  zoneTypeahead,
 } from "./trigger-model";
 
 export interface KindBodyProps {
@@ -176,6 +176,7 @@ function TriggerForm({ node, issues, edit }: KindBodyProps & { readonly node: Tr
           <FollowerLine triggers={edit.triggers} workflows={edit.workflows} spec={spec} />
         </>
       ) : null}
+      {mode === "manual" ? null : <TriggerLoadError triggers={edit.triggers} />}
       <TriggerRunInput input={edit.runInput} note={INPUT_NOTES[mode]} disabled={disabled} />
       <OutputHint keys={inputKeys(edit.runInput.text)} />
     </div>
@@ -277,35 +278,20 @@ function zoneOptions(): ZoneOption[] {
   });
 }
 
-function jumpToZone(
-  event: KeyboardEvent<HTMLElement>,
-  items: readonly ZoneOption[],
-  buffer: ReturnType<typeof createTypeaheadBuffer>,
+function useMarkedRow(
+  marked: string | null,
+  values: readonly string[],
+  list: { readonly current: HTMLElement | null },
 ) {
-  const { key } = event;
-  if (key.length !== 1 || event.ctrlKey || event.metaKey || event.altKey) return;
-  if (key === " " && buffer.text() === "") return;
-  event.preventDefault();
-  event.stopPropagation();
-  const typed = buffer.push(key);
-  const at = matchZone(
-    items.map((entry) => entry.value),
-    typed,
-  );
-  const rows = event.currentTarget.querySelectorAll<HTMLElement>('[data-slot="select-item"]');
-  const row = rows[at];
-  if (row === undefined) return;
-  const box = row.getBoundingClientRect();
-  const x = box.left + 1 + (typed.length % 2);
-  row.dispatchEvent(
-    new PointerEvent("pointermove", {
-      bubbles: true,
-      pointerType: "mouse",
-      clientX: x,
-      clientY: box.top + box.height / 2,
-    }),
-  );
-  row.focus();
+  useEffect(() => {
+    const at = marked === null ? -1 : values.indexOf(marked);
+    const rows = list.current?.querySelectorAll<HTMLElement>('[data-slot="select-item"]');
+    const row = rows?.[at];
+    if (row === undefined) return;
+    row.setAttribute("data-zone-marked", "");
+    row.scrollIntoView({ block: "nearest" });
+    return () => row.removeAttribute("data-zone-marked");
+  }, [marked, values, list]);
 }
 
 interface ZoneProps {
@@ -318,15 +304,43 @@ interface ZoneProps {
 export function ZoneField({ value, disabled, error, onChange }: ZoneProps) {
   const options = useMemo(zoneOptions, []);
   const buffer = useRef(createTypeaheadBuffer());
+  const list = useRef<HTMLElement | null>(null);
+  const [open, setOpen] = useState(false);
+  const [marked, setMarked] = useState<string | null>(null);
   const items = options.some((entry) => entry.value === value)
     ? options
     : [{ value, label: value }, ...options];
+  const values = useMemo(() => items.map((entry) => entry.value), [items]);
+  useMarkedRow(marked, values, list);
+
+  function onKeyDown(event: KeyboardEvent<HTMLElement>) {
+    list.current = event.currentTarget;
+    if (event.key === "Enter" && marked !== null) {
+      event.preventDefault();
+      event.stopPropagation();
+      onChange(marked);
+      setMarked(null);
+      setOpen(false);
+      return;
+    }
+    const hit = zoneTypeahead(values, buffer.current, event);
+    if (!hit.handled) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setMarked(hit.zone);
+  }
+
   return (
     <Row label="Time zone" error={error}>
       <Select
         items={items}
         value={value}
         disabled={disabled}
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next) setMarked(null);
+        }}
         onValueChange={(next) => {
           if (typeof next === "string") onChange(next);
         }}
@@ -334,10 +348,7 @@ export function ZoneField({ value, disabled, error, onChange }: ZoneProps) {
         <SelectTrigger aria-label="Time zone">
           <SelectValue />
         </SelectTrigger>
-        <SelectContent
-          className="zone-list"
-          onKeyDownCapture={(event) => jumpToZone(event, items, buffer.current)}
-        >
+        <SelectContent className="zone-list" onKeyDownCapture={onKeyDown}>
           <SelectList />
         </SelectContent>
       </Select>
@@ -568,6 +579,20 @@ export function WebhookField({
   const hook = triggers.info.webhooks.find((entry) => entry.node_id === nodeId);
   if (hook === undefined) return <p className="muted">{SAVE_WEBHOOK}</p>;
   return <WebhookDetails workflowId={workflowId} hook={hook} refresh={triggers.refresh} />;
+}
+
+function TriggerLoadError({ triggers }: { readonly triggers: TriggerApi }) {
+  if (triggers.error === null) return null;
+  return (
+    <div className="trigger-output">
+      <p className="form-error" role="alert">
+        {triggers.error}
+      </p>
+      <Button data-variant="secondary" onClick={triggers.refresh}>
+        Try again
+      </Button>
+    </div>
+  );
 }
 
 export function NextRun({

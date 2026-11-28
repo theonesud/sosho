@@ -400,6 +400,7 @@ export function OutputHandle({ node, kinds, canAdd, onPointerDown, onAdd }: Outp
 
 export interface TriggerApi {
   readonly info: TriggerInfo | null;
+  readonly error: string | null;
   readonly refresh: () => void;
 }
 

@@ -403,6 +403,35 @@ export interface TypeaheadBuffer {
   readonly clear: () => void;
 }
 
+export const triggerLoadMessage = (error: Error | null): string | null =>
+  error === null ? null : `The trigger details did not load: ${error.message}`;
+
+export interface ZoneKey {
+  readonly key: string;
+  readonly ctrlKey: boolean;
+  readonly metaKey: boolean;
+  readonly altKey: boolean;
+}
+
+export interface ZoneHit {
+  readonly handled: boolean;
+  readonly zone: string | null;
+}
+
+export function zoneTypeahead(
+  zones: readonly string[],
+  buffer: TypeaheadBuffer,
+  input: ZoneKey,
+): ZoneHit {
+  const { key } = input;
+  if (key.length !== 1 || input.ctrlKey || input.metaKey || input.altKey) {
+    return { handled: false, zone: null };
+  }
+  if (key === " " && buffer.text() === "") return { handled: false, zone: null };
+  const at = matchZone(zones, buffer.push(key));
+  return { handled: true, zone: zones[at] ?? null };
+}
+
 export function createTypeaheadBuffer(wait: number = TYPEAHEAD_MS): TypeaheadBuffer {
   let text = "";
   let handle: ReturnType<typeof setTimeout> | null = null;

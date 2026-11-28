@@ -22,7 +22,7 @@ import {
   runStatus,
   unexplained,
 } from "./run-state";
-import { groupWaiting, newWaitingIds, waitingCount, waitingLabel } from "./use-run";
+import { compareWaiting, newWaitingIds, sortWaiting, waitingCount, waitingLabel } from "./use-run";
 
 type Snapshot = "pending" | "running" | "done" | "skipped";
 
@@ -318,19 +318,23 @@ describe("newWaitingIds", () => {
   });
 });
 
-describe("grouping", () => {
+describe("waiting list", () => {
   const runs = [
     run("late", "w1", 20),
-    run("x", "w2", 5),
+    run("none-a", "w2", null),
     run("early", "w1", 10),
-    run("n", null, 1),
+    run("none-b", null, null),
+    run("mid", "w2", 15),
   ];
-  const waiting = groupWaiting(runs);
+  const waiting = sortWaiting(runs);
 
-  it("groups by workflow, oldest first, and skips runs without a workflow", () => {
-    expect(waiting.get("w1")?.map((r) => r.run_id)).toEqual(["early", "late"]);
-    expect(waiting.has("null")).toBe(false);
-    expect(waitingCount(waiting)).toBe(3);
+  it("returns a flat list, oldest first, with unknown ages last in input order", () => {
+    expect(waiting.map((r) => r.run_id)).toEqual(["early", "mid", "late", "none-a", "none-b"]);
+    expect(waitingCount(waiting)).toBe(5);
+  });
+
+  it("never gives a NaN to the sort for two unknown ages", () => {
+    expect(compareWaiting(run("a", "w", null), run("b", "w", null))).toBe(0);
   });
 
   it("words the count", () => {

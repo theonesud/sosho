@@ -11,12 +11,14 @@ from sosho_engine.execution.durable import run_options
 from sosho_engine.execution.model import (
     ACTIVE_STATUSES,
     ChildId,
+    EventKey,
     NodeChild,
     ProgressSnapshot,
     RunEvent,
     RunStatus,
     dbos_statuses,
     engine_status,
+    is_after,
 )
 from sosho_engine.execution.nodes import HUMAN_TOPIC, PENDING_EVENT, HumanReply, PendingEvent
 from sosho_engine.execution.runflow import LOG_STREAM, PROGRESS_EVENT, run_workflow
@@ -294,10 +296,12 @@ async def run_detail(run_id: str) -> RunDetail:
 RUN_EVENT: TypeAdapter[RunEvent] = TypeAdapter(RunEvent)
 
 
-async def stream_events(run_id: str, offset: int) -> AsyncIterator[RunEvent]:
+async def stream_events(run_id: str, last: EventKey) -> AsyncIterator[RunEvent]:
     await get_status(run_id)
-    async for item in DBOS.read_stream_async(run_id, LOG_STREAM, offset=offset):
-        yield RUN_EVENT.validate_python(item)
+    async for item in DBOS.read_stream_async(run_id, LOG_STREAM):
+        event = RUN_EVENT.validate_python(item)
+        if is_after(event, last):
+            yield event
 
 
 async def send_input(run_id: str, node_id: str, reply: HumanReply) -> None:

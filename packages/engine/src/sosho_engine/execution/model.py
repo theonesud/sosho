@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
+from sosho_engine.errors import BadRequestError
 from sosho_engine.spec.catalog import JsonDict
 from sosho_engine.spec.kinds import IDENTIFIER
 
@@ -158,6 +159,27 @@ RunEvent = Annotated[
     RunStarted | NodeStarted | NodeFinished | NodeFailed | RunFinished,
     Field(discriminator="type"),
 ]
+
+
+EventKey = tuple[int, int]
+EVENT_ID = re.compile(r"(\d+):(\d+)")
+
+
+def event_id(event: RunEvent) -> str:
+    return f"{event.attempt}:{event.seq}"
+
+
+def parse_event_id(raw: str | None) -> EventKey:
+    if raw is None:
+        return (0, 0)
+    found = EVENT_ID.fullmatch(raw)
+    if found is None:
+        raise BadRequestError(f"Last-Event-ID {raw!r} is not <attempt>:<seq>")
+    return (int(found[1]), int(found[2]))
+
+
+def is_after(event: RunEvent, last: EventKey) -> bool:
+    return (event.attempt, event.seq) > last
 
 
 class NodeStatus(StrEnum):

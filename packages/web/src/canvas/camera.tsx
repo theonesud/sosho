@@ -6,8 +6,8 @@ import {
   useLayoutEffect,
   useRef,
 } from "react";
-import type { Selection } from "../state/editor";
 import { IconTip } from "../ui/primitives";
+import { type DragHandlers, usePointerDrag } from "./interaction";
 import type { CanvasLayout } from "./layout";
 
 export interface Viewport {
@@ -141,6 +141,7 @@ function useWheelZoom(
 }
 
 function startPan(
+  track: (handlers: DragHandlers) => void,
   target: HTMLElement,
   event: ReactPointerEvent,
   dragged: { current: boolean },
@@ -148,22 +149,20 @@ function startPan(
   const origin = freeze(target);
   const startX = event.clientX;
   const startY = event.clientY;
-  function onMove(move: PointerEvent) {
-    const dx = move.clientX - startX;
-    const dy = move.clientY - startY;
-    if (!dragged.current && Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
-    dragged.current = true;
-    setView(target, { ...origin, x: origin.x + dx, y: origin.y + dy }, false);
-  }
-  function onUp() {
-    window.removeEventListener("pointermove", onMove);
-    window.removeEventListener("pointerup", onUp);
-    setTimeout(() => {
-      dragged.current = false;
-    }, 0);
-  }
-  window.addEventListener("pointermove", onMove);
-  window.addEventListener("pointerup", onUp);
+  track({
+    onMove: (move) => {
+      const dx = move.clientX - startX;
+      const dy = move.clientY - startY;
+      if (!dragged.current && Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
+      dragged.current = true;
+      setView(target, { ...origin, x: origin.x + dx, y: origin.y + dy }, false);
+    },
+    onEnd: () => {
+      setTimeout(() => {
+        dragged.current = false;
+      }, 0);
+    },
+  });
 }
 
 export function useCamera(
@@ -171,6 +170,7 @@ export function useCamera(
   world: RefObject<HTMLDivElement | null>,
 ) {
   const dragged = useRef(false);
+  const track = usePointerDrag();
 
   const moveTo = useCallback(
     (view: Viewport, animate: boolean) => {
@@ -188,9 +188,9 @@ export function useCamera(
       if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
       if (event.target instanceof Element && event.target.closest(NO_PAN)) return;
       dragged.current = false;
-      startPan(target, event, dragged);
+      startPan(track, target, event, dragged);
     },
-    [world],
+    [world, track],
   );
 
   const getView = useCallback(
@@ -312,21 +312,6 @@ export function useZoomControls({ frame, layout, getView, moveTo }: ZoomOptions)
     zoomOut: useCallback(() => zoomBy(1 / ZOOM_STEP), [zoomBy]),
     fit,
   };
-}
-
-export function useEscapeToDeselect(
-  selection: Selection,
-  onSelect: (selection: Selection) => void,
-): void {
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.code === "Escape" && !event.defaultPrevented && selection.kind !== null) {
-        onSelect({ kind: null });
-      }
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [selection.kind, onSelect]);
 }
 
 interface ZoomControlsProps {

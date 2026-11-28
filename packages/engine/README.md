@@ -204,9 +204,9 @@ Each route needs the header `Authorization: Bearer <SOSHO_ENGINE_API_TOKEN>`. Tw
 | `POST /workflows/{id}/runs` | Start a run from any trigger, whatever its mode. Use it to test a `cron`, `webhook`, or `workflow_finished` trigger. The run uses the given `input`. |
 | `GET /runs` | List runs. Filters: `status`, `workflow_id`, `limit`, `offset`. The engine keeps an index of runs for the `workflow_id` filter. |
 | `GET /runs/{id}` | Read a run, its progress, pending human requests, and steps. |
-| `GET /runs/{id}/events` | Stream run events as server-sent events. |
+| `GET /runs/{id}/events` | Stream run events as server-sent events. Each event has the id `<attempt>:<seq>`. Send the last id in `Last-Event-ID` to resume. The stream then skips every event up to that id. An id of another form returns 400. |
 | `POST /runs/{id}/input` | Answer a `human` node. A second answer to the same request returns 409. |
-| `DELETE /runs/{id}` | Delete one finished run, its child runs, steps, events, and streams. A run that is `pending`, `running`, or `waiting` returns 409. Cancel it first. An unknown run returns 404. |
+| `DELETE /runs/{id}` | Delete one finished run, its child runs, steps, events, and streams. A run that is `pending`, `running`, or `waiting` returns 409. Cancel it first. An unknown run returns 404. The web interface does not offer this action. Use it through the API only. |
 | `POST /runs/{id}/cancel` | Cancel a run. |
 | `POST /runs/{id}/resume` | Resume a cancelled run. |
 | `POST /runs/{id}/fork` | Fork a run from a node. |

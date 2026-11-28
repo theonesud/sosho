@@ -343,6 +343,7 @@ export function Workspace() {
         ) : (
           <>
             <Canvas
+              key={workflowId}
               nodes={loaded ? model.nodes : NO_ITEMS}
               edges={loaded ? model.edges : NO_ITEMS}
               selection={state.selection}

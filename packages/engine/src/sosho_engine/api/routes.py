@@ -13,6 +13,7 @@ from sosho_engine.api import triggers
 from sosho_engine.api.triggers import ScheduleAction, ScheduleInfo, TriggerState, WebhookState
 from sosho_engine.errors import BadRequestError, NotFoundError, VersionConflictError
 from sosho_engine.execution import runs
+from sosho_engine.execution.model import EventKey, event_id, parse_event_id
 from sosho_engine.execution.runs import ForkRequest, InputRequest, RunDetail, RunSummary
 from sosho_engine.execution.scheduler import RunParams
 from sosho_engine.spec.catalog import Catalog, JsonDict, build_catalog
@@ -210,12 +211,10 @@ class RunRef(BaseModel):
     run_id: str
 
 
-def _frames(run_id: str, offset: int) -> AsyncIterator[str]:
+def _frames(run_id: str, last: EventKey) -> AsyncIterator[str]:
     async def generate() -> AsyncIterator[str]:
-        seq = offset
-        async for item in runs.stream_events(run_id, offset):
-            seq += 1
-            yield f"id: {seq}\ndata: {json.dumps(item.model_dump(mode='json'))}\n\n"
+        async for item in runs.stream_events(run_id, last):
+            yield f"id: {event_id(item)}\ndata: {json.dumps(item.model_dump(mode='json'))}\n\n"
         yield "event: end\ndata: {}\n\n"
 
     return generate()
@@ -256,9 +255,12 @@ async def delete(run_id: str) -> None:
 
 
 @runs_router.get("/runs/{run_id}/events")
-async def events(run_id: str, last_event_id: Annotated[int, Header()] = 0) -> StreamingResponse:
+async def events(
+    run_id: str, last_event_id: Annotated[str | None, Header()] = None
+) -> StreamingResponse:
+    last = parse_event_id(last_event_id)
     await runs.get_status(run_id)
-    return StreamingResponse(_frames(run_id, last_event_id), media_type="text/event-stream")
+    return StreamingResponse(_frames(run_id, last), media_type="text/event-stream")
 
 
 @runs_router.post("/runs/{run_id}/input", status_code=202)

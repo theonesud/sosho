@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 import {
   ApiError,
+  compareEventIds,
   createWorkflow,
   type FetchState,
   fetchReducer,
@@ -352,5 +353,42 @@ describe("run event stream link", () => {
     openRunEvents("r1", { onEvent: () => {}, onEnd: () => {}, onOpen: opened });
     FakeSource.last?.onopen?.();
     expect(opened).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("run event ids", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("orders ids by attempt before seq", () => {
+    expect(compareEventIds("1:1", "0:40")).toBeGreaterThan(0);
+    expect(compareEventIds("0:3", "0:3")).toBe(0);
+    expect(compareEventIds("0:2", "0:3")).toBeLessThan(0);
+    expect(compareEventIds("bad", "0:1")).toBeNull();
+  });
+
+  it("delivers the events of a recovered attempt and drops duplicates", () => {
+    class FakeSource {
+      static last: FakeSource | null = null;
+      onmessage: ((message: MessageEvent) => void) | null = null;
+      constructor() {
+        FakeSource.last = this;
+      }
+      addEventListener() {}
+      close() {}
+    }
+    vi.stubGlobal("EventSource", FakeSource);
+    const seen: string[] = [];
+    openRunEvents("r1", { onEvent: (event) => seen.push(event.type), onEnd: () => {} });
+    const send = (id: string, node: string) =>
+      FakeSource.last?.onmessage?.(
+        new MessageEvent("message", {
+          lastEventId: id,
+          data: JSON.stringify({ type: "node_started", attempt: Number(id[0]), seq: 1, node }),
+        }),
+      );
+    send("0:3", "a");
+    send("0:3", "a");
+    send("1:1", "a");
+    expect(seen).toEqual(["node_started", "node_started"]);
   });
 });

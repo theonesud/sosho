@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatRoute, parseRoute } from "./route";
+import { formatRoute, parseRoute, screenOf } from "./route";
 
 describe("route", () => {
   it("parses known paths and the run query", () => {
@@ -34,5 +34,14 @@ describe("route", () => {
     const latest = { kind: "workflow", id: "a", version: null, runId: null } as const;
     expect(formatRoute(latest)).toBe("/w/a");
     expect(formatRoute({ ...latest, version: 4 })).toBe("/w/a?v=4");
+  });
+});
+
+describe("screen", () => {
+  it("shows the not-found screen for an unknown path only", () => {
+    expect(screenOf(parseRoute("/nope", ""))).toBe("not-found");
+    expect(screenOf(parseRoute("/w/a/b", ""))).toBe("not-found");
+    expect(screenOf(parseRoute("/", ""))).toBe("workspace");
+    expect(screenOf(parseRoute("/w/a", ""))).toBe("workspace");
   });
 });

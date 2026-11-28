@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Edge, Node } from "../api/schema";
 import { centerOnRect, fitViewport, MAX_ZOOM, zoomAt } from "./camera";
 import { edgePath, graphBounds, loopRoute } from "./edges";
@@ -12,8 +12,9 @@ import {
   nodesInBox,
   rectsIntersect,
   resolveShortcut,
+  trackPointerDrag,
 } from "./interaction";
-import { layoutGraph, sizesEqual } from "./layout";
+import { layoutGraph, pruneSizes, sizesEqual } from "./layout";
 
 const rects = new Map([
   ["a", { x: 0, y: 0, width: 100, height: 50 }],
@@ -183,9 +184,21 @@ const press = (name: string, extra: Partial<Record<string, boolean>> = {}) => ({
   altKey: false,
   ...extra,
 });
-const open = { editable: true, typing: false };
+const open = { editable: true, typing: false, form: false };
 
 describe("keyboard shortcut guards", () => {
+  it("applies the text entry and form guards before every key", () => {
+    const typing = { editable: true, typing: true, form: false };
+    const form = { editable: true, typing: false, form: true };
+    const locked = { editable: false, typing: false, form: false };
+    expect(resolveShortcut(press("Escape"), typing)).toBeNull();
+    expect(resolveShortcut(press("Escape"), form)).toBeNull();
+    expect(resolveShortcut(press("z", { ctrlKey: true }), form)).toBeNull();
+    expect(resolveShortcut(press("Delete"), form)).toBeNull();
+    expect(resolveShortcut(press("Escape"), open)).toBe("escape");
+    expect(resolveShortcut(press("Escape"), locked)).toBe("escape");
+  });
+
   it("maps undo, redo, and delete when editing is allowed", () => {
     expect(resolveShortcut(press("z", { ctrlKey: true }), open)).toBe("undo");
     expect(resolveShortcut(press("Z", { ctrlKey: true, shiftKey: true }), open)).toBe("redo");
@@ -200,23 +213,81 @@ describe("keyboard shortcut guards", () => {
     expect(resolveShortcut(press("d", { metaKey: true }), open)).toBe("duplicate");
     expect(resolveShortcut(press("d"), open)).toBeNull();
     expect(
-      resolveShortcut(press("a", { ctrlKey: true }), { editable: true, typing: true }),
+      resolveShortcut(press("a", { ctrlKey: true }), { editable: true, typing: true, form: false }),
     ).toBeNull();
     expect(
-      resolveShortcut(press("d", { ctrlKey: true }), { editable: false, typing: false }),
+      resolveShortcut(press("d", { ctrlKey: true }), {
+        editable: false,
+        typing: false,
+        form: false,
+      }),
     ).toBeNull();
   });
 
   it("ignores edit keys while typing, in read-only view, and in run mode", () => {
-    const typing = { editable: true, typing: true };
-    const locked = { editable: false, typing: false };
+    const typing = { editable: true, typing: true, form: false };
+    const locked = { editable: false, typing: false, form: false };
     expect(resolveShortcut(press("z", { ctrlKey: true }), typing)).toBeNull();
     expect(resolveShortcut(press("Backspace"), typing)).toBeNull();
     expect(resolveShortcut(press("z", { ctrlKey: true }), locked)).toBeNull();
     expect(resolveShortcut(press("Delete"), locked)).toBeNull();
-    expect(resolveShortcut(press("Escape"), typing)).toBe("escape");
     expect(clipboardAllowed(open)).toBe(true);
     expect(clipboardAllowed(typing)).toBe(false);
     expect(clipboardAllowed(locked)).toBe(false);
+  });
+});
+
+describe("pointer drag primitive", () => {
+  const point = (type: string) => Object.assign(new Event(type), { clientX: 3, clientY: 4 });
+
+  it("reports moves and ends once on pointerup", () => {
+    const target = new EventTarget();
+    const onMove = vi.fn();
+    const onEnd = vi.fn();
+    trackPointerDrag(target, { onMove, onEnd });
+    target.dispatchEvent(point("pointermove"));
+    target.dispatchEvent(point("pointerup"));
+    target.dispatchEvent(point("pointermove"));
+    target.dispatchEvent(point("pointerup"));
+    expect(onMove).toHaveBeenCalledTimes(1);
+    expect(onEnd).toHaveBeenCalledExactlyOnceWith({ cancelled: false });
+  });
+
+  it("ends as cancelled on pointercancel and removes its listeners", () => {
+    const target = new EventTarget();
+    const onMove = vi.fn();
+    const onEnd = vi.fn();
+    trackPointerDrag(target, { onMove, onEnd });
+    target.dispatchEvent(point("pointercancel"));
+    target.dispatchEvent(point("pointermove"));
+    expect(onEnd).toHaveBeenCalledExactlyOnceWith({ cancelled: true });
+    expect(onMove).not.toHaveBeenCalled();
+  });
+
+  it("removes its listeners without ending when stopped", () => {
+    const target = new EventTarget();
+    const onMove = vi.fn();
+    const onEnd = vi.fn();
+    const stop = trackPointerDrag(target, { onMove, onEnd });
+    stop();
+    target.dispatchEvent(point("pointermove"));
+    target.dispatchEvent(point("pointerup"));
+    expect(onMove).not.toHaveBeenCalled();
+    expect(onEnd).not.toHaveBeenCalled();
+  });
+});
+
+describe("node size pruning", () => {
+  const sizes = new Map([
+    ["a", { width: 1, height: 2 }],
+    ["b", { width: 3, height: 4 }],
+  ]);
+
+  it("drops sizes of deleted nodes", () => {
+    expect([...pruneSizes(sizes, new Set(["a"])).keys()]).toEqual(["a"]);
+  });
+
+  it("returns the same map when every node is known", () => {
+    expect(pruneSizes(sizes, new Set(["a", "b", "c"]))).toBe(sizes);
   });
 });

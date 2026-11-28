@@ -53,7 +53,6 @@ export type EditorAction =
       readonly draft?: WorkflowDraft;
     }
   | { readonly type: "markSaved"; readonly version: number; readonly saved: WorkflowDraft }
-  | { readonly type: "replace"; readonly workflow: WorkflowDraft | Workflow }
   | {
       readonly type: "addNode";
       readonly node: Node;
@@ -68,7 +67,6 @@ export type EditorAction =
       readonly target: string;
       readonly when?: string;
     }
-  | { readonly type: "updateEdge"; readonly id: string; readonly when: string | null }
   | { readonly type: "patchEdge"; readonly id: string; readonly patch: EdgePatch }
   | { readonly type: "select"; readonly selection: Selection }
   | { readonly type: "toggleNode"; readonly id: string }
@@ -162,10 +160,6 @@ function patchEdge(state: EditorState, id: string, patch: EdgePatch): EditorStat
   return commit(state, { ...workflow, edges });
 }
 
-function updateEdge(state: EditorState, id: string, when: string | null): EditorState {
-  return patchEdge(state, id, { when });
-}
-
 function paste(state: EditorState, text: string): EditorState {
   const pasted = pasteNodes(state.workflow, text);
   if (pasted === null) return state;
@@ -239,16 +233,12 @@ function step(state: EditorState, action: EditorAction): EditorState {
       return deleteSelection(state);
     case "connect":
       return connect(state, action.source, action.target, action.when);
-    case "updateEdge":
-      return updateEdge(state, action.id, action.when);
     case "patchEdge":
       return patchEdge(state, action.id, action.patch);
     case "toggleNode":
       return { ...state, selection: toggleNode(state.selection, action.id) };
     case "selectAll":
       return { ...state, selection: nodesSelection(state.workflow.nodes.map((n) => n.id)) };
-    case "replace":
-      return commit(state, toDraft(action.workflow), NO_SELECTION);
     case "paste":
       return paste(state, action.text);
     case "undo":

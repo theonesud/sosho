@@ -12,9 +12,74 @@ import {
 import type { Node } from "../api/schema";
 import { nodesSelection, type Selection, sameSelection } from "../state/editor";
 import type { Rect, Viewport } from "./camera";
-import { NO_PAN, useEscapeToDeselect } from "./camera";
+import { NO_PAN } from "./camera";
 import type { SelectApi } from "./canvas";
 import type { Point } from "./edges";
+
+export interface PointerPoint {
+  readonly clientX: number;
+  readonly clientY: number;
+}
+
+export interface DragEnd {
+  readonly cancelled: boolean;
+}
+
+export interface DragHandlers {
+  readonly onMove: (point: PointerPoint) => void;
+  readonly onEnd: (end: DragEnd) => void;
+}
+
+function isPointerPoint(event: Event): event is Event & PointerPoint {
+  return (
+    "clientX" in event &&
+    "clientY" in event &&
+    typeof event.clientX === "number" &&
+    typeof event.clientY === "number"
+  );
+}
+
+export function trackPointerDrag(target: EventTarget, handlers: DragHandlers): () => void {
+  const move = (event: Event) => {
+    if (isPointerPoint(event)) handlers.onMove(event);
+  };
+  const up = () => finish(false);
+  const cancel = () => finish(true);
+  const stop = () => {
+    target.removeEventListener("pointermove", move);
+    target.removeEventListener("pointerup", up);
+    target.removeEventListener("pointercancel", cancel);
+  };
+  function finish(cancelled: boolean) {
+    stop();
+    handlers.onEnd({ cancelled });
+  }
+  target.addEventListener("pointermove", move);
+  target.addEventListener("pointerup", up);
+  target.addEventListener("pointercancel", cancel);
+  return stop;
+}
+
+export function usePointerDrag(): (handlers: DragHandlers) => void {
+  const stop = useRef<(() => void) | null>(null);
+  useEffect(
+    () => () => {
+      stop.current?.();
+      stop.current = null;
+    },
+    [],
+  );
+  return useCallback((handlers: DragHandlers) => {
+    stop.current?.();
+    stop.current = trackPointerDrag(window, {
+      onMove: handlers.onMove,
+      onEnd: (end) => {
+        stop.current = null;
+        handlers.onEnd(end);
+      },
+    });
+  }, []);
+}
 
 const IGNORE_CLICK = "[data-no-pan], input, textarea, select";
 
@@ -48,8 +113,6 @@ export function useCanvasInput({
   wasBoxing,
   connecting,
 }: InputOptions) {
-  useEscapeToDeselect(selection, select.set);
-
   function onClick(event: ReactMouseEvent) {
     if (wasDragged() || wasBoxing() || connecting.wasConnecting() || !isInside(event)) return;
     if (!(event.target instanceof Element) || event.target.closest(IGNORE_CLICK)) return;
@@ -113,6 +176,7 @@ export function useBoxSelect({ frame, getView, rects, enabled, tool, onBox }: Bo
   const [box, setBox] = useState<Rect | null>(null);
   const space = useSpaceHeld();
   const consumed = useRef(false);
+  const drag = usePointerDrag();
   const latest = useRef({ rects, onBox, getView });
   latest.current = { rects, onBox, getView };
 
@@ -127,32 +191,28 @@ export function useBoxSelect({ frame, getView, rects, enabled, tool, onBox }: Bo
       let moved = false;
       let current: Rect | null = null;
 
-      function onMove(move: PointerEvent) {
-        const at = { x: move.clientX - bounds.left, y: move.clientY - bounds.top };
-        if (!moved && Math.hypot(at.x - start.x, at.y - start.y) < DRAG_THRESHOLD) return;
-        moved = true;
-        current = boxFromPoints(start, at);
-        setBox(current);
-      }
-
-      function onUp() {
-        window.removeEventListener("pointermove", onMove);
-        window.removeEventListener("pointerup", onUp);
-        setBox(null);
-        const view = latest.current.getView();
-        if (!moved || !current || !view) return;
-        consumed.current = true;
-        setTimeout(() => {
-          consumed.current = false;
-        }, 0);
-        latest.current.onBox(nodesInBox(latest.current.rects, boxToWorld(current, view)));
-      }
-
-      window.addEventListener("pointermove", onMove);
-      window.addEventListener("pointerup", onUp);
+      drag({
+        onMove: (move) => {
+          const at = { x: move.clientX - bounds.left, y: move.clientY - bounds.top };
+          if (!moved && Math.hypot(at.x - start.x, at.y - start.y) < DRAG_THRESHOLD) return;
+          moved = true;
+          current = boxFromPoints(start, at);
+          setBox(current);
+        },
+        onEnd: ({ cancelled }) => {
+          setBox(null);
+          const view = latest.current.getView();
+          if (cancelled || !moved || !current || !view) return;
+          consumed.current = true;
+          setTimeout(() => {
+            consumed.current = false;
+          }, 0);
+          latest.current.onBox(nodesInBox(latest.current.rects, boxToWorld(current, view)));
+        },
+      });
       return true;
     },
-    [frame, enabled, tool, space],
+    [frame, enabled, tool, space, drag],
   );
 
   const wasBoxing = useCallback(() => consumed.current, []);
@@ -208,6 +268,7 @@ function nodeAt(x: number, y: number): string | null {
 export function useConnectDrag({ frame, getView, onConnect }: Options) {
   const [drag, setDrag] = useState<ConnectDrag | null>(null);
   const consumed = useRef(false);
+  const track = usePointerDrag();
 
   const toWorld = useCallback(
     (clientX: number, clientY: number): Point | null => {
@@ -231,32 +292,29 @@ export function useConnectDrag({ frame, getView, onConnect }: Options) {
       let moved = false;
       let target: string | null = null;
 
-      function onMove(move: PointerEvent) {
-        if (!moved && Math.hypot(move.clientX - startX, move.clientY - startY) < DRAG_THRESHOLD) {
-          return;
-        }
-        moved = true;
-        const to = toWorld(move.clientX, move.clientY);
-        target = nodeAt(move.clientX, move.clientY);
-        if (to) setDrag({ source, from, to, target: target === source ? null : target });
-      }
-
-      function onUp() {
-        window.removeEventListener("pointermove", onMove);
-        window.removeEventListener("pointerup", onUp);
-        setDrag(null);
-        if (!moved) return onClick();
-        consumed.current = true;
-        setTimeout(() => {
-          consumed.current = false;
-        }, 0);
-        if (target !== null && target !== source) onConnect(source, target);
-      }
-
-      window.addEventListener("pointermove", onMove);
-      window.addEventListener("pointerup", onUp);
+      track({
+        onMove: (move) => {
+          if (!moved && Math.hypot(move.clientX - startX, move.clientY - startY) < DRAG_THRESHOLD) {
+            return;
+          }
+          moved = true;
+          const to = toWorld(move.clientX, move.clientY);
+          target = nodeAt(move.clientX, move.clientY);
+          if (to) setDrag({ source, from, to, target: target === source ? null : target });
+        },
+        onEnd: ({ cancelled }) => {
+          setDrag(null);
+          if (cancelled) return;
+          if (!moved) return onClick();
+          consumed.current = true;
+          setTimeout(() => {
+            consumed.current = false;
+          }, 0);
+          if (target !== null && target !== source) onConnect(source, target);
+        },
+      });
     },
-    [toWorld, onConnect],
+    [toWorld, onConnect, track],
   );
 
   const wasConnecting = useCallback(() => consumed.current, []);
@@ -276,6 +334,7 @@ export interface KeyInput {
 export interface ShortcutContext {
   readonly editable: boolean;
   readonly typing: boolean;
+  readonly form: boolean;
 }
 
 const TEXT_TARGET = "input, textarea, select, [contenteditable=''], [contenteditable='true']";
@@ -291,8 +350,9 @@ export function isFormTarget(target: EventTarget | null): boolean {
 }
 
 export function resolveShortcut(input: KeyInput, context: ShortcutContext): Shortcut | null {
+  if (context.typing || context.form) return null;
   if (input.key === "Escape") return "escape";
-  if (context.typing || !context.editable || input.altKey) return null;
+  if (!context.editable || input.altKey) return null;
   const modifier = input.ctrlKey || input.metaKey;
   const letter = input.key.toLowerCase();
   if (modifier && letter === "z") return input.shiftKey ? "redo" : "undo";

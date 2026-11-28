@@ -75,3 +75,7 @@ export function useRoute(): Route {
       : parseRoute(location.slice(0, at), location.slice(at));
   }, [location]);
 }
+
+export function screenOf(route: Route): "workspace" | "not-found" {
+  return route.kind === "not-found" ? "not-found" : "workspace";
+}
