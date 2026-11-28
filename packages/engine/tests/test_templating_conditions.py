@@ -1,5 +1,7 @@
+import pytest
 from flows import Spec, draft, edge, tool, trigger
 from pydantic import JsonValue
+from sosho_engine.errors import NodeFailedError
 from sosho_engine.execution.scheduler import complete, new_state, settle
 from sosho_engine.spec.kinds import Condition
 from sosho_engine.spec.models import Workflow, WorkflowDraft, draft_to_workflow
@@ -26,8 +28,15 @@ def test_resolve_path_walks_objects_and_list_indexes() -> None:
 
 def test_render_template_fills_text_and_json_values() -> None:
     assert render_template("Hi {{ input.name }}!", DATA) == "Hi Ann!"
-    assert render_template("{{input.nope}}|", DATA) == "|"
     assert render_template("{{nodes.x.out}}", DATA) == "[\n  1,\n  2\n]"
+
+
+def test_render_refuses_a_missing_path_and_keeps_an_explicit_null() -> None:
+    with pytest.raises(NodeFailedError, match=r"input\.nope"):
+        render_template("{{input.nope}}|", DATA)
+    with pytest.raises(NodeFailedError, match=r"nodes\.x\.out\.9"):
+        render_value({"a": "{{nodes.x.out.9}}"}, DATA)
+    assert render_template("{{input.n}}|", {"input": {"n": None}}) == "|"
 
 
 def test_render_value_keeps_types_for_whole_placeholders() -> None:

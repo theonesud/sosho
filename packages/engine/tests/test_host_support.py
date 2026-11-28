@@ -87,6 +87,11 @@ def test_discover_skills_lists_directories_with_a_skill_file(tmp_path: Path) -> 
     assert discover_skills(tmp_path / "none") == []
 
 
+def test_discover_skills_skips_names_the_node_schema_refuses(tmp_path: Path) -> None:
+    root = _skills(tmp_path / "skills", "alpha", "Bad_Name", "-lead", "x" * 65)
+    assert discover_skills(root) == ["alpha"]
+
+
 def _beat(version_name: str, age_ms: int) -> WorkerBeat:
     return WorkerBeat(executor_id="w", app_version=version_name, seen_ms=NOW - age_ms)
 

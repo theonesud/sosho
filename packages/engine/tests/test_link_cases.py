@@ -4,8 +4,9 @@ from pathlib import Path
 
 import pytest
 from pydantic import JsonValue
+from sosho_engine.spec.catalog import builtin_tools
 from sosho_engine.spec.models import Workflow, WorkflowDraft, draft_to_workflow
-from sosho_engine.spec.validation import validate_workflow
+from sosho_engine.spec.validation import CheckEnv, check_workflow
 
 FIXTURE = Path(__file__).parents[2] / "web" / "src" / "state" / "fixtures" / "link-cases.json"
 REGENERATE = "SOSHO_WRITE_FIXTURES"
@@ -93,6 +94,18 @@ def _cases() -> list[dict[str, JsonValue]]:
             [],
         ),
         _case(
+            "same edge twice into a join",
+            [_start(), _tool("a"), join],
+            [_edge("start", "a"), _edge("a", "meet"), _edge("a", "meet")],
+            ["duplicate_edge"],
+        ),
+        _case(
+            "same edge twice into a tool",
+            [_start(), _tool("a")],
+            [_edge("start", "a"), _edge("start", "a")],
+            ["duplicate_edge", "missing_join"],
+        ),
+        _case(
             "cycle without a loop edge",
             [_start(), join, _tool("a")],
             [_edge("start", "meet"), _edge("meet", "a"), _edge("a", "meet")],
@@ -119,7 +132,8 @@ def _cases() -> list[dict[str, JsonValue]]:
 
 
 def _codes(workflow: JsonValue) -> list[str]:
-    issues = validate_workflow(Workflow.model_validate(workflow), {"echo"}, set())
+    env = CheckEnv(tools=builtin_tools().by_name(), skills=set())
+    issues = check_workflow(Workflow.model_validate(workflow), env).issues
     return sorted({issue.code for issue in issues})
 
 

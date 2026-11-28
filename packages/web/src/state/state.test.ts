@@ -555,7 +555,7 @@ const linkCases = z
 
 describe("graph rules match the engine link cases", () => {
   it("has the committed cases", () => {
-    expect(linkCases).toHaveLength(11);
+    expect(linkCases).toHaveLength(13);
   });
 
   it.each(linkCases.map((item) => [item.name, item] as const))(

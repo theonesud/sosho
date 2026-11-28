@@ -14,14 +14,14 @@ from pydantic import JsonValue
 from sosho_engine.spec.kinds import Condition
 from sosho_engine.spec.models import WorkflowDraft, draft_to_workflow
 from sosho_engine.spec.templating import evaluate
-from sosho_engine.spec.validation import validate_workflow
+from sosho_engine.spec.validation import check_workflow
 
 Nodes = list[JsonValue]
 
 
 def _codes(nodes: Nodes, edges: Nodes) -> set[str]:
     spec = draft_to_workflow(WorkflowDraft.model_validate(draft(nodes, edges)), "wf", 1)
-    return {issue.code for issue in validate_workflow(spec)}
+    return {issue.code for issue in check_workflow(spec).issues}
 
 
 def _router(path: str, value: JsonValue = None, op: str = "exists") -> Spec:

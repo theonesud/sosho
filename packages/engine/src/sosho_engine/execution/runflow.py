@@ -9,7 +9,7 @@ from dbos import DBOS, SetWorkflowID, SetWorkflowTimeout, StepOptions, WorkflowH
 from pydantic import BaseModel, JsonValue
 
 from sosho_engine import runtime
-from sosho_engine.errors import NodeFailedError, PolicyError, RunLimitError
+from sosho_engine.errors import NodeFailedError, RunLimitError
 from sosho_engine.execution.durable import (
     cancel_children,
     get_queue,
@@ -59,6 +59,7 @@ from sosho_engine.execution.scheduler import (
 )
 from sosho_engine.spec.catalog import JsonDict
 from sosho_engine.spec.kinds import (
+    FinishedTrigger,
     MapNode,
     Node,
     QueueName,
@@ -68,8 +69,8 @@ from sosho_engine.spec.kinds import (
     runs_as_child,
 )
 from sosho_engine.spec.models import Workflow
-from sosho_engine.spec.templating import reachable, render_value, resolve_path
-from sosho_engine.spec.validation import check_policy
+from sosho_engine.spec.templating import map_items_path, reachable, render_value, require_path
+from sosho_engine.spec.validation import CheckEnv, check_workflow
 
 LOG_STREAM = "log"
 PROGRESS_EVENT = "progress"
@@ -146,8 +147,7 @@ def plan_fanout(
         if not isinstance(rendered, dict):
             raise NodeFailedError(f"subworkflow {node.id} input is not an object")
         return [_child(node, job, depth, rendered, inherit_from(spec, job.llm_left, 1))]
-    path = node.items.strip().removeprefix("{{").removesuffix("}}").strip()
-    items = resolve_path(job.data, path)
+    items = require_path(job.data, map_items_path(node))
     if not isinstance(items, list):
         raise NodeFailedError(f"map {node.id} items path {node.items} is not a list")
     if len(items) > node.max_items:
@@ -203,7 +203,7 @@ async def finished_targets(
     for row in await asyncio.to_thread(store.finished_triggers, workflow_id):
         spec = await asyncio.to_thread(store.get_version, row.workflow_id, row.version)
         node = spec.node_map().get(row.node_id)
-        if not isinstance(node, TriggerNode) or node.on_status not in ("any", status):
+        if not isinstance(node, FinishedTrigger) or node.on_status not in ("any", status):
             continue
         if depth + 1 > spec.policy.max_depth:
             continue
@@ -502,14 +502,10 @@ async def read_attempt(run_id: str) -> int:
     return attempt_of(status.recovery_attempts if status else None)
 
 
-def _inherit_policy(parsed: RunParams, spec: Workflow) -> Workflow:
-    if parsed.inherited is None:
-        return spec
-    limited = spec.model_copy(update={"policy": effective_policy(spec.policy, parsed.inherited)})
-    issues = check_policy(limited)
-    if issues:
-        raise PolicyError("; ".join(f"{issue.message} in node {issue.node}" for issue in issues))
-    return limited
+def _checked_spec(parsed: RunParams, plan: RunPlan) -> Workflow:
+    policy = effective_policy(plan.spec.policy, parsed.inherited)
+    limited = plan.spec.model_copy(update={"policy": policy})
+    return check_workflow(limited, CheckEnv(direct_roles=plan.direct_roles)).require()
 
 
 async def _begin(params: JsonDict) -> RunContext:
@@ -518,7 +514,7 @@ async def _begin(params: JsonDict) -> RunContext:
     run_id = current_run_id()
     raw = await DBOS.run_step_async(options, _plan_run, run_id, parsed.workflow_id, parsed.version)
     plan = RunPlan.model_validate(raw)
-    spec = _inherit_policy(parsed, plan.spec)
+    spec = _checked_spec(parsed, plan)
     if parsed.depth > spec.policy.max_depth:
         raise RunLimitError(f"run depth {parsed.depth} is above {spec.policy.max_depth}")
     trigger = spec.node_map().get(parsed.trigger_node or spec.entry)

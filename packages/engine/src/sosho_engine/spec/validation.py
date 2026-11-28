@@ -1,9 +1,12 @@
 from collections import defaultdict
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Mapping
+from dataclasses import dataclass, field
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from croniter import croniter
+from pydantic import ValidationError
 
+from sosho_engine.spec.catalog import ToolSpec
 from sosho_engine.spec.kinds import (
     DEFAULT_DIRECT_ROLES,
     PI_ROLES,
@@ -11,6 +14,8 @@ from sosho_engine.spec.kinds import (
     RETRY_KINDS,
     TIMEOUT_KINDS,
     AgentNode,
+    CronTrigger,
+    FinishedTrigger,
     HumanNode,
     LlmNode,
     MapNode,
@@ -24,23 +29,31 @@ from sosho_engine.spec.kinds import (
     TriggerNode,
     is_host_node,
 )
-from sosho_engine.spec.models import Issue, Workflow
+from sosho_engine.spec.models import (
+    Issue,
+    Policy,
+    Workflow,
+    WorkflowDraft,
+    draft_to_workflow,
+    meet_allowed,
+)
 from sosho_engine.spec.templating import (
     NODE_REF,
+    PLACEHOLDER,
+    ROOTS,
     adjacency,
     has_cycle,
     incoming_edges,
     reachable,
     referenced_nodes,
     template_paths,
+    template_references,
 )
 
-PATH_ROOTS = frozenset({"input", "nodes", "loop"})
 
-
-def check_cron(node: TriggerNode) -> list[Issue]:
+def check_cron(node: CronTrigger) -> list[Issue]:
     issues: list[Issue] = []
-    if not croniter.is_valid(node.cron or "", second_at_beginning=True):
+    if not croniter.is_valid(node.cron, second_at_beginning=True):
         issues.append(Issue("bad_cron", f"cron string {node.cron} is not valid", node.id))
     if node.cron_timezone:
         try:
@@ -54,10 +67,7 @@ def check_cron(node: TriggerNode) -> list[Issue]:
 
 def check_cron_triggers(spec: Workflow) -> list[Issue]:
     return [
-        issue
-        for node in spec.nodes
-        if isinstance(node, TriggerNode) and node.mode == "cron"
-        for issue in check_cron(node)
+        issue for node in spec.nodes if isinstance(node, CronTrigger) for issue in check_cron(node)
     ]
 
 
@@ -102,7 +112,7 @@ def _upstream(spec: Workflow, node_id: str) -> set[str]:
 
 
 def _path_issues(node_id: str, path: str, known: set[str], upstream: set[str]) -> list[Issue]:
-    if path.split(".", maxsplit=1)[0] not in PATH_ROOTS:
+    if path.split(".", maxsplit=1)[0] not in ROOTS:
         return [
             Issue(
                 "bad_condition_path", f"path {path} must start with input, nodes, or loop", node_id
@@ -172,7 +182,17 @@ def _check_ids(spec: Workflow) -> list[Issue]:
 def _check_edges(spec: Workflow) -> list[Issue]:
     nodes = spec.node_map()
     issues: list[Issue] = []
+    seen: set[tuple[str, str]] = set()
     for edge in spec.edges:
+        if (edge.source, edge.target) in seen:
+            issues.append(
+                Issue(
+                    "duplicate_edge",
+                    f"edge {edge.source} to {edge.target} is used twice",
+                    edge.source,
+                )
+            )
+        seen.add((edge.source, edge.target))
         issues.extend(
             Issue("dangling_edge", f"edge uses unknown node {end}", end)
             for end in (edge.source, edge.target)
@@ -193,6 +213,31 @@ def _branch_names(node: Node) -> set[str]:
     if isinstance(node, HumanNode):
         return set(node.actions)
     return set()
+
+
+def _duplicates(names: list[str]) -> list[str]:
+    return sorted({name for name in names if names.count(name) > 1})
+
+
+def _check_names(spec: Workflow) -> list[Issue]:
+    issues: list[Issue] = []
+    for node in spec.nodes:
+        if isinstance(node, RouterNode):
+            issues.extend(
+                Issue("duplicate_branch", f"branch {name} is used twice", node.id)
+                for name in _duplicates([branch.name for branch in node.branches])
+            )
+        if isinstance(node, HumanNode):
+            issues.extend(
+                Issue("duplicate_action", f"action {name} is used twice", node.id)
+                for name in _duplicates(list(node.actions))
+            )
+        if isinstance(node, AgentNode):
+            issues.extend(
+                Issue("duplicate_skill", f"skill {name} is used twice", node.id)
+                for name in _duplicates(node.skills)
+            )
+    return issues
 
 
 def _check_branches(spec: Workflow) -> list[Issue]:
@@ -303,8 +348,20 @@ def _check_roles(spec: Workflow) -> list[Issue]:
     ]
 
 
-def check_policy(spec: Workflow) -> list[Issue]:
-    policy = spec.policy
+def _effective(own: Policy, inherited: Policy | None) -> Policy:
+    if inherited is None:
+        return own
+    return own.model_copy(
+        update={
+            "allowed_kinds": meet_allowed(own.allowed_kinds, inherited.allowed_kinds),
+            "allowed_tools": meet_allowed(own.allowed_tools, inherited.allowed_tools),
+            "allowed_skills": meet_allowed(own.allowed_skills, inherited.allowed_skills),
+        }
+    )
+
+
+def check_policy(spec: Workflow, inherited: Policy | None = None) -> list[Issue]:
+    policy = _effective(spec.policy, inherited)
     issues: list[Issue] = []
     for node in spec.nodes:
         if policy.allowed_kinds is not None and node.kind not in policy.allowed_kinds:
@@ -326,37 +383,54 @@ def _check_triggers(spec: Workflow) -> list[Issue]:
     return [
         Issue("finished_self", "a workflow cannot start from its own end", node.id)
         for node in spec.nodes
-        if isinstance(node, TriggerNode)
-        and node.mode == "workflow_finished"
-        and node.source_workflow_id == spec.id
+        if isinstance(node, FinishedTrigger) and node.source_workflow_id == spec.id
     ]
-
-
-def _runs_itself(node: Node, spec: Workflow) -> bool:
-    if not isinstance(node, (MapNode, SubworkflowNode)):
-        return False
-    return node.workflow_id == spec.id and node.version == spec.version
 
 
 def _check_refs(spec: Workflow) -> list[Issue]:
     ids = {node.id for node in spec.nodes}
     issues: list[Issue] = []
     for node in spec.nodes:
-        paths = template_paths(node.model_dump(mode="json", exclude={"id", "name"}))
-        if isinstance(node, MapNode):
-            paths.append(node.items)
+        for ref in template_references(node):
+            if not ref.valid:
+                issues.append(
+                    Issue(
+                        "bad_template_path",
+                        f"template path {ref.path} must start with input, nodes.<id>, or loop",
+                        node.id,
+                    )
+                )
+            elif ref.node is not None and ref.node not in ids:
+                issues.append(
+                    Issue("unknown_reference", f"template uses unknown node {ref.node}", node.id)
+                )
+        if isinstance(node, (MapNode, SubworkflowNode)) and node.workflow_id == spec.id:
+            issues.append(Issue("self_reference", "a node cannot run its own workflow", node.id))
+    return issues
+
+
+def _check_template_upstream(spec: Workflow) -> list[Issue]:
+    known = {node.id for node in spec.nodes}
+    plain: dict[str, list[str]] = defaultdict(list)
+    for edge in spec.edges:
+        if not edge.loop:
+            plain[edge.target].append(edge.source)
+    issues: list[Issue] = []
+    for node in spec.nodes:
+        upstream = reachable(plain.get(node.id, []), plain)
+        refs = {ref.node for ref in template_references(node)} - {None}
         issues.extend(
-            Issue("unknown_reference", f"template uses unknown node {ref}", node.id)
-            for ref in sorted(referenced_nodes(paths) - ids)
+            Issue("not_upstream", f"template uses node {ref}, which is not upstream", node.id)
+            for ref in sorted(str(ref) for ref in refs)
+            if ref in known and ref not in upstream
         )
-        if _runs_itself(node, spec):
-            issues.append(Issue("self_reference", "a node runs its own version", node.id))
     return issues
 
 
 CHECKS: tuple[Check, ...] = (
     _check_ids,
     _check_edges,
+    _check_names,
     _check_branches,
     _check_timeouts,
     check_policy,
@@ -367,40 +441,127 @@ CHECKS: tuple[Check, ...] = (
     check_retry,
     check_loop_exits,
 )
-GRAPH_CHECKS: tuple[Check, ...] = (_check_cycles, _check_reachable, _check_joins, check_conditions)
+GRAPH_CHECKS: tuple[Check, ...] = (
+    _check_cycles,
+    _check_reachable,
+    _check_joins,
+    check_conditions,
+    _check_template_upstream,
+)
 
 
-def validate_workflow(
-    spec: Workflow,
-    known_tools: set[str] | None = None,
-    known_skills: set[str] | None = None,
-    direct_roles: Collection[str] = DEFAULT_DIRECT_ROLES,
-) -> list[Issue]:
-    issues = [issue for check in CHECKS for issue in check(spec)]
-    issues.extend(_check_queues(spec, direct_roles))
-    issues.extend(_check_thinking(spec, direct_roles))
-    if not any(issue.code in ("dangling_edge", "duplicate_node") for issue in issues):
-        issues.extend(issue for check in GRAPH_CHECKS for issue in check(spec))
-    if known_tools is not None:
-        for node in spec.nodes:
-            issues.extend(
-                Issue("unknown_tool", f"tool {tool} is not registered", node.id)
-                for tool in _node_tools(node)
-                if tool not in known_tools
+@dataclass(frozen=True)
+class CheckEnv:
+    tools: Mapping[str, ToolSpec] | None = None
+    skills: Collection[str] | None = None
+    direct_roles: Collection[str] = DEFAULT_DIRECT_ROLES
+    children: Mapping[tuple[str, int], Workflow] | None = None
+
+
+NO_ENV = CheckEnv()
+
+
+@dataclass(frozen=True)
+class Checked:
+    workflow: Workflow
+    issues: tuple[Issue, ...] = field(default=())
+
+    def require(self) -> Workflow:
+        if self.issues:
+            raise SpecInvalidError(list(self.issues))
+        return self.workflow
+
+
+def _templated(value: object) -> bool:
+    return isinstance(value, str) and PLACEHOLDER.search(value) is not None
+
+
+def _location(loc: tuple[int | str, ...]) -> str:
+    return ".".join(str(part) for part in loc)
+
+
+def _args_issues(node: ToolNode, tool: ToolSpec) -> list[Issue]:
+    try:
+        tool.params.model_validate(node.args)
+    except ValidationError as error:
+        return [
+            Issue(
+                "bad_tool_args",
+                f"tool {node.tool} args {_location(item['loc'])}: {item['msg']}",
+                node.id,
             )
-    if known_skills is not None:
-        for node in spec.nodes:
-            issues.extend(
-                Issue("unknown_skill", f"skill {skill} is not in the skill catalog", node.id)
-                for skill in _node_skills(node)
-                if skill not in known_skills
+            for item in error.errors()
+            if not _templated(item["input"])
+        ]
+    return []
+
+
+def _check_tools(spec: Workflow, tools: Mapping[str, ToolSpec]) -> list[Issue]:
+    issues: list[Issue] = []
+    for node in spec.nodes:
+        if not isinstance(node, ToolNode):
+            continue
+        tool = tools.get(node.tool)
+        if tool is None:
+            issues.append(Issue("unknown_tool", f"tool {node.tool} is not registered", node.id))
+            continue
+        issues.extend(_args_issues(node, tool))
+        if node.retry.max_attempts > 1 and not tool.idempotent:
+            issues.append(
+                Issue(
+                    "retry_not_idempotent",
+                    f"tool {node.tool} is not idempotent, so a retry could repeat its effect",
+                    node.id,
+                )
             )
     return issues
 
 
-def assert_valid(
-    spec: Workflow, known_tools: set[str] | None = None, known_skills: set[str] | None = None
-) -> None:
-    issues = validate_workflow(spec, known_tools, known_skills)
-    if issues:
-        raise SpecInvalidError(issues)
+def _check_known_skills(spec: Workflow, skills: Collection[str]) -> list[Issue]:
+    return [
+        Issue("unknown_skill", f"skill {skill} is not in the skill catalog", node.id)
+        for node in spec.nodes
+        for skill in _node_skills(node)
+        if skill not in skills
+    ]
+
+
+def _check_children(spec: Workflow, children: Mapping[tuple[str, int], Workflow]) -> list[Issue]:
+    issues: list[Issue] = []
+    for node in spec.nodes:
+        if not isinstance(node, (MapNode, SubworkflowNode)) or node.workflow_id == spec.id:
+            continue
+        child = children.get((node.workflow_id, node.version))
+        if child is None:
+            issues.append(Issue("unknown_workflow", "referenced version does not exist", node.id))
+            continue
+        issues.extend(
+            Issue(
+                "child_policy_denied",
+                f"{issue.message} in {node.workflow_id} version {node.version}, node {issue.node}",
+                node.id,
+            )
+            for issue in check_policy(child, spec.policy)
+        )
+    return issues
+
+
+def check_workflow(spec: Workflow, env: CheckEnv = NO_ENV) -> Checked:
+    issues = [issue for check in CHECKS for issue in check(spec)]
+    issues.extend(_check_queues(spec, env.direct_roles))
+    issues.extend(_check_thinking(spec, env.direct_roles))
+    if not any(issue.code in ("dangling_edge", "duplicate_node") for issue in issues):
+        issues.extend(issue for check in GRAPH_CHECKS for issue in check(spec))
+    if env.tools is not None:
+        issues.extend(_check_tools(spec, env.tools))
+    if env.skills is not None:
+        issues.extend(_check_known_skills(spec, env.skills))
+    if env.children is not None:
+        issues.extend(_check_children(spec, env.children))
+    return Checked(spec, tuple(dict.fromkeys(issues)))
+
+
+def check_draft(
+    draft: WorkflowDraft, workflow_id: str, version: int, env: CheckEnv = NO_ENV
+) -> Checked:
+    return check_workflow(draft_to_workflow(draft, workflow_id, version), env)

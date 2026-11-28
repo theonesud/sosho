@@ -1,14 +1,25 @@
 import re
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Annotated, Literal, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Discriminator,
+    Field,
+    JsonValue,
+    Tag,
+    field_validator,
+    model_validator,
+)
 
 IDENTIFIER = r"^[A-Za-z][A-Za-z0-9_-]{0,63}$"
 ID_PATTERN = re.compile(IDENTIFIER)
 SKILL_NAME = r"^[a-z0-9][a-z0-9-]{0,63}$"
+SKILL_PATTERN = re.compile(SKILL_NAME)
+CRON_FIELDS = 6
 HumanAction = Literal["approve", "reject", "input", "edit"]
 TriggerMode = Literal["manual", "cron", "webhook", "workflow_finished"]
 OnStatus = Literal["succeeded", "failed", "any"]
@@ -95,21 +106,54 @@ class NodeBase(Strict):
         return value
 
 
-class TriggerNode(NodeBase):
+class TriggerBase(NodeBase):
     kind: Literal["trigger"] = "trigger"
-    mode: TriggerMode = "manual"
-    cron: str | None = None
+
+
+class ManualTrigger(TriggerBase):
+    mode: Literal["manual"] = "manual"
+
+
+class WebhookTrigger(TriggerBase):
+    mode: Literal["webhook"] = "webhook"
+
+
+class CronTrigger(TriggerBase):
+    mode: Literal["cron"] = "cron"
+    cron: str
     cron_timezone: str | None = None
-    source_workflow_id: str | None = None
+
+    @field_validator("cron")
+    @classmethod
+    def _check_cron(cls, value: str) -> str:
+        if len(value.split()) != CRON_FIELDS:
+            raise ValueError("a cron trigger needs a cron string with 6 fields")
+        return value
+
+
+class FinishedTrigger(TriggerBase):
+    mode: Literal["workflow_finished"] = "workflow_finished"
+    source_workflow_id: str = Field(min_length=1)
     on_status: OnStatus = "succeeded"
 
-    @model_validator(mode="after")
-    def _check_mode(self) -> "TriggerNode":
-        if self.mode == "cron" and len(self.cron.split() if self.cron else []) != 6:
-            raise ValueError("a cron trigger needs a cron string with 6 fields")
-        if self.mode == "workflow_finished" and not self.source_workflow_id:
-            raise ValueError("a workflow_finished trigger needs source_workflow_id")
-        return self
+
+TriggerNode = ManualTrigger | WebhookTrigger | CronTrigger | FinishedTrigger
+
+
+def _trigger_mode(value: Mapping[str, JsonValue] | TriggerNode) -> str:
+    if isinstance(value, Mapping):
+        mode = value.get("mode", "manual")
+        return mode if isinstance(mode, str) else ""
+    return value.mode
+
+
+TriggerUnion = Annotated[
+    Annotated[ManualTrigger, Tag("manual")]
+    | Annotated[WebhookTrigger, Tag("webhook")]
+    | Annotated[CronTrigger, Tag("cron")]
+    | Annotated[FinishedTrigger, Tag("workflow_finished")],
+    Discriminator(_trigger_mode),
+]
 
 
 class LlmNode(NodeBase):
@@ -209,7 +253,7 @@ class WaitNode(NodeBase):
 
 
 Node = Annotated[
-    TriggerNode
+    TriggerUnion
     | LlmNode
     | AgentNode
     | SkillNode
@@ -244,7 +288,7 @@ class KindRow:
 
 KIND_REGISTRY: dict[NodeKind, KindRow] = {
     "trigger": KindRow(
-        TriggerNode, "Trigger", "Start a run. Modes: manual, cron, webhook, workflow_finished."
+        TriggerBase, "Trigger", "Start a run. Modes: manual, cron, webhook, workflow_finished."
     ),
     "llm": KindRow(
         LlmNode,

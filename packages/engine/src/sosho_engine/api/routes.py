@@ -17,31 +17,49 @@ from sosho_engine.execution.runs import ForkRequest, InputRequest, RunDetail, Ru
 from sosho_engine.execution.scheduler import RunParams
 from sosho_engine.spec.catalog import Catalog, JsonDict, build_catalog
 from sosho_engine.spec.kinds import ID_PATTERN, MapNode, SubworkflowNode
-from sosho_engine.spec.models import Issue, Workflow, WorkflowDraft, draft_to_workflow
-from sosho_engine.spec.validation import SpecInvalidError, validate_workflow
+from sosho_engine.spec.models import Issue, Workflow, WorkflowDraft
+from sosho_engine.spec.validation import (
+    Checked,
+    CheckEnv,
+    SpecInvalidError,
+    check_draft,
+)
+from sosho_engine.store.repository import Store
 from sosho_engine.store.tables import VersionSummary, WorkflowSummary
 
 
-def check_references(spec: Workflow) -> list[Issue]:
-    store = runtime.current().store
-    issues: list[Issue] = []
-    for node in spec.nodes:
-        if not isinstance(node, (MapNode, SubworkflowNode)):
-            continue
-        try:
-            store.get_version(node.workflow_id, node.version)
-        except NotFoundError:
-            issues.append(Issue("unknown_workflow", "referenced version does not exist", node.id))
-    return issues
+def _children(store: Store, draft: WorkflowDraft) -> dict[tuple[str, int], Workflow]:
+    found: dict[tuple[str, int], Workflow] = {}
+    for node in draft.nodes:
+        if isinstance(node, (MapNode, SubworkflowNode)):
+            try:
+                found[(node.workflow_id, node.version)] = store.get_version(
+                    node.workflow_id, node.version
+                )
+            except NotFoundError:
+                continue
+    return found
 
 
-async def validate_draft(workflow_id: str, draft: WorkflowDraft, version: int) -> list[Issue]:
-    spec = draft_to_workflow(draft, workflow_id, version)
+async def check_saved(workflow_id: str, draft: WorkflowDraft, version: int) -> Checked:
     active = runtime.current()
-    skills = set(await asyncio.to_thread(active.store.list_skills))
-    issues = validate_workflow(spec, active.tools.names(), skills, active.settings.direct_roles)
-    issues.extend(await asyncio.to_thread(check_references, spec))
-    return issues
+    skills = await asyncio.to_thread(active.store.list_skills)
+    children = await asyncio.to_thread(_children, active.store, draft)
+    env = CheckEnv(
+        tools=active.tools.by_name(),
+        skills=skills,
+        direct_roles=active.settings.direct_roles,
+        children=children,
+    )
+    return check_draft(draft, workflow_id, version, env)
+
+
+async def next_version(workflow_id: str) -> int:
+    try:
+        summary = await asyncio.to_thread(runtime.current().store.get_workflow, workflow_id)
+    except NotFoundError:
+        return 1
+    return (summary.latest_version or 0) + 1
 
 
 log = logging.getLogger(__name__)
@@ -116,7 +134,9 @@ async def delete_workflow(workflow_id: str) -> None:
 
 @workflows_router.post("/validate")
 async def validate(body: ValidateRequest) -> ValidateResponse:
-    issues = await validate_draft(body.workflow_id, body.draft, 1)
+    version = await next_version(body.workflow_id)
+    checked = await check_saved(body.workflow_id, body.draft, version)
+    issues = list(checked.issues)
     return ValidateResponse(valid=not issues, issues=issues)
 
 
@@ -128,15 +148,13 @@ async def list_versions(workflow_id: str) -> list[VersionSummary]:
 @workflows_router.post("/workflows/{workflow_id}/versions", status_code=201)
 async def add_version(workflow_id: str, draft: WorkflowDraft) -> Workflow:
     store = runtime.current().store
-    summary = await asyncio.to_thread(store.get_workflow, workflow_id)
-    issues = await validate_draft(workflow_id, draft, (summary.latest_version or 0) + 1)
-    if issues:
-        raise SpecInvalidError(issues)
-    spec = draft_to_workflow(draft, workflow_id, (summary.latest_version or 0) + 1)
+    await asyncio.to_thread(store.get_workflow, workflow_id)
+    version = await next_version(workflow_id)
+    spec = (await check_saved(workflow_id, draft, version)).require()
     issues = await triggers.bind_issues(spec)
     if issues:
         raise SpecInvalidError(issues)
-    saved = await asyncio.to_thread(store.add_version, workflow_id, draft)
+    saved = await asyncio.to_thread(store.add_version, spec)
     try:
         await triggers.bind_latest(workflow_id)
     except Exception:

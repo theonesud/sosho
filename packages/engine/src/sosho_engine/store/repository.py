@@ -6,7 +6,7 @@ from sqlalchemy import Engine, create_engine, delete, func, insert, select, text
 from sqlalchemy.exc import IntegrityError
 
 from sosho_engine.errors import ConflictError, NotFoundError
-from sosho_engine.spec.models import Workflow, WorkflowDraft, draft_to_workflow
+from sosho_engine.spec.models import Workflow
 from sosho_engine.store.tables import (
     HOOK_TOKENS,
     METADATA,
@@ -96,23 +96,20 @@ class Store:
             conn.execute(delete(VERSIONS).where(VERSIONS.c.workflow_id == workflow_id))
             conn.execute(delete(WORKFLOWS).where(WORKFLOWS.c.id == workflow_id))
 
-    def add_version(self, workflow_id: str, draft: WorkflowDraft) -> Workflow:
-        self.get_workflow(workflow_id)
-        newest = select(func.max(VERSIONS.c.version)).where(VERSIONS.c.workflow_id == workflow_id)
+    def add_version(self, spec: Workflow) -> Workflow:
+        self.get_workflow(spec.id)
         try:
             with self._engine.begin() as conn:
-                number = (conn.execute(newest).scalar() or 0) + 1
-                spec = draft_to_workflow(draft, workflow_id, number)
                 conn.execute(
                     insert(VERSIONS).values(
-                        workflow_id=workflow_id,
-                        version=number,
+                        workflow_id=spec.id,
+                        version=spec.version,
                         spec=spec.model_dump_json(),
                         created_at=self._clock(),
                     )
                 )
         except IntegrityError as error:
-            raise ConflictError(f"version race on workflow {workflow_id}") from error
+            raise ConflictError(f"version race on workflow {spec.id}") from error
         return spec
 
     def get_version(self, workflow_id: str, version: int | None) -> Workflow:

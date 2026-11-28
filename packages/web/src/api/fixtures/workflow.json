@@ -16,9 +16,7 @@
       "kind": "trigger",
       "mode": "cron",
       "cron": "0 0 * * * *",
-      "cron_timezone": "UTC",
-      "source_workflow_id": null,
-      "on_status": "succeeded"
+      "cron_timezone": "UTC"
     },
     {
       "id": "ask",

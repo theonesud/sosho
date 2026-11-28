@@ -129,7 +129,7 @@ def test_unset_thinking_passes_no_thinking_flag() -> None:
         SkillNode.model_validate({"id": "n", "skill": "beta", "task": "t", "role": PI_ROLE}),
         LlmNode.model_validate({"id": "n", "role": PI_ROLE, "prompt": "p"}),
     ):
-        assert "--thinking" not in build_argv(_settings(), node, _job(node, {}))
+        assert "--thinking" not in build_argv(_settings(), node, _job(node, {"input": {"x": "a"}}))
 
 
 @pytest.mark.parametrize("level", ["off", "minimal", "low", "medium", "high", "xhigh", "max"])

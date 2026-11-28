@@ -6,7 +6,7 @@ from pydantic import JsonValue
 from sosho_engine import runtime
 from sosho_engine.api import triggers
 from sosho_engine.api.triggers import reconcile_triggers
-from sosho_engine.spec.models import WorkflowDraft
+from sosho_engine.spec.models import WorkflowDraft, draft_to_workflow
 from sosho_engine.store.tables import TriggerRow
 
 
@@ -152,7 +152,7 @@ def test_startup_reconcile_binds_unbound_and_removes_stale_bindings(
     assert client.portal is not None
     client.portal.call(triggers.unbind, unbound)
     store = runtime.current().store
-    store.add_version(stale, WorkflowDraft.model_validate(_plain()))
+    store.add_version(draft_to_workflow(WorkflowDraft.model_validate(_plain()), stale, 2))
     store.replace_triggers(
         ghost, [TriggerRow(workflow_id=ghost, node_id="x", version=1, mode="webhook", ref=None)]
     )

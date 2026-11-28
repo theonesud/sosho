@@ -23,7 +23,7 @@ from sosho_engine.execution.scheduler import NodeJob
 from sosho_engine.host.pi import llm_output
 from sosho_engine.spec.kinds import LlmNode
 from sosho_engine.spec.models import Workflow, WorkflowDraft, draft_to_workflow
-from sosho_engine.spec.validation import validate_workflow
+from sosho_engine.spec.validation import check_workflow
 from worker_support import wait_pi
 
 KEYS = {"text", "role"}
@@ -45,7 +45,7 @@ def _rows(detail: JsonValue) -> dict[str, tuple[str | None, str | None]]:
 def _codes(node: Spec) -> set[str]:
     body = WorkflowDraft.model_validate(draft([trigger(), node], [edge("start", "n")]))
     spec: Workflow = draft_to_workflow(body, "wf", 1)
-    return {issue.code for issue in validate_workflow(spec)}
+    return {issue.code for issue in check_workflow(spec).issues}
 
 
 def test_decision_role_runs_direct_in_the_engine_without_a_child_run(live_api: Api) -> None:

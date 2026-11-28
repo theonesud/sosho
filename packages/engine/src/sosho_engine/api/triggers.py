@@ -13,7 +13,7 @@ from sosho_engine import runtime
 from sosho_engine.errors import NotFoundError, RateLimitError
 from sosho_engine.execution.runflow import has_finished_cycle, scheduled_run
 from sosho_engine.execution.scheduler import RunParams
-from sosho_engine.spec.kinds import OnStatus, TriggerNode
+from sosho_engine.spec.kinds import CronTrigger, OnStatus, TriggerNode
 from sosho_engine.spec.models import Issue, Workflow
 from sosho_engine.spec.validation import SpecInvalidError, check_cron
 from sosho_engine.store.tables import TriggerRow
@@ -156,10 +156,10 @@ def webhook_url(workflow_id: str, node_id: str) -> str:
     return f"{base}/webhooks/{workflow_id}/{node_id}"
 
 
-def _next_fire(node: TriggerNode) -> str | None:
+def _next_fire(node: CronTrigger) -> str | None:
     zone = ZoneInfo(node.cron_timezone) if node.cron_timezone else UTC
     try:
-        moment = croniter(node.cron or "", datetime.now(zone), second_at_beginning=True)
+        moment = croniter(node.cron, datetime.now(zone), second_at_beginning=True)
         return moment.get_next(datetime).isoformat()
     except ValueError:
         return None

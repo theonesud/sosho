@@ -1,5 +1,5 @@
 import pytest
-from engine_support import Api, dig, wait_terminal
+from engine_support import Api, dig, publish_unchecked, wait_terminal
 from flows import PI_ROLE, Spec, draft, edge, trigger, unique
 from pydantic import JsonValue
 from sosho_engine.errors import PolicyError
@@ -7,7 +7,7 @@ from sosho_engine.execution.scheduler import effective_policy, inherit_from, res
 from sosho_engine.host.pi import check_skills_allowed
 from sosho_engine.spec.kinds import PI_ROLES, AgentNode, SkillNode
 from sosho_engine.spec.models import Policy, Workflow, WorkflowDraft, draft_to_workflow
-from sosho_engine.spec.validation import validate_workflow
+from sosho_engine.spec.validation import CheckEnv, check_workflow
 
 Nodes = list[JsonValue]
 KNOWN = {"alpha", "beta"}
@@ -25,7 +25,7 @@ def _codes(node: Spec, skills: set[str] | None = None, **policy: JsonValue) -> s
     nodes: Nodes = [trigger(), node]
     body = WorkflowDraft.model_validate(draft(nodes, [edge("start", "n")], policy=policy))
     spec: Workflow = draft_to_workflow(body, "wf", 1)
-    return {issue.code for issue in validate_workflow(spec, None, skills)}
+    return {issue.code for issue in check_workflow(spec, CheckEnv(skills=skills)).issues}
 
 
 def test_known_skills_pass_validation() -> None:
@@ -113,10 +113,14 @@ def test_child_run_with_a_denied_skill_fails_with_policy_denies(host_api: Api) -
     spec = draft([trigger(), _skill(skill="beta")], [edge("start", "n")])
     assert host_api.post(f"/workflows/{child}/versions", spec).status == 201
     parent = unique("skparent")
-    host_api.post("/workflows", {"id": parent, "name": parent})
     sub: Spec = {"id": "inner", "kind": "subworkflow", "workflow_id": child, "version": 1}
     body = draft([trigger(), sub], [edge("start", "inner")], policy={"allowed_skills": ["alpha"]})
-    assert host_api.post(f"/workflows/{parent}/versions", body).status == 201
+    assert host_api.post("/workflows", {"id": parent, "name": parent}).status == 201
+    refused = host_api.post(f"/workflows/{parent}/versions", body)
+    assert refused.status == 422
+    assert dig(refused.body, "issues", 0, "code") == "child_policy_denied"
+    host_api.delete(f"/workflows/{parent}")
+    publish_unchecked(host_api, body, parent)
     run = host_api.post(f"/workflows/{parent}/runs", {"input": {}})
     assert run.status == 202
     run_id = str(dig(run.body, "run_id"))

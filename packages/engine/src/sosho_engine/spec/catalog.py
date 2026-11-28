@@ -3,6 +3,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import get_args
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
@@ -22,7 +23,16 @@ from sosho_memory import (
 )
 
 from sosho_engine.errors import NodeFailedError
-from sosho_engine.spec.kinds import KIND_REGISTRY, PI_ROLES, QueueLimits, QueueName
+from sosho_engine.spec.kinds import (
+    KIND_REGISTRY,
+    PI_ROLES,
+    SKILL_PATTERN,
+    CronTrigger,
+    FinishedTrigger,
+    QueueLimits,
+    QueueName,
+    TriggerMode,
+)
 
 JsonDict = dict[str, JsonValue]
 ToolRun = Callable[[JsonDict], Awaitable[JsonDict]]
@@ -39,26 +49,31 @@ class ToolSpec:
     schema: JsonDict
     run: ToolRun
     side_effect: bool
+    idempotent: bool
+    params: type[BaseModel]
 
 
 class ToolRegistry:
     def __init__(self) -> None:
         self._tools: dict[str, ToolSpec] = {}
 
-    def register[P: BaseModel](
+    def register[P: BaseModel](  # noqa: PLR0913
         self,
         name: str,
         description: str,
         params: type[P],
         run: Callable[[P], Awaitable[JsonDict]],
         *,
+        idempotent: bool,
         side_effect: bool = False,
     ) -> None:
         async def call(args: JsonDict) -> JsonDict:
             return await run(params.model_validate(args))
 
         schema: JsonDict = params.model_json_schema()
-        self._tools[name] = ToolSpec(name, description, schema, call, side_effect)
+        self._tools[name] = ToolSpec(
+            name, description, schema, call, side_effect, idempotent, params
+        )
 
     def get(self, name: str) -> ToolSpec:
         try:
@@ -68,6 +83,9 @@ class ToolRegistry:
 
     def names(self) -> set[str]:
         return set(self._tools)
+
+    def by_name(self) -> Mapping[str, ToolSpec]:
+        return dict(self._tools)
 
     def specs(self) -> list[ToolSpec]:
         return [self._tools[name] for name in sorted(self._tools)]
@@ -92,8 +110,10 @@ async def _text_join(params: JoinParams) -> JsonDict:
 
 def builtin_tools() -> ToolRegistry:
     registry = ToolRegistry()
-    registry.register("echo", "Return the value unchanged.", EchoParams, _echo)
-    registry.register("text_join", "Join text parts with a separator.", JoinParams, _text_join)
+    registry.register("echo", "Return the value unchanged.", EchoParams, _echo, idempotent=True)
+    registry.register(
+        "text_join", "Join text parts with a separator.", JoinParams, _text_join, idempotent=True
+    )
     return registry
 
 
@@ -108,7 +128,9 @@ def discover_skills(skills_dir: Path) -> list[str]:
     return sorted(
         path.name
         for path in skills_dir.iterdir()
-        if path.is_dir() and (path / SKILL_FILE).is_file() and not path.name.startswith(".")
+        if path.is_dir()
+        and (path / SKILL_FILE).is_file()
+        and SKILL_PATTERN.fullmatch(path.name) is not None
     )
 
 
@@ -401,18 +423,21 @@ def register_memory_tools(
         "Build a budgeted memory context pack for a task.",
         MemoryContextToolParams,
         handle_context,
+        idempotent=True,
     )
     registry.register(
         "memory_expand",
         "Expand the memory graph around a center node.",
         MemoryExpandToolParams,
         handle_expand,
+        idempotent=True,
     )
     registry.register(
         "memory_write_node",
         "Write a memory node with provenance and audit logging.",
         MemoryWriteNodeToolParams,
         handle_write_node,
+        idempotent=False,
         side_effect=True,
     )
     registry.register(
@@ -420,6 +445,7 @@ def register_memory_tools(
         "Write a memory edge with provenance and audit logging.",
         MemoryWriteEdgeToolParams,
         handle_write_edge,
+        idempotent=False,
         side_effect=True,
     )
     registry.register(
@@ -427,6 +453,7 @@ def register_memory_tools(
         "Export the memory audit log report.",
         MemoryAuditToolParams,
         handle_audit,
+        idempotent=True,
     )
 
 
@@ -452,13 +479,41 @@ class Catalog(BaseModel):
     pi_roles: list[str]
 
 
+def _trigger_schema() -> JsonDict:
+    schema: JsonDict = CronTrigger.model_json_schema()
+    other: JsonDict = FinishedTrigger.model_json_schema()
+    properties: JsonDict = {}
+    for variant in (schema, other):
+        found = variant["properties"]
+        if isinstance(found, dict):
+            properties.update(found)
+    properties["mode"] = {
+        "default": "manual",
+        "enum": list(get_args(TriggerMode)),
+        "title": "Mode",
+        "type": "string",
+    }
+    return {
+        **schema,
+        "properties": properties,
+        "required": ["id"],
+        "title": "TriggerNode",
+    }
+
+
+def _kind_schema(kind: str, model: type[BaseModel]) -> JsonDict:
+    if kind == "trigger":
+        return _trigger_schema()
+    return model.model_json_schema()
+
+
 def _kind_entries() -> tuple[KindEntry, ...]:
     return tuple(
         KindEntry(
             kind=kind,
             title=row.title,
             description=row.description,
-            json_schema=row.model.model_json_schema(),
+            json_schema=_kind_schema(kind, row.model),
         )
         for kind, row in KIND_REGISTRY.items()
     )

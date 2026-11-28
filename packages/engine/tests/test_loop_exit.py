@@ -5,7 +5,7 @@ from engine_support import Api, dig, publish, run_to_end, start, wait_pending, w
 from flows import Spec, draft, edge, tool, trigger, unique
 from pydantic import JsonValue
 from sosho_engine.spec.models import Edge, Workflow, WorkflowDraft, draft_to_workflow
-from sosho_engine.spec.validation import validate_workflow
+from sosho_engine.spec.validation import check_workflow
 
 Nodes = list[JsonValue]
 
@@ -73,12 +73,12 @@ def test_router_with_no_other_branch_cannot_exit_the_loop() -> None:
         edge("work", "gate"),
         edge("gate", "work", "again", loop=True, max_iterations=2),
     ]
-    codes = {i.code for i in validate_workflow(_workflow(draft(nodes, edges)))}
+    codes = {i.code for i in check_workflow(_workflow(draft(nodes, edges))).issues}
     assert "loop_no_exit" in codes
     capped = edge("gate", "work", "again", loop=True, max_iterations=2, on_limit="fail")
     failing: Nodes = [*edges[:2], capped]
     assert "loop_no_exit" not in {
-        i.code for i in validate_workflow(_workflow(draft(nodes, failing)))
+        i.code for i in check_workflow(_workflow(draft(nodes, failing))).issues
     }
 
 

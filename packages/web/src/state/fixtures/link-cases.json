@@ -17,11 +17,7 @@
           "timeout_seconds": null,
           "continue_on_error": false,
           "kind": "trigger",
-          "mode": "manual",
-          "cron": null,
-          "cron_timezone": null,
-          "source_workflow_id": null,
-          "on_status": "succeeded"
+          "mode": "manual"
         },
         {
           "id": "a",
@@ -82,11 +78,7 @@
           "timeout_seconds": null,
           "continue_on_error": false,
           "kind": "trigger",
-          "mode": "manual",
-          "cron": null,
-          "cron_timezone": null,
-          "source_workflow_id": null,
-          "on_status": "succeeded"
+          "mode": "manual"
         },
         {
           "id": "a",
@@ -115,11 +107,7 @@
           "timeout_seconds": null,
           "continue_on_error": false,
           "kind": "trigger",
-          "mode": "manual",
-          "cron": null,
-          "cron_timezone": null,
-          "source_workflow_id": null,
-          "on_status": "succeeded"
+          "mode": "manual"
         }
       ],
       "edges": [
@@ -173,11 +161,7 @@
           "timeout_seconds": null,
           "continue_on_error": false,
           "kind": "trigger",
-          "mode": "manual",
-          "cron": null,
-          "cron_timezone": null,
-          "source_workflow_id": null,
-          "on_status": "succeeded"
+          "mode": "manual"
         },
         {
           "id": "a",
@@ -238,11 +222,7 @@
           "timeout_seconds": null,
           "continue_on_error": false,
           "kind": "trigger",
-          "mode": "manual",
-          "cron": null,
-          "cron_timezone": null,
-          "source_workflow_id": null,
-          "on_status": "succeeded"
+          "mode": "manual"
         },
         {
           "id": "a",
@@ -326,11 +306,7 @@
           "timeout_seconds": null,
           "continue_on_error": false,
           "kind": "trigger",
-          "mode": "manual",
-          "cron": null,
-          "cron_timezone": null,
-          "source_workflow_id": null,
-          "on_status": "succeeded"
+          "mode": "manual"
         },
         {
           "id": "pick",
@@ -423,11 +399,7 @@
           "timeout_seconds": null,
           "continue_on_error": false,
           "kind": "trigger",
-          "mode": "manual",
-          "cron": null,
-          "cron_timezone": null,
-          "source_workflow_id": null,
-          "on_status": "succeeded"
+          "mode": "manual"
         },
         {
           "id": "ask",
@@ -515,11 +487,7 @@
           "timeout_seconds": null,
           "continue_on_error": false,
           "kind": "trigger",
-          "mode": "manual",
-          "cron": null,
-          "cron_timezone": null,
-          "source_workflow_id": null,
-          "on_status": "succeeded"
+          "mode": "manual"
         },
         {
           "id": "a",
@@ -634,11 +602,7 @@
           "timeout_seconds": null,
           "continue_on_error": false,
           "kind": "trigger",
-          "mode": "manual",
-          "cron": null,
-          "cron_timezone": null,
-          "source_workflow_id": null,
-          "on_status": "succeeded"
+          "mode": "manual"
         },
         {
           "id": "a",
@@ -735,6 +699,166 @@
     "expected_issue_codes": []
   },
   {
+    "name": "same edge twice into a join",
+    "workflow": {
+      "name": "same edge twice into a join",
+      "description": null,
+      "nodes": [
+        {
+          "id": "start",
+          "name": null,
+          "queue": null,
+          "retry": {
+            "max_attempts": 1,
+            "interval_seconds": 1.0,
+            "backoff_rate": 2.0
+          },
+          "timeout_seconds": null,
+          "continue_on_error": false,
+          "kind": "trigger",
+          "mode": "manual"
+        },
+        {
+          "id": "a",
+          "name": null,
+          "queue": null,
+          "retry": {
+            "max_attempts": 1,
+            "interval_seconds": 1.0,
+            "backoff_rate": 2.0
+          },
+          "timeout_seconds": null,
+          "continue_on_error": false,
+          "kind": "tool",
+          "tool": "echo",
+          "args": {}
+        },
+        {
+          "id": "meet",
+          "name": null,
+          "queue": null,
+          "retry": {
+            "max_attempts": 1,
+            "interval_seconds": 1.0,
+            "backoff_rate": 2.0
+          },
+          "timeout_seconds": null,
+          "continue_on_error": false,
+          "kind": "join",
+          "require_all": false
+        }
+      ],
+      "edges": [
+        {
+          "source": "start",
+          "target": "a",
+          "when": null,
+          "loop": false,
+          "max_iterations": null,
+          "on_limit": "exit"
+        },
+        {
+          "source": "a",
+          "target": "meet",
+          "when": null,
+          "loop": false,
+          "max_iterations": null,
+          "on_limit": "exit"
+        },
+        {
+          "source": "a",
+          "target": "meet",
+          "when": null,
+          "loop": false,
+          "max_iterations": null,
+          "on_limit": "exit"
+        }
+      ],
+      "entry": "start",
+      "policy": {
+        "allowed_kinds": null,
+        "allowed_tools": null,
+        "allowed_skills": null,
+        "max_steps": 200,
+        "max_run_seconds": 3600,
+        "max_llm_calls": 50,
+        "max_depth": 3
+      },
+      "id": "case",
+      "version": 1
+    },
+    "expected_issue_codes": ["duplicate_edge"]
+  },
+  {
+    "name": "same edge twice into a tool",
+    "workflow": {
+      "name": "same edge twice into a tool",
+      "description": null,
+      "nodes": [
+        {
+          "id": "start",
+          "name": null,
+          "queue": null,
+          "retry": {
+            "max_attempts": 1,
+            "interval_seconds": 1.0,
+            "backoff_rate": 2.0
+          },
+          "timeout_seconds": null,
+          "continue_on_error": false,
+          "kind": "trigger",
+          "mode": "manual"
+        },
+        {
+          "id": "a",
+          "name": null,
+          "queue": null,
+          "retry": {
+            "max_attempts": 1,
+            "interval_seconds": 1.0,
+            "backoff_rate": 2.0
+          },
+          "timeout_seconds": null,
+          "continue_on_error": false,
+          "kind": "tool",
+          "tool": "echo",
+          "args": {}
+        }
+      ],
+      "edges": [
+        {
+          "source": "start",
+          "target": "a",
+          "when": null,
+          "loop": false,
+          "max_iterations": null,
+          "on_limit": "exit"
+        },
+        {
+          "source": "start",
+          "target": "a",
+          "when": null,
+          "loop": false,
+          "max_iterations": null,
+          "on_limit": "exit"
+        }
+      ],
+      "entry": "start",
+      "policy": {
+        "allowed_kinds": null,
+        "allowed_tools": null,
+        "allowed_skills": null,
+        "max_steps": 200,
+        "max_run_seconds": 3600,
+        "max_llm_calls": 50,
+        "max_depth": 3
+      },
+      "id": "case",
+      "version": 1
+    },
+    "expected_issue_codes": ["duplicate_edge", "missing_join"]
+  },
+  {
     "name": "cycle without a loop edge",
     "workflow": {
       "name": "cycle without a loop edge",
@@ -752,11 +876,7 @@
           "timeout_seconds": null,
           "continue_on_error": false,
           "kind": "trigger",
-          "mode": "manual",
-          "cron": null,
-          "cron_timezone": null,
-          "source_workflow_id": null,
-          "on_status": "succeeded"
+          "mode": "manual"
         },
         {
           "id": "meet",
@@ -847,11 +967,7 @@
           "timeout_seconds": null,
           "continue_on_error": false,
           "kind": "trigger",
-          "mode": "manual",
-          "cron": null,
-          "cron_timezone": null,
-          "source_workflow_id": null,
-          "on_status": "succeeded"
+          "mode": "manual"
         },
         {
           "id": "a",
@@ -943,11 +1059,7 @@
           "timeout_seconds": null,
           "continue_on_error": false,
           "kind": "trigger",
-          "mode": "manual",
-          "cron": null,
-          "cron_timezone": null,
-          "source_workflow_id": null,
-          "on_status": "succeeded"
+          "mode": "manual"
         },
         {
           "id": "a",

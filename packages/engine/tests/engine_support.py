@@ -9,11 +9,13 @@ from fastapi.testclient import TestClient
 from live_support import ROUTE, litellm_key
 from pydantic import BaseModel, JsonValue
 from pydantic_ai.models import Model
+from sosho_engine import runtime
 from sosho_engine.execution.nodes import litellm_models
 from sosho_engine.lifecycle import build_runtime
 from sosho_engine.runtime import Runtime
 from sosho_engine.settings import Settings
 from sosho_engine.spec.catalog import JsonDict, ToolRegistry, builtin_tools
+from sosho_engine.spec.models import WorkflowDraft, draft_to_workflow
 
 TOKEN = "test-token-0123456789abcdef"  # noqa: S105
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
@@ -68,10 +70,12 @@ async def _effect(params: CountParams) -> JsonDict:
 
 def test_tools() -> ToolRegistry:
     registry = builtin_tools()
-    registry.register("count", "Count calls.", CountParams, _count)
-    registry.register("flaky", "Fail some times.", FailParams, _flaky)
-    registry.register("slow", "Sleep a while.", CountParams, _slow)
-    registry.register("effect", "Side effect.", CountParams, _effect, side_effect=True)
+    registry.register("count", "Count calls.", CountParams, _count, idempotent=True)
+    registry.register("flaky", "Fail some times.", FailParams, _flaky, idempotent=True)
+    registry.register("slow", "Sleep a while.", CountParams, _slow, idempotent=True)
+    registry.register(
+        "effect", "Side effect.", CountParams, _effect, idempotent=False, side_effect=True
+    )
     return registry
 
 
@@ -195,6 +199,13 @@ def publish(api: Api, spec: JsonValue, workflow_id: str) -> int:
     version = api.post(f"/workflows/{workflow_id}/versions", spec)
     assert version.status == 201, version.text
     return int(str(dig(version.body, "version")))
+
+
+def publish_unchecked(api: Api, spec: JsonValue, workflow_id: str) -> None:
+    created = api.post("/workflows", {"id": workflow_id, "name": workflow_id})
+    assert created.status == 201, created.text
+    stored = draft_to_workflow(WorkflowDraft.model_validate(spec), workflow_id, 1)
+    runtime.current().store.add_version(stored)
 
 
 def start(api: Api, workflow_id: str, run_input: JsonDict | None = None, **extra: JsonValue) -> str:

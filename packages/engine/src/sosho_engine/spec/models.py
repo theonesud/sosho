@@ -41,6 +41,14 @@ class Policy(Strict):
     max_depth: int = Field(default=3, ge=0, le=8)
 
 
+def meet_allowed[T](own: list[T] | None, inherited: list[T] | None) -> list[T] | None:
+    if own is None:
+        return inherited
+    if inherited is None:
+        return own
+    return [item for item in own if item in inherited]
+
+
 class WorkflowDraft(Strict):
     name: str = Field(min_length=1, max_length=200)
     description: str | None = None

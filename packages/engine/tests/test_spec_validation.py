@@ -1,8 +1,9 @@
 import pytest
 from flows import Spec, draft, edge, llm, tool, trigger
 from pydantic import JsonValue, ValidationError
+from sosho_engine.spec.catalog import builtin_tools
 from sosho_engine.spec.models import Workflow, WorkflowDraft, draft_to_workflow
-from sosho_engine.spec.validation import SpecInvalidError, assert_valid, validate_workflow
+from sosho_engine.spec.validation import CheckEnv, SpecInvalidError, check_draft, check_workflow
 
 Nodes = list[JsonValue]
 
@@ -14,7 +15,9 @@ def _workflow(nodes: Nodes, edges: Nodes, **extra: JsonValue) -> Workflow:
 def _issues(
     nodes: Nodes, edges: Nodes, known: set[str] | None = None, **extra: JsonValue
 ) -> set[str]:
-    return {issue.code for issue in validate_workflow(_workflow(nodes, edges, **extra), known)}
+    tools = builtin_tools().by_name() if known is not None else None
+    spec = _workflow(nodes, edges, **extra)
+    return {issue.code for issue in check_workflow(spec, CheckEnv(tools=tools)).issues}
 
 
 def _router() -> Spec:
@@ -126,10 +129,14 @@ def test_extra_fields_and_bad_ids_are_refused() -> None:
         WorkflowDraft.model_validate(draft([trigger("bad id")], []))
 
 
-def test_assert_valid_raises_with_all_issues() -> None:
-    spec = _workflow([trigger()], [edge("start", "ghost")])
+def test_check_draft_returns_the_workflow_and_require_raises_with_all_issues() -> None:
+    good = check_draft(WorkflowDraft.model_validate(draft([trigger()], [])), "wf", 4)
+    assert good.require().version == 4
+    bad = check_draft(
+        WorkflowDraft.model_validate(draft([trigger()], [edge("start", "ghost")])), "wf", 1
+    )
     with pytest.raises(SpecInvalidError) as caught:
-        assert_valid(spec)
+        bad.require()
     assert caught.value.issues[0].code == "dangling_edge"
 
 

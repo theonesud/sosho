@@ -6,7 +6,7 @@ from sosho_engine.errors import LoopLimitError, PolicyError, RunLimitError
 from sosho_engine.execution.model import Failed, NodeStatus, Succeeded
 from sosho_engine.spec.catalog import JsonDict
 from sosho_engine.spec.kinds import AgentNode, LlmNode, Node, NodeKind, SkillNode
-from sosho_engine.spec.models import Edge, Policy, Workflow
+from sosho_engine.spec.models import Edge, Policy, Workflow, meet_allowed
 from sosho_engine.spec.templating import adjacency, incoming_edges, node_references, reachable
 
 
@@ -81,22 +81,14 @@ def child_budget(reserved: int, children: int) -> int:
     return reserved // children if children else 0
 
 
-def _meet[T](own: list[T] | None, inherited: list[T] | None) -> list[T] | None:
-    if own is None:
-        return inherited
-    if inherited is None:
-        return own
-    return [item for item in own if item in inherited]
-
-
 def effective_policy(policy: Policy, inherited: Inherited | None) -> Policy:
     if inherited is None:
         return policy
     return policy.model_copy(
         update={
-            "allowed_kinds": _meet(policy.allowed_kinds, inherited.allowed_kinds),
-            "allowed_tools": _meet(policy.allowed_tools, inherited.allowed_tools),
-            "allowed_skills": _meet(policy.allowed_skills, inherited.allowed_skills),
+            "allowed_kinds": meet_allowed(policy.allowed_kinds, inherited.allowed_kinds),
+            "allowed_tools": meet_allowed(policy.allowed_tools, inherited.allowed_tools),
+            "allowed_skills": meet_allowed(policy.allowed_skills, inherited.allowed_skills),
             "max_llm_calls": min(policy.max_llm_calls, inherited.llm_budget),
             "max_depth": min(policy.max_depth, inherited.max_depth),
         }

@@ -1,4 +1,4 @@
-from engine_support import Api, dig, publish, run_to_end
+from engine_support import Api, dig, publish, publish_unchecked, run_to_end
 from fault_proxy import routed
 from flows import PI_ROLE, SHORT, Spec, draft, edge, llm, tool, trigger, unique
 from pydantic import JsonValue
@@ -104,7 +104,7 @@ def _tool_child(api: Api, tool_name: str, **policy: JsonValue) -> str:
 def test_child_run_cannot_use_a_tool_the_parent_policy_denies(api: Api) -> None:
     child = _tool_child(api, "count", allowed_tools=["count", "echo"])
     parent = unique("poltool")
-    publish(
+    publish_unchecked(
         api,
         draft(
             [trigger(), _sub_node(child)],
@@ -122,7 +122,7 @@ def test_child_run_cannot_use_a_node_kind_the_parent_policy_denies(api: Api) -> 
     child = _tool_child(api, "echo")
     parent = unique("polkind")
     kinds: list[JsonValue] = ["trigger", "subworkflow"]
-    publish(
+    publish_unchecked(
         api,
         draft(
             [trigger(), _sub_node(child)], [edge("start", "inner")], policy={"allowed_kinds": kinds}

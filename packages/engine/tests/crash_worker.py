@@ -12,7 +12,7 @@ from sosho_engine.execution import runs
 from sosho_engine.execution.scheduler import RunParams
 from sosho_engine.settings import Settings
 from sosho_engine.spec.catalog import JsonDict, builtin_tools
-from sosho_engine.spec.models import WorkflowDraft
+from sosho_engine.spec.models import WorkflowDraft, draft_to_workflow
 
 POLL_ATTEMPTS = 600
 
@@ -39,8 +39,10 @@ def _tools(marker: Path, mode: str):
             await asyncio.sleep(120)
         return {"label": params.label}
 
-    registry.register("mark", "Write a marker.", Mark, mark, side_effect=True)
-    registry.register("slow", "Wait in the first process.", Mark, slow, side_effect=True)
+    registry.register("mark", "Write a marker.", Mark, mark, idempotent=False, side_effect=True)
+    registry.register(
+        "slow", "Wait in the first process.", Mark, slow, idempotent=False, side_effect=True
+    )
     return registry
 
 
@@ -90,7 +92,9 @@ async def main(mode: str, db: Path, marker: Path, run_id: str, shape: str) -> No
     await lifecycle.launch(active, lifecycle.engine_queues())
     if mode == "start":
         await asyncio.to_thread(active.store.create_workflow, "crash", "crash", None)
-        await asyncio.to_thread(active.store.add_version, "crash", _SHAPES[shape]())
+        await asyncio.to_thread(
+            active.store.add_version, draft_to_workflow(_SHAPES[shape](), "crash", 1)
+        )
         started = await runs.start_run(RunParams(workflow_id="crash"), "manual")
         sys.stdout.write(f"{started}\n")
         sys.stdout.flush()
