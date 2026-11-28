@@ -152,15 +152,17 @@ interface CalloutProps {
   readonly tone: CalloutTone;
   readonly title: string;
   readonly children: ReactNode;
+  readonly action?: ReactNode;
 }
 
-export function Callout({ tone, title, children }: CalloutProps) {
+export function Callout({ tone, title, children, action }: CalloutProps) {
   return (
     <div className="callout" data-tone={tone} role={tone === "danger" ? "alert" : "status"}>
       <Icon name={toneIcon[tone]} size={18} className="callout-icon" />
       <div className="stack-tight">
         <strong>{title}</strong>
         <span>{children}</span>
+        {action}
       </div>
     </div>
   );

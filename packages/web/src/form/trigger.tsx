@@ -10,11 +10,6 @@ import { Button } from "@ui-sdk/react/button";
 import { FieldDescription, FieldError, FieldLabel, Field as UiField } from "@ui-sdk/react/field";
 import { Input, InputGroup } from "@ui-sdk/react/input";
 import {
-  SegmentedControl,
-  SegmentedControlIndicator,
-  SegmentedControlItem,
-} from "@ui-sdk/react/segmented-control";
-import {
   Select,
   SelectContent,
   SelectItem,
@@ -38,6 +33,7 @@ import { parseRunInput } from "../run/run-state";
 import { TriggerRunInput } from "../run/run-views";
 import { useNote } from "../ui/note";
 import { CopyButton, IconTip } from "../ui/primitives";
+import { Segmented } from "./controls";
 import {
   browserZone,
   createTypeaheadBuffer,
@@ -46,6 +42,7 @@ import {
   cronToEngine,
   curlCommand,
   defaultName,
+  followerStatus,
   formatNextFire,
   isSampleInput,
   maskToken,
@@ -53,11 +50,14 @@ import {
   renameTrigger,
   STATUS_OPTIONS,
   sampleInput,
+  scheduleStatus,
   setTriggerField,
   statusPhrase,
   switchMode,
   TRIGGER_MODES,
   type TriggerMode,
+  type TriggerSpec,
+  toTrigger,
   triggerIssueView,
   triggerLabel,
   triggerMessages,
@@ -103,11 +103,11 @@ function inputKeys(text: string): readonly string[] {
 }
 
 function TriggerForm({ node, issues, edit }: KindBodyProps & { readonly node: TriggerNode }) {
-  const spec = node;
+  const spec: TriggerSpec = node;
   const mode = triggerMode(spec);
   const view = triggerIssueView(spec, issues);
   const disabled = !edit.editable;
-  const apply = (next: TriggerNode) => edit.updateNode(node.id, next);
+  const apply = (next: TriggerSpec) => edit.updateNode(node.id, toTrigger(next));
 
   const needsZone = mode === "cron" && !spec.cron_timezone && !disabled;
   // biome-ignore lint/correctness/useExhaustiveDependencies: fill the zone once when it is missing
@@ -156,7 +156,7 @@ function TriggerForm({ node, issues, edit }: KindBodyProps & { readonly node: Tr
             error={view.fields.cron_timezone}
             onChange={(zone) => apply(setTriggerField(spec, "cron_timezone", zone))}
           />
-          <NextRun triggers={edit.triggers} />
+          <NextRun triggers={edit.triggers} spec={spec} />
         </>
       ) : null}
       {mode === "webhook" ? <WebhookField nodeId={node.id} edit={edit} /> : null}
@@ -179,10 +179,10 @@ function TriggerForm({ node, issues, edit }: KindBodyProps & { readonly node: Tr
               onChange={(status) => apply({ ...spec, on_status: status })}
             />
           </Row>
-          <FollowerLine triggers={edit.triggers} workflows={edit.workflows} />
+          <FollowerLine triggers={edit.triggers} workflows={edit.workflows} spec={spec} />
         </>
       ) : null}
-      <TriggerRunInput input={edit.runInput} note={INPUT_NOTES[mode]} />
+      <TriggerRunInput input={edit.runInput} note={INPUT_NOTES[mode]} disabled={disabled} />
       <OutputHint keys={inputKeys(edit.runInput.text)} />
     </div>
   );
@@ -212,36 +212,6 @@ export function Row({ label, required, error, hint, children }: RowProps) {
       {hint ? <FieldDescription>{hint}</FieldDescription> : null}
       {error === undefined ? null : <FieldError match>{error}</FieldError>}
     </UiField>
-  );
-}
-
-interface ChoiceProps<T extends string> {
-  readonly label: string;
-  readonly value: T;
-  readonly options: readonly { readonly value: T; readonly label: string }[];
-  readonly disabled: boolean;
-  readonly onChange: (value: T) => void;
-}
-
-export function Segmented<T extends string>(props: ChoiceProps<T>) {
-  const { label, value, options, disabled, onChange } = props;
-  return (
-    <SegmentedControl
-      aria-label={label}
-      value={value}
-      disabled={disabled}
-      onValueChange={(next) => {
-        const chosen = options.find((entry) => entry.value === next);
-        if (chosen) onChange(chosen.value);
-      }}
-    >
-      <SegmentedControlIndicator />
-      {options.map((entry) => (
-        <SegmentedControlItem key={entry.value} value={entry.value}>
-          {entry.label}
-        </SegmentedControlItem>
-      ))}
-    </SegmentedControl>
   );
 }
 
@@ -606,10 +576,17 @@ export function WebhookField({
   return <WebhookDetails workflowId={workflowId} hook={hook} refresh={triggers.refresh} />;
 }
 
-export function NextRun({ triggers }: { readonly triggers: TriggerApi }) {
+export function NextRun({
+  triggers,
+  spec,
+}: {
+  readonly triggers: TriggerApi;
+  readonly spec: TriggerSpec;
+}) {
   if (triggers.info === null) return null;
-  const schedule = triggers.info.schedules[0];
-  if (schedule === undefined) return <p className="muted">{SAVE_SCHEDULE}</p>;
+  const status = scheduleStatus(spec, triggers.info);
+  if (status.kind === "unsaved") return <p className="muted">{SAVE_SCHEDULE}</p>;
+  const schedule = status.entry;
   if (schedule.next_fire === null) return null;
   const text = formatNextFire(schedule.next_fire, schedule.timezone);
   if (text === null) return null;
@@ -624,13 +601,16 @@ export function NextRun({ triggers }: { readonly triggers: TriggerApi }) {
 export function FollowerLine({
   triggers,
   workflows,
+  spec,
 }: {
   readonly triggers: TriggerApi;
   readonly workflows: readonly WorkflowSummary[];
+  readonly spec: TriggerSpec;
 }) {
   if (triggers.info === null) return null;
-  const follower = triggers.info.followers[0];
-  if (follower === undefined) return <p className="muted">{SAVE_SCHEDULE}</p>;
+  const status = followerStatus(spec, triggers.info);
+  if (status.kind === "unsaved") return <p className="muted">{SAVE_SCHEDULE}</p>;
+  const follower = status.entry;
   const source =
     workflows.find((entry) => entry.id === follower.source_workflow_id)?.name ??
     follower.source_workflow_id;

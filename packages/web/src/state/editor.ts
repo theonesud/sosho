@@ -10,6 +10,7 @@ import {
   patchedEdge,
   removeNodes,
   renameNode,
+  sameValue,
   toDraft,
 } from "./graph";
 import { clearDraft, loadDraft, saveDraft } from "./storage";
@@ -51,7 +52,7 @@ export type EditorAction =
       readonly baseVersion: number | null;
       readonly draft?: WorkflowDraft;
     }
-  | { readonly type: "markSaved"; readonly version: number }
+  | { readonly type: "markSaved"; readonly version: number; readonly saved: WorkflowDraft }
   | { readonly type: "replace"; readonly workflow: WorkflowDraft | Workflow }
   | {
       readonly type: "addNode";
@@ -95,7 +96,7 @@ export function initialState(): EditorState {
 }
 
 export function isDirty(state: EditorState): boolean {
-  return state.workflow !== state.baseline;
+  return !sameValue(state.workflow, state.baseline);
 }
 
 function commit(state: EditorState, next: WorkflowDraft, selection?: Selection): EditorState {
@@ -222,10 +223,8 @@ function step(state: EditorState, action: EditorAction): EditorState {
     case "markSaved":
       return {
         ...state,
-        baseline: state.workflow,
+        baseline: action.saved,
         baseVersion: action.version,
-        past: [],
-        future: [],
       };
     default:
       break;
@@ -301,7 +300,17 @@ export function sameSelection(a: Selection, b: Selection): boolean {
   return a.kind === b.kind;
 }
 
-export function useEditor() {
+type Leaving = Pick<BeforeUnloadEvent, "preventDefault" | "returnValue">;
+
+export function unloadGuard(dirty: boolean): (event: Leaving) => void {
+  return (event) => {
+    if (!dirty) return;
+    event.preventDefault();
+    event.returnValue = "";
+  };
+}
+
+export function useEditor(onStorageError: (message: string) => void) {
   const [state, dispatch] = useReducer(reduce, undefined, initialState);
 
   const load = useCallback((workflowId: string, source: Workflow) => {
@@ -317,13 +326,23 @@ export function useEditor() {
 
   const { workflowId, workflow, baseVersion } = state;
   const dirty = isDirty(state);
+  const failing = useRef(false);
   const base = useRef({ workflowId, baseVersion });
   base.current = { workflowId, baseVersion };
   useEffect(() => {
     if (workflowId === null) return;
-    if (dirty) saveDraft(workflowId, { baseVersion, workflow });
-    else clearDraft(workflowId, baseVersion);
-  }, [workflowId, workflow, baseVersion, dirty]);
+    const result = dirty
+      ? saveDraft({ workflowId, baseVersion, workflow })
+      : clearDraft(workflowId, baseVersion);
+    if (!result.ok && !failing.current) onStorageError(result.message);
+    failing.current = !result.ok;
+  }, [workflowId, workflow, baseVersion, dirty, onStorageError]);
+
+  useEffect(() => {
+    const guard = unloadGuard(dirty);
+    window.addEventListener("beforeunload", guard);
+    return () => window.removeEventListener("beforeunload", guard);
+  }, [dirty]);
 
   const send = useCallback((action: EditorAction) => {
     if (action.type === "markSaved" && base.current.workflowId !== null) {

@@ -178,8 +178,19 @@ export const getCatalog = (signal?: AbortSignal) =>
 export const listWorkflows = (signal?: AbortSignal) =>
   request({ method: "GET", path: "/workflows", schema: workflowList, signal });
 
-export const createWorkflow = (body: { id: string; name: string; description?: string }) =>
-  request({ method: "POST", path: "/workflows", schema: workflowSummary, body });
+export const createWorkflow = (body: {
+  id: string;
+  name: string;
+  description?: string;
+  draft?: WorkflowDraft;
+}) =>
+  request({
+    method: "POST",
+    path: "/workflows",
+    schema: workflowSummary,
+    body,
+    nodes: body.draft?.nodes ?? [],
+  });
 
 export const updateWorkflow = (id: string, body: { name?: string; description?: string }) =>
   request({ method: "PATCH", path: `/workflows/${enc(id)}`, schema: workflowSummary, body });
@@ -201,12 +212,12 @@ export const getVersion = (id: string, version: number, signal?: AbortSignal) =>
     signal,
   });
 
-export const saveVersion = (id: string, draft: WorkflowDraft) =>
+export const saveVersion = (id: string, draft: WorkflowDraft, baseVersion: number) =>
   request({
     method: "POST",
     path: `/workflows/${enc(id)}/versions`,
     schema: workflow,
-    body: draft,
+    body: { ...draft, base_version: baseVersion },
     nodes: draft.nodes,
   });
 

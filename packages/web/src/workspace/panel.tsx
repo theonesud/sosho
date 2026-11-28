@@ -17,7 +17,7 @@ import type { RunStatus, RunSummary, VersionSummary, WorkflowSummary } from "../
 import { navigate } from "../route";
 import { waitingLabel } from "../run/use-run";
 import { MAX_NAME } from "../state/graph";
-import { defaultStorage, isMuted, type KeyValueStore, setMuted } from "../state/storage";
+import { defaultStorage, isMuted, type KeyValueStore, PANEL_KEY, setMuted } from "../state/storage";
 import { Callout, EmptyState, Icon, IconTip, RunStatusBadge } from "../ui/primitives";
 import type { DuplicateSource } from "./session";
 
@@ -603,8 +603,6 @@ export function runRows(
     status: run.status,
   }));
 }
-
-export const PANEL_KEY = "sosho.panel.collapsed.v2";
 
 export function readCollapsed(storage: KeyValueStore | null = defaultStorage()): boolean {
   try {

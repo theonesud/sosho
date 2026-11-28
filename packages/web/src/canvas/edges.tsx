@@ -2,10 +2,10 @@ import { Input } from "@ui-sdk/react/input";
 import { useState } from "react";
 import type { Edge } from "../api/schema";
 import { cssVars } from "../css-vars";
-import { NumberControl, SingleSelect, SwitchControl } from "../form/controls";
+import { NumberControl, Segmented, SwitchControl } from "../form/controls";
 import type { NodeStatus } from "../run/run-state";
 import type { EdgePatch } from "../state/editor";
-import { edgeKey } from "../state/graph";
+import { edgeKey, loopPatch } from "../state/graph";
 import type { Rect } from "./camera";
 import type { ConnectDrag } from "./interaction";
 import { hasLabel } from "./layout";
@@ -43,7 +43,9 @@ export function EdgeGroup({
         canLabel={canLabel}
         onPatch={onPatch}
       />
-      {selected && editable ? <EdgePanel item={selected} onPatch={onPatch} /> : null}
+      {selected && editable ? (
+        <EdgePanel item={selected} disabled={!editable} onPatch={onPatch} />
+      ) : null}
     </>
   );
 }
@@ -226,10 +228,16 @@ export function EdgeLabels({
 
 interface EdgePanelProps {
   readonly item: PlacedEdge;
+  readonly disabled: boolean;
   readonly onPatch: (id: string, patch: EdgePatch) => void;
 }
 
-export function EdgePanel({ item, onPatch }: EdgePanelProps) {
+const LIMIT_OPTIONS = [
+  { value: "exit", label: "Exit" },
+  { value: "fail", label: "Fail" },
+] as const;
+
+export function EdgePanel({ item, disabled, onPatch }: EdgePanelProps) {
   const { edge, id, mid } = item;
   const loop = edge.loop === true;
   return (
@@ -245,8 +253,8 @@ export function EdgePanel({ item, onPatch }: EdgePanelProps) {
         <SwitchControl
           label="Loop"
           checked={loop}
-          disabled={false}
-          onChange={(next) => onPatch(id, next ? { loop: true } : { loop: false })}
+          disabled={disabled}
+          onChange={(next) => onPatch(id, loopPatch(edge, next))}
         />
       </div>
       {loop ? (
@@ -259,19 +267,18 @@ export function EdgePanel({ item, onPatch }: EdgePanelProps) {
               integer
               min={1}
               max={50}
-              disabled={false}
+              disabled={disabled}
               onChange={(next) => onPatch(id, { max_iterations: next })}
             />
           </div>
           <div className="cv-edge-row">
             <span>On limit</span>
-            <SingleSelect
+            <Segmented
               label="On limit"
               value={edge.on_limit ?? "exit"}
-              options={["exit", "fail"]}
-              optional={false}
-              disabled={false}
-              onChange={(next) => onPatch(id, { on_limit: next === "fail" ? "fail" : "exit" })}
+              options={LIMIT_OPTIONS}
+              disabled={disabled}
+              onChange={(next) => onPatch(id, { on_limit: next })}
             />
           </div>
         </>

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 import {
   ApiError,
+  createWorkflow,
   type FetchState,
   fetchReducer,
   getRun,
@@ -12,6 +13,7 @@ import {
   parseRunEvent,
   saveVersion,
 } from "./client";
+import { API_PATHS } from "./paths";
 import {
   catalog,
   health,
@@ -177,14 +179,33 @@ describe("api errors", () => {
 
   it("carries the current version of a version conflict", async () => {
     reply(409, envelope("version_conflict", "stale", [], { current_version: 4 }));
-    const error = await failure(() => saveVersion("a", draft));
+    const error = await failure(() => saveVersion("a", draft, 3));
     expect([error.kind, error.currentVersion]).toEqual(["conflict", 4]);
+  });
+
+  it("sends the base version in the save body", async () => {
+    const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify(fixture("workflow"))));
+    vi.stubGlobal("fetch", fetcher);
+    await saveVersion("a", draft, 3);
+    const init = fetcher.mock.calls[0]?.[1];
+    expect(JSON.parse(String(init?.body))).toMatchObject({ base_version: 3, name: "d" });
+  });
+
+  it("sends the first draft in one create call", async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValue(new Response(JSON.stringify(fixture("workflow-summary"))));
+    vi.stubGlobal("fetch", fetcher);
+    await createWorkflow({ id: "a", name: "d", draft });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const init = fetcher.mock.calls[0]?.[1];
+    expect(JSON.parse(String(init?.body))).toMatchObject({ id: "a", draft: { entry: "t" } });
   });
 
   it("maps an engine issue list on 422 to validation issues", async () => {
     const issues = [{ code: "cycle", message: "m", node: null }];
     reply(422, envelope("spec_invalid", "invalid", issues));
-    const error = await failure(() => saveVersion("a", draft));
+    const error = await failure(() => saveVersion("a", draft, 3));
     expect(error.kind).toBe("validation");
     expect(error.issues).toEqual(issues);
   });
@@ -202,7 +223,7 @@ describe("api errors", () => {
         { code: "missing", loc: ["body", "entry"], message: "Field required", node: null },
       ]),
     );
-    const error = await failure(() => saveVersion("a", draft));
+    const error = await failure(() => saveVersion("a", draft, 3));
     expect(error.kind).toBe("validation");
     expect(error.message).not.toContain("HTTP 422");
     expect(error.issues).toEqual([
@@ -268,5 +289,44 @@ describe("fetchReducer", () => {
     s = fetchReducer(s, { type: "start", keepData: false });
     expect(s.data).toBeNull();
     expect(fetchReducer(s, { type: "reset" })).toEqual(idleState());
+  });
+});
+
+describe("trigger node schema", () => {
+  const parse = (value: object) => node.safeParse({ id: "t", kind: "trigger", ...value }).success;
+
+  it("accepts each engine mode with its own fields", () => {
+    expect(parse({})).toBe(true);
+    expect(parse({ mode: "manual" })).toBe(true);
+    expect(parse({ mode: "webhook" })).toBe(true);
+    expect(parse({ mode: "cron", cron: "0 0 9 * * *", cron_timezone: "UTC" })).toBe(true);
+    expect(parse({ mode: "workflow_finished", source_workflow_id: "w", on_status: "any" })).toBe(
+      true,
+    );
+  });
+
+  it("rejects a field that belongs to another mode and a missing required field", () => {
+    expect(parse({ mode: "manual", cron: "0 0 9 * * *" })).toBe(false);
+    expect(parse({ mode: "webhook", source_workflow_id: "w" })).toBe(false);
+    expect(parse({ mode: "cron" })).toBe(false);
+    expect(parse({ mode: "workflow_finished" })).toBe(false);
+    expect(parse({ mode: "finished", source_workflow_id: "w" })).toBe(false);
+  });
+});
+
+describe("tool catalog entry", () => {
+  it("exposes the idempotent flag", () => {
+    const echo = catalog.parse(fixture("catalog")).tools.find((tool) => tool.name === "echo");
+    expect(echo?.idempotent).toBe(true);
+  });
+});
+
+describe("dev proxy paths", () => {
+  it("forwards every engine route group, webhooks included", () => {
+    for (const path of ["/nodes", "/workflows/a", "/validate", "/runs?limit=1", "/schedules"]) {
+      expect(API_PATHS.test(path)).toBe(true);
+    }
+    expect(API_PATHS.test("/webhooks/w/n")).toBe(true);
+    expect(API_PATHS.test("/src/main.tsx")).toBe(false);
   });
 });

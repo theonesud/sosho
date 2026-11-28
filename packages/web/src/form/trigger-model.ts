@@ -1,6 +1,27 @@
-import type { Issue, TriggerNode } from "../api/schema";
+import type {
+  Issue,
+  OnStatus,
+  QueueName,
+  TriggerFollower,
+  TriggerInfo,
+  TriggerNode,
+  TriggerSchedule,
+} from "../api/schema";
 
 export type TriggerMode = NonNullable<TriggerNode["mode"]>;
+
+export interface TriggerSpec {
+  readonly id: string;
+  readonly kind: "trigger";
+  readonly name?: string | null | undefined;
+  readonly mode?: TriggerMode | undefined;
+  readonly cron?: string | null | undefined;
+  readonly cron_timezone?: string | null | undefined;
+  readonly source_workflow_id?: string | null | undefined;
+  readonly on_status?: OnStatus | undefined;
+  readonly queue?: QueueName | null | undefined;
+  readonly continue_on_error?: boolean | undefined;
+}
 export type TriggerField =
   | "name"
   | "mode"
@@ -41,9 +62,9 @@ export const modeLabel = (mode: TriggerMode): string =>
 
 export const defaultName = modeLabel;
 
-export const triggerMode = (node: TriggerNode): TriggerMode => node.mode ?? "manual";
+export const triggerMode = (node: TriggerSpec): TriggerMode => node.mode ?? "manual";
 
-export function triggerLabel(node: TriggerNode): string {
+export function triggerLabel(node: TriggerSpec): string {
   const name = node.name?.trim();
   return name ? name : defaultName(triggerMode(node));
 }
@@ -68,12 +89,12 @@ export function visibleFields(mode: TriggerMode): readonly TriggerField[] {
   return MODE_FIELDS[mode];
 }
 
-function base(node: TriggerNode, mode: TriggerMode, name: string | null | undefined): TriggerNode {
+function base(node: TriggerSpec, mode: TriggerMode, name: string | null | undefined): TriggerSpec {
   const named = name ? { name } : {};
   return { id: node.id, kind: "trigger", ...named, mode };
 }
 
-export function switchMode(node: TriggerNode, mode: TriggerMode): TriggerNode {
+export function switchMode(node: TriggerSpec, mode: TriggerMode): TriggerSpec {
   const name = isDefaultName(node.name) ? defaultName(mode) : node.name;
   const next = base(node, mode, name);
   if (mode === "cron") {
@@ -93,11 +114,36 @@ export function switchMode(node: TriggerNode, mode: TriggerMode): TriggerNode {
   return next;
 }
 
-export function normalizeTrigger(node: TriggerNode): TriggerNode {
-  return switchMode(node, triggerMode(node));
+export function toTrigger(spec: TriggerSpec): TriggerNode {
+  const named = spec.name ? { name: spec.name } : {};
+  const common = { id: spec.id, kind: "trigger" as const, ...named };
+  switch (triggerMode(spec)) {
+    case "cron":
+      return {
+        ...common,
+        mode: "cron",
+        cron: spec.cron ?? "",
+        ...(spec.cron_timezone ? { cron_timezone: spec.cron_timezone } : {}),
+      };
+    case "workflow_finished":
+      return {
+        ...common,
+        mode: "workflow_finished",
+        source_workflow_id: spec.source_workflow_id ?? "",
+        ...(spec.on_status ? { on_status: spec.on_status } : {}),
+      };
+    case "webhook":
+      return { ...common, mode: "webhook" };
+    case "manual":
+      return { ...common, mode: "manual" };
+  }
 }
 
-export function renameTrigger(node: TriggerNode, name: string): TriggerNode {
+export function normalizeTrigger(node: TriggerSpec): TriggerNode {
+  return toTrigger(switchMode(node, triggerMode(node)));
+}
+
+export function renameTrigger(node: TriggerSpec, name: string): TriggerSpec {
   const { name: _old, ...rest } = node;
   return name.trim() === "" ? rest : { ...rest, name };
 }
@@ -105,17 +151,17 @@ export function renameTrigger(node: TriggerNode, name: string): TriggerNode {
 export type TriggerValue = string | null | undefined;
 
 export function setTriggerField(
-  node: TriggerNode,
+  node: TriggerSpec,
   key: "cron" | "cron_timezone" | "source_workflow_id",
   value: TriggerValue,
-): TriggerNode {
+): TriggerSpec {
   const { [key]: _old, ...rest } = node;
   return value ? { ...rest, [key]: value } : rest;
 }
 
 export type FieldErrors = Partial<Record<TriggerField, string>>;
 
-export function requiredErrors(node: TriggerNode): FieldErrors {
+export function requiredErrors(node: TriggerSpec): FieldErrors {
   const mode = triggerMode(node);
   if (mode === "cron") {
     const value = node.cron ?? "";
@@ -169,7 +215,7 @@ export interface TriggerIssueView {
   readonly general: readonly string[];
 }
 
-export function triggerIssueView(node: TriggerNode, issues: readonly Issue[]): TriggerIssueView {
+export function triggerIssueView(node: TriggerSpec, issues: readonly Issue[]): TriggerIssueView {
   const visible = visibleFields(triggerMode(node));
   const fields: Record<string, string> = { ...requiredErrors(node) };
   const general: string[] = [];
@@ -187,7 +233,7 @@ export function triggerIssueView(node: TriggerNode, issues: readonly Issue[]): T
   return { fields, general };
 }
 
-export function triggerMessages(node: TriggerNode, issues: readonly Issue[]): readonly string[] {
+export function triggerMessages(node: TriggerSpec, issues: readonly Issue[]): readonly string[] {
   const view = triggerIssueView(node, issues);
   return [...Object.values(view.fields), ...view.general];
 }
@@ -375,4 +421,32 @@ export function createTypeaheadBuffer(wait: number = TYPEAHEAD_MS): TypeaheadBuf
     text: () => text,
     clear,
   };
+}
+
+export type TriggerStatus<T> =
+  | { readonly kind: "unsaved" }
+  | { readonly kind: "saved"; readonly entry: T };
+
+export function scheduleStatus(
+  spec: TriggerSpec,
+  info: TriggerInfo,
+): TriggerStatus<TriggerSchedule> {
+  const entry = info.schedules.find((item) => item.node_id === spec.id);
+  const same =
+    entry !== undefined &&
+    entry.cron === (spec.cron ?? "") &&
+    entry.timezone === (spec.cron_timezone ?? null);
+  return same ? { kind: "saved", entry } : { kind: "unsaved" };
+}
+
+export function followerStatus(
+  spec: TriggerSpec,
+  info: TriggerInfo,
+): TriggerStatus<TriggerFollower> {
+  const entry = info.followers.find((item) => item.node_id === spec.id);
+  const same =
+    entry !== undefined &&
+    entry.source_workflow_id === (spec.source_workflow_id ?? "") &&
+    entry.on_status === (spec.on_status ?? "succeeded");
+  return same ? { kind: "saved", entry } : { kind: "unsaved" };
 }

@@ -1,6 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { JsonObject, TriggerNode } from "../api/schema";
-import { fieldsFromSchema, groupFields, nodeFromSchema, setKey } from "./schema-form";
+import {
+  type Catalog,
+  isJsonObject,
+  type JsonObject,
+  type Node,
+  type TriggerInfo,
+} from "../api/schema";
+import {
+  fieldsFromSchema,
+  groupFields,
+  nodeFromSchema,
+  retryAllowed,
+  seedValue,
+  setKey,
+} from "./schema-form";
 import {
   browserZone,
   createTypeaheadBuffer,
@@ -11,6 +24,7 @@ import {
   curlCommand,
   defaultName,
   fieldOfIssue,
+  followerStatus,
   formatNextFire,
   isSampleInput,
   maskToken,
@@ -18,8 +32,10 @@ import {
   normalizeTrigger,
   renameTrigger,
   sampleInput,
+  scheduleStatus,
   statusPhrase,
   switchMode,
+  type TriggerSpec,
   triggerIssueView,
   triggerLabel,
   triggerMessages,
@@ -34,7 +50,10 @@ const schema: JsonObject = {
       type: "object",
     },
     Branch: {
-      properties: { name: { type: "string" }, when: { $ref: "#/$defs/Condition" } },
+      properties: {
+        name: { pattern: "^[A-Za-z][A-Za-z0-9_-]{0,63}$", type: "string" },
+        when: { $ref: "#/$defs/Condition" },
+      },
       required: ["name", "when"],
       type: "object",
     },
@@ -64,6 +83,37 @@ const schema: JsonObject = {
   required: ["id", "prompt", "branches"],
   type: "object",
 };
+
+describe("seed values", () => {
+  it("gives each array item its own object", () => {
+    const known = isJsonObject(schema.properties) ? schema.properties : {};
+    const wide: JsonObject = {
+      ...schema,
+      properties: {
+        ...known,
+        branches: { items: { $ref: "#/$defs/Branch" }, minItems: 2, type: "array" },
+      },
+    };
+    const node = nodeFromSchema(wide, "router", "router");
+    const branches = node.branches;
+    if (!Array.isArray(branches)) throw new Error("branches missing");
+    expect(branches).toHaveLength(2);
+    expect(branches[0]).not.toBe(branches[1]);
+  });
+
+  it("seeds a value that the engine accepts for a patterned name and a path", () => {
+    const fields = fieldsFromSchema({
+      properties: {
+        name: { pattern: "^[A-Za-z][A-Za-z0-9_-]{0,63}$", type: "string" },
+        path: { type: "string" },
+        note: { type: "string" },
+      },
+      required: ["name", "path", "note"],
+      type: "object",
+    });
+    expect(fields.map((field) => seedValue(field))).toEqual(["branch_1", "input.value", ""]);
+  });
+});
 
 describe("schema to field model", () => {
   const fields = fieldsFromSchema(schema);
@@ -100,7 +150,7 @@ describe("schema to field model", () => {
       id: "router",
       kind: "router",
       prompt: "",
-      branches: [{ name: "", when: { path: "" } }],
+      branches: [{ name: "branch_1", when: { path: "input.value" } }],
     });
     const queue = byKey("queue");
     if (!queue) throw new Error("queue field missing");
@@ -108,7 +158,7 @@ describe("schema to field model", () => {
   });
 });
 
-const base: TriggerNode = { id: "trigger", kind: "trigger", mode: "manual" };
+const base: TriggerSpec = { id: "trigger", kind: "trigger", mode: "manual" };
 
 describe("trigger names", () => {
   it("uses one default name for each mode", () => {
@@ -142,7 +192,7 @@ describe("schedule time zone", () => {
   });
 
   it("shows a five-field message for a bad engine cron", () => {
-    const node: TriggerNode = { ...base, mode: "cron", cron: "0 61 9 * * *" };
+    const node: TriggerSpec = { ...base, mode: "cron", cron: "0 61 9 * * *" };
     const view = triggerIssueView(node, [
       { code: "bad_cron", message: "cron string 0 61 9 * * * is not valid", node: "trigger" },
     ]);
@@ -152,7 +202,7 @@ describe("schedule time zone", () => {
 
 describe("mode switch", () => {
   it("drops the stale fields of the old mode", () => {
-    const cron: TriggerNode = {
+    const cron: TriggerSpec = {
       ...base,
       mode: "cron",
       cron: "0 0 9 * * *",
@@ -183,7 +233,7 @@ describe("mode switch", () => {
 });
 
 describe("issue to field mapping", () => {
-  const cron: TriggerNode = { ...base, mode: "cron", cron: "0 0 9 * * *" };
+  const cron: TriggerSpec = { ...base, mode: "cron", cron: "0 0 9 * * *" };
 
   it("maps engine codes and 422 messages to fields", () => {
     const issue = (code: string, message: string, field?: string) => ({
@@ -232,7 +282,7 @@ describe("issue to field mapping", () => {
       { code: "bad_cron", message: "cron string x is not valid", node: "trigger" },
       { code: "bad_timezone", message: "time zone x is unknown", node: "trigger" },
     ];
-    const hook: TriggerNode = { ...base, mode: "webhook" };
+    const hook: TriggerSpec = { ...base, mode: "webhook" };
     expect(triggerIssueView(hook, stale)).toEqual({ fields: {}, general: [] });
     expect(triggerMessages(hook, stale)).toEqual([]);
     expect(triggerMessages(switchMode(cron, "webhook"), stale)).toEqual([]);
@@ -348,5 +398,77 @@ describe("typeahead buffer", () => {
     vi.advanceTimersByTime(2);
     expect(buffer.text()).toBe("");
     expect(buffer.push("x")).toBe("x");
+  });
+});
+
+describe("trigger status by node", () => {
+  const info: TriggerInfo = {
+    version: 2,
+    schedules: [
+      { node_id: "other", name: "o", cron: "0 0 1 * * *", timezone: "UTC", next_fire: null },
+      { node_id: "mine", name: "m", cron: "0 0 9 * * *", timezone: "UTC", next_fire: "x" },
+    ],
+    webhooks: [],
+    followers: [
+      { node_id: "other", source_workflow_id: "a", on_status: "any" },
+      { node_id: "mine", source_workflow_id: "b", on_status: "failed" },
+    ],
+  };
+  const cron: TriggerSpec = {
+    id: "mine",
+    kind: "trigger",
+    mode: "cron",
+    cron: "0 0 9 * * *",
+    cron_timezone: "UTC",
+  };
+  const finished: TriggerSpec = {
+    id: "mine",
+    kind: "trigger",
+    mode: "workflow_finished",
+    source_workflow_id: "b",
+    on_status: "failed",
+  };
+
+  it("matches the schedule entry by node id, not by position", () => {
+    expect(scheduleStatus(cron, info)).toEqual({ kind: "saved", entry: info.schedules[1] });
+    expect(followerStatus(finished, info)).toEqual({ kind: "saved", entry: info.followers[1] });
+  });
+
+  it("reports an unsaved trigger when the entry is missing or the draft differs", () => {
+    expect(scheduleStatus({ ...cron, id: "new" }, info)).toEqual({ kind: "unsaved" });
+    expect(scheduleStatus({ ...cron, cron: "0 0 10 * * *" }, info)).toEqual({ kind: "unsaved" });
+    expect(followerStatus({ ...finished, on_status: "any" }, info)).toEqual({ kind: "unsaved" });
+    expect(followerStatus({ ...finished, source_workflow_id: "z" }, info)).toEqual({
+      kind: "unsaved",
+    });
+  });
+});
+
+describe("retry for a tool", () => {
+  const tool = (name: string, idempotent: boolean) => ({
+    name,
+    description: "",
+    side_effect: !idempotent,
+    idempotent,
+    json_schema: {},
+  });
+  const catalog: Catalog = {
+    kinds: [],
+    tools: [tool("echo", true), tool("effect", false)],
+    queues: {},
+    skills: [],
+    pi_roles: [],
+  };
+  const call = (name: string): Node => ({ id: "n", kind: "tool", tool: name });
+
+  it("is hidden for a tool that is not idempotent", () => {
+    expect(retryAllowed(call("effect"), catalog)).toBe(false);
+    expect(retryAllowed(call("echo"), catalog)).toBe(true);
+  });
+
+  it("stays available for other kinds, unknown tools and a missing catalog", () => {
+    expect(retryAllowed({ id: "w", kind: "wait", seconds: 1 }, catalog)).toBe(true);
+    expect(retryAllowed(call("missing"), catalog)).toBe(true);
+    expect(retryAllowed(call("effect"), null)).toBe(true);
   });
 });

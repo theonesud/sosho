@@ -97,15 +97,27 @@ export type Condition = z.infer<typeof condition>;
 export const branch = z.strictObject({ name: text, when: condition });
 export type Branch = z.infer<typeof branch>;
 
-const triggerNode = z.strictObject({
-  ...nodeBase,
-  kind: z.literal("trigger"),
-  mode: triggerMode.optional(),
-  cron: optText,
+const triggerBase = { ...nodeBase, kind: z.literal("trigger") };
+const manualTrigger = z.strictObject({ ...triggerBase, mode: z.literal("manual").optional() });
+const webhookTrigger = z.strictObject({ ...triggerBase, mode: z.literal("webhook") });
+const cronTrigger = z.strictObject({
+  ...triggerBase,
+  mode: z.literal("cron"),
+  cron: text,
   cron_timezone: optText,
-  source_workflow_id: optText,
+});
+const finishedTrigger = z.strictObject({
+  ...triggerBase,
+  mode: z.literal("workflow_finished"),
+  source_workflow_id: text,
   on_status: onStatus.optional(),
 });
+const triggerNode = z.discriminatedUnion("mode", [
+  manualTrigger,
+  webhookTrigger,
+  cronTrigger,
+  finishedTrigger,
+]);
 const llmNode = z.strictObject({
   ...nodeBase,
   kind: z.literal("llm"),
@@ -239,6 +251,7 @@ export const triggerSchedule = z.strictObject({
   timezone: text.nullable(),
   next_fire: text.nullable(),
 });
+export type TriggerSchedule = z.infer<typeof triggerSchedule>;
 export const triggerWebhook = z.strictObject({ node_id: text, url: text, token: text });
 export type TriggerWebhook = z.infer<typeof triggerWebhook>;
 export const triggerFollower = z.strictObject({
@@ -246,6 +259,7 @@ export const triggerFollower = z.strictObject({
   source_workflow_id: text,
   on_status: onStatus,
 });
+export type TriggerFollower = z.infer<typeof triggerFollower>;
 export const triggerInfo = z.strictObject({
   version: num.nullable(),
   schedules: z.array(triggerSchedule).readonly(),
@@ -289,6 +303,7 @@ export const toolEntry = z.strictObject({
   name: text,
   description: text,
   side_effect: z.boolean(),
+  idempotent: z.boolean(),
   json_schema: jsonObject,
 });
 export const catalog = z.strictObject({

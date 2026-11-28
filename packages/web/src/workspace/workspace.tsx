@@ -1,6 +1,7 @@
+import { Button } from "@ui-sdk/react/button";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getCatalog, getVersion, getWorkflow, listWorkflows, useFetch } from "../api/client";
-import type { WorkflowSummary } from "../api/schema";
+import type { WorkflowDraft, WorkflowSummary } from "../api/schema";
 import type { SelectApi, TriggerApi } from "../canvas/canvas";
 import { Canvas } from "../canvas/canvas";
 import { navigate, useRoute } from "../route";
@@ -10,6 +11,7 @@ import { canSave, issuesByNode, latestOfList, nextVersion, workflowIssues } from
 import { useNote } from "../ui/note";
 import { Callout } from "../ui/primitives";
 import { Hud } from "./hud";
+import { type Conflict, conflictText, fingerprintOf, shownIssues, UNCHECKED } from "./issues";
 import { usePanelCollapsed, useRunList, WorkflowPanel } from "./panel";
 import { useActions, useEditing, useRunMode, useTriggerInfo, useValidation } from "./session";
 
@@ -101,7 +103,9 @@ function useDerived(options: DerivedOptions) {
   const editable = loaded && state.mode.kind === "edit";
   const catalog = useFetch(getCatalog, "catalog");
   const checked = useValidation(workflowId, state.workflow, editable);
-  const allIssues = checked.length > 0 ? checked : actions.issues;
+  const fingerprint = useMemo(() => fingerprintOf(state.workflow), [state.workflow]);
+  const allIssues = shownIssues(checked, actions.refused, workflowId, fingerprint);
+  const refusedIssues = shownIssues(UNCHECKED, actions.refused, workflowId, fingerprint);
   const issues = useMemo(() => issuesByNode(allIssues), [allIssues]);
   const general = useMemo(() => workflowIssues(allIssues), [allIssues]);
   const runInput = runMode.input;
@@ -120,7 +124,7 @@ function useDerived(options: DerivedOptions) {
   const empty = runId !== null && display === null;
   const nodes = empty ? NO_ITEMS : (display?.nodes ?? state.workflow.nodes);
   const edges = empty ? NO_ITEMS : (display?.edges ?? state.workflow.edges ?? []);
-  return { issues, general, edit, nodes, edges };
+  return { issues, general, refusedIssues, edit, nodes, edges };
 }
 
 function useRefresh(list: WorkflowList, data: Data): () => void {
@@ -150,19 +154,19 @@ function useWorkspace() {
   const workflowId = route.kind === "workflow" ? route.id : null;
   const routeVersion = route.kind === "workflow" ? route.version : null;
   const runId = route.kind === "workflow" || route.kind === "home" ? route.runId : null;
-  const editor = useEditor();
+  const { note, notify } = useNote();
+  const editor = useEditor(notify);
   const { state, dispatch } = editor;
   const list = useWorkflowList();
   const data = useWorkflowData(workflowId, routeVersion);
   const { latest, remember } = useLatestVersion(workflowId, data.summaryN);
   const runList = useRunList();
   const refresh = useRefresh(list, data);
-  const { note, notify } = useNote();
   const triggers = useTriggerInfo(workflowId, latest);
   const onSaved = useCallback(
-    (version: number) => {
+    (version: number, saved: WorkflowDraft) => {
       remember(version);
-      dispatch({ type: "markSaved", version });
+      dispatch({ type: "markSaved", version, saved });
       if (workflowId !== null) {
         navigate({ kind: "workflow", id: workflowId, version, runId: null });
       }
@@ -175,6 +179,8 @@ function useWorkspace() {
     workflowId,
     workflow: state.workflow,
     summaries: list.data ?? NO_ITEMS,
+    latest,
+    openedVersion: data.openedN,
     onSaved,
     refresh,
   });
@@ -208,6 +214,7 @@ function useWorkspace() {
     dispatch,
     refreshRuns: runList.refetch,
     openedNodes: data.opened.data?.nodes ?? NO_ITEMS,
+    notify,
   });
   const derived = useDerived({
     editor,
@@ -352,7 +359,9 @@ export function Workspace() {
           loadError={data.summary.error ?? data.opened.error}
           noVersion={data.summary.data?.id === workflowId && data.summaryN === null}
           actionError={actions.error ?? model.runMode.runError}
-          issues={actions.issues}
+          issues={model.refusedIssues}
+          conflict={actions.conflict}
+          onReload={actions.reload}
           note={model.note}
         />
       </main>
@@ -365,12 +374,17 @@ interface NoticesProps {
   readonly noVersion: boolean;
   readonly actionError: string | null;
   readonly issues: readonly { readonly code: string; readonly message: string }[];
+  readonly conflict: Conflict | null;
+  readonly onReload: () => void;
   readonly note: string | null;
 }
 
-function Notices({ loadError, noVersion, actionError, issues, note }: NoticesProps) {
+function Notices(props: NoticesProps) {
+  const { loadError, noVersion, actionError, issues, conflict, onReload, note } = props;
   const text = loadError?.message ?? actionError;
-  if (text === null && !noVersion && issues.length === 0 && note === null) return null;
+  if (text === null && !noVersion && issues.length === 0 && note === null && conflict === null) {
+    return null;
+  }
   return (
     <div className="hud-notice">
       {note === null ? null : (
@@ -383,6 +397,19 @@ function Notices({ loadError, noVersion, actionError, issues, note }: NoticesPro
           {text}
         </Callout>
       ) : null}
+      {conflict === null ? null : (
+        <Callout
+          tone="warning"
+          title="Newer version exists"
+          action={
+            <Button data-variant="secondary" onClick={onReload}>
+              Reload latest
+            </Button>
+          }
+        >
+          {conflictText(conflict)}
+        </Callout>
+      )}
       {noVersion ? (
         <Callout tone="warning" title="No saved version">
           This workflow has no version yet.

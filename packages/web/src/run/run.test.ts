@@ -193,6 +193,10 @@ function memory(): KeyValueStore {
     getItem: (key) => data.get(key) ?? null,
     setItem: (key, value) => void data.set(key, value),
     removeItem: (key) => void data.delete(key),
+    key: (at) => [...data.keys()][at] ?? null,
+    get length() {
+      return data.size;
+    },
   };
 }
 
@@ -212,6 +216,8 @@ describe("run input persistence", () => {
         throw new Error("denied");
       },
       removeItem: () => {},
+      key: () => null,
+      length: 0,
     };
     saveRunInput("a", "{}", broken);
     expect(loadRunInput("a", broken)).toBe(DEFAULT_INPUT);

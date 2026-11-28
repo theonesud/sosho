@@ -1,14 +1,22 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../api/client";
-import type { RunStatus, RunSummary } from "../api/schema";
-import type { KeyValueStore } from "../state/storage";
+import type { Issue, RunStatus, RunSummary, WorkflowDraft } from "../api/schema";
+import { type KeyValueStore, PANEL_KEY } from "../state/storage";
 import { type HudState, hudVisibility, type RunButtonInput, runButtonView } from "./hud";
+import {
+  checkedState,
+  createRequest,
+  fingerprintOf,
+  refusedState,
+  saveOutcome,
+  shownIssues,
+  UNCHECKED,
+} from "./issues";
 import {
   ACTIVE_RUN_TEXT,
   deleteFailure,
   mergeRuns,
   nextAfterDelete,
-  PANEL_KEY,
   readCollapsed,
   runRows,
   sortRuns,
@@ -148,6 +156,10 @@ function memoryStore(): KeyValueStore & { readonly data: Map<string, string> } {
     getItem: (key) => data.get(key) ?? null,
     setItem: (key, value) => void data.set(key, value),
     removeItem: (key) => void data.delete(key),
+    key: (at) => [...data.keys()][at] ?? null,
+    get length() {
+      return data.size;
+    },
   };
 }
 
@@ -234,5 +246,62 @@ describe("run button view", () => {
     expect(runButtonView({ ...base, runMode: true, status: "running", busy: true }).disabled).toBe(
       true,
     );
+  });
+});
+
+const draftOf = (name: string): WorkflowDraft => ({
+  name,
+  nodes: [{ id: "t", kind: "trigger" }],
+  entry: "t",
+});
+const issue = (code: string): Issue => ({ code, message: code, node: null });
+
+describe("issue freshness", () => {
+  const draft = draftOf("a");
+  const print = fingerprintOf(draft);
+
+  it("shows validation issues only for the same workflow and draft", () => {
+    const state = checkedState("w1", print, [issue("x")]);
+    expect(shownIssues(state, UNCHECKED, "w1", print)).toEqual([issue("x")]);
+    expect(shownIssues(state, UNCHECKED, "w2", print)).toEqual([]);
+    expect(shownIssues(state, UNCHECKED, "w1", fingerprintOf(draftOf("b")))).toEqual([]);
+  });
+
+  it("drops the refused issues of a draft that changed or a workflow that closed", () => {
+    const refused = refusedState("w1", print, [issue("r")]);
+    expect(shownIssues(UNCHECKED, refused, "w1", print)).toEqual([issue("r")]);
+    expect(shownIssues(UNCHECKED, refused, "w1", fingerprintOf(draftOf("b")))).toEqual([]);
+    expect(shownIssues(UNCHECKED, refused, "w2", print)).toEqual([]);
+  });
+
+  it("lets a clean validation of the same draft clear refused issues", () => {
+    const refused = refusedState("w1", print, [issue("r")]);
+    expect(shownIssues(checkedState("w1", print, []), refused, "w1", print)).toEqual([]);
+  });
+});
+
+describe("save outcome", () => {
+  it("maps a version conflict to the reload action", () => {
+    const error = new ApiError({ kind: "conflict", message: "stale", currentVersion: 5 });
+    expect(saveOutcome(error)).toEqual({ kind: "conflict", currentVersion: 5 });
+  });
+
+  it("maps a refused draft to issues and anything else to a message", () => {
+    const issues = [issue("cycle")];
+    const refused = new ApiError({ kind: "validation", message: "bad", issues });
+    expect(saveOutcome(refused)).toEqual({ kind: "refused", issues, message: null });
+    const bare = new ApiError({ kind: "validation", message: "bad" });
+    expect(saveOutcome(bare)).toEqual({ kind: "refused", issues: [], message: "bad" });
+    expect(saveOutcome(new Error("boom"))).toEqual({ kind: "failed", message: "boom" });
+  });
+});
+
+describe("create request", () => {
+  it("sends the first draft in the same body as the workflow identity", () => {
+    expect(createRequest("w1", "Flow", draftOf("old"))).toEqual({
+      id: "w1",
+      name: "Flow",
+      draft: draftOf("Flow"),
+    });
   });
 });

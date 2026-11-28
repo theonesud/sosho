@@ -53,7 +53,6 @@ import {
   copySelection,
   duplicateId,
   duplicateName,
-  freshIssues,
   MAX_NAME,
   minimalDraft,
   newWorkflowId,
@@ -64,16 +63,36 @@ import {
   useClipboardBuffer,
   writeBuffer,
 } from "../state/graph";
-import { loadRunInput, rememberSentInput, saveRunInput, sentInput } from "../state/storage";
+import {
+  clearDraft,
+  forgetWorkflow,
+  loadRunInput,
+  rememberSentInput,
+  saveRunInput,
+  sentInput,
+} from "../state/storage";
 import type { RunBarProps, RunButtonProps } from "./hud";
 import { runButtonView } from "./hud";
+import {
+  type Conflict,
+  checkedState,
+  createRequest,
+  fingerprintOf,
+  type IssueState,
+  refusedState,
+  type SaveOutcome,
+  saveOutcome,
+  UNCHECKED,
+} from "./issues";
 import { deleteFailure, nextAfterDelete } from "./panel";
 
 interface ActionDeps {
   readonly workflowId: string | null;
   readonly workflow: WorkflowDraft;
   readonly summaries: readonly WorkflowSummary[];
-  readonly onSaved: (version: number) => void;
+  readonly latest: number | null;
+  readonly openedVersion: number | null;
+  readonly onSaved: (version: number, saved: WorkflowDraft) => void;
   readonly refresh: () => void;
 }
 
@@ -81,6 +100,11 @@ const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
 type SetFlag = (value: boolean) => void;
+
+interface Report {
+  readonly clear: () => void;
+  readonly failure: (outcome: SaveOutcome, workflowId: string, workflow: WorkflowDraft) => void;
+}
 type SetError = (value: string | null) => void;
 
 export interface DuplicateSource {
@@ -98,10 +122,9 @@ function useCreateActions(deps: ActionDeps, setBusy: SetFlag, setError: SetError
       setError(null);
       try {
         const draft = await load();
-        await createWorkflow({ id, name });
-        const saved = await saveVersion(id, { ...draft, name });
+        const created = await createWorkflow(createRequest(id, name, draft));
         refresh();
-        navigate({ kind: "workflow", id, version: saved.version, runId: null });
+        navigate({ kind: "workflow", id, version: created.latest_version, runId: null });
       } catch (caught) {
         setError(messageOf(caught));
       } finally {
@@ -132,39 +155,32 @@ function useCreateActions(deps: ActionDeps, setBusy: SetFlag, setError: SetError
   return { createNew, duplicate };
 }
 
-function useSaveActions(
-  deps: ActionDeps,
-  setSaving: SetFlag,
-  setError: SetError,
-  setIssues: (issues: readonly Issue[], nodes: readonly Node[]) => void,
-) {
-  const { workflowId, workflow, onSaved, refresh } = deps;
+function useSaveActions(deps: ActionDeps, setSaving: SetFlag, setError: SetError, report: Report) {
+  const { workflowId, workflow, latest, onSaved, refresh } = deps;
 
   const save = useCallback(
     async (name: string): Promise<number | null> => {
       if (workflowId === null) return null;
       setSaving(true);
       setError(null);
+      report.clear();
       try {
-        const saved = await saveVersion(workflowId, {
-          ...workflow,
-          name: name.slice(0, MAX_NAME) || workflow.name,
-        });
-        setIssues([], workflow.nodes);
-        onSaved(saved.version);
+        const saved = await saveVersion(
+          workflowId,
+          { ...workflow, name: name.slice(0, MAX_NAME) || workflow.name },
+          latest ?? 0,
+        );
+        onSaved(saved.version, workflow);
         refresh();
         return saved.version;
       } catch (caught) {
-        if (caught instanceof ApiError && caught.kind === "validation") {
-          setIssues(caught.issues, workflow.nodes);
-          setError(caught.issues.length === 0 ? caught.message : null);
-        } else setError(messageOf(caught));
+        report.failure(saveOutcome(caught), workflowId, workflow);
         return null;
       } finally {
         setSaving(false);
       }
     },
-    [workflowId, workflow, onSaved, refresh, setSaving, setError, setIssues],
+    [workflowId, workflow, latest, onSaved, refresh, setSaving, setError, report],
   );
 
   const renameById = useCallback(
@@ -199,6 +215,7 @@ function useDeleteAction(deps: ActionDeps) {
       } catch (caught) {
         return deleteFailure(caught);
       }
+      forgetWorkflow(id);
       setGone((ids) => [...ids, id]);
       if (id === workflowId) {
         const next = nextAfterDelete(summaries, id);
@@ -213,38 +230,58 @@ function useDeleteAction(deps: ActionDeps) {
   return { gone, remove };
 }
 
-interface Refused {
-  readonly issues: readonly Issue[];
-  readonly nodes: readonly Node[];
+function useSaveReport(setError: SetError) {
+  const [refused, setRefused] = useState<IssueState>(UNCHECKED);
+  const [conflict, setConflict] = useState<Conflict | null>(null);
+  const report = useMemo<Report>(
+    () => ({
+      clear: () => {
+        setRefused(UNCHECKED);
+        setConflict(null);
+      },
+      failure: (outcome, workflowId, workflow) => {
+        if (outcome.kind === "conflict") {
+          setConflict({ currentVersion: outcome.currentVersion });
+        } else if (outcome.kind === "refused") {
+          setRefused(refusedState(workflowId, fingerprintOf(workflow), outcome.issues));
+          setError(outcome.message);
+        } else setError(outcome.message);
+      },
+    }),
+    [setError],
+  );
+  return { refused, conflict, report };
 }
 
-const NO_ISSUES: Refused = { issues: [], nodes: [] };
+function useReload(deps: ActionDeps, report: Report) {
+  const { workflowId, openedVersion, refresh } = deps;
+  return useCallback(() => {
+    if (workflowId === null) return;
+    clearDraft(workflowId, openedVersion);
+    report.clear();
+    refresh();
+    navigate({ kind: "workflow", id: workflowId, version: null, runId: null });
+  }, [workflowId, openedVersion, refresh, report]);
+}
 
 export function useActions(deps: ActionDeps) {
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [refused, setRefused] = useState<Refused>(NO_ISSUES);
   const [error, setError] = useState<string | null>(null);
-  const setIssues = useCallback(
-    (list: readonly Issue[], nodes: readonly Node[]) => setRefused({ issues: list, nodes }),
-    [],
-  );
-  const clearIssues = useCallback(() => setRefused(NO_ISSUES), []);
-  const currentNodes = deps.workflow.nodes;
-  const issues = useMemo(
-    () => freshIssues(refused.issues, refused.nodes, currentNodes),
-    [refused, currentNodes],
-  );
+  const { refused, conflict, report } = useSaveReport(setError);
   const { createNew, duplicate } = useCreateActions(deps, setBusy, setError);
-  const { save, rename, renameById } = useSaveActions(deps, setSaving, setError, setIssues);
+  const { save, rename, renameById } = useSaveActions(deps, setSaving, setError, report);
   const { gone, remove } = useDeleteAction(deps);
+  const reload = useReload(deps, report);
 
   return {
     saving,
     busy,
-    issues,
+    refused,
+    conflict,
     error,
-    clearIssues,
+    clearIssues: report.clear,
+    reload,
     createNew,
     duplicate,
     save,
@@ -453,13 +490,6 @@ export function useEditing(options: EditingOptions): EditApi {
 
 const VALIDATE_DELAY_MS = 400;
 
-interface Checked {
-  readonly issues: readonly Issue[];
-  readonly nodes: WorkflowDraft["nodes"];
-}
-
-const NONE: Checked = { issues: [], nodes: [] };
-
 function failureIssues(error: unknown): readonly Issue[] {
   if (error instanceof ApiError && error.issues.length > 0) return error.issues;
   const message = error instanceof Error ? error.message : String(error);
@@ -470,24 +500,26 @@ export function useValidation(
   workflowId: string | null,
   draft: WorkflowDraft,
   enabled: boolean,
-): readonly Issue[] {
-  const [checked, setChecked] = useState<Checked>(NONE);
+): IssueState {
+  const [checked, setChecked] = useState<IssueState>(UNCHECKED);
 
   useEffect(() => {
     if (workflowId === null || !enabled) {
-      setChecked(NONE);
+      setChecked(UNCHECKED);
       return;
     }
     const controller = new AbortController();
+    const print = fingerprintOf(draft);
     const timer = setTimeout(() => {
       validateDraft(draft, workflowId, controller.signal).then(
         (response) => {
-          if (!controller.signal.aborted)
-            setChecked({ issues: response.issues, nodes: draft.nodes });
+          if (!controller.signal.aborted) {
+            setChecked(checkedState(workflowId, print, response.issues));
+          }
         },
         (error: unknown) => {
           if (controller.signal.aborted) return;
-          setChecked({ issues: failureIssues(error), nodes: draft.nodes });
+          setChecked(checkedState(workflowId, print, failureIssues(error)));
         },
       );
     }, VALIDATE_DELAY_MS);
@@ -497,10 +529,7 @@ export function useValidation(
     };
   }, [workflowId, draft, enabled]);
 
-  return useMemo(
-    () => freshIssues(checked.issues, checked.nodes, draft.nodes),
-    [checked, draft.nodes],
-  );
+  return checked;
 }
 
 interface RunModeOptions {
@@ -514,9 +543,10 @@ interface RunModeOptions {
   readonly dispatch: (action: EditorAction) => void;
   readonly refreshRuns: () => void;
   readonly openedNodes: readonly Node[];
+  readonly notify: (text: string) => void;
 }
 
-function useRunInput(workflowId: string | null) {
+function useRunInput(workflowId: string | null, notify: (text: string) => void) {
   const [text, setText] = useState(() => (workflowId ? loadRunInput(workflowId) : "{}"));
   useEffect(() => {
     if (workflowId !== null) setText(loadRunInput(workflowId));
@@ -524,9 +554,11 @@ function useRunInput(workflowId: string | null) {
   const onChange = useCallback(
     (next: string) => {
       setText(next);
-      if (workflowId !== null) saveRunInput(workflowId, next);
+      if (workflowId === null) return;
+      const result = saveRunInput(workflowId, next);
+      if (!result.ok) notify(result.message);
     },
-    [workflowId],
+    [workflowId, notify],
   );
   return { text, onChange };
 }
@@ -557,7 +589,7 @@ function useAutoExpand(
 }
 
 export function useRunMode(options: RunModeOptions) {
-  const { workflowId, runId, dirty, openedVersion, latest, selection, dispatch } = options;
+  const { workflowId, runId, dirty, openedVersion, latest, selection, dispatch, notify } = options;
   const run = useRun(runId);
   const { state, statuses, status, setHumanIds } = run;
   const detail = state.detail;
@@ -570,7 +602,7 @@ export function useRunMode(options: RunModeOptions) {
   ).data;
   const shown = runWorkflow && runWorkflow.id === workflowId ? runWorkflow : null;
   const nodes = shown?.nodes;
-  const input = useRunInput(workflowId);
+  const input = useRunInput(workflowId, notify);
   const [starting, setStarting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -594,7 +626,8 @@ export function useRunMode(options: RunModeOptions) {
         input: parsed.value,
         ...(triggerNode === null ? {} : { trigger_node: triggerNode }),
       });
-      rememberSentInput(ref.run_id, parsed.value);
+      const kept = rememberSentInput(ref.run_id, parsed.value);
+      if (!kept.ok) notify(kept.message);
       refreshRuns();
       navigate({
         kind: "workflow",
@@ -607,7 +640,7 @@ export function useRunMode(options: RunModeOptions) {
     } finally {
       setStarting(false);
     }
-  }, [workflowId, latest, parsed, openedVersion, refreshRuns, openedNodes]);
+  }, [workflowId, latest, parsed, openedVersion, refreshRuns, openedNodes, notify]);
 
   const guarded = useCallback(async (task: () => Promise<void>) => {
     setBusy(true);

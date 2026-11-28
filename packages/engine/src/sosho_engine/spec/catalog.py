@@ -468,6 +468,7 @@ class ToolEntry(BaseModel):
     name: str
     description: str
     side_effect: bool
+    idempotent: bool
     json_schema: JsonDict
 
 
@@ -530,6 +531,7 @@ def build_catalog(
             name=spec.name,
             description=spec.description,
             side_effect=spec.side_effect,
+            idempotent=spec.idempotent,
             json_schema=spec.schema,
         )
         for spec in tools.specs()

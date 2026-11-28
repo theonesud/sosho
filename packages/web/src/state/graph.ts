@@ -11,7 +11,7 @@ import type {
   WorkflowDraft,
 } from "../api/schema";
 import { edge as edgeSchema, jsonObject, node as nodeSchema } from "../api/schema";
-import { defaultStorage, type KeyValueStore } from "./storage";
+import { CLIPBOARD_KEY, defaultStorage, type KeyValueStore } from "./storage";
 
 const MAX_ID = 64;
 const CLIPBOARD_TAG = "sosho.nodes";
@@ -223,19 +223,6 @@ export function issuesByNode(issues: readonly Issue[]): ReadonlyMap<string, read
   return grouped;
 }
 
-export function freshIssues(
-  issues: readonly Issue[],
-  checked: readonly Node[],
-  current: readonly Node[],
-): readonly Issue[] {
-  if (checked === current || issues.length === 0) return issues;
-  const before = new Map(checked.map((node) => [node.id, node]));
-  const now = new Map(current.map((node) => [node.id, node]));
-  return issues.filter(
-    (issue) => issue.node === null || before.get(issue.node) === now.get(issue.node),
-  );
-}
-
 export function workflowIssues(issues: readonly Issue[]): readonly string[] {
   return issues.filter((issue) => issue.node === null).map((issue) => issue.message);
 }
@@ -262,8 +249,6 @@ export function latestOfList(
   }
   return best?.id ?? null;
 }
-
-export const CLIPBOARD_KEY = "sosho.clipboard";
 
 const listeners = new Set<() => void>();
 
@@ -382,6 +367,22 @@ export function withoutEdge(workflow: WorkflowDraft, edge: Edge): WorkflowDraft 
 export function canLabel(workflow: WorkflowDraft, edge: Edge): boolean {
   const options = { when: "label", loop: edge.loop === true };
   return canLink(withoutEdge(workflow, edge), edge.source, edge.target, options);
+}
+
+export function loopPatch(
+  edge: Edge,
+  on: boolean,
+): {
+  readonly loop: boolean;
+  readonly max_iterations?: number;
+  readonly on_limit?: "exit" | "fail";
+} {
+  if (!on) return { loop: false };
+  return {
+    loop: true,
+    max_iterations: edge.max_iterations ?? DEFAULT_MAX_ITERATIONS,
+    on_limit: edge.on_limit ?? "exit",
+  };
 }
 
 export function normalizeEdge(edge: Edge): Edge {
@@ -537,4 +538,22 @@ export function graphIssues(workflow: WorkflowDraft): readonly string[] {
     ...cycleCodes(workflow),
   ];
   return [...new Set(codes)].sort();
+}
+
+export function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return (
+      Array.isArray(a) &&
+      Array.isArray(b) &&
+      a.length === b.length &&
+      a.every((item, at) => sameValue(item, b[at]))
+    );
+  }
+  const left = Object.entries(a);
+  return (
+    left.length === Object.keys(b).length &&
+    left.every(([key, value]) => Object.hasOwn(b, key) && sameValue(value, Reflect.get(b, key)))
+  );
 }

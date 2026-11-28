@@ -77,6 +77,9 @@ export function NodeForm({ node, schema, catalog, taken, disabled, onChange }: N
     if (isNode(next)) onChange(next);
   };
   const groups = useMemo(() => groupFields(fieldsFromSchema(schema)), [schema]);
+  const advanced = retryAllowed(node, catalog)
+    ? groups.advanced
+    : groups.advanced.filter((item) => item.key !== "retry");
   const env: FormEnv = { catalog, disabled };
   const idText = node.id;
 
@@ -90,7 +93,7 @@ export function NodeForm({ node, schema, catalog, taken, disabled, onChange }: N
         onRename={(id) => change({ ...draft, id })}
       />
       <FieldList fields={groups.main} value={draft} env={env} onChange={(next) => change(next)} />
-      {groups.advanced.length === 0 ? null : (
+      {advanced.length === 0 ? null : (
         <Collapsible className="form-advanced">
           <CollapsibleTrigger>
             <span>Advanced</span>
@@ -98,7 +101,7 @@ export function NodeForm({ node, schema, catalog, taken, disabled, onChange }: N
           </CollapsibleTrigger>
           <CollapsiblePanel>
             <FieldList
-              fields={groups.advanced}
+              fields={advanced}
               value={draft}
               env={env}
               onChange={(next) => change(next)}
@@ -411,6 +414,12 @@ export interface FieldGroups {
   readonly advanced: readonly Field[];
 }
 
+export function retryAllowed(node: Node, catalog: Catalog | null): boolean {
+  if (node.kind !== "tool" || catalog === null) return true;
+  const entry = catalog.tools.find((item) => item.name === node.tool);
+  return entry === undefined || entry.idempotent;
+}
+
 export function groupFields(fields: readonly Field[]): FieldGroups {
   const advanced = fields.filter((field) => ADVANCED_KEYS.includes(field.key));
   const main = fields.filter(
@@ -521,9 +530,17 @@ export const ADVANCED_KEYS: readonly string[] = [
   "continue_on_error",
 ];
 
+const IDENTIFIER_PATTERN = "^[A-Za-z][A-Za-z0-9_-]{0,63}$";
+
 function seedArray(field: Field & { readonly type: "array" }): JsonValue {
-  const seed = seedValue({ ...field.item, required: true });
-  return seed === undefined ? [] : Array.from({ length: field.minItems }, () => seed);
+  const item = { ...field.item, required: true };
+  if (seedValue(item) === undefined) return [];
+  return Array.from({ length: field.minItems }, () => seedValue(item) ?? null);
+}
+
+function seedString(field: Field & { readonly type: "string" }): string {
+  if (field.pattern === IDENTIFIER_PATTERN) return "branch_1";
+  return field.key === "path" ? "input.value" : "";
 }
 
 export function seedValue(field: Field): JsonValue | undefined {
@@ -531,7 +548,7 @@ export function seedValue(field: Field): JsonValue | undefined {
   if (field.defaultValue !== undefined) return field.defaultValue;
   switch (field.type) {
     case "string":
-      return "";
+      return seedString(field);
     case "enum":
       return field.options[0] ?? "";
     case "number":

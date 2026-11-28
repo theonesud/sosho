@@ -1,8 +1,8 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig, type ProxyOptions } from "vite";
+import { API_PATHS } from "./src/api/paths";
 
 const ENGINE_URL = "http://127.0.0.1:8123";
-const API_PATHS = /^\/(nodes|workflows|validate|runs|schedules|health)(?:[/?]|$)/;
 
 function engineProxy(): Record<string, ProxyOptions> {
   const token = process.env.SOSHO_ENGINE_API_TOKEN;

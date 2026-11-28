@@ -1561,6 +1561,7 @@
       "name": "echo",
       "description": "Return the value unchanged.",
       "side_effect": false,
+      "idempotent": true,
       "json_schema": {
         "$defs": {
           "JsonValue": {}
@@ -1579,6 +1580,7 @@
       "name": "text_join",
       "description": "Join text parts with a separator.",
       "side_effect": false,
+      "idempotent": true,
       "json_schema": {
         "properties": {
           "parts": {

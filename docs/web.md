@@ -65,7 +65,7 @@ The heads-up display is a floating bar at the top center of the canvas:
 - Group 1: Undo and Redo.
 - Group 2: Copy, Paste, Duplicate, and Delete selection.
 - Group 3: Select all and the Select tool toggle.
-- Save button: reads `Save as vN`, where `N` is the latest version plus 1. Every opened version is editable. Save on an old version works as a restore. Unsaved edits stay in browser storage per workflow and base version.
+- Save button: reads `Save as vN`, where `N` is the latest version plus 1. Every opened version is editable. Save on an old version works as a restore. Unsaved edits stay in browser storage per workflow and base version. Save sends the latest known version as `base_version`. After a 409, a callout offers one action, "Reload latest", which discards local edits.
 - Run button: runs the latest saved version in edit mode, becomes Cancel while a run is active, and becomes Edit after a run ends. Resume and Fork appear as icon buttons when available.
 - Each edit icon shows only when it can act. Separators show only between visible groups. In run mode, edit icons hide.
 

@@ -13,10 +13,10 @@ import {
   selectedIds,
   singleNode,
   toggleNode,
+  unloadGuard,
 } from "./editor";
 import {
   bufferHasNodes,
-  CLIPBOARD_KEY,
   canAddAfter,
   canLabel,
   canLink,
@@ -24,10 +24,10 @@ import {
   copySelection,
   duplicateId,
   duplicateName,
-  freshIssues,
   graphIssues,
   issuesByNode,
   latestOfList,
+  loopPatch,
   minimalDraft,
   nextVersion,
   parseClipboard,
@@ -38,7 +38,24 @@ import {
   workflowIssues,
   writeBuffer,
 } from "./graph";
-import { draftKey, type KeyValueStore, loadDraft, saveDraft } from "./storage";
+import {
+  CLIPBOARD_KEY,
+  clearDraft,
+  draftKey,
+  forgetWorkflow,
+  KEY_PREFIX,
+  type KeyValueStore,
+  loadDraft,
+  loadRunInput,
+  MAX_SENT_RUNS,
+  MUTE_KEY,
+  PANEL_KEY,
+  rememberSentInput,
+  SENT_INDEX_KEY,
+  saveDraft,
+  saveRunInput,
+  sentInput,
+} from "./storage";
 
 const wait = (id: string): Node => ({ id, kind: "wait", seconds: 1 });
 const base: WorkflowDraft = {
@@ -122,25 +139,26 @@ describe("editor reducer", () => {
   });
 
   it("persists drafts per workflow and clears them on save", () => {
-    const data = new Map<string, string>();
-    const storage: KeyValueStore = {
-      getItem: (k: string) => data.get(k) ?? null,
-      setItem: (k: string, v: string) => void data.set(k, v),
-      removeItem: (k: string) => void data.delete(k),
-    };
-    saveDraft("demo", { baseVersion: 3, workflow: base }, storage);
-    saveDraft("demo", { baseVersion: 2, workflow: { ...base, name: "older" } }, storage);
-    expect(loadDraft("demo", 3, storage)).toEqual({ baseVersion: 3, workflow: base });
+    const storage = memoryStore();
+    const data = storage.data;
+    saveDraft({ workflowId: "demo", baseVersion: 3, workflow: base }, storage);
+    saveDraft(
+      { workflowId: "demo", baseVersion: 2, workflow: { ...base, name: "older" } },
+      storage,
+    );
+    expect(loadDraft("demo", 3, storage)).toEqual({
+      workflowId: "demo",
+      baseVersion: 3,
+      workflow: base,
+    });
     expect(loadDraft("demo", 2, storage)?.workflow.name).toBe("older");
     expect(loadDraft("demo", 4, storage)).toBeNull();
     expect(loadDraft("other", 3, storage)).toBeNull();
     expect(draftKey("demo", 3)).not.toBe(draftKey("demo", 2));
     data.set(draftKey("demo", 3), "not json");
     expect(loadDraft("demo", 3, storage)).toBeNull();
-    const saved = reduce(run([{ type: "addNode", node: wait("a") }]), {
-      type: "markSaved",
-      version: 4,
-    });
+    const edited = run([{ type: "addNode", node: wait("a") }]);
+    const saved = reduce(edited, { type: "markSaved", version: 4, saved: edited.workflow });
     expect(isDirty(saved)).toBe(false);
     expect(saved.baseVersion).toBe(4);
   });
@@ -232,23 +250,27 @@ describe("workflow ops", () => {
     expect(isDirty(s)).toBe(false);
     s = reduce(s, { type: "replace", workflow: { ...saved, name: "v1" } });
     expect(isDirty(s)).toBe(true);
-    s = reduce(s, { type: "markSaved", version: 4 });
+    s = reduce(s, { type: "markSaved", version: 4, saved: s.workflow });
     expect(isDirty(s)).toBe(false);
     expect(s.baseVersion).toBe(4);
   });
 
-  it("drops server issues of a node that changed since the check", () => {
-    const a = { id: "a", kind: "trigger" } as const;
-    const b = { id: "b", kind: "wait", seconds: 1 } as const;
-    const issues = [
-      { code: "x", message: "on a", node: "a" },
-      { code: "y", message: "on b", node: "b" },
-      { code: "z", message: "general", node: null },
-    ];
-    expect(freshIssues(issues, [a, b], [a, b])).toEqual(issues);
-    const edited = { ...a, mode: "webhook" } as const;
-    expect(freshIssues(issues, [a, b], [edited, b]).map((issue) => issue.code)).toEqual(["y", "z"]);
-    expect(freshIssues(issues, [a, b], [a]).map((issue) => issue.code)).toEqual(["x", "z"]);
+  it("keeps an edit made while the save was in flight dirty", () => {
+    const sent = run([{ type: "addNode", node: wait("a") }]);
+    const during = reduce(sent, { type: "addNode", node: wait("b") });
+    const after = reduce(during, { type: "markSaved", version: 4, saved: sent.workflow });
+    expect(after.baseVersion).toBe(4);
+    expect(after.workflow).toBe(during.workflow);
+    expect(isDirty(after)).toBe(true);
+  });
+
+  it("compares the draft by structure, not by reference", () => {
+    const edited = run([{ type: "addNode", node: wait("a") }]);
+    const copy = structuredClone(edited.workflow);
+    const same = reduce(edited, { type: "markSaved", version: 4, saved: copy });
+    expect(isDirty(same)).toBe(false);
+    const undone = reduce(edited, { type: "undo" });
+    expect(isDirty(undone)).toBe(false);
   });
 });
 
@@ -403,6 +425,10 @@ function memoryStore(): KeyValueStore & { readonly data: Map<string, string> } {
     getItem: (key) => data.get(key) ?? null,
     setItem: (key, value) => void data.set(key, value),
     removeItem: (key) => void data.delete(key),
+    key: (at) => [...data.keys()][at] ?? null,
+    get length() {
+      return data.size;
+    },
   };
 }
 
@@ -441,6 +467,8 @@ describe("in-app clipboard buffer", () => {
         throw new Error("denied");
       },
       removeItem: () => undefined,
+      key: () => null,
+      length: 0,
     };
     expect(readBuffer(broken)).toBeNull();
     expect(() => writeBuffer(text, broken)).not.toThrow();
@@ -682,5 +710,101 @@ describe("W1 edits merge into one history step", () => {
     const s = runOn([edit("x", 1000), rename]);
     expect(s.past).toHaveLength(1);
     expect(s.lastEdit).toEqual({ nodeId: "z", at: 1100 });
+  });
+});
+
+describe("loop toggle patch", () => {
+  const plain: Edge = { source: "a", target: "b" };
+
+  it("turns the loop on with the default bound and exit policy", () => {
+    expect(loopPatch(plain, true)).toEqual({ loop: true, max_iterations: 3, on_limit: "exit" });
+  });
+
+  it("keeps the bound and policy that the edge already has", () => {
+    expect(loopPatch({ ...plain, max_iterations: 7, on_limit: "fail" }, true)).toEqual({
+      loop: true,
+      max_iterations: 7,
+      on_limit: "fail",
+    });
+  });
+
+  it("turns the loop off with a bare flag", () => {
+    expect(loopPatch({ ...plain, loop: true, max_iterations: 3, on_limit: "exit" }, false)).toEqual(
+      { loop: false },
+    );
+  });
+});
+
+describe("browser storage", () => {
+  it("owns every key under one prefix", () => {
+    for (const key of [CLIPBOARD_KEY, PANEL_KEY, MUTE_KEY, SENT_INDEX_KEY, draftKey("a", 1)]) {
+      expect(key.startsWith(KEY_PREFIX)).toBe(true);
+    }
+  });
+
+  it("refuses a draft envelope that belongs to another workflow", () => {
+    const store = memoryStore();
+    saveDraft({ workflowId: "other", baseVersion: 3, workflow: base }, store);
+    store.data.set(draftKey("demo", 3), store.data.get(draftKey("other", 3)) ?? "");
+    expect(loadDraft("demo", 3, store)).toBeNull();
+    expect(loadDraft("other", 3, store)?.workflowId).toBe("other");
+  });
+
+  it("clears every draft and the run input of a deleted workflow", () => {
+    const store = memoryStore();
+    saveDraft({ workflowId: "gone", baseVersion: 1, workflow: base }, store);
+    saveDraft({ workflowId: "gone", baseVersion: 2, workflow: base }, store);
+    saveDraft({ workflowId: "kept", baseVersion: 1, workflow: base }, store);
+    saveRunInput("gone", '{"a":1}', store);
+    expect(forgetWorkflow("gone", store)).toEqual({ ok: true });
+    expect(loadDraft("gone", 1, store)).toBeNull();
+    expect(loadDraft("gone", 2, store)).toBeNull();
+    expect(loadRunInput("gone", store)).toBe("{}");
+    expect(loadDraft("kept", 1, store)).not.toBeNull();
+    expect(clearDraft("kept", 1, store)).toEqual({ ok: true });
+  });
+
+  it("reports a failed write instead of swallowing it", () => {
+    const full: KeyValueStore = {
+      ...memoryStore(),
+      setItem: () => {
+        throw new Error("quota exceeded");
+      },
+    };
+    const result = saveDraft({ workflowId: "a", baseVersion: 1, workflow: base }, full);
+    expect(result).toEqual({ ok: false, message: "Browser storage failed: quota exceeded" });
+    expect(saveRunInput("a", "{}", full).ok).toBe(false);
+    expect(rememberSentInput("r", {}, full).ok).toBe(false);
+  });
+
+  it("prunes the oldest run input records", () => {
+    const store = memoryStore();
+    for (let at = 0; at < MAX_SENT_RUNS + 3; at += 1) rememberSentInput(`run${at}`, { at }, store);
+    expect(sentInput("run0", store)).toBeNull();
+    expect(sentInput("run2", store)).toBeNull();
+    expect(sentInput("run3", store)).toEqual({ at: 3 });
+    expect(sentInput(`run${MAX_SENT_RUNS + 2}`, store)).toEqual({ at: MAX_SENT_RUNS + 2 });
+    expect(JSON.parse(store.data.get(SENT_INDEX_KEY) ?? "[]")).toHaveLength(MAX_SENT_RUNS);
+  });
+});
+
+describe("unload guard", () => {
+  const leave = () => ({
+    calls: 0,
+    returnValue: "x",
+    preventDefault() {
+      this.calls += 1;
+    },
+  });
+
+  it("asks the browser to confirm only when the editor is dirty", () => {
+    const dirty = leave();
+    unloadGuard(true)(dirty);
+    expect(dirty.calls).toBe(1);
+    expect(dirty.returnValue).toBe("");
+    const clean = leave();
+    unloadGuard(false)(clean);
+    expect(clean.calls).toBe(0);
+    expect(clean.returnValue).toBe("x");
   });
 });

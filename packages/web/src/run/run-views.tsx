@@ -190,9 +190,10 @@ export interface RunInputApi {
 interface TriggerRunInputProps {
   readonly input: RunInputApi;
   readonly note: string;
+  readonly disabled: boolean;
 }
 
-export function TriggerRunInput({ input, note }: TriggerRunInputProps) {
+export function TriggerRunInput({ input, note, disabled }: TriggerRunInputProps) {
   const parsed = parseRunInput(input.text);
   return (
     <UiField {...(parsed.ok ? {} : { invalid: true })} data-no-pan>
@@ -202,7 +203,7 @@ export function TriggerRunInput({ input, note }: TriggerRunInputProps) {
         value={input.text}
         multiline
         mono
-        disabled={false}
+        disabled={disabled}
         onChange={input.onChange}
       />
       <FieldDescription>{note}</FieldDescription>

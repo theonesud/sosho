@@ -7,6 +7,11 @@ import {
   NumberInputIncrement,
 } from "@ui-sdk/react/number-input";
 import {
+  SegmentedControl,
+  SegmentedControlIndicator,
+  SegmentedControlItem,
+} from "@ui-sdk/react/segmented-control";
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -233,5 +238,35 @@ export function IssueList({ messages }: { readonly messages: readonly string[] }
         </li>
       ))}
     </ul>
+  );
+}
+
+interface ChoiceProps<T extends string> {
+  readonly label: string;
+  readonly value: T;
+  readonly options: readonly { readonly value: T; readonly label: string }[];
+  readonly disabled: boolean;
+  readonly onChange: (value: T) => void;
+}
+
+export function Segmented<T extends string>(props: ChoiceProps<T>) {
+  const { label, value, options, disabled, onChange } = props;
+  return (
+    <SegmentedControl
+      aria-label={label}
+      value={value}
+      disabled={disabled}
+      onValueChange={(next) => {
+        const chosen = options.find((entry) => entry.value === next);
+        if (chosen) onChange(chosen.value);
+      }}
+    >
+      <SegmentedControlIndicator />
+      {options.map((entry) => (
+        <SegmentedControlItem key={entry.value} value={entry.value}>
+          {entry.label}
+        </SegmentedControlItem>
+      ))}
+    </SegmentedControl>
   );
 }
