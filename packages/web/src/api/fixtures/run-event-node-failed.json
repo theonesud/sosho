@@ -1,0 +1,7 @@
+{
+  "attempt": 1,
+  "seq": 1,
+  "type": "node_failed",
+  "node": "ask",
+  "error": "model error"
+}

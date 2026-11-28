@@ -13,7 +13,8 @@ from sosho_engine import runtime
 from sosho_engine.errors import NotFoundError, RateLimitError
 from sosho_engine.execution.runflow import has_finished_cycle, scheduled_run
 from sosho_engine.execution.scheduler import RunParams
-from sosho_engine.spec.models import Issue, TriggerNode, Workflow
+from sosho_engine.spec.kinds import OnStatus, TriggerNode
+from sosho_engine.spec.models import Issue, Workflow
 from sosho_engine.spec.validation import SpecInvalidError, check_cron
 from sosho_engine.store.tables import TriggerRow
 
@@ -36,7 +37,7 @@ class WebhookState(BaseModel):
 
 class FollowerState(BaseModel):
     source_workflow_id: str
-    on_status: str
+    on_status: OnStatus
 
 
 class TriggerState(BaseModel):

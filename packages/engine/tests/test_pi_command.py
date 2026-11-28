@@ -15,7 +15,7 @@ from sosho_engine.host.pi import (
     workdir_for,
 )
 from sosho_engine.settings import Settings
-from sosho_engine.spec.models import AgentNode, LlmNode, SkillNode
+from sosho_engine.spec.kinds import AgentNode, LlmNode, SkillNode
 
 ROOT = Path("/opt/sosho")
 HEAD = ["--raw", "-p", "--no-session", "--mode", "json", "--provider", "litellm"]

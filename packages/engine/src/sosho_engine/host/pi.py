@@ -16,10 +16,12 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
 from sosho_engine import runtime
 from sosho_engine.errors import NodeFailedError, PolicyError, RunLimitError
-from sosho_engine.execution.scheduler import NodeJob, NodeResult, outside_workflow
+from sosho_engine.execution.durable import outside_workflow
+from sosho_engine.execution.model import RunStatus, Succeeded, engine_status
+from sosho_engine.execution.scheduler import NodeJob
 from sosho_engine.settings import Settings
 from sosho_engine.spec.catalog import JsonDict, link_skills
-from sosho_engine.spec.models import AgentNode, HostNode, LlmNode, SkillNode
+from sosho_engine.spec.kinds import AgentNode, HostNode, LlmNode, SkillNode
 from sosho_engine.spec.templating import render_template
 
 MAX_TOOL_CALLS = 200
@@ -286,7 +288,6 @@ INSTRUCTIONS_HEADING = "Instructions:"
 TASK_HEADING = "Task:"
 GPU_GATE = threading.Semaphore(1)
 GATE_POLL_SECONDS = 0.2
-CANCELLED = "CANCELLED"
 
 
 def trace_env(run_id: str, node_id: str) -> dict[str, str]:
@@ -393,7 +394,7 @@ async def _cancelled() -> bool:
     if workflow_id is None:
         return False
     status = await outside_workflow(DBOS.get_workflow_status_async(workflow_id))
-    return status is not None and status.status == CANCELLED
+    return status is not None and engine_status(status.status) is RunStatus.CANCELLED
 
 
 async def _hold_gpu(poll_seconds: float) -> None:
@@ -410,7 +411,7 @@ def turn_limit(node: HostNode, job: NodeJob, attempt: int) -> int:
     return limit
 
 
-async def _run(settings: Settings, node: HostNode, job: NodeJob, limit: int) -> NodeResult:
+async def _run(settings: Settings, node: HostNode, job: NodeJob, limit: int) -> Succeeded:
     attempt = attempt_number()
     started = time.monotonic()
     path = workdir_for(settings.runs_dir, job.run_id, node.id)
@@ -430,10 +431,10 @@ async def _run(settings: Settings, node: HostNode, job: NodeJob, limit: int) -> 
     trace = await run_pi(request)
     check_trace(trace)
     calls = attempt if isinstance(node, LlmNode) else (attempt - 1) * node.max_turns + trace.turns
-    return NodeResult(output=build_output(trace, node, started, str(path)), llm_calls=calls)
+    return Succeeded(output=build_output(trace, node, started, str(path)), llm_calls=calls)
 
 
-async def execute_host(job: NodeJob) -> NodeResult:
+async def execute_host(job: NodeJob) -> Succeeded:
     node = job.node
     if not isinstance(node, (AgentNode, SkillNode, LlmNode)):
         raise NodeFailedError(f"node {node.id} is not a host node")

@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import signal
+from collections.abc import Mapping
 from urllib.parse import quote
 
 from pydantic import BaseModel
@@ -8,11 +9,11 @@ from pydantic import BaseModel
 from sosho_engine import lifecycle
 from sosho_engine.execution import runflow
 from sosho_engine.execution.nodes import litellm_models
-from sosho_engine.execution.scheduler import HOST_QUEUE
 from sosho_engine.host.pi import terminate_all
 from sosho_engine.runtime import ModelFactory, Runtime
 from sosho_engine.settings import WORKER_EXECUTOR, Settings
 from sosho_engine.spec.catalog import ToolRegistry, discover_skills
+from sosho_engine.spec.kinds import DEFAULT_QUEUES, QueueLimits, QueueName
 from sosho_engine.store.tables import WorkerBeat
 
 
@@ -75,16 +76,19 @@ async def _heartbeat(active: Runtime) -> None:
 
 
 async def serve(
-    settings: Settings, models: ModelFactory, tools: ToolRegistry | None = None
+    settings: Settings,
+    models: ModelFactory,
+    tools: ToolRegistry | None = None,
+    queues: Mapping[QueueName, QueueLimits] = DEFAULT_QUEUES,
 ) -> None:
-    active = lifecycle.build_runtime(settings, models, tools)
+    active = lifecycle.build_runtime(settings, models, tools, queues)
     logger.info("host worker has %d workflow functions", len(runflow.REGISTERED))
-    await lifecycle.launch(active, [HOST_QUEUE])
+    await lifecycle.launch(active, [QueueName.HOST])
     logger.info(
         "host worker started executor=%s app_version=%s queue=%s",
         settings.executor_id,
         settings.app_version,
-        HOST_QUEUE,
+        QueueName.HOST,
     )
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()

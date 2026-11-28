@@ -4,23 +4,27 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from croniter import croniter
 
-from sosho_engine.spec.models import (
+from sosho_engine.spec.kinds import (
     DEFAULT_DIRECT_ROLES,
+    PI_ROLES,
+    QUEUE_KINDS,
+    RETRY_KINDS,
+    TIMEOUT_KINDS,
     AgentNode,
     HumanNode,
-    Issue,
     LlmNode,
     MapNode,
     Node,
+    QueueName,
     RetryPolicy,
     RouterNode,
     SkillNode,
     SubworkflowNode,
     ToolNode,
     TriggerNode,
-    Workflow,
     is_host_node,
 )
+from sosho_engine.spec.models import Issue, Workflow
 from sosho_engine.spec.templating import (
     NODE_REF,
     adjacency,
@@ -31,7 +35,6 @@ from sosho_engine.spec.templating import (
     template_paths,
 )
 
-RETRY_KINDS = frozenset({"llm", "agent", "skill", "tool", "router", "join"})
 PATH_ROOTS = frozenset({"input", "nodes", "loop"})
 
 
@@ -139,8 +142,6 @@ def check_conditions(spec: Workflow) -> list[Issue]:
     return issues
 
 
-QUEUE_KINDS = frozenset({"llm", "agent", "skill", "tool"})
-PI_ROLES = frozenset({"main", "subagent", "subagent-code", "local-uncensored", "cloud-uncensored"})
 BRANCH_KINDS = frozenset({"router", "human"})
 
 
@@ -253,11 +254,11 @@ def _check_queues(spec: Workflow, direct_roles: Collection[str]) -> list[Issue]:
         on_host = is_host_node(node, direct_roles)
         if node.queue is not None and node.kind not in QUEUE_KINDS:
             issues.append(Issue("queue_kind", f"a {node.kind} node has no queue", node.id))
-        if on_host and node.queue not in (None, "host"):
+        if on_host and node.queue not in (None, QueueName.HOST):
             issues.append(
                 Issue("host_queue", f"a {node.kind} node runs only on queue host", node.id)
             )
-        if not on_host and node.queue == "host":
+        if not on_host and node.queue == QueueName.HOST:
             issues.append(Issue("host_queue", f"a {node.kind} node cannot use queue host", node.id))
     return issues
 
@@ -276,7 +277,7 @@ def _check_timeouts(spec: Workflow) -> list[Issue]:
     return [
         Issue("timeout_kind", f"a {node.kind} node has no timeout", node.id)
         for node in spec.nodes
-        if node.timeout_seconds is not None and node.kind not in QUEUE_KINDS
+        if node.timeout_seconds is not None and node.kind not in TIMEOUT_KINDS
     ]
 
 

@@ -1,53 +1,13 @@
-import asyncio
-import contextvars
-from collections.abc import Coroutine, Generator
-from contextlib import contextmanager
 from dataclasses import dataclass, field
 
-from dbos import DBOS, Queue, SetWorkflowID, SetWorkflowTimeout
 from pydantic import BaseModel, JsonValue
 
-from sosho_engine.errors import LoopLimitError, NotFoundError, PolicyError, RunLimitError
+from sosho_engine.errors import LoopLimitError, PolicyError, RunLimitError
+from sosho_engine.execution.model import Failed, NodeStatus, Succeeded
 from sosho_engine.spec.catalog import JsonDict
-from sosho_engine.spec.models import (
-    AgentNode,
-    Edge,
-    LlmNode,
-    Node,
-    NodeKind,
-    Policy,
-    SkillNode,
-    Workflow,
-)
+from sosho_engine.spec.kinds import AgentNode, LlmNode, Node, NodeKind, SkillNode
+from sosho_engine.spec.models import Edge, Policy, Workflow
 from sosho_engine.spec.templating import adjacency, incoming_edges, reachable
-
-PENDING = "pending"
-RUNNING = "running"
-WAITING = "waiting"
-SUCCEEDED = "succeeded"
-FAILED = "failed"
-CANCELLED = "cancelled"
-
-STATUS_NAMES = (PENDING, RUNNING, WAITING, SUCCEEDED, FAILED, CANCELLED)
-DBOS_STATUSES: dict[str, str] = {
-    "ENQUEUED": PENDING,
-    "DELAYED": PENDING,
-    "PENDING": RUNNING,
-    "SUCCESS": SUCCEEDED,
-    "ERROR": FAILED,
-    "CANCELLED": CANCELLED,
-    "MAX_RECOVERY_ATTEMPTS_EXCEEDED": FAILED,
-}
-
-
-def engine_status(dbos_status: str, waiting: bool = False) -> str:
-    name = DBOS_STATUSES.get(dbos_status, FAILED)
-    return WAITING if waiting and name == RUNNING else name
-
-
-def dbos_statuses(name: str) -> list[str]:
-    target = RUNNING if name == WAITING else name
-    return [raw for raw, mapped in DBOS_STATUSES.items() if mapped == target]
 
 
 class Inherited(BaseModel):
@@ -78,11 +38,6 @@ class NodeJob(BaseModel):
     join_inputs: dict[str, JsonValue] = {}
     join_dead: list[str] = []
     blocked: list[str] = []
-
-
-class NodeResult(BaseModel):
-    output: JsonDict
-    llm_calls: int = 0
 
 
 FANOUT_KINDS = frozenset({"map", "subworkflow"})
@@ -160,24 +115,7 @@ def sum_calls(results: list[JsonDict]) -> int:
     return total
 
 
-HOST_QUEUE = "host"
-
-
-async def get_queue(name: str) -> Queue:
-    queue = await DBOS.retrieve_queue_async(name)
-    if queue is None:
-        raise NotFoundError(f"queue {name} is not registered")
-    return queue
-
-
-ACTIVE_STATUSES = ["PENDING", "ENQUEUED", "DELAYED"]
 MIN_TIMEOUT_SECONDS = 0.001
-
-
-@contextmanager
-def run_options(run_id: str, timeout_seconds: float | None) -> Generator[None]:
-    with SetWorkflowID(run_id), SetWorkflowTimeout(timeout_seconds):
-        yield
 
 
 def remaining_seconds(deadline_ms: int | None, now_ms: int) -> float | None:
@@ -191,25 +129,6 @@ def limit_seconds(own: float | None, remaining: float | None) -> float | None:
     return min(limits) if limits else None
 
 
-async def outside_workflow[T](work: Coroutine[None, None, T]) -> T:
-    return await asyncio.create_task(work, context=contextvars.Context())
-
-
-async def cancel_children(run_id: str) -> None:
-    children = await outside_workflow(
-        DBOS.list_workflows_async(
-            parent_workflow_id=run_id,
-            status=ACTIVE_STATUSES,
-            load_input=False,
-            load_output=False,
-        )
-    )
-    for child in children:
-        await outside_workflow(DBOS.cancel_workflow_async(child.workflow_id, cancel_children=True))
-
-
-DONE = "done"
-SKIPPED = "skipped"
 TAKEN = "taken"
 DEAD = "dead"
 
@@ -218,7 +137,7 @@ DEAD = "dead"
 class RunState:
     spec: Workflow
     run_input: JsonDict
-    statuses: dict[str, str] = field(default_factory=dict[str, str])
+    statuses: dict[str, NodeStatus] = field(default_factory=dict[str, NodeStatus])
     outputs: dict[str, JsonDict] = field(default_factory=dict[str, JsonDict])
     edge_states: dict[int, str] = field(default_factory=dict[int, str])
     loop_counts: dict[int, int] = field(default_factory=dict[int, int])
@@ -240,19 +159,27 @@ def new_state(spec: Workflow, trigger_id: str, run_input: JsonDict) -> RunState:
     return state
 
 
+def apply_outcome(state: RunState, node_id: str, outcome: Succeeded | Failed) -> None:
+    if isinstance(outcome, Succeeded):
+        complete(state, node_id, outcome.output)
+    else:
+        failure: JsonDict = {"error": outcome.error}
+        complete(state, node_id, failure)
+
+
 def _branch_matches(edge: Edge, output: JsonDict) -> bool:
     return edge.when is None or output.get("branch") == edge.when
 
 
 def skip(state: RunState, node_id: str) -> None:
-    state.statuses[node_id] = SKIPPED
+    state.statuses[node_id] = NodeStatus.SKIPPED
     for index, edge in enumerate(state.spec.edges):
         if edge.source == node_id and not edge.loop:
             state.edge_states[index] = DEAD
 
 
 def complete(state: RunState, node_id: str, output: JsonDict) -> None:
-    state.statuses[node_id] = DONE
+    state.statuses[node_id] = NodeStatus.DONE
     state.outputs[node_id] = output
     state.executions[node_id] = state.executions.get(node_id, 0) + 1
     for index, edge in enumerate(state.spec.edges):
@@ -344,5 +271,5 @@ def terminal_outputs(state: RunState) -> dict[str, JsonValue]:
     return {
         node.id: dict(state.outputs[node.id])
         for node in state.spec.nodes
-        if node.id not in has_out and state.statuses.get(node.id) == DONE
+        if node.id not in has_out and state.statuses.get(node.id) == NodeStatus.DONE
     }

@@ -135,4 +135,4 @@ def test_queued_llm_node_runs_as_child_workflow(live_api: Api) -> None:
     assert _status(detail) == "succeeded"
     assert isinstance(steps, list)
     children = [dig(step, "child_run_id") for step in steps]
-    assert any(str(child).startswith(f"{run_id}:a:") for child in children)
+    assert any(str(child).startswith(f"{run_id}:n:a:") for child in children)

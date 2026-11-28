@@ -5,7 +5,8 @@ from collections.abc import Iterable, Mapping, Sequence
 
 from pydantic import JsonValue
 
-from sosho_engine.spec.models import Condition, Edge
+from sosho_engine.spec.kinds import Condition
+from sosho_engine.spec.models import Edge
 
 PLACEHOLDER = re.compile(r"\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}")
 NODE_REF = re.compile(r"^nodes\.([A-Za-z][A-Za-z0-9_-]*)")

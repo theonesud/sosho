@@ -1,0 +1,8 @@
+{
+  "node_id": "gate",
+  "run_id": "run1:n:gate:1",
+  "prompt": "Ok?",
+  "show": "draft text",
+  "actions": ["approve", "edit"],
+  "wait_seconds": 86400.0
+}

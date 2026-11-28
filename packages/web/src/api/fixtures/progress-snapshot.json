@@ -1,0 +1,26 @@
+{
+  "status": "waiting",
+  "nodes": {
+    "start": {
+      "status": "done",
+      "attempt": 0
+    },
+    "gate": {
+      "status": "running",
+      "attempt": 0
+    },
+    "later": {
+      "status": "pending",
+      "attempt": 0
+    },
+    "other": {
+      "status": "skipped",
+      "attempt": 0
+    }
+  },
+  "steps": 2,
+  "llm_calls": 1,
+  "waiting": {
+    "gate": "run1:n:gate:1"
+  }
+}

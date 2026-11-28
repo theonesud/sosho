@@ -1,5 +1,5 @@
 import logging
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -13,15 +13,16 @@ from sosho_memory import (
     MemoryBridge,
     MemoryEdge,
     MemoryNode,
-    NodeKind,
     Provenance,
     WorkflowRelation,
     inject_memory_into_instructions,
 )
+from sosho_memory import (
+    NodeKind as MemoryNodeKind,
+)
 
 from sosho_engine.errors import NodeFailedError
-from sosho_engine.spec.models import NODE_CLASSES
-from sosho_engine.spec.validation import PI_ROLES
+from sosho_engine.spec.kinds import KIND_REGISTRY, PI_ROLES, QueueLimits, QueueName
 
 JsonDict = dict[str, JsonValue]
 ToolRun = Callable[[JsonDict], Awaitable[JsonDict]]
@@ -138,7 +139,7 @@ async def inject_engine_memory_context(  # noqa: PLR0913
     role_name: str,
     instructions: str | None,
     task: str,
-    center_kind: NodeKind | None = None,
+    center_kind: MemoryNodeKind | None = None,
     center_key: str | None = None,
     query_vector: Sequence[float] | None = None,
     token_budget: int | None = None,
@@ -162,7 +163,7 @@ class MemoryContextToolParams(BaseModel):
     task: str
     role_name: str = "subagent"
     project_id: str | None = None
-    center_kind: NodeKind | None = None
+    center_kind: MemoryNodeKind | None = None
     center_key: str | None = None
     query_vector: list[float] | None = None
     token_budget: int | None = Field(default=None, ge=1)
@@ -171,7 +172,7 @@ class MemoryContextToolParams(BaseModel):
 class MemoryExpandToolParams(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    center_kind: NodeKind
+    center_kind: MemoryNodeKind
     center_key: str = Field(min_length=1)
     hops: int = Field(default=2, ge=1, le=4)
     max_paths: int = Field(default=5, ge=0)
@@ -181,7 +182,7 @@ class MemoryExpandToolParams(BaseModel):
 class MemoryWriteNodeToolParams(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    kind: NodeKind
+    kind: MemoryNodeKind
     key: str = Field(min_length=1, pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_:-]*$")
     label: str = Field(min_length=1)
     content: str
@@ -200,9 +201,9 @@ class MemoryWriteEdgeToolParams(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     relation: ConceptNetRelation | WorkflowRelation
-    source_kind: NodeKind
+    source_kind: MemoryNodeKind
     source_key: str = Field(min_length=1)
-    target_kind: NodeKind
+    target_kind: MemoryNodeKind
     target_key: str = Field(min_length=1)
     weight: float = Field(default=1.0, gt=0.0)
     confidence: float = Field(default=0.8, ge=0.0, le=1.0)
@@ -429,34 +430,6 @@ def register_memory_tools(
     )
 
 
-KIND_INFO: dict[str, tuple[str, str]] = {
-    "trigger": ("Trigger", "Start a run. Modes: manual, cron, webhook, workflow_finished."),
-    "llm": (
-        "LLM",
-        "Send one prompt to a model role and return the text. "
-        "Runs as a pi session without tools on the host worker. "
-        "Roles in direct_roles call LiteLLM in the engine.",
-    ),
-    "agent": (
-        "Agent",
-        "Run a pi session on a model role with optional skills. Runs on the host worker.",
-    ),
-    "skill": ("Skill", "Run a pi session that uses one skill. Runs on the host worker."),
-    "tool": ("Tool", "Call a registered Python tool."),
-    "router": ("Router", "Choose one branch from conditions on earlier outputs."),
-    "map": ("Map", "Run a child workflow for each item of a list."),
-    "join": ("Join", "Wait for parallel branches and merge their outputs."),
-    "human": ("Human", "Wait for approve, reject, input, or edit from the owner."),
-    "subworkflow": ("Subworkflow", "Run one child workflow version."),
-    "wait": ("Wait", "Sleep for a fixed time. The sleep survives a restart."),
-}
-QUEUES: dict[str, dict[str, int]] = {
-    "cloud-io": {"global_concurrency": 8, "worker_concurrency": 8},
-    "host-browser": {"global_concurrency": 2, "worker_concurrency": 2},
-    "host": {"global_concurrency": 4, "worker_concurrency": 4},
-}
-
-
 class KindEntry(BaseModel):
     kind: str
     title: str
@@ -474,17 +447,29 @@ class ToolEntry(BaseModel):
 class Catalog(BaseModel):
     kinds: list[KindEntry]
     tools: list[ToolEntry]
-    queues: dict[str, dict[str, int]]
+    queues: dict[QueueName, QueueLimits]
     skills: list[str]
     pi_roles: list[str]
 
 
-def build_catalog(tools: ToolRegistry, skills: list[str]) -> Catalog:
-    kinds: list[KindEntry] = []
-    for kind, node_class in NODE_CLASSES.items():
-        title, description = KIND_INFO[kind]
-        schema: dict[str, JsonValue] = node_class.model_json_schema()
-        kinds.append(KindEntry(kind=kind, title=title, description=description, json_schema=schema))
+def _kind_entries() -> tuple[KindEntry, ...]:
+    return tuple(
+        KindEntry(
+            kind=kind,
+            title=row.title,
+            description=row.description,
+            json_schema=row.model.model_json_schema(),
+        )
+        for kind, row in KIND_REGISTRY.items()
+    )
+
+
+KIND_ENTRIES = _kind_entries()
+
+
+def build_catalog(
+    tools: ToolRegistry, skills: list[str], queues: Mapping[QueueName, QueueLimits]
+) -> Catalog:
     entries = [
         ToolEntry(
             name=spec.name,
@@ -495,5 +480,9 @@ def build_catalog(tools: ToolRegistry, skills: list[str]) -> Catalog:
         for spec in tools.specs()
     ]
     return Catalog(
-        kinds=kinds, tools=entries, queues=QUEUES, skills=skills, pi_roles=sorted(PI_ROLES)
+        kinds=list(KIND_ENTRIES),
+        tools=entries,
+        queues=dict(queues),
+        skills=skills,
+        pi_roles=sorted(PI_ROLES),
     )

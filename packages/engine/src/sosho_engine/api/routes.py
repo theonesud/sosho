@@ -1,7 +1,6 @@
 import asyncio
 import json
 import logging
-import re
 from collections.abc import AsyncIterator
 from typing import Annotated
 
@@ -17,15 +16,8 @@ from sosho_engine.execution import runs
 from sosho_engine.execution.runs import ForkRequest, InputRequest, RunDetail, RunSummary
 from sosho_engine.execution.scheduler import RunParams
 from sosho_engine.spec.catalog import Catalog, JsonDict, build_catalog
-from sosho_engine.spec.models import (
-    IDENTIFIER,
-    Issue,
-    MapNode,
-    SubworkflowNode,
-    Workflow,
-    WorkflowDraft,
-    draft_to_workflow,
-)
+from sosho_engine.spec.kinds import ID_PATTERN, MapNode, SubworkflowNode
+from sosho_engine.spec.models import Issue, Workflow, WorkflowDraft, draft_to_workflow
 from sosho_engine.spec.validation import SpecInvalidError, validate_workflow
 from sosho_engine.store.tables import VersionSummary, WorkflowSummary
 
@@ -53,7 +45,6 @@ async def validate_draft(workflow_id: str, draft: WorkflowDraft, version: int) -
 
 
 log = logging.getLogger(__name__)
-ID_RE = re.compile(IDENTIFIER)
 
 
 class WorkflowCreate(BaseModel):
@@ -84,7 +75,7 @@ workflows_router = APIRouter()
 async def nodes() -> Catalog:
     active = runtime.current()
     skills = await asyncio.to_thread(active.store.list_skills)
-    return build_catalog(active.tools, skills)
+    return build_catalog(active.tools, skills, active.queues)
 
 
 @workflows_router.get("/workflows")
@@ -94,7 +85,7 @@ async def list_workflows() -> list[WorkflowSummary]:
 
 @workflows_router.post("/workflows", status_code=201)
 async def create_workflow(body: WorkflowCreate) -> WorkflowSummary:
-    if not ID_RE.match(body.id):
+    if not ID_PATTERN.match(body.id):
         raise SpecInvalidError([Issue("bad_id", "workflow id has an invalid form")])
     store = runtime.current().store
     await asyncio.to_thread(store.create_workflow, body.id, body.name, body.description)
@@ -182,7 +173,7 @@ def _frames(run_id: str, offset: int) -> AsyncIterator[str]:
         seq = offset
         async for item in runs.stream_events(run_id, offset):
             seq += 1
-            yield f"id: {seq}\ndata: {json.dumps(item)}\n\n"
+            yield f"id: {seq}\ndata: {json.dumps(item.model_dump(mode='json'))}\n\n"
         yield "event: end\ndata: {}\n\n"
 
     return generate()

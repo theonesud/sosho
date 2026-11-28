@@ -1,7 +1,8 @@
 from flows import Spec, draft, edge, tool, trigger
 from pydantic import JsonValue
 from sosho_engine.execution.scheduler import complete, new_state, settle
-from sosho_engine.spec.models import Condition, Workflow, WorkflowDraft, draft_to_workflow
+from sosho_engine.spec.kinds import Condition
+from sosho_engine.spec.models import Workflow, WorkflowDraft, draft_to_workflow
 from sosho_engine.spec.templating import (
     evaluate,
     render_template,

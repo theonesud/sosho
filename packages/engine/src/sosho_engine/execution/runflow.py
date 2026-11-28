@@ -3,31 +3,42 @@ import json
 import time
 from collections import defaultdict
 from collections.abc import Awaitable, Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, replace
 
 from dbos import DBOS, SetWorkflowID, SetWorkflowTimeout, StepOptions, WorkflowHandleAsync
 from pydantic import BaseModel, JsonValue
 
 from sosho_engine import runtime
 from sosho_engine.errors import NodeFailedError, PolicyError, RunLimitError
+from sosho_engine.execution.durable import cancel_children, get_queue, run_options
+from sosho_engine.execution.model import (
+    ChildId,
+    Failed,
+    FollowUpChild,
+    NodeChild,
+    NodeFailed,
+    NodeFinished,
+    NodeProgress,
+    NodeStarted,
+    NodeStatus,
+    ProgressSnapshot,
+    RunEvent,
+    RunFinished,
+    RunStarted,
+    RunStatus,
+    Succeeded,
+    Waiting,
+)
 from sosho_engine.execution.nodes import node_workflow, run_inline_step
 from sosho_engine.execution.scheduler import (
-    FAILED,
-    HOST_QUEUE,
-    RUNNING,
-    SUCCEEDED,
-    WAITING,
     Inherited,
     NodeJob,
-    NodeResult,
     RunParams,
     RunState,
+    apply_outcome,
     blocked_branches,
-    cancel_children,
-    complete,
     effective_policy,
     failure_charge,
-    get_queue,
     inherit_from,
     join_inputs,
     limit_seconds,
@@ -35,20 +46,21 @@ from sosho_engine.execution.scheduler import (
     node_data,
     remaining_seconds,
     reserve,
-    run_options,
     settle,
     sum_calls,
     terminal_outputs,
 )
 from sosho_engine.spec.catalog import JsonDict
-from sosho_engine.spec.models import (
+from sosho_engine.spec.kinds import (
     MapNode,
     Node,
+    QueueName,
     SubworkflowNode,
     TriggerNode,
-    Workflow,
     is_host_node,
+    runs_as_child,
 )
+from sosho_engine.spec.models import Workflow
 from sosho_engine.spec.templating import reachable, render_value, resolve_path
 from sosho_engine.spec.validation import check_policy
 
@@ -66,15 +78,33 @@ def preview(value: JsonValue) -> JsonValue:
 
 @dataclass
 class Telemetry:
+    attempt: int
     seq: int = 0
 
-    async def log(self, event_type: str, fields: dict[str, JsonValue]) -> None:
+    async def _write(self, make: Callable[[int, int], RunEvent]) -> None:
         self.seq += 1
-        entry: dict[str, JsonValue] = {"seq": self.seq, "type": event_type, **fields}
-        await DBOS.write_stream_async(LOG_STREAM, entry)
+        event = make(self.attempt, self.seq)
+        await DBOS.write_stream_async(LOG_STREAM, event.model_dump(mode="json"))
 
-    async def progress(self, snapshot: dict[str, JsonValue]) -> None:
-        await DBOS.set_event_async(PROGRESS_EVENT, snapshot)
+    async def run_started(self, workflow_id: str, version: int) -> None:
+        await self._write(
+            lambda a, q: RunStarted(attempt=a, seq=q, workflow_id=workflow_id, version=version)
+        )
+
+    async def node_started(self, node: str) -> None:
+        await self._write(lambda a, q: NodeStarted(attempt=a, seq=q, node=node))
+
+    async def node_finished(self, node: str, output: JsonValue) -> None:
+        await self._write(lambda a, q: NodeFinished(attempt=a, seq=q, node=node, output=output))
+
+    async def node_failed(self, node: str, error: str) -> None:
+        await self._write(lambda a, q: NodeFailed(attempt=a, seq=q, node=node, error=error))
+
+    async def run_finished(self, status: RunStatus) -> None:
+        await self._write(lambda a, q: RunFinished(attempt=a, seq=q, status=status))
+
+    async def progress(self, snapshot: ProgressSnapshot) -> None:
+        await DBOS.set_event_async(PROGRESS_EVENT, snapshot.model_dump(mode="json"))
 
     async def close(self) -> None:
         await DBOS.close_stream_async(LOG_STREAM)
@@ -130,11 +160,11 @@ def plan_fanout(
 
 
 async def start_fanout(
-    launch: Launcher, params: list[RunParams], base_id: str, run_seconds: float | None
+    launch: Launcher, params: list[RunParams], base: NodeChild, run_seconds: float | None
 ) -> list[Handle]:
     handles: list[Handle] = []
     for index, item in enumerate(params):
-        with run_options(f"{base_id}:{index}", run_seconds):
+        with run_options(ChildId.build(replace(base, item=index)), run_seconds):
             handles.append(await launch(item.model_dump(mode="json")))
     return handles
 
@@ -192,9 +222,8 @@ async def prepare_scheduled(context: object) -> JsonDict:
     return Launch(params=pinned, timeout=spec.policy.max_run_seconds).model_dump(mode="json")
 
 
-CHILD_KINDS = frozenset({"human", "wait"})
 TIMEOUT_GRACE_SECONDS = 30.0
-Announce = Callable[[dict[str, str]], Awaitable[None]]
+Announce = Callable[[dict[str, Waiting]], Awaitable[None]]
 
 
 @dataclass(frozen=True)
@@ -203,23 +232,25 @@ class RunContext:
     spec: Workflow
     params: RunParams
     deadline_ms: int | None = None
+    attempt: int = 0
 
     def remaining(self) -> float | None:
         return remaining_seconds(self.deadline_ms, int(time.time() * 1000))
 
 
-@dataclass
-class Outcome:
-    output: JsonDict | None = None
-    error: Exception | None = None
-    llm_calls: int = 0
+@dataclass(frozen=True)
+class Settled:
+    outcome: Succeeded | Failed
+    cause: Exception | None = None
 
 
 class WaveFailedError(Exception):
-    def __init__(self, node_id: str, error: Exception) -> None:
+    def __init__(self, node_id: str, failed: Settled) -> None:
+        error = failed.outcome.error if isinstance(failed.outcome, Failed) else ""
         super().__init__(f"node {node_id} failed: {error}")
         self.node_id = node_id
         self.error = error
+        self.cause = failed.cause
 
 
 @dataclass
@@ -227,7 +258,7 @@ class Dispatch:
     job: NodeJob
     child: WorkflowHandleAsync[JsonDict] | None = None
     fanout: list[Handle] | None = None
-    waiting_id: str | None = None
+    waiting: Waiting | None = None
     error: Exception | None = None
 
     def is_inline(self) -> bool:
@@ -259,15 +290,12 @@ def make_jobs(ctx: RunContext, state: RunState, ready: list[str], llm_used: int)
     return jobs
 
 
-def child_id(ctx: RunContext, state: RunState, node_id: str) -> str:
-    return f"{ctx.run_id}:{node_id}:{state.executions.get(node_id, 0) + 1}"
+def child_id(ctx: RunContext, state: RunState, node_id: str) -> NodeChild:
+    return NodeChild(ctx.run_id, node_id, state.executions.get(node_id, 0) + 1)
 
 
 def _is_child(job: NodeJob) -> bool:
-    node = job.node
-    if node.kind in CHILD_KINDS or (node.kind in ("llm", "tool") and node.queue is not None):
-        return True
-    return is_host_node(node, runtime.current().settings.direct_roles)
+    return runs_as_child(job.node, runtime.current().settings.direct_roles)
 
 
 async def _enqueue(queue: str | None, payload: dict[str, JsonValue]) -> Handle:
@@ -281,7 +309,7 @@ async def _start_child(
 ) -> WorkflowHandleAsync[JsonDict]:
     node = job.node
     on_host = is_host_node(node, runtime.current().settings.direct_roles)
-    queue = HOST_QUEUE if on_host else node.queue
+    queue = QueueName.HOST if on_host else node.queue
     payload: dict[str, JsonValue] = job.model_dump(mode="json")
     with SetWorkflowID(cid):
         if on_host:
@@ -295,16 +323,15 @@ async def _start_child(
         return await _enqueue(queue, payload)
 
 
-def _succeeded(raw: JsonDict) -> Outcome:
-    result = NodeResult.model_validate(raw)
-    return Outcome(result.output, None, result.llm_calls)
+def _failed(job: NodeJob, error: Exception) -> Settled:
+    return Settled(Failed(error=str(error), charge=failure_charge(job, error)), error)
 
 
-async def _run_inline(job: NodeJob) -> Outcome:
+async def _run_inline(job: NodeJob) -> Settled:
     try:
-        return _succeeded(await run_inline_step(job))
+        return Settled(Succeeded.model_validate(await run_inline_step(job)))
     except Exception as error:
-        return Outcome(error=error, llm_calls=failure_charge(job, error))
+        return _failed(job, error)
 
 
 async def _result_of(handle: Handle) -> JsonDict:
@@ -317,21 +344,21 @@ async def _result_of(handle: Handle) -> JsonDict:
         raise NodeFailedError(f"child run {handle.workflow_id} was cancelled") from error
 
 
-async def _collect_child(job: NodeJob, handle: Handle) -> Outcome:
+async def _collect_child(job: NodeJob, handle: Handle) -> Settled:
     try:
-        return _succeeded(await _result_of(handle))
+        return Settled(Succeeded.model_validate(await _result_of(handle)))
     except Exception as error:
-        return Outcome(error=error, llm_calls=failure_charge(job, error))
+        return _failed(job, error)
 
 
 async def _collect_fanout(
     job: NodeJob, node: MapNode | SubworkflowNode, handles: list[Handle]
-) -> Outcome:
+) -> Settled:
     try:
         results = [await _result_of(handle) for handle in handles]
     except Exception as error:
-        return Outcome(error=error, llm_calls=failure_charge(job, error))
-    return Outcome(merge_fanout(node, results), None, sum_calls(results))
+        return _failed(job, error)
+    return Settled(Succeeded(output=merge_fanout(node, results), llm_calls=sum_calls(results)))
 
 
 async def _child_timeout(ctx: RunContext, node: MapNode | SubworkflowNode) -> float | None:
@@ -342,48 +369,49 @@ async def _child_timeout(ctx: RunContext, node: MapNode | SubworkflowNode) -> fl
 
 async def _dispatch(ctx: RunContext, state: RunState, job: NodeJob, runner: Launcher) -> Dispatch:
     node = job.node
-    cid = child_id(ctx, state, node.id)
+    base = child_id(ctx, state, node.id)
+    cid = ChildId.build(base)
     if isinstance(node, (MapNode, SubworkflowNode)):
         params = plan_fanout(node, job, ctx.spec, ctx.params.depth)
         timeout = await _child_timeout(ctx, node)
-        return Dispatch(job, fanout=await start_fanout(runner, params, cid, timeout))
+        return Dispatch(job, fanout=await start_fanout(runner, params, base, timeout))
     if _is_child(job):
-        waiting = cid if node.kind == "human" else None
+        waiting = Waiting(child_id=cid) if node.kind == "human" else None
         child = await _start_child(job, cid, ctx.remaining())
-        return Dispatch(job, child=child, waiting_id=waiting)
+        return Dispatch(job, child=child, waiting=waiting)
     return Dispatch(job)
 
 
-async def _settle(dispatch: Dispatch) -> Outcome:
+async def _settle(dispatch: Dispatch) -> Settled:
     if dispatch.is_inline():
         return await _run_inline(dispatch.job)
     if dispatch.error is not None:
-        return Outcome(error=dispatch.error)
+        return Settled(Failed(error=str(dispatch.error)), dispatch.error)
     node = dispatch.job.node
     if dispatch.fanout is not None and isinstance(node, (MapNode, SubworkflowNode)):
         return await _collect_fanout(dispatch.job, node, dispatch.fanout)
     if dispatch.child is not None:
         return await _collect_child(dispatch.job, dispatch.child)
-    return Outcome(error=RuntimeError(f"node {node.id} was not dispatched"))
+    return _failed(dispatch.job, RuntimeError(f"node {node.id} was not dispatched"))
 
 
 async def _await_outcomes(
-    ctx: RunContext, tasks: dict[str, asyncio.Task[Outcome]]
-) -> dict[str, Outcome]:
+    ctx: RunContext, tasks: dict[str, asyncio.Task[Settled]]
+) -> dict[str, Settled]:
     nodes = ctx.spec.node_map()
     order = {task: index for index, task in enumerate(tasks.values())}
     names = {task: node_id for node_id, task in tasks.items()}
     pending = set(tasks.values())
-    outcomes: dict[str, Outcome] = {}
+    outcomes: dict[str, Settled] = {}
     try:
         while pending:
             done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
             for task in sorted(done, key=lambda item: order[item]):
                 node_id = names[task]
                 outcomes[node_id] = task.result()
-                error = outcomes[node_id].error
-                if error is not None and not nodes[node_id].continue_on_error:
-                    raise WaveFailedError(node_id, error)
+                failed = isinstance(outcomes[node_id].outcome, Failed)
+                if failed and not nodes[node_id].continue_on_error:
+                    raise WaveFailedError(node_id, outcomes[node_id])
     finally:
         for task in pending:
             task.cancel()
@@ -397,14 +425,14 @@ async def run_wave(
     jobs: list[NodeJob],
     runner: Launcher,
     announce: Announce,
-) -> dict[str, Outcome]:
+) -> dict[str, Settled]:
     dispatches: list[Dispatch] = []
     for job in jobs:
         try:
             dispatches.append(await _dispatch(ctx, state, job, runner))
         except Exception as error:
             dispatches.append(Dispatch(job, error=error))
-    waiting = {d.job.node.id: d.waiting_id for d in dispatches if d.waiting_id}
+    waiting = {d.job.node.id: d.waiting for d in dispatches if d.waiting is not None}
     if waiting:
         await announce(waiting)
     tasks = {d.job.node.id: asyncio.create_task(_settle(d)) for d in dispatches}
@@ -415,16 +443,29 @@ async def run_wave(
 class Run:
     ctx: RunContext
     state: RunState
-    tel: Telemetry = field(default_factory=Telemetry)
+    tel: Telemetry
     steps: int = 0
     llm_calls: int = 0
 
-    def snapshot(self, status: str, running: list[str]) -> dict[str, JsonValue]:
-        nodes: dict[str, JsonValue] = {
-            node.id: self.state.statuses.get(node.id, "pending") for node in self.ctx.spec.nodes
+    def snapshot(
+        self, status: RunStatus, running: list[str], waiting: dict[str, Waiting] | None = None
+    ) -> ProgressSnapshot:
+        attempt = self.tel.attempt
+        nodes = {
+            node.id: NodeProgress(
+                status=self.state.statuses.get(node.id, NodeStatus.PENDING), attempt=attempt
+            )
+            for node in self.ctx.spec.nodes
         }
-        nodes.update(dict.fromkeys(running, "running"))
-        return {"status": status, "nodes": nodes, "steps": self.steps, "llm_calls": self.llm_calls}
+        for node_id in running:
+            nodes[node_id] = NodeProgress(status=NodeStatus.RUNNING, attempt=attempt)
+        return ProgressSnapshot(
+            status=status,
+            nodes=nodes,
+            steps=self.steps,
+            llm_calls=self.llm_calls,
+            waiting={node_id: item.child_id for node_id, item in (waiting or {}).items()},
+        )
 
 
 async def _load_spec(run_id: str, workflow_id: str, version: int | None) -> JsonDict:
@@ -444,7 +485,7 @@ def _inherit_policy(parsed: RunParams, spec: Workflow) -> Workflow:
     return limited
 
 
-async def _begin(params: JsonDict) -> tuple[RunParams, Workflow, int | None]:
+async def _begin(params: JsonDict) -> RunContext:
     parsed = RunParams.model_validate(params)
     options = StepOptions(name="load_spec")
     run_id = current_run_id()
@@ -456,7 +497,9 @@ async def _begin(params: JsonDict) -> tuple[RunParams, Workflow, int | None]:
     if not isinstance(trigger, TriggerNode):
         raise NodeFailedError(f"trigger node {parsed.trigger_node} is not a trigger")
     status = await DBOS.get_workflow_status_async(run_id)
-    return parsed, spec, status.workflow_deadline_epoch_ms if status else None
+    deadline = status.workflow_deadline_epoch_ms if status else None
+    attempt = max((status.recovery_attempts or 1) - 1, 0) if status else 0
+    return RunContext(run_id, spec, parsed, deadline, attempt)
 
 
 def current_run_id() -> str:
@@ -470,36 +513,37 @@ async def launch_run(payload: dict[str, JsonValue]) -> Handle:
     return await DBOS.start_workflow_async(run_workflow, payload)
 
 
-async def _apply(run: Run, node: Node, outcome: Outcome) -> None:
-    run.llm_calls += outcome.llm_calls
-    if outcome.error is not None:
-        await run.tel.log("node_failed", {"node": node.id, "error": str(outcome.error)})
-        complete(run.state, node.id, {"error": str(outcome.error)})
-        return
-    output = outcome.output or {}
-    complete(run.state, node.id, output)
-    await run.tel.log("node_finished", {"node": node.id, "output": preview(output)})
+async def _apply(run: Run, node: Node, settled: Settled) -> None:
+    outcome = settled.outcome
+    if isinstance(outcome, Failed):
+        run.llm_calls += outcome.charge
+        await run.tel.node_failed(node.id, outcome.error)
+    else:
+        run.llm_calls += outcome.llm_calls
+    apply_outcome(run.state, node.id, outcome)
+    if isinstance(outcome, Succeeded):
+        await run.tel.node_finished(node.id, preview(outcome.output))
 
 
 async def _wave(run: Run, ready: list[str]) -> None:
     jobs = make_jobs(run.ctx, run.state, ready, run.llm_calls)
     for node_id in ready:
-        await run.tel.log("node_started", {"node": node_id})
-    await run.tel.progress(run.snapshot(RUNNING, ready))
+        await run.tel.node_started(node_id)
+    await run.tel.progress(run.snapshot(RunStatus.RUNNING, ready))
 
-    async def announce(waiting: dict[str, str]) -> None:
-        extra: dict[str, JsonValue] = {"waiting": dict(waiting)}
-        await run.tel.progress({**run.snapshot(WAITING, ready), **extra})
+    async def announce(waiting: dict[str, Waiting]) -> None:
+        await run.tel.progress(run.snapshot(RunStatus.WAITING, ready, waiting))
 
     try:
         outcomes = await run_wave(run.ctx, run.state, jobs, launch_run, announce)
     except WaveFailedError as failed:
-        await run.tel.log("node_failed", {"node": failed.node_id, "error": str(failed.error)})
-        raise NodeFailedError(f"node {failed.node_id} failed: {failed.error}") from failed.error
+        await run.tel.node_failed(failed.node_id, failed.error)
+        message = f"node {failed.node_id} failed: {failed.error}"
+        raise NodeFailedError(message) from failed.cause
     nodes = run.ctx.spec.node_map()
     for job in jobs:
         await _apply(run, nodes[job.node.id], outcomes[job.node.id])
-    await run.tel.progress(run.snapshot(RUNNING, []))
+    await run.tel.progress(run.snapshot(RunStatus.RUNNING, []))
 
 
 async def _drive(run: Run) -> None:
@@ -511,7 +555,7 @@ async def _drive(run: Run) -> None:
         await _wave(run, ready)
 
 
-async def _start_follow_ups(run: Run, status: str, output: JsonValue) -> None:
+async def _start_follow_ups(run: Run, status: RunStatus, output: JsonValue) -> None:
     ctx = run.ctx
     if ctx.params.inherited is not None:
         return
@@ -520,18 +564,18 @@ async def _start_follow_ups(run: Run, status: str, output: JsonValue) -> None:
         finished_targets,
         ctx.params.workflow_id,
         ctx.run_id,
-        status,
+        status.value,
         output,
         ctx.params.depth,
     )
     for index, raw in enumerate(targets):
         launch = Launch.model_validate(raw)
-        with run_options(f"{ctx.run_id}:finished:{index}", launch.timeout):
+        with run_options(ChildId.build(FollowUpChild(ctx.run_id, index)), launch.timeout):
             await DBOS.start_workflow_async(run_workflow, launch.params.model_dump(mode="json"))
 
 
-async def _finish(run: Run, status: str, output: JsonValue) -> None:
-    await run.tel.log("run_finished", {"status": status})
+async def _finish(run: Run, status: RunStatus, output: JsonValue) -> None:
+    await run.tel.run_finished(status)
     await run.tel.progress(run.snapshot(status, []))
     await _start_follow_ups(run, status, output)
     await run.tel.close()
@@ -539,21 +583,22 @@ async def _finish(run: Run, status: str, output: JsonValue) -> None:
 
 @DBOS.workflow()
 async def run_workflow(params: dict[str, JsonValue]) -> dict[str, JsonValue]:
-    parsed, spec, deadline_ms = await _begin(params)
-    ctx = RunContext(current_run_id(), spec, parsed, deadline_ms)
-    run = Run(ctx, new_state(spec, parsed.trigger_node or spec.entry, parsed.input))
-    await run.tel.log("run_started", {"workflow_id": spec.id, "version": spec.version})
+    ctx = await _begin(params)
+    spec = ctx.spec
+    trigger_id = ctx.params.trigger_node or spec.entry
+    run = Run(ctx, new_state(spec, trigger_id, ctx.params.input), Telemetry(ctx.attempt))
+    await run.tel.run_started(spec.id, spec.version)
     try:
         await _drive(run)
     except Exception as error:
         await cancel_children(ctx.run_id)
-        await _finish(run, FAILED, {"error": str(error)})
+        await _finish(run, RunStatus.FAILED, {"error": str(error)})
         raise
     output = terminal_outputs(run.state)
-    await _finish(run, SUCCEEDED, output)
-    statuses: dict[str, JsonValue] = dict(run.state.statuses)
+    await _finish(run, RunStatus.SUCCEEDED, output)
+    statuses: dict[str, JsonValue] = {k: v.value for k, v in run.state.statuses.items()}
     return {
-        "status": SUCCEEDED,
+        "status": RunStatus.SUCCEEDED.value,
         "output": output,
         "nodes": statuses,
         "steps": run.steps,

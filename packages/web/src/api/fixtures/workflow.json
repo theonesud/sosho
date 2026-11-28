@@ -1,0 +1,242 @@
+{
+  "name": "All kinds",
+  "description": "One node of each kind.",
+  "nodes": [
+    {
+      "id": "start",
+      "name": null,
+      "queue": null,
+      "retry": {
+        "max_attempts": 1,
+        "interval_seconds": 1.0,
+        "backoff_rate": 2.0
+      },
+      "timeout_seconds": null,
+      "continue_on_error": false,
+      "kind": "trigger",
+      "mode": "cron",
+      "cron": "0 0 * * * *",
+      "cron_timezone": "UTC",
+      "source_workflow_id": null,
+      "on_status": "succeeded"
+    },
+    {
+      "id": "ask",
+      "name": null,
+      "queue": null,
+      "retry": {
+        "max_attempts": 1,
+        "interval_seconds": 1.0,
+        "backoff_rate": 2.0
+      },
+      "timeout_seconds": null,
+      "continue_on_error": false,
+      "kind": "llm",
+      "role": "main",
+      "prompt": "Hi",
+      "system": null,
+      "temperature": null,
+      "max_tokens": null,
+      "json_output": true,
+      "thinking": "low"
+    },
+    {
+      "id": "act",
+      "name": null,
+      "queue": "host",
+      "retry": {
+        "max_attempts": 1,
+        "interval_seconds": 1.0,
+        "backoff_rate": 2.0
+      },
+      "timeout_seconds": null,
+      "continue_on_error": false,
+      "kind": "agent",
+      "role": "subagent",
+      "prompt": "Go",
+      "instructions": null,
+      "skills": ["alpha"],
+      "max_turns": 20,
+      "thinking": null
+    },
+    {
+      "id": "use",
+      "name": null,
+      "queue": null,
+      "retry": {
+        "max_attempts": 1,
+        "interval_seconds": 1.0,
+        "backoff_rate": 2.0
+      },
+      "timeout_seconds": null,
+      "continue_on_error": false,
+      "kind": "skill",
+      "skill": "alpha",
+      "task": "Do",
+      "role": "main",
+      "max_turns": 20,
+      "thinking": null
+    },
+    {
+      "id": "call",
+      "name": null,
+      "queue": "cloud-io",
+      "retry": {
+        "max_attempts": 1,
+        "interval_seconds": 1.0,
+        "backoff_rate": 2.0
+      },
+      "timeout_seconds": null,
+      "continue_on_error": false,
+      "kind": "tool",
+      "tool": "echo",
+      "args": {
+        "value": "{{ input.x }}"
+      }
+    },
+    {
+      "id": "pick",
+      "name": null,
+      "queue": null,
+      "retry": {
+        "max_attempts": 1,
+        "interval_seconds": 1.0,
+        "backoff_rate": 2.0
+      },
+      "timeout_seconds": null,
+      "continue_on_error": false,
+      "kind": "router",
+      "branches": [
+        {
+          "name": "yes",
+          "when": {
+            "path": "nodes.call.value",
+            "op": "truthy",
+            "value": null
+          }
+        }
+      ],
+      "default": "yes"
+    },
+    {
+      "id": "fan",
+      "name": null,
+      "queue": null,
+      "retry": {
+        "max_attempts": 1,
+        "interval_seconds": 1.0,
+        "backoff_rate": 2.0
+      },
+      "timeout_seconds": null,
+      "continue_on_error": false,
+      "kind": "map",
+      "items": "{{ input.items }}",
+      "workflow_id": "child",
+      "version": 1,
+      "max_items": 100
+    },
+    {
+      "id": "meet",
+      "name": null,
+      "queue": null,
+      "retry": {
+        "max_attempts": 1,
+        "interval_seconds": 1.0,
+        "backoff_rate": 2.0
+      },
+      "timeout_seconds": null,
+      "continue_on_error": false,
+      "kind": "join",
+      "require_all": true
+    },
+    {
+      "id": "gate",
+      "name": null,
+      "queue": null,
+      "retry": {
+        "max_attempts": 1,
+        "interval_seconds": 1.0,
+        "backoff_rate": 2.0
+      },
+      "timeout_seconds": null,
+      "continue_on_error": false,
+      "kind": "human",
+      "prompt": "Ok?",
+      "actions": ["approve", "edit"],
+      "wait_seconds": 86400.0,
+      "default_action": "approve",
+      "default_value": null,
+      "show": null
+    },
+    {
+      "id": "sub",
+      "name": null,
+      "queue": null,
+      "retry": {
+        "max_attempts": 1,
+        "interval_seconds": 1.0,
+        "backoff_rate": 2.0
+      },
+      "timeout_seconds": null,
+      "continue_on_error": false,
+      "kind": "subworkflow",
+      "workflow_id": "child",
+      "version": 2,
+      "input": {
+        "a": 1
+      }
+    },
+    {
+      "id": "nap",
+      "name": null,
+      "queue": null,
+      "retry": {
+        "max_attempts": 1,
+        "interval_seconds": 1.0,
+        "backoff_rate": 2.0
+      },
+      "timeout_seconds": null,
+      "continue_on_error": false,
+      "kind": "wait",
+      "seconds": 5.0
+    }
+  ],
+  "edges": [
+    {
+      "source": "start",
+      "target": "ask",
+      "when": null,
+      "loop": false,
+      "max_iterations": null,
+      "on_limit": "exit"
+    },
+    {
+      "source": "pick",
+      "target": "gate",
+      "when": "yes",
+      "loop": false,
+      "max_iterations": null,
+      "on_limit": "exit"
+    },
+    {
+      "source": "gate",
+      "target": "ask",
+      "when": "edit",
+      "loop": true,
+      "max_iterations": 3,
+      "on_limit": "fail"
+    }
+  ],
+  "entry": "start",
+  "policy": {
+    "allowed_kinds": ["trigger", "llm", "tool"],
+    "allowed_tools": ["echo"],
+    "allowed_skills": null,
+    "max_steps": 200,
+    "max_run_seconds": 3600,
+    "max_llm_calls": 50,
+    "max_depth": 3
+  },
+  "id": "all-kinds",
+  "version": 3
+}

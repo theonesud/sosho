@@ -1,12 +1,13 @@
 import time
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from pydantic_ai.models import Model
 
 from sosho_engine.settings import Settings
 from sosho_engine.spec.catalog import ToolRegistry
+from sosho_engine.spec.kinds import QueueLimits, QueueName
 from sosho_engine.store.repository import Store
 
 ModelFactory = Callable[[str], Model]
@@ -39,6 +40,7 @@ class Runtime:
     tools: ToolRegistry
     models: ModelFactory
     webhook_limiter: RateLimiter
+    queues: Mapping[QueueName, QueueLimits]
 
 
 class RuntimeNotInstalledError(RuntimeError):

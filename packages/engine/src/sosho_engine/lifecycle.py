@@ -1,4 +1,5 @@
 import asyncio
+from collections.abc import Mapping, Sequence
 
 import psycopg
 from dbos import DBOS, DBOSConfig
@@ -6,10 +7,10 @@ from psycopg import sql
 from sqlalchemy.engine import make_url
 
 from sosho_engine import runtime
-from sosho_engine.execution.scheduler import HOST_QUEUE
 from sosho_engine.runtime import ModelFactory, RateLimiter, Runtime
 from sosho_engine.settings import Settings
-from sosho_engine.spec.catalog import QUEUES, ToolRegistry, builtin_tools
+from sosho_engine.spec.catalog import ToolRegistry, builtin_tools
+from sosho_engine.spec.kinds import DEFAULT_QUEUES, QueueLimits, QueueName
 from sosho_engine.store.repository import Store
 
 APP_NAME = "sosho-engine"
@@ -39,18 +40,21 @@ def dbos_config(settings: Settings) -> DBOSConfig:
 
 
 def build_runtime(
-    settings: Settings, models: ModelFactory, tools: ToolRegistry | None = None
+    settings: Settings,
+    models: ModelFactory,
+    tools: ToolRegistry | None = None,
+    queues: Mapping[QueueName, QueueLimits] = DEFAULT_QUEUES,
 ) -> Runtime:
     registry = tools if tools is not None else builtin_tools()
     limiter = RateLimiter(settings.webhook_rate_per_minute)
-    return Runtime(settings, Store(settings.db_url), registry, models, limiter)
+    return Runtime(settings, Store(settings.db_url), registry, models, limiter, queues)
 
 
-def engine_queues() -> list[str]:
-    return [name for name in QUEUES if name != HOST_QUEUE]
+def engine_queues(queues: Mapping[QueueName, QueueLimits] = DEFAULT_QUEUES) -> list[QueueName]:
+    return [name for name in queues if name is not QueueName.HOST]
 
 
-async def launch(active: Runtime, listen: list[str]) -> None:
+async def launch(active: Runtime, listen: Sequence[QueueName]) -> None:
     sqlite = active.settings.sqlite_path()
     if sqlite is not None:
         await asyncio.to_thread(sqlite.parent.mkdir, parents=True, exist_ok=True)
@@ -58,13 +62,13 @@ async def launch(active: Runtime, listen: list[str]) -> None:
     await asyncio.to_thread(active.store.create_tables)
     runtime.install(active)
     DBOS(config=dbos_config(active.settings))
-    DBOS.listen_queues(listen)
+    DBOS.listen_queues([name.value for name in listen])
     await asyncio.to_thread(DBOS.launch)
-    for name, limits in QUEUES.items():
+    for name, limits in active.queues.items():
         await DBOS.register_queue_async(
             name,
-            global_concurrency=limits["global_concurrency"],
-            worker_concurrency=limits["worker_concurrency"],
+            global_concurrency=limits.global_concurrency,
+            worker_concurrency=limits.worker_concurrency,
         )
 
 

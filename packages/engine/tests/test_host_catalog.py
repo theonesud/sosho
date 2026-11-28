@@ -5,15 +5,9 @@ from pydantic import JsonValue
 from sosho_engine.errors import PolicyError
 from sosho_engine.execution.scheduler import effective_policy, inherit_from, reserve
 from sosho_engine.host.pi import check_skills_allowed
-from sosho_engine.spec.models import (
-    AgentNode,
-    Policy,
-    SkillNode,
-    Workflow,
-    WorkflowDraft,
-    draft_to_workflow,
-)
-from sosho_engine.spec.validation import PI_ROLES, validate_workflow
+from sosho_engine.spec.kinds import PI_ROLES, AgentNode, SkillNode
+from sosho_engine.spec.models import Policy, Workflow, WorkflowDraft, draft_to_workflow
+from sosho_engine.spec.validation import validate_workflow
 
 Nodes = list[JsonValue]
 KNOWN = {"alpha", "beta"}

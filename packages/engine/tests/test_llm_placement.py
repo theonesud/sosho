@@ -21,7 +21,8 @@ from pydantic_ai.exceptions import ModelHTTPError
 from sosho_engine.execution.nodes import run_llm
 from sosho_engine.execution.scheduler import NodeJob
 from sosho_engine.host.pi import llm_output
-from sosho_engine.spec.models import LlmNode, Workflow, WorkflowDraft, draft_to_workflow
+from sosho_engine.spec.kinds import LlmNode
+from sosho_engine.spec.models import Workflow, WorkflowDraft, draft_to_workflow
 from sosho_engine.spec.validation import validate_workflow
 from worker_support import wait_pi
 

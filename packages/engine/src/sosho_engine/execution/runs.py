@@ -1,5 +1,4 @@
 import asyncio
-import re
 import uuid
 from collections.abc import AsyncIterator
 
@@ -8,30 +7,26 @@ from pydantic import BaseModel, Field, JsonValue, TypeAdapter, ValidationError
 
 from sosho_engine import runtime
 from sosho_engine.errors import BadRequestError, ConflictError, NotFoundError
-from sosho_engine.execution.nodes import (
-    HUMAN_TOPIC,
-    PENDING_EVENT,
-    HumanReply,
-    PendingEvent,
-    ProgressView,
-)
-from sosho_engine.execution.runflow import LOG_STREAM, PROGRESS_EVENT, run_workflow
-from sosho_engine.execution.scheduler import (
-    PENDING,
-    RUNNING,
-    STATUS_NAMES,
-    WAITING,
-    RunParams,
+from sosho_engine.execution.durable import run_options
+from sosho_engine.execution.model import (
+    ACTIVE_STATUSES,
+    ChildId,
+    NodeChild,
+    ProgressSnapshot,
+    RunEvent,
+    RunStatus,
     dbos_statuses,
     engine_status,
-    run_options,
 )
-from sosho_engine.spec.models import TriggerNode
+from sosho_engine.execution.nodes import HUMAN_TOPIC, PENDING_EVENT, HumanReply, PendingEvent
+from sosho_engine.execution.runflow import LOG_STREAM, PROGRESS_EVENT, run_workflow
+from sosho_engine.execution.scheduler import RunParams
+from sosho_engine.spec.kinds import HumanAction, TriggerNode
 
 
 class RunSummary(BaseModel):
     run_id: str
-    status: str
+    status: RunStatus
     dbos_status: str
     workflow_id: str | None
     version: int | None
@@ -57,7 +52,7 @@ class PendingHuman(BaseModel):
     run_id: str
     prompt: str
     show: str | None
-    actions: list[str]
+    actions: list[HumanAction]
     wait_seconds: float
 
 
@@ -65,7 +60,7 @@ class RunDetail(BaseModel):
     summary: RunSummary
     output: JsonValue = None
     error: str | None = None
-    progress: JsonValue = None
+    progress: ProgressSnapshot | None = None
     pending_human: list[PendingHuman] = []
     steps: list[StepSummary] = []
 
@@ -82,19 +77,16 @@ class ForkRequest(BaseModel):
 
 
 INLINE_KINDS = ("llm", "tool", "router", "join")
-CHILD_SUFFIX = re.compile(r"^\d+(?::(\d+))?$")
 RESULT_STEP = "DBOS.getResult"
 
 
 def _child_item(run_id: str, node_id: str, step: StepSummary) -> int | None:
-    prefix = f"{run_id}:{node_id}:"
-    child = step.child_run_id
-    if step.name == RESULT_STEP or child is None or not child.startswith(prefix):
+    child = None if step.child_run_id is None else ChildId.parse(step.child_run_id)
+    if step.name == RESULT_STEP or not isinstance(child, NodeChild):
         return None
-    match = CHILD_SUFFIX.match(child[len(prefix) :])
-    if match is None:
+    if child.run_id != run_id or child.node_id != node_id:
         return None
-    return int(match.group(1) or 0)
+    return child.item or 0
 
 
 def _matches(run_id: str, node_id: str, step: StepSummary, item: int | None) -> bool:
@@ -186,18 +178,22 @@ async def _indexed_runs(
     return matches
 
 
+async def _progress(run_id: str) -> ProgressSnapshot | None:
+    raw = await DBOS.get_event_async(run_id, PROGRESS_EVENT, timeout_seconds=0)
+    return None if raw is None else ProgressSnapshot.model_validate(raw)
+
+
 async def _is_waiting(status: WorkflowStatus) -> bool:
-    if engine_status(status.status) != RUNNING:
+    if engine_status(status.status) is not RunStatus.RUNNING:
         return False
-    progress = await DBOS.get_event_async(status.workflow_id, PROGRESS_EVENT, timeout_seconds=0)
-    return bool(await _pending_humans(_json_or_repr(progress)))
+    return bool(await _pending_humans(await _progress(status.workflow_id)))
 
 
 async def _found_runs(
-    status: str | None, workflow_id: str | None, limit: int, offset: int
+    status: RunStatus | None, workflow_id: str | None, limit: int, offset: int
 ) -> list[WorkflowStatus]:
     statuses = dbos_statuses(status) if status is not None else None
-    needs_all = status in (RUNNING, WAITING)
+    needs_all = status in (RunStatus.RUNNING, RunStatus.WAITING)
     if workflow_id is not None:
         return await _indexed_runs(workflow_id, statuses, None if needs_all else offset + limit)
     if needs_all:
@@ -209,16 +205,26 @@ async def _found_runs(
     )
 
 
+def _parse_status(status: str | None) -> RunStatus | None:
+    if status is None:
+        return None
+    try:
+        return RunStatus(status)
+    except ValueError as error:
+        names = ", ".join(item.value for item in RunStatus)
+        raise BadRequestError(f"status {status} is unknown, use one of {names}") from error
+
+
 async def list_runs(
     status: str | None, workflow_id: str | None, limit: int, offset: int
 ) -> list[RunSummary]:
-    if status is not None and status not in STATUS_NAMES:
-        raise BadRequestError(f"status {status} is unknown, use one of {', '.join(STATUS_NAMES)}")
-    found = await _found_runs(status, workflow_id, limit, offset)
+    wanted = _parse_status(status)
+    found = await _found_runs(wanted, workflow_id, limit, offset)
     summaries = [summarize(item, await _is_waiting(item)) for item in found]
-    if status in (RUNNING, WAITING):
-        summaries = [item for item in summaries if item.status == status]
-    if workflow_id is not None or status in (RUNNING, WAITING):
+    filtered = wanted in (RunStatus.RUNNING, RunStatus.WAITING)
+    if filtered:
+        summaries = [item for item in summaries if item.status == wanted]
+    if workflow_id is not None or filtered:
         return summaries[offset : offset + limit]
     return summaries
 
@@ -247,8 +253,8 @@ async def list_steps(run_id: str) -> list[StepSummary]:
     ]
 
 
-async def _pending_humans(progress: JsonValue) -> list[PendingHuman]:
-    waiting = ProgressView.model_validate(progress).waiting if isinstance(progress, dict) else {}
+async def _pending_humans(progress: ProgressSnapshot | None) -> list[PendingHuman]:
+    waiting = progress.waiting if progress is not None else {}
     result: list[PendingHuman] = []
     for child in waiting.values():
         event = await DBOS.get_event_async(child, PENDING_EVENT, timeout_seconds=0)
@@ -260,22 +266,26 @@ async def _pending_humans(progress: JsonValue) -> list[PendingHuman]:
 
 async def run_detail(run_id: str) -> RunDetail:
     status = await get_status(run_id)
-    progress = await DBOS.get_event_async(run_id, PROGRESS_EVENT, timeout_seconds=0)
-    pending = await _pending_humans(_json_or_repr(progress))
+    progress = await _progress(run_id)
+    pending = await _pending_humans(progress)
+    running = engine_status(status.status) is RunStatus.RUNNING
     return RunDetail(
-        summary=summarize(status, bool(pending) and engine_status(status.status) == RUNNING),
+        summary=summarize(status, bool(pending) and running),
         output=_json_or_repr(status.output),
         error=str(status.error) if status.error else None,
-        progress=_json_or_repr(progress),
+        progress=progress,
         pending_human=pending,
         steps=await list_steps(run_id),
     )
 
 
-async def stream_events(run_id: str, offset: int) -> AsyncIterator[JsonValue]:
+RUN_EVENT: TypeAdapter[RunEvent] = TypeAdapter(RunEvent)
+
+
+async def stream_events(run_id: str, offset: int) -> AsyncIterator[RunEvent]:
     await get_status(run_id)
     async for item in DBOS.read_stream_async(run_id, LOG_STREAM, offset=offset):
-        yield _json_or_repr(item)
+        yield RUN_EVENT.validate_python(item)
 
 
 async def send_input(run_id: str, node_id: str, reply: HumanReply) -> None:
@@ -306,7 +316,7 @@ async def _cancelled_descendants(run_id: str) -> list[str]:
     found: list[str] = []
     for child in children:
         found.extend(await _cancelled_descendants(child.workflow_id))
-        if child.status == "CANCELLED":
+        if engine_status(child.status) is RunStatus.CANCELLED:
             found.append(child.workflow_id)
     return found
 
@@ -332,9 +342,6 @@ async def fork_run(run_id: str, node_id: str, occurrence: int, item: int | None 
     return handle.workflow_id
 
 
-ACTIVE = (PENDING, RUNNING)
-
-
 async def _descendants(run_id: str) -> list[tuple[str, str]]:
     children = await DBOS.list_workflows_async(parent_workflow_id=run_id, load_input=False)
     found: list[tuple[str, str]] = []
@@ -349,7 +356,7 @@ async def _delete_trees(run_ids: list[str]) -> None:
     for run_id in run_ids:
         tree.append((run_id, (await get_status(run_id)).status))
         tree.extend(await _descendants(run_id))
-    active = [name for name, status in tree if engine_status(status) in ACTIVE]
+    active = [name for name, status in tree if status in ACTIVE_STATUSES]
     if active:
         raise ConflictError(
             f"run {active[0]} is not finished, cancel it first ({len(active)} active runs)"

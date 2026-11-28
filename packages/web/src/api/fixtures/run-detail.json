@@ -1,0 +1,65 @@
+{
+  "summary": {
+    "run_id": "run1",
+    "status": "waiting",
+    "dbos_status": "PENDING",
+    "workflow_id": "all-kinds",
+    "version": 3,
+    "created_at": 1767323045000,
+    "updated_at": 1767323046000,
+    "app_version": "v1",
+    "forked_from": null,
+    "parent_run_id": null
+  },
+  "output": null,
+  "error": null,
+  "progress": {
+    "status": "waiting",
+    "nodes": {
+      "start": {
+        "status": "done",
+        "attempt": 0
+      },
+      "gate": {
+        "status": "running",
+        "attempt": 0
+      },
+      "later": {
+        "status": "pending",
+        "attempt": 0
+      },
+      "other": {
+        "status": "skipped",
+        "attempt": 0
+      }
+    },
+    "steps": 2,
+    "llm_calls": 1,
+    "waiting": {
+      "gate": "run1:n:gate:1"
+    }
+  },
+  "pending_human": [
+    {
+      "node_id": "gate",
+      "run_id": "run1:n:gate:1",
+      "prompt": "Ok?",
+      "show": "draft text",
+      "actions": ["approve", "edit"],
+      "wait_seconds": 86400.0
+    }
+  ],
+  "steps": [
+    {
+      "step": 4,
+      "name": "node_workflow",
+      "child_run_id": "run1:n:gate:1",
+      "error": null,
+      "started_at": 1767323045100,
+      "completed_at": null,
+      "output": {
+        "ok": true
+      }
+    }
+  ]
+}

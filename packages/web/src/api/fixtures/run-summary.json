@@ -1,0 +1,12 @@
+{
+  "run_id": "run1",
+  "status": "waiting",
+  "dbos_status": "PENDING",
+  "workflow_id": "all-kinds",
+  "version": 3,
+  "created_at": 1767323045000,
+  "updated_at": 1767323046000,
+  "app_version": "v1",
+  "forked_from": null,
+  "parent_run_id": null
+}

@@ -1,0 +1,15 @@
+{
+  "valid": false,
+  "issues": [
+    {
+      "code": "cycle",
+      "message": "a cycle needs a loop edge",
+      "node": null
+    },
+    {
+      "code": "x",
+      "message": "m",
+      "node": "n"
+    }
+  ]
+}

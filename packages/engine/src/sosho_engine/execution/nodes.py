@@ -11,12 +11,13 @@ from pydantic_ai.settings import ModelSettings
 
 from sosho_engine import runtime
 from sosho_engine.errors import NodeFailedError, PolicyError, RunLimitError
-from sosho_engine.execution.scheduler import NodeJob, NodeResult
+from sosho_engine.execution.model import Succeeded
+from sosho_engine.execution.scheduler import NodeJob
 from sosho_engine.host.pi import attempt_number, execute_host, parse_json_text
 from sosho_engine.runtime import ModelFactory
 from sosho_engine.settings import Settings
 from sosho_engine.spec.catalog import JsonDict
-from sosho_engine.spec.models import (
+from sosho_engine.spec.kinds import (
     HumanAction,
     HumanNode,
     JoinNode,
@@ -69,7 +70,7 @@ def _llm_settings(node: LlmNode) -> ModelSettings:
     return settings
 
 
-async def run_llm(node: LlmNode, job: NodeJob) -> NodeResult:
+async def run_llm(node: LlmNode, job: NodeJob) -> Succeeded:
     attempt = attempt_number()
     if attempt > job.llm_left:
         raise RunLimitError("the LLM call budget is used")
@@ -85,17 +86,17 @@ async def run_llm(node: LlmNode, job: NodeJob) -> NodeResult:
     output: JsonDict = {"text": text, "role": node.role}
     if node.json_output:
         output["data"] = parse_json_text(text)
-    return NodeResult(output=output, llm_calls=attempt)
+    return Succeeded(output=output, llm_calls=attempt)
 
 
-async def execute_inline(job: NodeJob) -> NodeResult:
+async def execute_inline(job: NodeJob) -> Succeeded:
     node = job.node
     if isinstance(node, RouterNode):
-        return NodeResult(output=route(node, job.data, job.blocked))
+        return Succeeded(output=route(node, job.data, job.blocked))
     if isinstance(node, JoinNode):
-        return NodeResult(output=join(node, job))
+        return Succeeded(output=join(node, job))
     if isinstance(node, ToolNode):
-        return NodeResult(output=await run_tool(node, job))
+        return Succeeded(output=await run_tool(node, job))
     if isinstance(node, LlmNode):
         return await run_llm(node, job)
     raise NodeFailedError(f"node {node.id} of kind {node.kind} is not an inline node")
@@ -111,10 +112,6 @@ class PendingEvent(BaseModel):
     show: str | None = None
     actions: list[HumanAction]
     wait_seconds: float
-
-
-class ProgressView(BaseModel):
-    waiting: dict[str, str] = {}
 
 
 class HumanReply(BaseModel):
@@ -155,7 +152,7 @@ async def _await_reply(node: HumanNode, offered: list[HumanAction]) -> HumanRepl
             return reply
 
 
-async def run_human_node(job: NodeJob, node: HumanNode) -> NodeResult:
+async def run_human_node(job: NodeJob, node: HumanNode) -> Succeeded:
     offered = _offered(node, job)
     fallback = node.default_action if node.default_action in offered else offered[0]
     pending: dict[str, JsonValue] = {
@@ -176,7 +173,7 @@ async def run_human_node(job: NodeJob, node: HumanNode) -> NodeResult:
         "branch": reply.action,
         "timed_out": timed_out,
     }
-    return NodeResult(output=output)
+    return Succeeded(output=output)
 
 
 def step_options(node: NodeBase, name: str, *, timed: bool = True) -> StepOptions:
@@ -222,7 +219,7 @@ async def run_node_job(payload: dict[str, JsonValue]) -> dict[str, JsonValue]:
         return (await run_human_node(job, node)).model_dump(mode="json")
     if isinstance(node, WaitNode):
         await DBOS.sleep_async(node.seconds)
-        return {"output": {"waited": node.seconds}, "llm_calls": 0}
+        return Succeeded(output={"waited": node.seconds}).model_dump(mode="json")
     if node.kind in ("llm", "tool"):
         return await run_inline_step(job)
     raise NodeFailedError(f"node {node.id} of kind {node.kind} cannot run as a child")

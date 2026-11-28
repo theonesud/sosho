@@ -3,7 +3,7 @@ from pathlib import Path
 from pydantic import AliasChoices, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from sosho_engine.spec.models import DEFAULT_DIRECT_ROLES
+from sosho_engine.spec.kinds import DEFAULT_DIRECT_ROLES, PiRole
 from sosho_engine.version import PACKAGE_DIR, source_version
 
 REPO_ROOT = PACKAGE_DIR.parents[3]
@@ -27,7 +27,7 @@ class Settings(BaseSettings):
     pi_default_timeout_seconds: float = Field(default=900.0, gt=0.0)
     pi_stdout_cap_bytes: int = Field(default=20_971_520, ge=1024)
     pi_line_cap_bytes: int = Field(default=20_971_520, ge=1024)
-    gpu_roles: list[str] = ["local-uncensored"]
+    gpu_roles: list[str] = [PiRole.LOCAL_UNCENSORED.value]
     direct_roles: list[str] = list(DEFAULT_DIRECT_ROLES)
     pi_extensions: list[str] = ["guard", "phoenix"]
     worker_poll_seconds: float = Field(default=2.0, gt=0.0)

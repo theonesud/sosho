@@ -86,10 +86,10 @@ def _step(number: int, name: str, child: str | None = None) -> StepSummary:
 
 def test_locate_step_counts_only_the_start_step_of_a_child() -> None:
     steps = [
-        _step(5, "node_workflow", "r:n:1"),
-        _step(6, "DBOS.getResult", "r:n:1"),
-        _step(9, "node_workflow", "r:n:2"),
-        _step(10, "DBOS.getResult", "r:n:2"),
+        _step(5, "node_workflow", "r:n:n:1"),
+        _step(6, "DBOS.getResult", "r:n:n:1"),
+        _step(9, "node_workflow", "r:n:n:2"),
+        _step(10, "DBOS.getResult", "r:n:n:2"),
     ]
     assert locate_step("r", "n", steps, 1) == 5
     assert locate_step("r", "n", steps, 2) == 9
@@ -152,11 +152,11 @@ def test_fork_from_a_map_item_counts_executions_of_the_map(api: Api) -> None:
 
 def test_locate_step_finds_a_later_item_of_a_map_execution() -> None:
     steps = [
-        _step(5, "run_workflow", "r:fan:1:0"),
-        _step(6, "run_workflow", "r:fan:1:1"),
-        _step(7, "run_workflow", "r:fan:1:2"),
-        _step(9, "run_workflow", "r:fan:2:0"),
-        _step(10, "run_workflow", "r:fan:2:1"),
+        _step(5, "run_workflow", "r:n:fan:1:0"),
+        _step(6, "run_workflow", "r:n:fan:1:1"),
+        _step(7, "run_workflow", "r:n:fan:1:2"),
+        _step(9, "run_workflow", "r:n:fan:2:0"),
+        _step(10, "run_workflow", "r:n:fan:2:1"),
     ]
     assert locate_step("r", "fan", steps, 1) == 5
     assert locate_step("r", "fan", steps, 2) == 9

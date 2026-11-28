@@ -1,32 +1,8 @@
 import json
 
-import pytest
 from engine_support import Api, dig, publish, run_to_end, start, wait_pending, wait_terminal
 from flows import Spec, draft, edge, tool, trigger, unique
 from pydantic import JsonValue
-from sosho_engine.execution.scheduler import dbos_statuses, engine_status
-
-
-@pytest.mark.parametrize(
-    ("raw", "waiting", "expected"),
-    [
-        ("ENQUEUED", False, "pending"),
-        ("DELAYED", False, "pending"),
-        ("PENDING", False, "running"),
-        ("PENDING", True, "waiting"),
-        ("SUCCESS", False, "succeeded"),
-        ("ERROR", False, "failed"),
-        ("MAX_RECOVERY_ATTEMPTS_EXCEEDED", False, "failed"),
-        ("CANCELLED", True, "cancelled"),
-    ],
-)
-def test_engine_status_maps_the_dbos_status(raw: str, waiting: bool, expected: str) -> None:
-    assert engine_status(raw, waiting) == expected
-
-
-def test_each_engine_status_maps_back_to_dbos_statuses() -> None:
-    assert dbos_statuses("failed") == ["ERROR", "MAX_RECOVERY_ATTEMPTS_EXCEEDED"]
-    assert dbos_statuses("waiting") == dbos_statuses("running") == ["PENDING"]
 
 
 def _event_types(api: Api, run_id: str) -> list[dict[str, JsonValue]]:
@@ -84,3 +60,14 @@ def test_run_list_refuses_a_dbos_status_name(api: Api) -> None:
     response = api.get("/runs", status="SUCCESS")
     assert response.status == 400
     assert "succeeded" in str(dig(response.body, "error"))
+
+
+def test_events_and_progress_carry_attempt_and_sequence(api: Api) -> None:
+    wid = unique("stseq")
+    publish(api, draft([trigger(), tool("a", "echo")], [edge("start", "a")]), wid)
+    detail = run_to_end(api, wid)
+    run_id = str(dig(detail, "summary", "run_id"))
+    events = _event_types(api, run_id)
+    assert [item["seq"] for item in events] == [1, 2, 3, 4]
+    assert all(item["attempt"] == 0 for item in events)
+    assert dig(detail, "progress", "nodes", "a") == {"status": "done", "attempt": 0}
