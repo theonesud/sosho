@@ -9,9 +9,16 @@ import { useWaiting, waitingCount } from "../run/use-run";
 import { baseVersionOf, useEditor } from "../state/editor";
 import { canSave, issuesByNode, latestOfList, nextVersion, workflowIssues } from "../state/graph";
 import { useNote } from "../ui/note";
-import { Callout } from "../ui/primitives";
+import { Callout, EmptyState } from "../ui/primitives";
 import { Hud } from "./hud";
-import { type Conflict, conflictText, fingerprintOf, shownIssues, UNCHECKED } from "./issues";
+import {
+  type Conflict,
+  conflictText,
+  fingerprintOf,
+  loadFailure,
+  shownIssues,
+  UNCHECKED,
+} from "./issues";
 import { usePanelCollapsed, useRunList, WorkflowPanel } from "./panel";
 import { useActions, useEditing, useRunMode, useTriggerInfo, useValidation } from "./session";
 
@@ -306,6 +313,24 @@ function EmptyWorkspace() {
   );
 }
 
+function MissingWorkflow() {
+  return (
+    <div className="cv-empty">
+      <EmptyState
+        icon="workflow"
+        title="Workflow not found"
+        action={
+          <Button data-variant="secondary" onClick={() => navigate({ kind: "home", runId: null })}>
+            Go to workflows
+          </Button>
+        }
+      >
+        This workflow does not exist or was deleted.
+      </EmptyState>
+    </div>
+  );
+}
+
 interface BoxToolProps {
   readonly boxTool: boolean;
   readonly onBoxTool: (on: boolean) => void;
@@ -372,6 +397,14 @@ function WorkspaceMain({ model, boxTool, onBoxTool }: WorkspaceMainProps) {
     }),
     [dispatch],
   );
+  const failure = loadFailure(data.summary.error, data.opened.error);
+  if (workflowId !== null && failure.missing) {
+    return (
+      <main className="workspace-canvas">
+        <MissingWorkflow />
+      </main>
+    );
+  }
   return (
     <main className="workspace-canvas">
       {workflowId === null ? (
@@ -393,7 +426,7 @@ function WorkspaceMain({ model, boxTool, onBoxTool }: WorkspaceMainProps) {
         </>
       )}
       <Notices
-        loadError={data.summary.error ?? data.opened.error}
+        loadError={failure.message}
         noVersion={data.summary.data?.id === workflowId && data.summaryN === null}
         actionError={actions.error ?? model.runMode.runError}
         issues={model.refusedIssues}
@@ -435,7 +468,7 @@ export function Workspace() {
 }
 
 interface NoticesProps {
-  readonly loadError: Error | null;
+  readonly loadError: string | null;
   readonly noVersion: boolean;
   readonly actionError: string | null;
   readonly issues: readonly { readonly code: string; readonly message: string }[];
@@ -446,7 +479,7 @@ interface NoticesProps {
 
 function Notices(props: NoticesProps) {
   const { loadError, noVersion, actionError, issues, conflict, onReload, note } = props;
-  const text = loadError?.message ?? actionError;
+  const text = loadError ?? actionError;
   if (text === null && !noVersion && issues.length === 0 && note === null && conflict === null) {
     return null;
   }

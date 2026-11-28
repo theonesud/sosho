@@ -7,6 +7,7 @@ import {
   checkedState,
   createRequest,
   fingerprintOf,
+  loadFailure,
   refusedState,
   saveOutcome,
   shownIssues,
@@ -373,5 +374,24 @@ describe("create request", () => {
       name: "Flow",
       draft: draftOf("Flow"),
     });
+  });
+});
+
+describe("workflow load failure", () => {
+  const missing = new ApiError({
+    kind: "not_found",
+    message: "workflow wf-x not found",
+    status: 404,
+  });
+  const broken = new ApiError({ kind: "http", message: "HTTP 500", status: 500 });
+
+  it("shows the not-found state and no toast text for a missing workflow", () => {
+    expect(loadFailure(missing, null)).toEqual({ missing: true, message: null });
+    expect(loadFailure(null, missing)).toEqual({ missing: true, message: null });
+  });
+
+  it("keeps the toast text for other failures and for no failure", () => {
+    expect(loadFailure(broken, null)).toEqual({ missing: false, message: "HTTP 500" });
+    expect(loadFailure(null, null)).toEqual({ missing: false, message: null });
   });
 });

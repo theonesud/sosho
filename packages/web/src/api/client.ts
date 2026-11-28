@@ -24,7 +24,13 @@ import {
   workflowSummary,
 } from "./schema";
 
-export type ApiErrorKind = "network" | "http" | "validation" | "conflict" | "unexpected";
+export type ApiErrorKind =
+  | "network"
+  | "http"
+  | "not_found"
+  | "validation"
+  | "conflict"
+  | "unexpected";
 
 export interface ApiErrorInit {
   readonly kind: ApiErrorKind;
@@ -116,8 +122,12 @@ function failure(status: number, body: unknown, nodes: NodeIds): ApiError {
     const summary = issues.length > 0 ? "The request has invalid fields" : message;
     return new ApiError({ kind: "validation", message: summary, status, body, issues });
   }
-  return new ApiError({ kind: "http", message, status, body });
+  const kind = status === 404 ? "not_found" : "http";
+  return new ApiError({ kind, message, status, body });
 }
+
+export const isNotFound = (error: unknown): boolean =>
+  error instanceof ApiError && error.kind === "not_found";
 
 interface RequestOptions<T> {
   readonly method: string;

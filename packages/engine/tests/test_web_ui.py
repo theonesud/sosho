@@ -61,3 +61,16 @@ def test_engine_serves_without_a_dist_directory(tmp_path: Path) -> None:
         assert response.status_code == 404
         assert SESSION_COOKIE not in response.cookies
         assert bare.get("/assets/app.js").status_code == 404
+
+
+def test_unknown_page_serves_the_app_only_to_a_browser(client: TestClient) -> None:
+    html = {"Accept": "text/html,application/xhtml+xml"}
+    page = client.get("/nope", headers=html)
+    assert (page.status_code, "sosho" in page.text) == (200, True)
+    assert client.get("/nope/deep", headers=html).status_code == 200
+    plain = client.get("/nope", headers={"Accept": "application/json"})
+    assert (plain.status_code, plain.json()["error"]["code"]) == (404, "not_found")
+    assert client.get("/nope").status_code == 404
+    missing = client.get("/workflows/nothere", headers={**AUTH, **html})
+    assert (missing.status_code, missing.json()["error"]["code"]) == (404, "not_found")
+    assert client.get("/assets/none.js", headers=html).status_code == 404

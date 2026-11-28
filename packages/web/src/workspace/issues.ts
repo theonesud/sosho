@@ -1,4 +1,4 @@
-import { ApiError } from "../api/client";
+import { ApiError, isNotFound } from "../api/client";
 import type { Issue, WorkflowDraft } from "../api/schema";
 import { MAX_NAME } from "../state/graph";
 
@@ -76,4 +76,15 @@ export function conflictText(conflict: Conflict): string {
   const newer =
     conflict.currentVersion === null ? "A newer version" : `Version ${conflict.currentVersion}`;
   return `${newer} exists. Your edits are not saved. Reload the latest version to continue. This discards your edits.`;
+}
+
+export interface LoadFailure {
+  readonly missing: boolean;
+  readonly message: string | null;
+}
+
+export function loadFailure(...errors: readonly (Error | null)[]): LoadFailure {
+  const failed = errors.find((error) => error !== null) ?? null;
+  const missing = errors.some((error) => isNotFound(error));
+  return { missing, message: missing || failed === null ? null : failed.message };
 }

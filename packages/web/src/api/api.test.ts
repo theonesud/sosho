@@ -173,7 +173,7 @@ describe("api errors", () => {
     reply(404, envelope("not_found", "run r1 not found"));
     const missing = await failure(() => getRun("r1"));
     expect([missing.kind, missing.status, missing.message]).toEqual([
-      "http",
+      "not_found",
       404,
       "run r1 not found",
     ]);

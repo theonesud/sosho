@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import hmac
+import re
 import time
 from collections.abc import AsyncGenerator
 from contextlib import AsyncExitStack, asynccontextmanager
@@ -15,11 +16,17 @@ from fastapi.params import Depends as DependsParam
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from starlette.exceptions import HTTPException as HttpError
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from sosho_engine import lifecycle, runtime
 from sosho_engine.api import routes
-from sosho_engine.api.errors import PAYLOAD_TOO_LARGE, envelope_bytes, install_error_handlers
+from sosho_engine.api.errors import (
+    PAYLOAD_TOO_LARGE,
+    envelope_bytes,
+    http_error,
+    install_error_handlers,
+)
 from sosho_engine.api.triggers import reconcile_triggers
 from sosho_engine.host.worker import WorkerHealth, worker_health
 from sosho_engine.runtime import Runtime
@@ -138,6 +145,13 @@ async def _send_too_large(send: Send) -> None:
 
 
 UI_PATHS = ["/", "/w/{page:path}"]
+NOT_API = re.compile(r"/(nodes|workflows|validate|runs|schedules|webhooks|health|assets)(?:/|$)")
+
+
+def _wants_page(request: Request) -> bool:
+    if request.method != "GET" or NOT_API.match(request.url.path):
+        return False
+    return "text/html" in request.headers.get("accept", "")
 
 
 def install_ui(app: FastAPI, settings: Settings) -> None:
@@ -161,6 +175,13 @@ def install_ui(app: FastAPI, settings: Settings) -> None:
             )
         return response
 
+    async def unknown(request: Request, error: Exception) -> Response:
+        missing = isinstance(error, HttpError) and error.status_code == 404
+        if missing and _wants_page(request) and await asyncio.to_thread(index.is_file):
+            return await page(request)
+        return await http_error(request, error)
+
+    app.add_exception_handler(HttpError, unknown)
     for path in UI_PATHS:
         app.add_api_route(path, page, methods=["GET"], include_in_schema=False)
     if Path(dist / "assets").is_dir():
