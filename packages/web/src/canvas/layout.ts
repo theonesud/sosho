@@ -2,8 +2,8 @@ import dagre from "@dagrejs/dagre";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Edge, Node } from "../api/schema";
 import { edgeKey } from "../state/graph";
-import type { Rect, Size } from "./camera";
-import { placeEdges } from "./edges";
+import { hasLabel, placeEdges } from "./edges";
+import type { Rect, Size } from "./geometry";
 
 const LABEL_SIZE = { width: 72, height: 18 };
 
@@ -11,10 +11,6 @@ export interface CanvasLayout {
   readonly rects: ReadonlyMap<string, Rect>;
   readonly width: number;
   readonly height: number;
-}
-
-export function hasLabel(edge: Edge): boolean {
-  return Boolean(edge.when) || edge.loop === true;
 }
 
 export function layoutGraph(

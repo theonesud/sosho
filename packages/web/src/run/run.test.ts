@@ -17,6 +17,7 @@ import {
   nodeStatuses,
   nodeStep,
   parseRunInput,
+  pendingFor,
   reconcileSent,
   runReducer,
   runStatus,
@@ -109,7 +110,9 @@ describe("run status from snapshot plus events", () => {
     expect(statuses.get("a")).toBe("running");
     expect(statuses.get("b")).toBe("pending");
   });
+});
 
+describe("run node status by attempt", () => {
   it("lets the higher attempt win between the snapshot and the events", () => {
     const later = detail("running", { a: "done" });
     const ahead = {
@@ -158,7 +161,9 @@ describe("run status from snapshot plus events", () => {
     expect(cleared.events).toEqual([]);
     expect(cleared.detail?.summary.run_id).toBe("r1");
   });
+});
 
+describe("run node outcomes", () => {
   it("marks failed, skipped, waiting, and cancelled nodes", () => {
     const waiting = apply({
       type: "detail",
@@ -193,7 +198,9 @@ describe("run status from snapshot plus events", () => {
     expect(nodeStatuses(dead).get("y")).toBe("cancelled");
     expect(runStatus(dead)).toBe("failed");
   });
+});
 
+describe("run events the snapshot cannot explain", () => {
   it("flags events the snapshot cannot explain and reads the full step output", () => {
     const empty = apply();
     expect(unexplained(empty, started(1, "a"))).toBe(true);
@@ -376,6 +383,30 @@ describe("sent human replies", () => {
     expect([...reconcileSent(sent, waiting)]).toEqual(["r1:h:1"]);
     expect([...reconcileSent(sent, detail("running", { h: "done" }))]).toEqual([]);
     expect([...reconcileSent(sent, null)]).toEqual(["r1:h:1"]);
+  });
+
+  it("locks only the request that got a reply when a run has two requests", () => {
+    const request = (node_id: string) => ({
+      node_id,
+      run_id: `r1:${node_id}:1`,
+      prompt: "p",
+      show: null,
+      actions: ["approve" as const],
+      wait_seconds: 1,
+    });
+    const two = detail(
+      "waiting",
+      { h: "running", k: "running" },
+      {
+        pending_human: [request("h"), request("k")],
+      },
+    );
+    const sent = new Set(["r1:h:1"]);
+    const kept = reconcileSent(sent, two);
+    expect(kept.has("r1:h:1")).toBe(true);
+    expect(kept.has("r1:k:1")).toBe(false);
+    const state = { ...initialRunState, detail: two };
+    expect(pendingFor(state, "k")?.run_id).toBe("r1:k:1");
   });
 });
 

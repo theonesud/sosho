@@ -93,6 +93,10 @@ export function initialState(): EditorState {
   };
 }
 
+export function baseVersionOf(state: EditorState): number {
+  return state.baseVersion ?? 0;
+}
+
 export function isDirty(state: EditorState): boolean {
   return !sameValue(state.workflow, state.baseline);
 }

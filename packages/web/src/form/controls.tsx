@@ -24,7 +24,8 @@ import { useEffect, useState } from "react";
 import type { JsonValue } from "../api/schema";
 import { isJsonValue } from "../api/schema";
 import { Icon } from "../ui/primitives";
-import { NONE } from "./schema-form";
+
+export const NONE = "__none__";
 
 interface TextProps {
   readonly label: string;

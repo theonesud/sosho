@@ -74,7 +74,7 @@ import {
   saveRunInput,
   sentInput,
 } from "../state/storage";
-import type { RunBarProps, RunButtonProps } from "./hud";
+import type { RunBarProps, RunButtonInput, RunButtonProps } from "./hud";
 import { runButtonView } from "./hud";
 import {
   type Conflict,
@@ -93,7 +93,7 @@ interface ActionDeps {
   readonly workflowId: string | null;
   readonly workflow: WorkflowDraft;
   readonly summaries: readonly WorkflowSummary[];
-  readonly latest: number | null;
+  readonly baseVersion: number;
   readonly openedVersion: number | null;
   readonly onSaved: (version: number, saved: WorkflowDraft) => void;
   readonly refresh: () => void;
@@ -159,7 +159,7 @@ function useCreateActions(deps: ActionDeps, setBusy: SetFlag, setError: SetError
 }
 
 function useSaveActions(deps: ActionDeps, setSaving: SetFlag, setError: SetError, report: Report) {
-  const { workflowId, workflow, latest, onSaved, refresh } = deps;
+  const { workflowId, workflow, baseVersion, onSaved, refresh } = deps;
 
   const save = useCallback(
     async (name: string): Promise<number | null> => {
@@ -171,7 +171,7 @@ function useSaveActions(deps: ActionDeps, setSaving: SetFlag, setError: SetError
         const saved = await saveVersion(
           workflowId,
           { ...workflow, name: name.slice(0, MAX_NAME) || workflow.name },
-          latest ?? 0,
+          baseVersion,
         );
         onSaved(saved.version, workflow);
         refresh();
@@ -183,7 +183,7 @@ function useSaveActions(deps: ActionDeps, setSaving: SetFlag, setError: SetError
         setSaving(false);
       }
     },
-    [workflowId, workflow, latest, onSaved, refresh, setSaving, setError, report],
+    [workflowId, workflow, baseVersion, onSaved, refresh, setSaving, setError, report],
   );
 
   const renameById = useCallback(
@@ -588,31 +588,33 @@ function useAutoExpand(
   }, [runId, pending, dispatch]);
 }
 
-export function useRunMode(options: RunModeOptions) {
-  const { workflowId, runId, dirty, openedVersion, latest, selection, dispatch, notify } = options;
-  const run = useRun(runId);
-  const { state, statuses, status, setHumanIds } = run;
-  const detail = state.detail;
-  const version = detail?.summary.version ?? null;
-  const runWorkflow = useFetch(
+type SetText = (value: string | null) => void;
+
+function useRunWorkflow(workflowId: string | null, runId: string | null, version: number | null) {
+  const fetched = useFetch(
     workflowId === null || runId === null || version === null
       ? null
       : (signal) => getVersion(workflowId, version, signal),
     `runwf:${workflowId}:${version}`,
   ).data;
-  const shown = runWorkflow && runWorkflow.id === workflowId ? runWorkflow : null;
-  const nodes = shown?.nodes;
-  const input = useRunInput(workflowId, notify);
+  return fetched && fetched.id === workflowId ? fetched : null;
+}
+
+interface StartOptions {
+  readonly workflowId: string | null;
+  readonly latest: number | null;
+  readonly openedVersion: number | null;
+  readonly openedNodes: readonly Node[];
+  readonly parsed: ReturnType<typeof parseRunInput>;
+  readonly refreshRuns: () => void;
+  readonly notify: (text: string) => void;
+  readonly setError: SetText;
+}
+
+function useStartRun(options: StartOptions) {
+  const { workflowId, latest, openedVersion, openedNodes, parsed } = options;
+  const { refreshRuns, notify, setError } = options;
   const [starting, setStarting] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => setHumanIds(humanIdsOf(nodes ?? [])), [nodes, setHumanIds]);
-  const pending = detail?.pending_human ?? [];
-  useAutoExpand(runId, pending, dispatch);
-
-  const parsed = parseRunInput(input.text);
-  const { refreshRuns, openedNodes, onEdit } = options;
   const start = useCallback(async () => {
     if (workflowId === null || latest === null || !parsed.ok) return;
     setStarting(true);
@@ -640,21 +642,38 @@ export function useRunMode(options: RunModeOptions) {
     } finally {
       setStarting(false);
     }
-  }, [workflowId, latest, parsed, openedVersion, refreshRuns, openedNodes, notify]);
+  }, [workflowId, latest, parsed, openedVersion, refreshRuns, openedNodes, notify, setError]);
+  return { starting, start };
+}
 
-  const guarded = useCallback(async (task: () => Promise<void>) => {
-    setBusy(true);
-    setError(null);
-    try {
-      await task();
-    } catch (caught) {
-      setError(messageOf(caught));
-    } finally {
-      setBusy(false);
-    }
-  }, []);
+interface ControlsOptions {
+  readonly run: ReturnType<typeof useRun>;
+  readonly workflowId: string | null;
+  readonly runId: string | null;
+  readonly forkNode: string | null;
+  readonly version: number | null;
+  readonly refreshRuns: () => void;
+  readonly setError: SetText;
+}
 
+function useRunControls(options: ControlsOptions) {
+  const { run, workflowId, runId, forkNode, version, refreshRuns, setError } = options;
   const { refresh, reopen } = run;
+  const [busy, setBusy] = useState(false);
+  const guarded = useCallback(
+    async (task: () => Promise<void>) => {
+      setBusy(true);
+      setError(null);
+      try {
+        await task();
+      } catch (caught) {
+        setError(messageOf(caught));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [setError],
+  );
   const onCancel = () =>
     runId === null
       ? undefined
@@ -672,12 +691,6 @@ export function useRunMode(options: RunModeOptions) {
           await refresh();
           refreshRuns();
         });
-  const triggerIds = useMemo(
-    () => new Set((nodes ?? []).filter((node) => node.kind === "trigger").map((node) => node.id)),
-    [nodes],
-  );
-  const selected = singleNode(selection);
-  const forkNode = forkTarget(state, statuses, selected, triggerIds);
   const onFork = () =>
     runId === null || workflowId === null || forkNode === null
       ? undefined
@@ -686,14 +699,14 @@ export function useRunMode(options: RunModeOptions) {
           const sent = sentInput(runId);
           if (sent) rememberSentInput(ref.run_id, sent);
           refreshRuns();
-          navigate({
-            kind: "workflow",
-            id: workflowId,
-            version: detail?.summary.version ?? null,
-            runId: ref.run_id,
-          });
+          navigate({ kind: "workflow", id: workflowId, version, runId: ref.run_id });
         });
+  return { busy, onCancel, onResume, onFork };
+}
 
+function useHumanReplies(runId: string | null, run: ReturnType<typeof useRun>) {
+  const { refresh } = run;
+  const detail = run.state.detail;
   const [repliesSent, setSent] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => setSent((current) => reconcileSent(current, detail)), [detail]);
   const reply: ReplyFn = useCallback(
@@ -713,8 +726,22 @@ export function useRunMode(options: RunModeOptions) {
     },
     [runId, refresh],
   );
+  return { repliesSent, reply };
+}
 
-  const runApi: RunApi | undefined = useMemo(() => {
+interface RunApiOptions {
+  readonly runId: string | null;
+  readonly run: ReturnType<typeof useRun>;
+  readonly triggerIds: ReadonlySet<string>;
+  readonly repliesSent: ReadonlySet<string>;
+  readonly reply: ReplyFn;
+}
+
+function useRunApi(options: RunApiOptions): RunApi | undefined {
+  const { runId, run, triggerIds, repliesSent, reply } = options;
+  const { state, statuses, status } = run;
+  const detail = state.detail;
+  return useMemo(() => {
     if (runId === null) return undefined;
     const runInput = sentInput(runId);
     return {
@@ -730,44 +757,105 @@ export function useRunMode(options: RunModeOptions) {
       }),
     };
   }, [runId, status, statuses, detail, state, triggerIds, reply, repliesSent]);
+}
 
-  const view = runButtonView({
+interface RunButtonOptions extends RunButtonInput {
+  readonly onRun: () => void;
+  readonly onCancel: () => void;
+  readonly onEdit: () => void;
+}
+
+function buildRunButton(options: RunButtonOptions): RunButtonProps {
+  const { onRun, onCancel, onEdit, ...input } = options;
+  const view = runButtonView(input);
+  return {
+    view,
+    starting: input.starting,
+    onClick: () => {
+      if (view.kind === "run") onRun();
+      else if (view.kind === "cancel") onCancel();
+      else onEdit();
+    },
+  };
+}
+
+function buildRunBar(
+  run: ReturnType<typeof useRun>,
+  nodes: readonly Node[],
+  forkNode: string | null,
+  controls: ReturnType<typeof useRunControls>,
+): RunBarProps {
+  const summary = run.state.detail?.summary;
+  return {
+    status: run.status,
+    createdAt: summary?.created_at ?? null,
+    updatedAt: summary?.updated_at ?? null,
+    actions: availableActions(run.status, summary?.dbos_status ?? null),
+    forkNode,
+    forkName: forkNode === null ? null : nodeNameIn(nodes, forkNode),
+    busy: controls.busy,
+    onResume: () => void controls.onResume(),
+    onFork: () => void controls.onFork(),
+  };
+}
+
+export function useRunMode(options: RunModeOptions) {
+  const { workflowId, runId, dirty, openedVersion, latest, selection, dispatch, notify } = options;
+  const { refreshRuns, openedNodes, onEdit } = options;
+  const run = useRun(runId);
+  const { state, statuses, status, setHumanIds } = run;
+  const detail = state.detail;
+  const version = detail?.summary.version ?? null;
+  const shown = useRunWorkflow(workflowId, runId, version);
+  const nodes = shown?.nodes;
+  const input = useRunInput(workflowId, notify);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => setHumanIds(humanIdsOf(nodes ?? [])), [nodes, setHumanIds]);
+  useAutoExpand(runId, detail?.pending_human ?? [], dispatch);
+
+  const parsed = parseRunInput(input.text);
+  const { starting, start } = useStartRun({
+    workflowId,
+    latest,
+    openedVersion,
+    openedNodes,
+    parsed,
+    refreshRuns,
+    notify,
+    setError,
+  });
+  const triggerIds = useMemo(
+    () => new Set((nodes ?? []).filter((node) => node.kind === "trigger").map((node) => node.id)),
+    [nodes],
+  );
+  const forkNode = forkTarget(state, statuses, singleNode(selection), triggerIds);
+  const controls = useRunControls({
+    run,
+    workflowId,
+    runId,
+    forkNode,
+    version,
+    refreshRuns,
+    setError,
+  });
+  const { repliesSent, reply } = useHumanReplies(runId, run);
+  const runApi = useRunApi({ runId, run, triggerIds, repliesSent, reply });
+
+  const runButton = buildRunButton({
     runMode: runId !== null,
     status,
     latest,
     dirty,
     inputError: parsed.ok ? null : "The run input is not valid JSON.",
     starting,
-    busy,
+    busy: controls.busy,
+    onRun: () => void start(),
+    onCancel: () => void controls.onCancel(),
+    onEdit,
   });
-  const runButton: RunButtonProps = {
-    view,
-    starting,
-    onClick: () => {
-      if (view.kind === "run") void start();
-      else if (view.kind === "cancel") void onCancel();
-      else onEdit();
-    },
-  };
-  const runBar: RunBarProps = {
-    status,
-    createdAt: detail?.summary.created_at ?? null,
-    updatedAt: detail?.summary.updated_at ?? null,
-    actions: availableActions(status, detail?.summary.dbos_status ?? null),
-    forkNode,
-    forkName: forkNode === null ? null : nodeNameIn(nodes ?? [], forkNode),
-    busy,
-    onResume: () => void onResume(),
-    onFork: () => void onFork(),
-  };
-  return {
-    input,
-    runApi,
-    runButton,
-    runBar,
-    runShown: shown,
-    runError: error ?? run.error,
-  };
+  const runBar = buildRunBar(run, nodes ?? [], forkNode, controls);
+  return { input, runApi, runButton, runBar, runShown: shown, runError: error ?? run.error };
 }
 
 export function useTriggerInfo(workflowId: string | null, savedVersion: number | null): TriggerApi {

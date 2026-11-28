@@ -7,24 +7,9 @@ import {
   useRef,
 } from "react";
 import { IconTip } from "../ui/primitives";
-import { type DragHandlers, usePointerDrag } from "./interaction";
+import type { Rect, Size, Viewport } from "./geometry";
+import { type DragHandlers, NO_PAN, usePointerDrag } from "./interaction";
 import type { CanvasLayout } from "./layout";
-
-export interface Viewport {
-  readonly x: number;
-  readonly y: number;
-  readonly k: number;
-}
-
-export interface Size {
-  readonly width: number;
-  readonly height: number;
-}
-
-export interface Rect extends Size {
-  readonly x: number;
-  readonly y: number;
-}
 
 export const MIN_ZOOM = 0.1;
 export const MAX_ZOOM = 2.5;
@@ -76,7 +61,6 @@ export function viewTransform(view: Viewport): string {
 const DRAG_THRESHOLD = 4;
 const LINE_PX = 16;
 const WHEEL_RATE = 0.0015;
-export const NO_PAN = "input, textarea, select, button, a, [contenteditable], [data-no-pan]";
 
 function readView(world: HTMLElement): Viewport {
   const matrix = new DOMMatrixReadOnly(getComputedStyle(world).transform);
@@ -223,6 +207,30 @@ function sameRect(a: Rect | undefined, b: Rect | undefined): boolean {
   return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 }
 
+interface FollowLatest {
+  readonly layout: CanvasLayout;
+  readonly expandedId: string | null;
+}
+
+function useFitOnResize(
+  frame: RefObject<HTMLDivElement | null>,
+  fitted: RefObject<boolean>,
+  latest: RefObject<FollowLatest>,
+  moveTo: FollowOptions["moveTo"],
+): void {
+  useEffect(() => {
+    const element = frame.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() => {
+      const size = frameSize(frame);
+      if (!size || !fitted.current || latest.current.expandedId !== null) return;
+      moveTo(fitViewport(latest.current.layout, size), false);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [frame, fitted, latest, moveTo]);
+}
+
 export function useCameraFollow({
   frame,
   world,
@@ -272,17 +280,7 @@ export function useCameraFollow({
     }
   }, [frame, world, layout, version, expandedId, moveTo, getView]);
 
-  useEffect(() => {
-    const element = frame.current;
-    if (!element) return;
-    const observer = new ResizeObserver(() => {
-      const size = frameSize(frame);
-      if (!size || !fitted.current || latest.current.expandedId !== null) return;
-      moveTo(fitViewport(latest.current.layout, size), false);
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [frame, moveTo]);
+  useFitOnResize(frame, fitted, latest, moveTo);
 }
 
 const ZOOM_STEP = 1.25;

@@ -6,9 +6,12 @@ import { NumberControl, Segmented, SwitchControl } from "../form/controls";
 import type { NodeStatus } from "../run/run-state";
 import type { EdgePatch } from "../state/editor";
 import { edgeKey, loopPatch } from "../state/graph";
-import type { Rect } from "./camera";
+import type { Rect } from "./geometry";
 import type { ConnectDrag } from "./interaction";
-import { hasLabel } from "./layout";
+
+export function hasLabel(edge: Edge): boolean {
+  return Boolean(edge.when) || edge.loop === true;
+}
 
 interface EdgeGroupProps {
   readonly placed: readonly PlacedEdge[];

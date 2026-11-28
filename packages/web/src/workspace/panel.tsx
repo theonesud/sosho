@@ -9,7 +9,7 @@ import {
 import { Button } from "@ui-sdk/react/button";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { FetchState } from "../api/client";
 import { ApiError, listRuns, listVersions, useFetch } from "../api/client";
 import type { RunStatus, RunSummary, VersionSummary, WorkflowSummary } from "../api/schema";
@@ -507,60 +507,106 @@ export function RunsTab({ model, names, activeRunId }: RunsTabProps) {
   );
 }
 
+export const RUN_PAGE = 50;
+export const MAX_RUN_WINDOW = 200;
+
+export interface RunWindow {
+  readonly limit: number;
+  readonly settledLimit: number;
+  readonly generation: number;
+  readonly items: readonly RunSummary[] | null;
+  readonly pending: "initial" | "grow" | "refetch" | null;
+  readonly error: string | null;
+}
+
+export type RunWindowAction =
+  | { readonly type: "grow" }
+  | { readonly type: "refetch" }
+  | {
+      readonly type: "loaded";
+      readonly generation: number;
+      readonly items: readonly RunSummary[];
+    }
+  | { readonly type: "failed"; readonly generation: number; readonly message: string };
+
+export const initialRunWindow = (): RunWindow => ({
+  limit: RUN_PAGE,
+  settledLimit: RUN_PAGE,
+  generation: 0,
+  items: null,
+  pending: "initial",
+  error: null,
+});
+
+export const hasMoreRuns = (window: RunWindow): boolean =>
+  window.items !== null &&
+  window.settledLimit < MAX_RUN_WINDOW &&
+  window.items.length === window.settledLimit;
+
+export function runWindowReducer(state: RunWindow, action: RunWindowAction): RunWindow {
+  switch (action.type) {
+    case "grow":
+      return {
+        ...state,
+        limit: Math.min(state.limit + RUN_PAGE, MAX_RUN_WINDOW),
+        generation: state.generation + 1,
+        pending: "grow",
+        error: null,
+      };
+    case "refetch":
+      return { ...state, generation: state.generation + 1, pending: "refetch", error: null };
+    case "loaded":
+      if (action.generation !== state.generation) return state;
+      return {
+        ...state,
+        items: action.items,
+        settledLimit: state.limit,
+        pending: null,
+        error: null,
+      };
+    case "failed":
+      if (action.generation !== state.generation) return state;
+      return { ...state, limit: state.settledLimit, pending: null, error: action.message };
+  }
+}
+
 const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
 export function useRunList() {
-  const first = useFetch((signal) => listRuns({ limit: RUN_PAGE }, signal), "all-runs");
-  const [more, setMore] = useState<readonly RunSummary[]>([]);
-  const [exhausted, setExhausted] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [moreError, setMoreError] = useState<string | null>(null);
-  const firstData = first.data;
+  const [view, dispatch] = useReducer(runWindowReducer, undefined, initialRunWindow);
+  const { generation, limit } = view;
+  const latest = useRef(limit);
+  latest.current = limit;
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new first page restarts the paging
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the generation is the trigger
   useEffect(() => {
-    setMore([]);
-    setExhausted(false);
-    setMoreError(null);
-  }, [firstData]);
-
-  const runs = useMemo(
-    () => (firstData === null ? null : mergeRuns(firstData, more)),
-    [firstData, more],
-  );
-  const loaded = runs?.length ?? 0;
-  const hasMore = firstData !== null && !exhausted && firstData.length >= RUN_PAGE;
-
-  const loadMore = useCallback(() => {
-    setLoadingMore(true);
-    setMoreError(null);
-    listRuns({ limit: RUN_PAGE, offset: loaded }).then(
-      (page) => {
-        setMore((current) => mergeRuns(current, page));
-        if (page.length < RUN_PAGE) setExhausted(true);
-        setLoadingMore(false);
-      },
+    const controller = new AbortController();
+    listRuns({ limit: latest.current }, controller.signal).then(
+      (items) => dispatch({ type: "loaded", generation, items }),
       (caught: unknown) => {
-        setMoreError(messageOf(caught));
-        setLoadingMore(false);
+        if (!controller.signal.aborted) {
+          dispatch({ type: "failed", generation, message: messageOf(caught) });
+        }
       },
     );
-  }, [loaded]);
+    return () => controller.abort();
+  }, [generation]);
 
+  const refetch = useCallback(() => dispatch({ type: "refetch" }), []);
+  const loadMore = useCallback(() => dispatch({ type: "grow" }), []);
+  const { items, pending, error } = view;
   return {
-    runs,
-    loading: first.status === "loading" || first.status === "idle",
-    error: first.error,
-    refetch: first.refetch,
-    hasMore,
-    loadingMore,
-    moreError,
+    runs: items,
+    loading: pending === "initial" || (pending === "refetch" && items === null),
+    error: items === null && error !== null ? new Error(error) : null,
+    refetch,
+    hasMore: hasMoreRuns(view),
+    loadingMore: pending === "grow",
+    moreError: items === null ? null : error,
     loadMore,
   };
 }
-
-export const RUN_PAGE = 50;
 
 export const sortVersions = (versions: readonly VersionSummary[]): readonly VersionSummary[] =>
   [...versions].sort((a, b) => b.version - a.version);
@@ -570,14 +616,6 @@ const startedAt = (run: RunSummary): number => run.created_at ?? Number.NEGATIVE
 export function sortRuns(runs: readonly RunSummary[]): readonly RunSummary[] {
   const rank = (run: RunSummary) => (run.status === "waiting" ? 0 : 1);
   return [...runs].sort((a, b) => rank(a) - rank(b) || startedAt(b) - startedAt(a));
-}
-
-export function mergeRuns(
-  first: readonly RunSummary[],
-  more: readonly RunSummary[],
-): readonly RunSummary[] {
-  const seen = new Set(first.map((run) => run.run_id));
-  return [...first, ...more.filter((run) => !seen.has(run.run_id))];
 }
 
 export interface RunRow {

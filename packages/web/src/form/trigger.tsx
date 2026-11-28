@@ -96,6 +96,60 @@ function inputKeys(text: string): readonly string[] {
   return parsed.ok ? Object.keys(parsed.value) : [];
 }
 
+interface ModeFieldsProps {
+  readonly spec: TriggerSpec;
+  readonly view: ReturnType<typeof triggerIssueView>;
+  readonly disabled: boolean;
+  readonly edit: KindBodyProps["edit"];
+  readonly apply: (next: TriggerSpec) => void;
+}
+
+function CronFields({ spec, view, disabled, edit, apply }: ModeFieldsProps) {
+  return (
+    <>
+      <CronField
+        value={spec.cron ?? ""}
+        zone={spec.cron_timezone ?? browserZone()}
+        disabled={disabled}
+        error={view.fields.cron}
+        onChange={(cron) => apply(setTriggerField(spec, "cron", cron))}
+      />
+      <ZoneField
+        value={spec.cron_timezone ?? browserZone()}
+        disabled={disabled}
+        error={view.fields.cron_timezone}
+        onChange={(zone) => apply(setTriggerField(spec, "cron_timezone", zone))}
+      />
+      <NextRun triggers={edit.triggers} spec={spec} />
+    </>
+  );
+}
+
+function FinishedFields({ spec, view, disabled, edit, apply }: ModeFieldsProps) {
+  return (
+    <>
+      <SourceField
+        value={spec.source_workflow_id ?? null}
+        workflows={edit.workflows}
+        currentId={edit.workflowId}
+        disabled={disabled}
+        error={view.fields.source_workflow_id}
+        onChange={(id) => apply(setTriggerField(spec, "source_workflow_id", id))}
+      />
+      <Row label="On status" error={view.fields.on_status}>
+        <Segmented
+          label="On status"
+          value={spec.on_status ?? "succeeded"}
+          options={STATUS_OPTIONS}
+          disabled={disabled}
+          onChange={(status) => apply({ ...spec, on_status: status })}
+        />
+      </Row>
+      <FollowerLine triggers={edit.triggers} workflows={edit.workflows} spec={spec} />
+    </>
+  );
+}
+
 function TriggerForm({ node, issues, edit }: KindBodyProps & { readonly node: TriggerNode }) {
   const spec: TriggerSpec = node;
   const mode = triggerMode(spec);
@@ -113,6 +167,8 @@ function TriggerForm({ node, issues, edit }: KindBodyProps & { readonly node: Tr
     apply(switchMode(spec, next));
     if (isSampleInput(edit.runInput.text)) edit.runInput.onChange(sampleInput(next));
   }
+
+  const fieldsProps: ModeFieldsProps = { spec, view, disabled, edit, apply };
 
   return (
     <div className="form">
@@ -135,47 +191,9 @@ function TriggerForm({ node, issues, edit }: KindBodyProps & { readonly node: Tr
           onChange={onMode}
         />
       </Row>
-      {mode === "cron" ? (
-        <>
-          <CronField
-            value={spec.cron ?? ""}
-            zone={spec.cron_timezone ?? browserZone()}
-            disabled={disabled}
-            error={view.fields.cron}
-            onChange={(cron) => apply(setTriggerField(spec, "cron", cron))}
-          />
-          <ZoneField
-            value={spec.cron_timezone ?? browserZone()}
-            disabled={disabled}
-            error={view.fields.cron_timezone}
-            onChange={(zone) => apply(setTriggerField(spec, "cron_timezone", zone))}
-          />
-          <NextRun triggers={edit.triggers} spec={spec} />
-        </>
-      ) : null}
+      {mode === "cron" ? <CronFields {...fieldsProps} /> : null}
       {mode === "webhook" ? <WebhookField nodeId={node.id} edit={edit} /> : null}
-      {mode === "workflow_finished" ? (
-        <>
-          <SourceField
-            value={spec.source_workflow_id ?? null}
-            workflows={edit.workflows}
-            currentId={edit.workflowId}
-            disabled={disabled}
-            error={view.fields.source_workflow_id}
-            onChange={(id) => apply(setTriggerField(spec, "source_workflow_id", id))}
-          />
-          <Row label="On status" error={view.fields.on_status}>
-            <Segmented
-              label="On status"
-              value={spec.on_status ?? "succeeded"}
-              options={STATUS_OPTIONS}
-              disabled={disabled}
-              onChange={(status) => apply({ ...spec, on_status: status })}
-            />
-          </Row>
-          <FollowerLine triggers={edit.triggers} workflows={edit.workflows} spec={spec} />
-        </>
-      ) : null}
+      {mode === "workflow_finished" ? <FinishedFields {...fieldsProps} /> : null}
       {mode === "manual" ? null : <TriggerLoadError triggers={edit.triggers} />}
       <TriggerRunInput input={edit.runInput} note={INPUT_NOTES[mode]} disabled={disabled} />
       <OutputHint keys={inputKeys(edit.runInput.text)} />
@@ -498,8 +516,39 @@ function RegenerateDialog({
   );
 }
 
-function WebhookDetails({ workflowId, hook, refresh }: DetailsProps) {
+interface TokenRowProps {
+  readonly token: string;
+  readonly onRegenerate: () => void;
+}
+
+function TokenRow({ token, onRegenerate }: TokenRowProps) {
   const [shown, setShown] = useState(false);
+  return (
+    <Row label="Token" error={undefined}>
+      <div className="form-inline">
+        <InputGroup className="token-group">
+          <Input
+            aria-label="Webhook token"
+            className="mono"
+            value={shown ? token : maskToken(token)}
+            readOnly
+          />
+          <IconTip
+            icon={shown ? "eyeOff" : "eye"}
+            label={shown ? "Hide token" : "Show token"}
+            pressed={shown}
+            className="token-eye"
+            onClick={() => setShown(!shown)}
+          />
+        </InputGroup>
+        <CopyButton value={token} label="Copy webhook token" />
+        <IconTip icon="keyRotate" label="Regenerate token" onClick={onRegenerate} />
+      </div>
+    </Row>
+  );
+}
+
+function WebhookDetails({ workflowId, hook, refresh }: DetailsProps) {
   const [asking, setAsking] = useState(false);
   const [pending, setPending] = useState(false);
   const { note, notify } = useNote();
@@ -509,7 +558,6 @@ function WebhookDetails({ workflowId, hook, refresh }: DetailsProps) {
     try {
       await regenerateWebhookToken(workflowId, hook.node_id);
       refresh();
-      setShown(false);
       setAsking(false);
     } catch (caught) {
       notify(`Regenerate failed. ${caught instanceof Error ? caught.message : String(caught)}`);
@@ -531,27 +579,7 @@ function WebhookDetails({ workflowId, hook, refresh }: DetailsProps) {
           />
         </div>
       </Row>
-      <Row label="Token" error={undefined}>
-        <div className="form-inline">
-          <InputGroup className="token-group">
-            <Input
-              aria-label="Webhook token"
-              className="mono"
-              value={shown ? hook.token : maskToken(hook.token)}
-              readOnly
-            />
-            <IconTip
-              icon={shown ? "eyeOff" : "eye"}
-              label={shown ? "Hide token" : "Show token"}
-              pressed={shown}
-              className="token-eye"
-              onClick={() => setShown(!shown)}
-            />
-          </InputGroup>
-          <CopyButton value={hook.token} label="Copy webhook token" />
-          <IconTip icon="keyRotate" label="Regenerate token" onClick={() => setAsking(true)} />
-        </div>
-      </Row>
+      <TokenRow key={hook.token} token={hook.token} onRegenerate={() => setAsking(true)} />
       {note === null ? null : (
         <span className="muted" role="status">
           {note}

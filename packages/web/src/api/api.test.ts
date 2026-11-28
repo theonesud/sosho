@@ -184,6 +184,10 @@ describe("api errors", () => {
     const error = await failure(() => saveVersion("a", draft, 3));
     expect([error.kind, error.currentVersion]).toEqual(["conflict", 4]);
   });
+});
+
+describe("api save and create requests", () => {
+  afterEach(() => vi.unstubAllGlobals());
 
   it("sends the base version in the save body", async () => {
     const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify(fixture("workflow"))));
@@ -211,6 +215,10 @@ describe("api errors", () => {
     expect(error.kind).toBe("validation");
     expect(error.issues).toEqual(issues);
   });
+});
+
+describe("api validation and schema errors", () => {
+  afterEach(() => vi.unstubAllGlobals());
 
   it("maps a FastAPI 422 detail array to validation issues, not HTTP 422", async () => {
     reply(

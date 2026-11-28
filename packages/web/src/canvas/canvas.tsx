@@ -22,9 +22,9 @@ import type { NodeStatus } from "../run/run-state";
 import { nodeStatusMeta, type RunInputApi, RunNodeBody, type RunNodeInfo } from "../run/run-views";
 import { type EdgePatch, type Selection, selectedIds, singleNode } from "../state/editor";
 import { Icon, IconTip, JsonViewer } from "../ui/primitives";
-import type { Rect } from "./camera";
 import { useCamera, useCameraFollow, useZoomControls, ZoomControls } from "./camera";
 import { EdgeGroup } from "./edges";
+import type { Rect } from "./geometry";
 import { HelpBox, useBoxSelect, useCanvasInput, useConnectDrag } from "./interaction";
 import { useCanvasLayout } from "./layout";
 
@@ -267,11 +267,51 @@ function invalidMessages(node: Node, issues: readonly Issue[] | undefined, live:
   return (issues ?? []).map((issue) => issue.message);
 }
 
+function NodeActions({ nodeId, edit }: { readonly nodeId: string; readonly edit: EditApi }) {
+  return (
+    <span className="cv-node-actions" data-no-pan>
+      <IconTip icon="copy" label="Copy node" shortcut="mod+c" onClick={() => void edit.copy()} />
+      <IconTip icon="duplicate" label="Duplicate node" shortcut="mod+d" onClick={edit.duplicate} />
+      <IconTip
+        icon="trash"
+        label="Delete node"
+        shortcut="delete"
+        onClick={() => edit.deleteNode(nodeId)}
+      />
+    </span>
+  );
+}
+
+interface NodeHeadProps {
+  readonly node: Node;
+  readonly expanded: boolean;
+  readonly flagged: boolean;
+  readonly status: NodeCardProps["status"];
+}
+
+function NodeHead({ node, expanded, flagged, status }: NodeHeadProps) {
+  const kind = kindMeta[node.kind];
+  return (
+    <button type="button" className="cv-node-head" aria-expanded={expanded}>
+      <span className="cv-node-chip">
+        <Icon name={kind.icon} size={16} className="cv-node-icon" />
+      </span>
+      <span className="cv-node-name">{nodeDisplayName(node)}</span>
+      {flagged ? (
+        <span className="cv-flag" role="img" aria-label="Has validation issues">
+          <Icon name="warning" size={14} />
+        </span>
+      ) : (
+        <StatusSlot status={status} />
+      )}
+    </button>
+  );
+}
+
 export function NodeCard(props: NodeCardProps) {
   const { node, rect, expanded, selected, status, run, sizeRef, issues, edit, connectTarget } =
     props;
   const { onHandleDown } = props;
-  const kind = kindMeta[node.kind];
   const messages = invalidMessages(node, issues, edit.editable && !run);
   const invalid = messages.length > 0;
   const inline = kindFormOf(node.kind) !== undefined && expanded;
@@ -290,41 +330,8 @@ export function NodeCard(props: NodeCardProps) {
       style={cssVars({ "--x": `${rect.x}px`, "--y": `${rect.y}px` })}
     >
       <div className="cv-node-top">
-        <button type="button" className="cv-node-head" aria-expanded={expanded}>
-          <span className="cv-node-chip">
-            <Icon name={kind.icon} size={16} className="cv-node-icon" />
-          </span>
-          <span className="cv-node-name">{nodeDisplayName(node)}</span>
-          {invalid && !status ? (
-            <span className="cv-flag" role="img" aria-label="Has validation issues">
-              <Icon name="warning" size={14} />
-            </span>
-          ) : (
-            <StatusSlot status={status} />
-          )}
-        </button>
-        {expanded && edit.editable && !run ? (
-          <span className="cv-node-actions" data-no-pan>
-            <IconTip
-              icon="copy"
-              label="Copy node"
-              shortcut="mod+c"
-              onClick={() => void edit.copy()}
-            />
-            <IconTip
-              icon="duplicate"
-              label="Duplicate node"
-              shortcut="mod+d"
-              onClick={edit.duplicate}
-            />
-            <IconTip
-              icon="trash"
-              label="Delete node"
-              shortcut="delete"
-              onClick={() => edit.deleteNode(node.id)}
-            />
-          </span>
-        ) : null}
+        <NodeHead node={node} expanded={expanded} flagged={invalid && !status} status={status} />
+        {expanded && edit.editable && !run ? <NodeActions nodeId={node.id} edit={edit} /> : null}
       </div>
       {expanded ? (
         <div className="cv-node-body" data-no-pan>

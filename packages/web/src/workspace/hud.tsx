@@ -154,6 +154,82 @@ function BoxToolToggle({
   );
 }
 
+type Visibility = ReturnType<typeof hudVisibility>;
+
+function HistoryGroup({
+  show,
+  props,
+}: {
+  readonly show: Visibility;
+  readonly props: HudToolsProps;
+}) {
+  return (
+    <Reveal show={show.history} group>
+      <div className="hud-group">
+        <Reveal show={show.undo}>
+          <IconTip icon="undo" label="Undo" shortcut="mod+z" onClick={props.onUndo} />
+        </Reveal>
+        <Reveal show={show.redo}>
+          <IconTip icon="redo" label="Redo" shortcut="mod+shift+z" onClick={props.onRedo} />
+        </Reveal>
+      </div>
+      <Separator orientation="vertical" />
+    </Reveal>
+  );
+}
+
+function ClipboardGroup({ show, edit }: { readonly show: Visibility; readonly edit: EditApi }) {
+  return (
+    <Reveal show={show.clipboard} group>
+      <div className="hud-group">
+        <Reveal show={show.copy}>
+          <IconTip icon="copy" label="Copy" shortcut="mod+c" onClick={() => void edit.copy()} />
+        </Reveal>
+        <Reveal show={show.paste}>
+          <IconTip icon="paste" label="Paste" shortcut="mod+v" onClick={edit.paste} />
+        </Reveal>
+        <Reveal show={show.duplicate}>
+          <IconTip icon="duplicate" label="Duplicate" shortcut="mod+d" onClick={edit.duplicate} />
+        </Reveal>
+        <Reveal show={show.remove}>
+          <IconTip
+            icon="trash"
+            label="Delete selection"
+            shortcut="delete"
+            onClick={edit.deleteSelected}
+          />
+        </Reveal>
+      </div>
+      <Separator orientation="vertical" />
+    </Reveal>
+  );
+}
+
+function SelectionGroup({
+  show,
+  props,
+}: {
+  readonly show: Visibility;
+  readonly props: HudToolsProps;
+}) {
+  return (
+    <Reveal show={show.selection} group>
+      <div className="hud-group">
+        <Reveal show={show.selectAll}>
+          <IconTip
+            icon="selectAll"
+            label="Select all"
+            shortcut="mod+a"
+            onClick={props.edit.selectAll}
+          />
+        </Reveal>
+        <BoxToolToggle pressed={props.boxTool} onChange={props.onBoxTool} />
+      </div>
+      <Separator orientation="vertical" />
+    </Reveal>
+  );
+}
+
 export function HudTools(props: HudToolsProps) {
   const { runMode, edit } = props;
   const show = hudVisibility({
@@ -168,53 +244,9 @@ export function HudTools(props: HudToolsProps) {
   });
   return (
     <>
-      <Reveal show={show.history} group>
-        <div className="hud-group">
-          <Reveal show={show.undo}>
-            <IconTip icon="undo" label="Undo" shortcut="mod+z" onClick={props.onUndo} />
-          </Reveal>
-          <Reveal show={show.redo}>
-            <IconTip icon="redo" label="Redo" shortcut="mod+shift+z" onClick={props.onRedo} />
-          </Reveal>
-        </div>
-        <Separator orientation="vertical" />
-      </Reveal>
-      <Reveal show={show.clipboard} group>
-        <div className="hud-group">
-          <Reveal show={show.copy}>
-            <IconTip icon="copy" label="Copy" shortcut="mod+c" onClick={() => void edit.copy()} />
-          </Reveal>
-          <Reveal show={show.paste}>
-            <IconTip icon="paste" label="Paste" shortcut="mod+v" onClick={edit.paste} />
-          </Reveal>
-          <Reveal show={show.duplicate}>
-            <IconTip icon="duplicate" label="Duplicate" shortcut="mod+d" onClick={edit.duplicate} />
-          </Reveal>
-          <Reveal show={show.remove}>
-            <IconTip
-              icon="trash"
-              label="Delete selection"
-              shortcut="delete"
-              onClick={edit.deleteSelected}
-            />
-          </Reveal>
-        </div>
-        <Separator orientation="vertical" />
-      </Reveal>
-      <Reveal show={show.selection} group>
-        <div className="hud-group">
-          <Reveal show={show.selectAll}>
-            <IconTip
-              icon="selectAll"
-              label="Select all"
-              shortcut="mod+a"
-              onClick={edit.selectAll}
-            />
-          </Reveal>
-          <BoxToolToggle pressed={props.boxTool} onChange={props.onBoxTool} />
-        </div>
-        <Separator orientation="vertical" />
-      </Reveal>
+      <HistoryGroup show={show} props={props} />
+      <ClipboardGroup show={show} edit={edit} />
+      <SelectionGroup show={show} props={props} />
     </>
   );
 }

@@ -6,7 +6,7 @@ import type { SelectApi, TriggerApi } from "../canvas/canvas";
 import { Canvas } from "../canvas/canvas";
 import { navigate, useRoute } from "../route";
 import { useWaiting, waitingCount } from "../run/use-run";
-import { useEditor } from "../state/editor";
+import { baseVersionOf, useEditor } from "../state/editor";
 import { canSave, issuesByNode, latestOfList, nextVersion, workflowIssues } from "../state/graph";
 import { useNote } from "../ui/note";
 import { Callout } from "../ui/primitives";
@@ -149,20 +149,18 @@ function useLatestVersion(workflowId: string | null, summaryN: number | null) {
   return { latest: latest === 0 ? null : latest, remember };
 }
 
-function useWorkspace() {
-  const route = useRoute();
-  const workflowId = route.kind === "workflow" ? route.id : null;
-  const routeVersion = route.kind === "workflow" ? route.version : null;
-  const runId = route.kind === "workflow" || route.kind === "home" ? route.runId : null;
-  const { note, notify } = useNote();
-  const editor = useEditor(notify);
+interface WorkflowActionsOptions {
+  readonly editor: Editor;
+  readonly workflowId: string | null;
+  readonly list: WorkflowList;
+  readonly data: Data;
+  readonly remember: (version: number) => void;
+  readonly refresh: () => void;
+}
+
+function useWorkflowActions(options: WorkflowActionsOptions) {
+  const { editor, workflowId, list, data, remember, refresh } = options;
   const { state, dispatch } = editor;
-  const list = useWorkflowList();
-  const data = useWorkflowData(workflowId, routeVersion);
-  const { latest, remember } = useLatestVersion(workflowId, data.summaryN);
-  const runList = useRunList();
-  const refresh = useRefresh(list, data);
-  const triggers = useTriggerInfo(workflowId, latest);
   const onSaved = useCallback(
     (version: number, saved: WorkflowDraft) => {
       remember(version);
@@ -173,22 +171,96 @@ function useWorkspace() {
     },
     [dispatch, remember, workflowId],
   );
-  const loaded =
-    workflowId !== null && state.workflowId === workflowId && state.baseVersion === data.openedN;
   const actions = useActions({
     workflowId,
     workflow: state.workflow,
     summaries: list.data ?? NO_ITEMS,
-    latest,
+    baseVersion: baseVersionOf(state),
     openedVersion: data.openedN,
     onSaved,
     refresh,
   });
-  const { clearIssues, gone } = actions;
+  const { gone } = actions;
   const listData = useMemo(
     () => (list.data === null ? null : list.data.filter((item) => !gone.includes(item.id))),
     [list.data, gone],
   );
+  return { actions, listData };
+}
+
+interface WorkspaceRunModeOptions {
+  readonly editor: Editor;
+  readonly workflowId: string | null;
+  readonly runId: string | null;
+  readonly routeVersion: number | null;
+  readonly latest: number | null;
+  readonly data: Data;
+  readonly refreshRuns: () => void;
+  readonly notify: (text: string) => void;
+}
+
+function useWorkspaceRunMode(options: WorkspaceRunModeOptions) {
+  const { editor, workflowId, runId, routeVersion, latest, data, refreshRuns, notify } = options;
+  return useRunMode({
+    workflowId,
+    runId,
+    dirty: editor.dirty,
+    openedVersion: data.openedN,
+    latest,
+    onEdit: () =>
+      workflowId === null
+        ? undefined
+        : navigate({ kind: "workflow", id: workflowId, version: routeVersion, runId: null }),
+    selection: editor.state.selection,
+    dispatch: editor.dispatch,
+    refreshRuns,
+    openedNodes: data.opened.data?.nodes ?? NO_ITEMS,
+    notify,
+  });
+}
+
+function useSources(route: Route) {
+  const workflowId = route.kind === "workflow" ? route.id : null;
+  const routeVersion = route.kind === "workflow" ? route.version : null;
+  const runId = route.kind === "workflow" || route.kind === "home" ? route.runId : null;
+  const list = useWorkflowList();
+  const data = useWorkflowData(workflowId, routeVersion);
+  const { latest, remember } = useLatestVersion(workflowId, data.summaryN);
+  const runList = useRunList();
+  const refresh = useRefresh(list, data);
+  const triggers = useTriggerInfo(workflowId, latest);
+  return {
+    workflowId,
+    routeVersion,
+    runId,
+    list,
+    data,
+    latest,
+    remember,
+    runList,
+    refresh,
+    triggers,
+  };
+}
+
+function useWorkspace() {
+  const route = useRoute();
+  const { note, notify } = useNote();
+  const editor = useEditor(notify);
+  const { state } = editor;
+  const sources = useSources(route);
+  const { workflowId, routeVersion, runId, list, data, latest, runList, triggers } = sources;
+  const loaded =
+    workflowId !== null && state.workflowId === workflowId && state.baseVersion === data.openedN;
+  const { actions, listData } = useWorkflowActions({
+    editor,
+    workflowId,
+    list,
+    data,
+    remember: sources.remember,
+    refresh: sources.refresh,
+  });
+  const { clearIssues } = actions;
   useWorkspaceSync({
     route,
     workflowId,
@@ -200,20 +272,14 @@ function useWorkspace() {
     clearIssues,
   });
   const summaryName = data.summary.data?.id === workflowId ? data.summary.data.name : null;
-  const runMode = useRunMode({
+  const runMode = useWorkspaceRunMode({
+    editor,
     workflowId,
     runId,
-    dirty: editor.dirty,
-    openedVersion: data.openedN,
+    routeVersion,
     latest,
-    onEdit: () =>
-      workflowId === null
-        ? undefined
-        : navigate({ kind: "workflow", id: workflowId, version: routeVersion, runId: null }),
-    selection: state.selection,
-    dispatch,
+    data,
     refreshRuns: runList.refetch,
-    openedNodes: data.opened.data?.nodes ?? NO_ITEMS,
     notify,
   });
   const derived = useDerived({
@@ -227,22 +293,7 @@ function useWorkspace() {
     notify,
     triggers,
   });
-  return {
-    ...derived,
-    note,
-    editor,
-    list,
-    data,
-    actions,
-    workflowId,
-    routeVersion,
-    runId,
-    loaded,
-    latest,
-    summaryName,
-    runMode,
-    runList,
-  };
+  return { ...derived, ...sources, note, editor, actions, loaded, summaryName, runMode };
 }
 
 type Model = ReturnType<typeof useWorkspace>;
@@ -304,13 +355,15 @@ function WorkflowHud({
   );
 }
 
-export function Workspace() {
-  const model = useWorkspace();
-  const { editor, list, data, actions, workflowId, loaded } = model;
+interface WorkspaceMainProps {
+  readonly model: Model;
+  readonly boxTool: boolean;
+  readonly onBoxTool: (on: boolean) => void;
+}
+
+function WorkspaceMain({ model, boxTool, onBoxTool }: WorkspaceMainProps) {
+  const { editor, data, actions, workflowId, loaded } = model;
   const { state, dispatch } = editor;
-  const waiting = useWaiting();
-  const [collapsed, setCollapsed] = usePanelCollapsed();
-  const [boxTool, setBoxTool] = useState(false);
   const select = useMemo<SelectApi>(
     () => ({
       set: (selection) => dispatch({ type: "select", selection }),
@@ -319,6 +372,45 @@ export function Workspace() {
     }),
     [dispatch],
   );
+  return (
+    <main className="workspace-canvas">
+      {workflowId === null ? (
+        <EmptyWorkspace />
+      ) : (
+        <>
+          <Canvas
+            key={workflowId}
+            nodes={loaded ? model.nodes : NO_ITEMS}
+            edges={loaded ? model.edges : NO_ITEMS}
+            selection={state.selection}
+            select={select}
+            boxTool={boxTool}
+            edit={model.edit}
+            invalid={model.issues}
+            {...(model.runMode.runApi ? { run: model.runMode.runApi } : {})}
+          />
+          {loaded ? <WorkflowHud model={model} boxTool={boxTool} onBoxTool={onBoxTool} /> : null}
+        </>
+      )}
+      <Notices
+        loadError={data.summary.error ?? data.opened.error}
+        noVersion={data.summary.data?.id === workflowId && data.summaryN === null}
+        actionError={actions.error ?? model.runMode.runError}
+        issues={model.refusedIssues}
+        conflict={actions.conflict}
+        onReload={actions.reload}
+        note={model.note}
+      />
+    </main>
+  );
+}
+
+export function Workspace() {
+  const model = useWorkspace();
+  const { list, data, actions, workflowId } = model;
+  const waiting = useWaiting();
+  const [collapsed, setCollapsed] = usePanelCollapsed();
+  const [boxTool, setBoxTool] = useState(false);
   return (
     <div className="workspace" data-panel={collapsed ? "collapsed" : "open"}>
       <WorkflowPanel
@@ -337,35 +429,7 @@ export function Workspace() {
         onNew={actions.createNew}
         onDuplicate={actions.duplicate}
       />
-      <main className="workspace-canvas">
-        {workflowId === null ? (
-          <EmptyWorkspace />
-        ) : (
-          <>
-            <Canvas
-              key={workflowId}
-              nodes={loaded ? model.nodes : NO_ITEMS}
-              edges={loaded ? model.edges : NO_ITEMS}
-              selection={state.selection}
-              select={select}
-              boxTool={boxTool}
-              edit={model.edit}
-              invalid={model.issues}
-              {...(model.runMode.runApi ? { run: model.runMode.runApi } : {})}
-            />
-            {loaded ? <WorkflowHud model={model} boxTool={boxTool} onBoxTool={setBoxTool} /> : null}
-          </>
-        )}
-        <Notices
-          loadError={data.summary.error ?? data.opened.error}
-          noVersion={data.summary.data?.id === workflowId && data.summaryN === null}
-          actionError={actions.error ?? model.runMode.runError}
-          issues={model.refusedIssues}
-          conflict={actions.conflict}
-          onReload={actions.reload}
-          note={model.note}
-        />
-      </main>
+      <WorkspaceMain model={model} boxTool={boxTool} onBoxTool={setBoxTool} />
     </div>
   );
 }

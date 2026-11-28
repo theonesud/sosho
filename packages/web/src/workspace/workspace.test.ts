@@ -15,10 +15,14 @@ import {
 import {
   ACTIVE_RUN_TEXT,
   deleteFailure,
-  mergeRuns,
+  hasMoreRuns,
+  initialRunWindow,
+  MAX_RUN_WINDOW,
   nextAfterDelete,
+  RUN_PAGE,
   readCollapsed,
   runRows,
+  runWindowReducer,
   sortRuns,
   sortVersions,
   writeCollapsed,
@@ -139,13 +143,79 @@ describe("panel rows", () => {
     expect(rows[0]).toMatchObject({ name: "Daily", version: 2, status: "succeeded" });
     expect(rows[1]).toMatchObject({ name: "Deleted workflow", status: "pending" });
   });
+});
 
-  it("merges a further page without duplicates", () => {
-    const merged = mergeRuns(
-      [run("a", "failed", 3)],
-      [run("a", "failed", 3), run("b", "failed", 2)],
-    );
-    expect(merged.map((item) => item.run_id)).toEqual(["a", "b"]);
+const runPage = (count: number) =>
+  Array.from({ length: count }, (_, at) => run(`r${at}`, "succeeded", at));
+
+describe("W5 run list window", () => {
+  it("grows the window, refetches it whole, and takes hasMore from the last fetch", () => {
+    const first = runWindowReducer(initialRunWindow(), {
+      type: "loaded",
+      generation: 0,
+      items: runPage(RUN_PAGE),
+    });
+    expect(hasMoreRuns(first)).toBe(true);
+    const growing = runWindowReducer(first, { type: "grow" });
+    expect(growing.limit).toBe(RUN_PAGE * 2);
+    expect(growing.pending).toBe("grow");
+    const done = runWindowReducer(growing, {
+      type: "loaded",
+      generation: growing.generation,
+      items: runPage(RUN_PAGE + 3),
+    });
+    expect(done.items).toHaveLength(RUN_PAGE + 3);
+    expect(hasMoreRuns(done)).toBe(false);
+  });
+
+  it("discards a late response from an older generation", () => {
+    const first = runWindowReducer(initialRunWindow(), {
+      type: "loaded",
+      generation: 0,
+      items: runPage(RUN_PAGE),
+    });
+    const growing = runWindowReducer(first, { type: "grow" });
+    const late = runWindowReducer(growing, { type: "loaded", generation: 0, items: runPage(2) });
+    expect(late).toBe(growing);
+    const refetched = runWindowReducer(growing, { type: "refetch" });
+    const stale = runWindowReducer(refetched, {
+      type: "loaded",
+      generation: growing.generation,
+      items: runPage(1),
+    });
+    expect(stale).toBe(refetched);
+  });
+});
+
+describe("W5 run list window failures", () => {
+  it("keeps the loaded runs and the old window when growing fails", () => {
+    const first = runWindowReducer(initialRunWindow(), {
+      type: "loaded",
+      generation: 0,
+      items: runPage(RUN_PAGE),
+    });
+    const growing = runWindowReducer(first, { type: "grow" });
+    const failed = runWindowReducer(growing, {
+      type: "failed",
+      generation: growing.generation,
+      message: "down",
+    });
+    expect(failed.items).toHaveLength(RUN_PAGE);
+    expect(failed.limit).toBe(RUN_PAGE);
+    expect(failed.error).toBe("down");
+    expect(hasMoreRuns(failed)).toBe(true);
+  });
+
+  it("stops growing at the engine limit", () => {
+    let state = initialRunWindow();
+    for (let at = 0; at < 10; at += 1) state = runWindowReducer(state, { type: "grow" });
+    expect(state.limit).toBe(MAX_RUN_WINDOW);
+    const full = runWindowReducer(state, {
+      type: "loaded",
+      generation: state.generation,
+      items: runPage(MAX_RUN_WINDOW),
+    });
+    expect(hasMoreRuns(full)).toBe(false);
   });
 });
 

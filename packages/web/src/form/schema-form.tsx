@@ -271,11 +271,16 @@ export function FieldView(props: FieldViewProps) {
       </UiField>
     );
   }
+  const problem = numberIssue(field, props.value);
   return (
-    <UiField className={grouped ? "form-group" : ""}>
+    <UiField
+      className={grouped ? "form-group" : ""}
+      {...(problem === null ? {} : { invalid: true })}
+    >
       <FieldLabel>{field.label}</FieldLabel>
       <Control {...props} />
       {hint ? <FieldDescription>{hint}</FieldDescription> : null}
+      {problem === null ? null : <span className="form-error">{problem}</span>}
     </UiField>
   );
 }
@@ -353,6 +358,21 @@ export function numberBounds(field: Field): { min?: number; max?: number } {
     ...(field.min !== undefined ? { min: field.minExclusive ? field.min + step : field.min } : {}),
     ...(field.max !== undefined ? { max: field.maxExclusive ? field.max - step : field.max } : {}),
   };
+}
+
+export function numberIssue(field: Field, value: JsonValue | undefined): string | null {
+  if (field.type !== "number") return null;
+  if (typeof value !== "number") {
+    return field.required && field.defaultValue === undefined ? "Enter a number." : null;
+  }
+  const { min, max } = field;
+  if (min !== undefined && (field.minExclusive ? value <= min : value < min)) {
+    return field.minExclusive ? `Must be greater than ${min}.` : `Must be at least ${min}.`;
+  }
+  if (max !== undefined && (field.maxExclusive ? value >= max : value > max)) {
+    return field.maxExclusive ? `Must be less than ${max}.` : `Must be at most ${max}.`;
+  }
+  return null;
 }
 
 export const numberEdit = (next: number | null): number | undefined => next ?? undefined;
@@ -567,7 +587,7 @@ export function seedValue(field: Field): JsonValue | undefined {
     case "enum":
       return field.options[0] ?? "";
     case "number":
-      return numberBounds(field).min ?? 0;
+      return undefined;
     case "boolean":
       return false;
     case "array":
@@ -610,8 +630,6 @@ export function fieldValue(field: Field, object: JsonObject): JsonValue | undefi
   const own = object[field.key];
   return own === undefined ? field.defaultValue : own;
 }
-
-export const NONE = "__none__";
 
 export function choicesFor(key: string, catalog: Catalog | null): readonly string[] | null {
   if (catalog === null) return null;

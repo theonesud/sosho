@@ -118,6 +118,66 @@ interface HumanPanelProps {
   readonly onReply: ReplyFn;
 }
 
+interface ActionButtonsProps {
+  readonly pending: PendingHuman;
+  readonly choice: HumanAction | null;
+  readonly locked: boolean;
+  readonly onPick: (action: HumanAction) => void;
+}
+
+function ActionButtons({ pending, choice, locked, onPick }: ActionButtonsProps) {
+  return (
+    <div className="human-actions">
+      {pending.actions.map((name) => {
+        const action = actionOf(name);
+        if (action === null) return null;
+        return (
+          <Button
+            key={name}
+            data-variant={action === "approve" ? "primary" : "secondary"}
+            disabled={locked}
+            aria-pressed={choice === action ? true : undefined}
+            onClick={() => onPick(action)}
+          >
+            {LABELS[action]}
+          </Button>
+        );
+      })}
+    </div>
+  );
+}
+
+interface ValueFormProps {
+  readonly choice: HumanAction;
+  readonly text: string;
+  readonly locked: boolean;
+  readonly onText: (text: string) => void;
+  readonly onSend: () => void;
+  readonly onCancel: () => void;
+}
+
+function ValueForm({ choice, text, locked, onText, onSend, onCancel }: ValueFormProps) {
+  return (
+    <div className="stack-tight">
+      <TextControl
+        label={choice === "edit" ? "Edited value" : "Input value"}
+        value={text}
+        multiline
+        disabled={locked}
+        onChange={onText}
+      />
+      <div className="human-actions">
+        <Button data-variant="primary" disabled={locked} onClick={onSend}>
+          Send {choice === "edit" ? "edit" : "input"}
+        </Button>
+        <Button data-variant="ghost" disabled={locked} onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export function HumanPanel({ pending, sent, onReply }: HumanPanelProps) {
   const [choice, setChoice] = useState<HumanAction | null>(null);
   const [text, setText] = useState(pending.show ?? "");
@@ -143,45 +203,16 @@ export function HumanPanel({ pending, sent, onReply }: HumanPanelProps) {
     <div className="human-panel stack-tight" data-no-pan>
       <p className="human-prompt">{pending.prompt}</p>
       {pending.show ? <pre className="human-show mono">{pending.show}</pre> : null}
-      <div className="human-actions">
-        {pending.actions.map((name) => {
-          const action = actionOf(name);
-          if (action === null) return null;
-          return (
-            <Button
-              key={name}
-              data-variant={action === "approve" ? "primary" : "secondary"}
-              disabled={locked}
-              aria-pressed={choice === action ? true : undefined}
-              onClick={() => pick(action)}
-            >
-              {LABELS[action]}
-            </Button>
-          );
-        })}
-      </div>
+      <ActionButtons pending={pending} choice={choice} locked={locked} onPick={pick} />
       {choice !== null ? (
-        <div className="stack-tight">
-          <TextControl
-            label={choice === "edit" ? "Edited value" : "Input value"}
-            value={text}
-            multiline
-            disabled={locked}
-            onChange={setText}
-          />
-          <div className="human-actions">
-            <Button
-              data-variant="primary"
-              disabled={locked}
-              onClick={() => void send(choice, text)}
-            >
-              Send {choice === "edit" ? "edit" : "input"}
-            </Button>
-            <Button data-variant="ghost" disabled={locked} onClick={() => setChoice(null)}>
-              Cancel
-            </Button>
-          </div>
-        </div>
+        <ValueForm
+          choice={choice}
+          text={text}
+          locked={locked}
+          onText={setText}
+          onSend={() => void send(choice, text)}
+          onCancel={() => setChoice(null)}
+        />
       ) : null}
       {sent ? <p className="muted">Reply sent. Waiting for the run to continue.</p> : null}
       {error !== null ? (

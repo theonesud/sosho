@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { Edge, Node, WorkflowDraft } from "../api/schema";
 import { workflow as workflowSchema } from "../api/schema";
 import {
+  baseVersionOf,
   type EditorAction,
   HISTORY_LIMIT,
   initialState,
@@ -129,7 +130,9 @@ describe("editor reducer", () => {
     s = reduce(s, { type: "addNode", node: wait("z") });
     expect(s.future).toHaveLength(0);
   });
+});
 
+describe("editor reducer modes and drafts", () => {
   it("blocks edits in run mode and restores them after exit", () => {
     const s = run([{ type: "enterRun", runId: "r1" }]);
     expect(s.mode).toEqual({ kind: "run", runId: "r1" });
@@ -162,7 +165,9 @@ describe("editor reducer", () => {
     expect(isDirty(saved)).toBe(false);
     expect(saved.baseVersion).toBe(4);
   });
+});
 
+describe("editor reducer loop edges", () => {
   it("patches a loop edge and refuses to turn the loop off when that makes a cycle", () => {
     const gate: Node = {
       id: "gate",
@@ -239,7 +244,9 @@ describe("workflow ops", () => {
     expect(nextVersion(3)).toBe(4);
     expect(nextVersion(null)).toBe(1);
   });
+});
 
+describe("workflow save state", () => {
   it("a loaded draft is dirty and save clears it", () => {
     let s = reduce(initialState(), {
       type: "load",
@@ -794,6 +801,18 @@ describe("browser storage", () => {
   });
 });
 
+describe("a corrupt run-sent index", () => {
+  it("counts as empty and is overwritten by the next mark", () => {
+    for (const corrupt of ["{not json", '{"a":1}', "[1,2]"]) {
+      const store = memoryStore();
+      store.setItem(SENT_INDEX_KEY, corrupt);
+      expect(rememberSentInput("r1", { a: 1 }, store)).toEqual({ ok: true });
+      expect(sentInput("r1", store)).toEqual({ a: 1 });
+      expect(JSON.parse(store.data.get(SENT_INDEX_KEY) ?? "null")).toEqual(["r1"]);
+    }
+  });
+});
+
 describe("unload guard", () => {
   const leave = () => ({
     calls: 0,
@@ -812,5 +831,18 @@ describe("unload guard", () => {
     unloadGuard(false)(clean);
     expect(clean.calls).toBe(0);
     expect(clean.returnValue).toBe("x");
+  });
+});
+
+describe("W11 save sends the version the draft is based on", () => {
+  it("keeps the opened version until this tab saves", () => {
+    const opened = run([{ type: "addNode", node: wait("a"), from: "t" }]);
+    expect(baseVersionOf(opened)).toBe(3);
+    const saved = reduce(opened, { type: "markSaved", version: 5, saved: opened.workflow });
+    expect(baseVersionOf(saved)).toBe(5);
+  });
+
+  it("is zero when no version is open", () => {
+    expect(baseVersionOf(initialState())).toBe(0);
   });
 });

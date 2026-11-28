@@ -116,9 +116,15 @@ export function saveRunInput(
   return attempt(() => storage?.setItem(RUN_INPUT_PREFIX + workflowId, text));
 }
 
+const sentIndex = z.array(z.string());
+
 function readIndex(storage: KeyValueStore): readonly string[] {
-  const parsed = z.array(z.string()).safeParse(JSON.parse(storage.getItem(SENT_INDEX_KEY) ?? "[]"));
-  return parsed.success ? parsed.data : [];
+  try {
+    const parsed = sentIndex.safeParse(JSON.parse(storage.getItem(SENT_INDEX_KEY) ?? "[]"));
+    return parsed.success ? parsed.data : [];
+  } catch {
+    return [];
+  }
 }
 
 export function rememberSentInput(

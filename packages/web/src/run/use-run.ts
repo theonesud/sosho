@@ -8,6 +8,7 @@ import {
   isCurrentTicket,
   isTerminal,
   nodeStatuses,
+  type RunState,
   runReducer,
   runStatus,
   unexplained,
@@ -27,17 +28,10 @@ function mustRefresh(event: RunEvent): number | null {
 
 const NO_IDS: ReadonlySet<string> = new Set();
 
-export function useRun(runId: string | null) {
-  const [humanIds, setHumanIds] = useState(NO_IDS);
-  const [state, dispatch] = useReducer(runReducer, initialRunState);
-  const [link, setLink] = useState<Link>("connecting");
+type RunDispatch = (action: Parameters<typeof runReducer>[1]) => void;
+
+function useRunFetcher(runId: string | null, dispatch: RunDispatch) {
   const [error, setError] = useState<string | null>(null);
-  const [epoch, setEpoch] = useState(0);
-  const latest = useRef(state);
-  latest.current = state;
-  const humans = useRef(humanIds);
-  humans.current = humanIds;
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const open = useRef<FetchTicket>({ runId, generation: 0 });
   const abort = useRef(new AbortController());
 
@@ -53,8 +47,17 @@ export function useRun(runId: string | null) {
       if (!isCurrentTicket(ticket, open.current)) return;
       setError(caught instanceof Error ? caught.message : String(caught));
     }
-  }, [runId]);
+  }, [runId, dispatch]);
 
+  return { refresh, error, setError, open, abort };
+}
+
+function useRefreshTimer(refresh: () => Promise<void>) {
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancel = useCallback(() => {
+    if (timer.current !== null) clearTimeout(timer.current);
+    timer.current = null;
+  }, []);
   const refreshSoon = useCallback(
     (delay: number) => {
       if (timer.current !== null) clearTimeout(timer.current);
@@ -65,16 +68,27 @@ export function useRun(runId: string | null) {
     },
     [refresh],
   );
+  return { refreshSoon, cancel };
+}
 
-  useEffect(() => {
-    abort.current.abort();
-    abort.current = new AbortController();
-    open.current = { runId, generation: open.current.generation + 1 };
-    dispatch({ type: "reset" });
-    setLink("connecting");
-    setError(null);
-    setEpoch(0);
-  }, [runId]);
+interface StreamOptions {
+  readonly runId: string | null;
+  readonly epoch: number;
+  readonly refresh: () => Promise<void>;
+  readonly refreshSoon: (delay: number) => void;
+  readonly cancel: () => void;
+  readonly state: RunState;
+  readonly humanIds: ReadonlySet<string>;
+  readonly dispatch: RunDispatch;
+  readonly setLink: (link: Link) => void;
+}
+
+function useRunStream(options: StreamOptions) {
+  const { runId, epoch, refresh, refreshSoon, cancel, dispatch, setLink } = options;
+  const latest = useRef(options.state);
+  latest.current = options.state;
+  const humans = useRef(options.humanIds);
+  humans.current = options.humanIds;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: epoch reopens the stream after a resume
   useEffect(() => {
@@ -103,11 +117,18 @@ export function useRun(runId: string | null) {
     });
     return () => {
       stream.close();
-      if (timer.current !== null) clearTimeout(timer.current);
-      timer.current = null;
+      cancel();
     };
-  }, [runId, epoch, refresh, refreshSoon]);
+  }, [runId, epoch, refresh, refreshSoon, cancel, dispatch, setLink]);
+}
 
+function useRunPolling(
+  runId: string | null,
+  state: RunState,
+  link: Link,
+  humanIds: ReadonlySet<string>,
+  refresh: () => Promise<void>,
+) {
   const status = runStatus(state);
   const statuses = useMemo(() => nodeStatuses(state), [state]);
   const awaitingHuman = useMemo(
@@ -123,6 +144,30 @@ export function useRun(runId: string | null) {
     const id = setInterval(() => void refresh(), POLL_MS);
     return () => clearInterval(id);
   }, [polling, refresh]);
+
+  return { status, statuses };
+}
+
+export function useRun(runId: string | null) {
+  const [humanIds, setHumanIds] = useState(NO_IDS);
+  const [state, dispatch] = useReducer(runReducer, initialRunState);
+  const [link, setLink] = useState<Link>("connecting");
+  const [epoch, setEpoch] = useState(0);
+  const { refresh, error, setError, open, abort } = useRunFetcher(runId, dispatch);
+  const { refreshSoon, cancel } = useRefreshTimer(refresh);
+
+  useEffect(() => {
+    abort.current.abort();
+    abort.current = new AbortController();
+    open.current = { runId, generation: open.current.generation + 1 };
+    dispatch({ type: "reset" });
+    setLink("connecting");
+    setError(null);
+    setEpoch(0);
+  }, [runId, abort, open, setError]);
+
+  useRunStream({ runId, epoch, refresh, refreshSoon, cancel, state, humanIds, dispatch, setLink });
+  const { status, statuses } = useRunPolling(runId, state, link, humanIds, refresh);
 
   const reopen = useCallback(() => {
     dispatch({ type: "clearEvents" });

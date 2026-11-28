@@ -165,7 +165,7 @@ const mapNode = z.strictObject({
   kind: z.literal("map"),
   items: text,
   workflow_id: text,
-  version: num,
+  version: num.optional(),
   max_items: num.optional(),
 });
 const joinNode = z.strictObject({
@@ -187,10 +187,10 @@ const subworkflowNode = z.strictObject({
   ...nodeBase,
   kind: z.literal("subworkflow"),
   workflow_id: text,
-  version: num,
+  version: num.optional(),
   input: jsonObject.optional(),
 });
-const waitNode = z.strictObject({ ...nodeBase, kind: z.literal("wait"), seconds: num });
+const waitNode = z.strictObject({ ...nodeBase, kind: z.literal("wait"), seconds: num.optional() });
 
 export const node = z
   .discriminatedUnion("kind", [

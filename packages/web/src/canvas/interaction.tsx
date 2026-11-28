@@ -11,10 +11,11 @@ import {
 } from "react";
 import type { Node } from "../api/schema";
 import { nodesSelection, type Selection, sameSelection } from "../state/editor";
-import type { Rect, Viewport } from "./camera";
-import { NO_PAN } from "./camera";
 import type { SelectApi } from "./canvas";
 import type { Point } from "./edges";
+import type { Rect, Viewport } from "./geometry";
+
+export const NO_PAN = "input, textarea, select, button, a, [contenteditable], [data-no-pan]";
 
 export interface PointerPoint {
   readonly clientX: number;
