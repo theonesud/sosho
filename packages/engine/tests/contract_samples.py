@@ -190,10 +190,12 @@ def response_samples() -> dict[str, BaseModel]:
         "trigger-state": TriggerState(
             version=3,
             schedules=[
-                ScheduleState(name="wf.a.t", cron="0 0 * * * *", timezone="UTC", next_fire=STAMP)
+                ScheduleState(
+                    node_id="t", name="wf.a.t", cron="0 0 * * * *", timezone="UTC", next_fire=STAMP
+                )
             ],
             webhooks=[HOOK],
-            followers=[FollowerState(source_workflow_id="src", on_status="any")],
+            followers=[FollowerState(node_id="w", source_workflow_id="src", on_status="any")],
         ),
         "webhook-state": HOOK,
         "schedule-info": ScheduleInfo(

@@ -27,6 +27,7 @@ from sosho_engine.errors import (
     PolicyError,
     RateLimitError,
     RunLimitError,
+    VersionConflictError,
 )
 from sosho_engine.host.worker import WorkerHealth, worker_health
 from sosho_engine.runtime import Runtime
@@ -87,9 +88,18 @@ async def _invalid(request: Request, error: Exception) -> JSONResponse:
     return JSONResponse({"error": "the workflow is not valid", "issues": issues}, status_code=422)
 
 
+async def _version_conflict(request: Request, error: Exception) -> JSONResponse:
+    del request
+    if not isinstance(error, VersionConflictError):
+        return JSONResponse({"error": str(error)}, status_code=500)
+    body = {"error": str(error), "current_version": error.current_version}
+    return JSONResponse(body, status_code=409)
+
+
 def install_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(NotFoundError, _handler(404))
     app.add_exception_handler(ConflictError, _handler(409))
+    app.add_exception_handler(VersionConflictError, _version_conflict)
     app.add_exception_handler(RunLimitError, _handler(409))
     app.add_exception_handler(PolicyError, _handler(403))
     app.add_exception_handler(RateLimitError, _handler(429))

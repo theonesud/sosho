@@ -1,17 +1,32 @@
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
+from sqlite3 import Connection as SqliteConnection
 
-from sqlalchemy import Engine, create_engine, delete, func, insert, select, text, update
+from sqlalchemy import (
+    Connection,
+    Engine,
+    Select,
+    create_engine,
+    delete,
+    event,
+    func,
+    insert,
+    inspect,
+    select,
+    update,
+)
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.pool import ConnectionPoolEntry
 
-from sosho_engine.errors import ConflictError, NotFoundError
+from sosho_engine.errors import ConflictError, NotFoundError, VersionConflictError
 from sosho_engine.spec.models import Workflow
 from sosho_engine.store.tables import (
     HOOK_TOKENS,
     METADATA,
     REPLIES,
     RUNS,
+    SCHEMA_TABLE,
     SKILLS,
     TRIGGERS,
     VERSIONS,
@@ -23,34 +38,103 @@ from sosho_engine.store.tables import (
     WorkflowSummary,
 )
 
+SCHEMA_VERSION = 2
+SCHEMA_ROW = "schema_version"
 
-def utc_now() -> str:
-    return datetime.now(UTC).isoformat()
+
+def utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _enable_foreign_keys(dbapi_connection: object, record: ConnectionPoolEntry) -> None:
+    del record
+    if isinstance(dbapi_connection, SqliteConnection):
+        dbapi_connection.execute("PRAGMA foreign_keys=ON")
+
+
+def _stored_schema_version(conn: Connection) -> str | None:
+    names = set(inspect(conn).get_table_names())
+    if SCHEMA_TABLE.name in names:
+        query = select(SCHEMA_TABLE.c.value).where(SCHEMA_TABLE.c.name == SCHEMA_ROW)
+        return conn.execute(query).scalar()
+    return "0" if any(name.startswith("engine_") for name in names) else None
+
+
+type TriggerColumns = tuple[str, str, int, str, str | None]
+
+
+def _trigger_rows(conn: Connection, query: Select[TriggerColumns]) -> list[TriggerRow]:
+    return [
+        TriggerRow(
+            workflow_id=row.workflow_id,
+            node_id=row.node_id,
+            version=row.version,
+            mode=row.mode,
+            ref=row.ref,
+        )
+        for row in conn.execute(query)
+    ]
 
 
 class Store:
-    def __init__(self, url: str, clock: Callable[[], str] = utc_now) -> None:
+    def __init__(self, url: str, clock: Callable[[], datetime] = utc_now) -> None:
         sqlalchemy_url = url.replace("postgresql://", "postgresql+psycopg://", 1)
         self._engine: Engine = create_engine(sqlalchemy_url, pool_pre_ping=True)
+        event.listen(self._engine, "connect", _enable_foreign_keys)
         self._clock = clock
 
     def create_tables(self) -> None:
-        METADATA.create_all(self._engine)
         with self._engine.begin() as conn:
-            conn.execute(text("DROP TABLE IF EXISTS engine_live"))
+            found = _stored_schema_version(conn)
+        if found not in (None, str(SCHEMA_VERSION)):
+            raise RuntimeError(
+                f"the database has schema version {found} but this engine expects "
+                f"{SCHEMA_VERSION}; delete the database and start again"
+            )
+        METADATA.create_all(self._engine)
+        try:
+            with self._engine.begin() as conn:
+                conn.execute(
+                    insert(SCHEMA_TABLE).values(name=SCHEMA_ROW, value=str(SCHEMA_VERSION))
+                )
+        except IntegrityError:
+            return
 
     def close(self) -> None:
         self._engine.dispose()
 
-    def create_workflow(self, workflow_id: str, name: str, description: str | None) -> None:
+    def create_workflow(
+        self, workflow_id: str, name: str, description: str | None, first: Workflow | None = None
+    ) -> None:
         values = {"id": workflow_id, "name": name, "description": description}
         try:
             with self._engine.begin() as conn:
                 conn.execute(insert(WORKFLOWS).values(**values, created_at=self._clock()))
+                if first is not None:
+                    conn.execute(insert(VERSIONS).values(**self._version_values(first)))
         except IntegrityError as error:
-            raise ConflictError(f"workflow {workflow_id} exists") from error
+            if self._workflow_exists(workflow_id):
+                raise ConflictError(f"workflow {workflow_id} exists") from error
+            raise
+
+    def _workflow_exists(self, workflow_id: str) -> bool:
+        query = select(WORKFLOWS.c.id).where(WORKFLOWS.c.id == workflow_id)
+        with self._engine.connect() as conn:
+            return conn.execute(query).first() is not None
+
+    def _version_values(self, spec: Workflow) -> dict[str, object]:
+        return {
+            "workflow_id": spec.id,
+            "version": spec.version,
+            "name": spec.name,
+            "spec": spec.model_dump_json(),
+            "created_at": self._clock(),
+        }
 
     def list_workflows(self) -> list[WorkflowSummary]:
+        return self._summaries(None)
+
+    def _summaries(self, workflow_id: str | None) -> list[WorkflowSummary]:
         latest = (
             select(VERSIONS.c.workflow_id, func.max(VERSIONS.c.version).label("latest"))
             .group_by(VERSIONS.c.workflow_id)
@@ -61,23 +145,25 @@ class Store:
             .join(latest, latest.c.workflow_id == WORKFLOWS.c.id, isouter=True)
             .order_by(WORKFLOWS.c.id)
         )
+        if workflow_id is not None:
+            query = query.where(WORKFLOWS.c.id == workflow_id)
         with self._engine.connect() as conn:
             return [
                 WorkflowSummary(
                     id=row.id,
                     name=row.name,
                     description=row.description,
-                    created_at=row.created_at,
+                    created_at=row.created_at.isoformat(),
                     latest_version=row.latest,
                 )
                 for row in conn.execute(query)
             ]
 
     def get_workflow(self, workflow_id: str) -> WorkflowSummary:
-        for summary in self.list_workflows():
-            if summary.id == workflow_id:
-                return summary
-        raise NotFoundError(f"workflow {workflow_id} not found")
+        found = self._summaries(workflow_id)
+        if not found:
+            raise NotFoundError(f"workflow {workflow_id} not found")
+        return found[0]
 
     def update_workflow(self, workflow_id: str, name: str | None, description: str | None) -> None:
         self.get_workflow(workflow_id)
@@ -91,25 +177,21 @@ class Store:
     def delete_workflow(self, workflow_id: str) -> None:
         self.get_workflow(workflow_id)
         with self._engine.begin() as conn:
-            for table in (TRIGGERS, HOOK_TOKENS):
-                conn.execute(delete(table).where(table.c.workflow_id == workflow_id))
-            conn.execute(delete(VERSIONS).where(VERSIONS.c.workflow_id == workflow_id))
             conn.execute(delete(WORKFLOWS).where(WORKFLOWS.c.id == workflow_id))
 
-    def add_version(self, spec: Workflow) -> Workflow:
-        self.get_workflow(spec.id)
+    def add_version(self, workflow_id: str, base_version: int, spec: Workflow) -> Workflow:
         try:
             with self._engine.begin() as conn:
-                conn.execute(
-                    insert(VERSIONS).values(
-                        workflow_id=spec.id,
-                        version=spec.version,
-                        spec=spec.model_dump_json(),
-                        created_at=self._clock(),
-                    )
+                query = select(func.max(VERSIONS.c.version)).where(
+                    VERSIONS.c.workflow_id == workflow_id
                 )
+                current = conn.execute(query).scalar() or 0
+                if current != base_version or spec.version != base_version + 1:
+                    raise VersionConflictError(workflow_id, current)
+                conn.execute(insert(VERSIONS).values(**self._version_values(spec)))
         except IntegrityError as error:
-            raise ConflictError(f"version race on workflow {spec.id}") from error
+            current = self.get_workflow(workflow_id).latest_version or 0
+            raise VersionConflictError(workflow_id, current) from error
         return spec
 
     def get_version(self, workflow_id: str, version: int | None) -> Workflow:
@@ -127,26 +209,17 @@ class Store:
     def list_versions(self, workflow_id: str) -> list[VersionSummary]:
         self.get_workflow(workflow_id)
         query = (
-            select(VERSIONS.c.version, VERSIONS.c.spec, VERSIONS.c.created_at)
+            select(VERSIONS.c.version, VERSIONS.c.name, VERSIONS.c.created_at)
             .where(VERSIONS.c.workflow_id == workflow_id)
             .order_by(VERSIONS.c.version)
         )
         with self._engine.connect() as conn:
-            rows = conn.execute(query).all()
-        return [
-            VersionSummary(
-                version=row.version,
-                name=Workflow.model_validate_json(row.spec).name,
-                created_at=row.created_at,
-            )
-            for row in rows
-        ]
-
-    def replace_triggers(self, workflow_id: str, rows: list[TriggerRow]) -> None:
-        with self._engine.begin() as conn:
-            conn.execute(delete(TRIGGERS).where(TRIGGERS.c.workflow_id == workflow_id))
-            for row in rows:
-                conn.execute(insert(TRIGGERS).values(**row.model_dump()))
+            return [
+                VersionSummary(
+                    version=row.version, name=row.name, created_at=row.created_at.isoformat()
+                )
+                for row in conn.execute(query)
+            ]
 
     def save_binding(
         self, workflow_id: str, rows: list[TriggerRow], tokens: dict[str, str]
@@ -202,23 +275,14 @@ class Store:
         if workflow_id is not None:
             query = query.where(TRIGGERS.c.workflow_id == workflow_id)
         with self._engine.connect() as conn:
-            return [
-                TriggerRow(
-                    workflow_id=row.workflow_id,
-                    node_id=row.node_id,
-                    version=row.version,
-                    mode=row.mode,
-                    ref=row.ref,
-                )
-                for row in conn.execute(query)
-            ]
+            return _trigger_rows(conn, query)
 
     def finished_triggers(self, source_workflow_id: str) -> list[TriggerRow]:
-        return [
-            row
-            for row in self.list_triggers()
-            if row.mode == "workflow_finished" and row.ref == source_workflow_id
-        ]
+        query = select(TRIGGERS).where(
+            TRIGGERS.c.mode == "workflow_finished", TRIGGERS.c.ref == source_workflow_id
+        )
+        with self._engine.connect() as conn:
+            return _trigger_rows(conn, query)
 
     def claim_reply(self, run_id: str) -> bool:
         try:
@@ -236,13 +300,21 @@ class Store:
         values = {
             "run_id": run_id,
             "workflow_id": workflow_id,
-            "created_at": time.time_ns() // 10**6,
+            "created_at": self._clock(),
         }
         try:
             with self._engine.begin() as conn:
                 conn.execute(insert(RUNS).values(**values))
         except IntegrityError:
-            return
+            if not self._run_exists(run_id):
+                raise
+
+    def _run_exists(self, run_id: str) -> bool:
+        with self._engine.connect() as conn:
+            return (
+                conn.execute(select(RUNS.c.run_id).where(RUNS.c.run_id == run_id)).first()
+                is not None
+            )
 
     def forget_runs(self, run_ids: list[str]) -> None:
         with self._engine.begin() as conn:

@@ -233,6 +233,7 @@ export const workflow = z.strictObject({ ...draftShape, id: text, version: num }
 export type Workflow = z.infer<typeof workflow>;
 
 export const triggerSchedule = z.strictObject({
+  node_id: text,
   name: text,
   cron: text,
   timezone: text.nullable(),
@@ -240,7 +241,11 @@ export const triggerSchedule = z.strictObject({
 });
 export const triggerWebhook = z.strictObject({ node_id: text, url: text, token: text });
 export type TriggerWebhook = z.infer<typeof triggerWebhook>;
-export const triggerFollower = z.strictObject({ source_workflow_id: text, on_status: onStatus });
+export const triggerFollower = z.strictObject({
+  node_id: text,
+  source_workflow_id: text,
+  on_status: onStatus,
+});
 export const triggerInfo = z.strictObject({
   version: num.nullable(),
   schedules: z.array(triggerSchedule).readonly(),

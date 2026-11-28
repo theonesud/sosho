@@ -196,9 +196,9 @@ Each route needs the header `Authorization: Bearer <SOSHO_ENGINE_API_TOKEN>`. Tw
 | :--- | :--- |
 | `GET /health` | Report the state of the engine. |
 | `GET /nodes` | List node kinds, tools, and queues. |
-| `GET, POST /workflows` | List or create workflows. |
+| `GET, POST /workflows` | List or create workflows. A create can carry a first `draft`. The engine then stores the workflow and version 1 in one transaction. |
 | `GET, PATCH, DELETE /workflows/{id}` | Read, rename, or delete one workflow. Delete first removes all runs of the workflow and their child runs. Then it removes the triggers and schedules. If one of these runs is not finished, delete returns 409 and changes nothing. |
-| `GET, POST /workflows/{id}/versions` | List versions or save a new immutable version. The save binds the triggers of the new version. A bad cron, a bad time zone, or a cycle returns 422 with `issues`, and the engine stores nothing. |
+| `GET, POST /workflows/{id}/versions` | List versions or save a new immutable version. The save takes an optional `base_version`. A stale value returns 409 with `current_version`. The save binds the triggers of the new version. A bad cron, a bad time zone, or a cycle returns 422 with `issues`, and the engine stores nothing. |
 | `GET /workflows/{id}/versions/{n}` | Read one version. |
 | `POST /validate` | Return the issues of a draft. |
 | `POST /workflows/{id}/runs` | Start a run from any trigger, whatever its mode. Use it to test a `cron`, `webhook`, or `workflow_finished` trigger. The run uses the given `input`. |

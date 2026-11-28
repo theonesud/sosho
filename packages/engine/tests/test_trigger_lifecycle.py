@@ -51,7 +51,8 @@ def test_a_bad_timezone_save_keeps_the_triggers_of_the_bound_version(api: Api) -
 def test_a_save_replaces_an_untracked_schedule_of_the_same_name(api: Api) -> None:
     wid = unique("untracked")
     publish(api, _cron(), wid)
-    runtime.current().store.replace_triggers(wid, [])
+    store = runtime.current().store
+    store.save_binding(wid, [], store.get_tokens(wid))
     assert api.post(f"/workflows/{wid}/versions", _cron()).status == 201
     assert len(_names(api, wid)) == 1
     assert len(runtime.current().store.list_triggers(wid)) == 1

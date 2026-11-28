@@ -23,6 +23,7 @@ _JSON: TypeAdapter[JsonValue] = TypeAdapter(JsonValue)
 
 
 class ScheduleState(BaseModel):
+    node_id: str
     name: str
     cron: str
     timezone: str | None
@@ -36,6 +37,7 @@ class WebhookState(BaseModel):
 
 
 class FollowerState(BaseModel):
+    node_id: str
     source_workflow_id: str
     on_status: OnStatus
 
@@ -178,6 +180,7 @@ async def trigger_state(workflow_id: str) -> TriggerState:
             name = schedule_name(workflow_id, node.id)
             state.schedules.append(
                 ScheduleState(
+                    node_id=node.id,
                     name=name,
                     cron=node.cron or "",
                     timezone=node.cron_timezone,
@@ -190,7 +193,7 @@ async def trigger_state(workflow_id: str) -> TriggerState:
         elif node.mode == "workflow_finished":
             source = node.source_workflow_id or ""
             state.followers.append(
-                FollowerState(source_workflow_id=source, on_status=node.on_status)
+                FollowerState(node_id=node.id, source_workflow_id=source, on_status=node.on_status)
             )
     return state
 

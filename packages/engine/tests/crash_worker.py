@@ -93,7 +93,7 @@ async def main(mode: str, db: Path, marker: Path, run_id: str, shape: str) -> No
     if mode == "start":
         await asyncio.to_thread(active.store.create_workflow, "crash", "crash", None)
         await asyncio.to_thread(
-            active.store.add_version, draft_to_workflow(_SHAPES[shape](), "crash", 1)
+            active.store.add_version, "crash", 0, draft_to_workflow(_SHAPES[shape](), "crash", 1)
         )
         started = await runs.start_run(RunParams(workflow_id="crash"), "manual")
         sys.stdout.write(f"{started}\n")

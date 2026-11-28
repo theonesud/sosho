@@ -10,6 +10,12 @@ class ConflictError(EngineError):
     pass
 
 
+class VersionConflictError(ConflictError):
+    def __init__(self, workflow_id: str, current: int) -> None:
+        super().__init__(f"workflow {workflow_id} is at version {current}")
+        self.current_version = current
+
+
 class RunLimitError(EngineError):
     pass
 

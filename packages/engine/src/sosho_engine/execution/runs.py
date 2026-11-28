@@ -163,23 +163,22 @@ async def start_run(params: RunParams, mode: str | None = None) -> str:
     return run_id
 
 
-async def _indexed_runs(
-    workflow_id: str, statuses: list[str] | None, need: int | None
-) -> list[WorkflowStatus]:
-    store = runtime.current().store
-    matches: list[WorkflowStatus] = []
-    cursor = 0
-    while need is None or len(matches) < need:
-        ids = await asyncio.to_thread(store.run_ids, workflow_id, CHUNK, cursor)
-        if not ids:
-            break
-        cursor += len(ids)
-        matches.extend(
-            await DBOS.list_workflows_async(
-                workflow_ids=ids, name=RUN_WORKFLOW_NAME, status=statuses, sort_desc=True
-            )
+async def _fetch_page(
+    statuses: list[str] | None, workflow_id: str | None, cursor: int
+) -> tuple[list[WorkflowStatus], int]:
+    if workflow_id is None:
+        page = await DBOS.list_workflows_async(
+            name=RUN_WORKFLOW_NAME, status=statuses, sort_desc=True, limit=CHUNK, offset=cursor
         )
-    return matches
+        return page, len(page)
+    store = runtime.current().store
+    ids = await asyncio.to_thread(store.run_ids, workflow_id, CHUNK, cursor)
+    if not ids:
+        return [], 0
+    page = await DBOS.list_workflows_async(
+        workflow_ids=ids, name=RUN_WORKFLOW_NAME, status=statuses, sort_desc=True
+    )
+    return page, len(ids)
 
 
 async def _progress(run_id: str) -> ProgressSnapshot | None:
@@ -194,24 +193,27 @@ def is_waiting(status: str, pending: list[PendingHuman]) -> bool:
 async def _is_waiting(status: WorkflowStatus) -> bool:
     if engine_status(status.status) is not RunStatus.RUNNING:
         return False
-    pending = await _pending_humans(await _progress(status.workflow_id))
+    pending = await pending_humans(await _progress(status.workflow_id))
     return is_waiting(status.status, pending)
 
 
-async def _found_runs(
-    status: RunStatus | None, workflow_id: str | None, limit: int, offset: int
-) -> list[WorkflowStatus]:
-    statuses = dbos_statuses(status) if status is not None else None
-    needs_all = status in (RunStatus.RUNNING, RunStatus.WAITING)
-    if workflow_id is not None:
-        return await _indexed_runs(workflow_id, statuses, None if needs_all else offset + limit)
-    if needs_all:
-        return await DBOS.list_workflows_async(
-            name=RUN_WORKFLOW_NAME, status=statuses, sort_desc=True
-        )
-    return await DBOS.list_workflows_async(
-        name=RUN_WORKFLOW_NAME, status=statuses, sort_desc=True, limit=limit, offset=offset
-    )
+async def _summaries(found: list[WorkflowStatus]) -> list[RunSummary]:
+    flags = await asyncio.gather(*(_is_waiting(item) for item in found))
+    return [summarize(item, flag) for item, flag in zip(found, flags, strict=True)]
+
+
+async def _scan(wanted: RunStatus | None, workflow_id: str | None, need: int) -> list[RunSummary]:
+    statuses = dbos_statuses(wanted) if wanted is not None else None
+    matches: list[RunSummary] = []
+    cursor = 0
+    while len(matches) < need:
+        page, advance = await _fetch_page(statuses, workflow_id, cursor)
+        if advance == 0:
+            break
+        cursor += advance
+        summaries = await _summaries(page)
+        matches.extend(item for item in summaries if wanted is None or item.status == wanted)
+    return matches
 
 
 def _parse_status(status: str | None) -> RunStatus | None:
@@ -228,14 +230,13 @@ async def list_runs(
     status: str | None, workflow_id: str | None, limit: int, offset: int
 ) -> list[RunSummary]:
     wanted = _parse_status(status)
-    found = await _found_runs(wanted, workflow_id, limit, offset)
-    summaries = [summarize(item, await _is_waiting(item)) for item in found]
-    filtered = wanted in (RunStatus.RUNNING, RunStatus.WAITING)
-    if filtered:
-        summaries = [item for item in summaries if item.status == wanted]
-    if workflow_id is not None or filtered:
-        return summaries[offset : offset + limit]
-    return summaries
+    if workflow_id is None and wanted not in (RunStatus.RUNNING, RunStatus.WAITING):
+        statuses = dbos_statuses(wanted) if wanted is not None else None
+        page = await DBOS.list_workflows_async(
+            name=RUN_WORKFLOW_NAME, status=statuses, sort_desc=True, limit=limit, offset=offset
+        )
+        return await _summaries(page)
+    return (await _scan(wanted, workflow_id, offset + limit))[offset : offset + limit]
 
 
 async def get_status(run_id: str) -> WorkflowStatus:
@@ -262,21 +263,22 @@ async def list_steps(run_id: str) -> list[StepSummary]:
     ]
 
 
-async def _pending_humans(progress: ProgressSnapshot | None) -> list[PendingHuman]:
-    waiting = progress.waiting if progress is not None else {}
-    result: list[PendingHuman] = []
-    for child in waiting.values():
-        event = await DBOS.get_event_async(child, PENDING_EVENT, timeout_seconds=0)
-        if event is not None:
-            pending = PendingEvent.model_validate(event)
-            result.append(PendingHuman(run_id=child, **pending.model_dump()))
-    return result
+async def pending_humans(progress: ProgressSnapshot | None) -> list[PendingHuman]:
+    waiting = list(progress.waiting.values()) if progress is not None else []
+    events = await asyncio.gather(
+        *(DBOS.get_event_async(child, PENDING_EVENT, timeout_seconds=0) for child in waiting)
+    )
+    return [
+        PendingHuman(run_id=child, **PendingEvent.model_validate(event).model_dump())
+        for child, event in zip(waiting, events, strict=True)
+        if event is not None
+    ]
 
 
 async def run_detail(run_id: str) -> RunDetail:
     status = await get_status(run_id)
     progress = await _progress(run_id)
-    pending = await _pending_humans(progress)
+    pending = await pending_humans(progress)
     waiting = is_waiting(status.status, pending)
     return RunDetail(
         summary=summarize(status, waiting),

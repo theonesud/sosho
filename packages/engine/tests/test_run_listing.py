@@ -1,11 +1,17 @@
+import asyncio
 import sqlite3
 from contextlib import closing
 from pathlib import Path
+from typing import Any
 
+import pytest
+from dbos import DBOS, WorkflowStatus
 from engine_support import Api, dig, publish, start, wait_terminal
 from flows import draft, edge, tool, trigger, unique
 from pydantic import JsonValue
 from sosho_engine import runtime
+from sosho_engine.execution import runs as runs_module
+from sosho_engine.execution.model import ProgressSnapshot, RunStatus
 
 NOISE = 520
 STATUS_TABLE = "workflow_status"
@@ -70,3 +76,41 @@ def test_status_and_workflow_filters_work_together(api: Api) -> None:
     assert isinstance(done, list)
     assert [dig(item, "run_id") for item in done] == [run_id]
     assert other == []
+
+
+def test_active_run_lists_ask_dbos_for_a_bounded_page(
+    api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[dict[str, object]] = []
+    original = DBOS.list_workflows_async
+
+    async def spy(**kwargs: Any) -> list[WorkflowStatus]:
+        seen.append(dict(kwargs))
+        return await original(**kwargs)
+
+    monkeypatch.setattr(DBOS, "list_workflows_async", spy)
+    for status in ("running", "waiting"):
+        assert api.get("/runs", status=status, limit="2").status == 200
+    assert seen
+    assert all(call.get("limit") is not None for call in seen), seen
+
+
+def test_pending_human_lookups_run_together(monkeypatch: pytest.MonkeyPatch) -> None:
+    active = 0
+    peak = 0
+
+    async def lookup(*args: object, **kwargs: object) -> JsonValue:
+        nonlocal active, peak
+        del args, kwargs
+        active += 1
+        peak = max(peak, active)
+        await asyncio.sleep(0.05)
+        active -= 1
+        return {"node_id": "h", "prompt": "p", "actions": [], "wait_seconds": 1.0}
+
+    monkeypatch.setattr(DBOS, "get_event_async", lookup)
+    waiting = {f"n{number}": f"child{number}" for number in range(4)}
+    progress = ProgressSnapshot(status=RunStatus.RUNNING, nodes={}, waiting=waiting)
+    found = asyncio.run(runs_module.pending_humans(progress))
+    assert len(found) == 4
+    assert peak == 4

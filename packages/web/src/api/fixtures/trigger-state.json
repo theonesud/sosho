@@ -2,6 +2,7 @@
   "version": 3,
   "schedules": [
     {
+      "node_id": "t",
       "name": "wf.a.t",
       "cron": "0 0 * * * *",
       "timezone": "UTC",
@@ -17,6 +18,7 @@
   ],
   "followers": [
     {
+      "node_id": "w",
       "source_workflow_id": "src",
       "on_status": "any"
     }

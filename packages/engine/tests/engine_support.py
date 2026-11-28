@@ -205,7 +205,7 @@ def publish_unchecked(api: Api, spec: JsonValue, workflow_id: str) -> None:
     created = api.post("/workflows", {"id": workflow_id, "name": workflow_id})
     assert created.status == 201, created.text
     stored = draft_to_workflow(WorkflowDraft.model_validate(spec), workflow_id, 1)
-    runtime.current().store.add_version(stored)
+    runtime.current().store.add_version(workflow_id, 0, stored)
 
 
 def start(api: Api, workflow_id: str, run_input: JsonDict | None = None, **extra: JsonValue) -> str:

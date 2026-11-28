@@ -6,12 +6,12 @@ from typing import Annotated
 
 from fastapi import APIRouter, Header, Query, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, JsonValue, TypeAdapter, ValidationError
+from pydantic import BaseModel, Field, JsonValue, TypeAdapter, ValidationError
 
 from sosho_engine import runtime
 from sosho_engine.api import triggers
 from sosho_engine.api.triggers import ScheduleInfo, TriggerState, WebhookState
-from sosho_engine.errors import BadRequestError, NotFoundError
+from sosho_engine.errors import BadRequestError, NotFoundError, VersionConflictError
 from sosho_engine.execution import runs
 from sosho_engine.execution.runs import ForkRequest, InputRequest, RunDetail, RunSummary
 from sosho_engine.execution.scheduler import RunParams
@@ -69,6 +69,14 @@ class WorkflowCreate(BaseModel):
     id: str
     name: str
     description: str | None = None
+    draft: WorkflowDraft | None = None
+
+
+class SaveRequest(WorkflowDraft):
+    base_version: int | None = Field(default=None, ge=0)
+
+    def to_draft(self) -> WorkflowDraft:
+        return WorkflowDraft.model_validate(self.model_dump(exclude={"base_version"}))
 
 
 class WorkflowPatch(BaseModel):
@@ -106,8 +114,26 @@ async def create_workflow(body: WorkflowCreate) -> WorkflowSummary:
     if not ID_PATTERN.match(body.id):
         raise SpecInvalidError([Issue("bad_id", "workflow id has an invalid form")])
     store = runtime.current().store
-    await asyncio.to_thread(store.create_workflow, body.id, body.name, body.description)
+    first = None
+    if body.draft is not None:
+        first = await _checked_spec(body.id, body.draft, 1)
+    await asyncio.to_thread(store.create_workflow, body.id, body.name, body.description, first)
+    if first is not None:
+        try:
+            await triggers.bind_latest(body.id)
+        except Exception:
+            await triggers.unbind(body.id)
+            await asyncio.to_thread(store.delete_workflow, body.id)
+            raise
     return await asyncio.to_thread(store.get_workflow, body.id)
+
+
+async def _checked_spec(workflow_id: str, draft: WorkflowDraft, version: int) -> Workflow:
+    spec = (await check_saved(workflow_id, draft, version)).require()
+    issues = await triggers.bind_issues(spec)
+    if issues:
+        raise SpecInvalidError(issues)
+    return spec
 
 
 @workflows_router.get("/workflows/{workflow_id}")
@@ -146,15 +172,15 @@ async def list_versions(workflow_id: str) -> list[VersionSummary]:
 
 
 @workflows_router.post("/workflows/{workflow_id}/versions", status_code=201)
-async def add_version(workflow_id: str, draft: WorkflowDraft) -> Workflow:
+async def add_version(workflow_id: str, body: SaveRequest) -> Workflow:
     store = runtime.current().store
-    await asyncio.to_thread(store.get_workflow, workflow_id)
-    version = await next_version(workflow_id)
-    spec = (await check_saved(workflow_id, draft, version)).require()
-    issues = await triggers.bind_issues(spec)
-    if issues:
-        raise SpecInvalidError(issues)
-    saved = await asyncio.to_thread(store.add_version, spec)
+    summary = await asyncio.to_thread(store.get_workflow, workflow_id)
+    current = summary.latest_version or 0
+    base = current if body.base_version is None else body.base_version
+    if base != current:
+        raise VersionConflictError(workflow_id, current)
+    spec = await _checked_spec(workflow_id, body.to_draft(), base + 1)
+    saved = await asyncio.to_thread(store.add_version, workflow_id, base, spec)
     try:
         await triggers.bind_latest(workflow_id)
     except Exception:

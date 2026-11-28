@@ -115,3 +115,14 @@ def test_workflow_finished_trigger_starts_a_follow_up_run(api: Api) -> None:
     detail = api.get(f"/runs/{follow_id}").body
     assert dig(detail, "output", "output") == {"b": {"value": "succeeded"}}
     assert dig(detail, "summary", "parent_run_id") == source_run
+
+
+def test_trigger_state_names_the_node_of_each_schedule_and_follower(api: Api) -> None:
+    source, wid = unique("nsrc"), unique("nid")
+    publish(api, _cron_spec(), source)
+    watcher = trigger("watch", mode="workflow_finished", source_workflow_id=source)
+    publish(
+        api, draft([watcher, tool("b", "echo", value=1)], [edge("watch", "b")], entry="watch"), wid
+    )
+    assert dig(_triggers(api, source), "schedules", 0, "node_id") == "start"
+    assert dig(_triggers(api, wid), "followers", 0, "node_id") == "watch"

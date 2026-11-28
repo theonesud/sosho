@@ -152,9 +152,10 @@ def test_startup_reconcile_binds_unbound_and_removes_stale_bindings(
     assert client.portal is not None
     client.portal.call(triggers.unbind, unbound)
     store = runtime.current().store
-    store.add_version(draft_to_workflow(WorkflowDraft.model_validate(_plain()), stale, 2))
-    store.replace_triggers(
-        ghost, [TriggerRow(workflow_id=ghost, node_id="x", version=1, mode="webhook", ref=None)]
+    store.add_version(stale, 1, draft_to_workflow(WorkflowDraft.model_validate(_plain()), stale, 2))
+    store.create_workflow(ghost, ghost, None)
+    store.save_binding(
+        ghost, [TriggerRow(workflow_id=ghost, node_id="x", version=1, mode="webhook", ref=None)], {}
     )
     assert _schedules(api, unbound) == []
     _reconcile(client)
@@ -174,7 +175,8 @@ def test_triggers_route_lists_followers_and_manual_only_is_empty(api: Api) -> No
     watcher = trigger(mode="workflow_finished", source_workflow_id=source, on_status="any")
     publish(api, draft([watcher, tool("b", "echo", value=1)], [edge("start", "b")]), follower)
     state = _state(api, follower)
-    assert dig(state, "followers", 0) == {"source_workflow_id": source, "on_status": "any"}
+    expected = {"node_id": "start", "source_workflow_id": source, "on_status": "any"}
+    assert dig(state, "followers", 0) == expected
     api.post("/workflows", {"id": plain, "name": plain})
     assert dig(_state(api, plain), "version") is None
     assert api.get("/workflows/nothere/triggers").status == 404
