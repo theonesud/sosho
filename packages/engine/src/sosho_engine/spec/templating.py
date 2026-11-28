@@ -5,7 +5,7 @@ from collections.abc import Iterable, Mapping, Sequence
 
 from pydantic import JsonValue
 
-from sosho_engine.spec.kinds import Condition
+from sosho_engine.spec.kinds import Condition, MapNode, Node, RouterNode
 from sosho_engine.spec.models import Edge
 
 PLACEHOLDER = re.compile(r"\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}")
@@ -66,6 +66,15 @@ def referenced_nodes(paths: Sequence[str]) -> set[str]:
         if match is not None:
             refs.add(match.group(1))
     return refs
+
+
+def node_references(node: Node) -> set[str]:
+    paths = template_paths(node.model_dump(mode="json", exclude={"id", "name"}))
+    if isinstance(node, MapNode):
+        paths.append(node.items.strip().removeprefix("{{").removesuffix("}}").strip())
+    if isinstance(node, RouterNode):
+        paths.extend(branch.when.path for branch in node.branches)
+    return referenced_nodes(paths)
 
 
 def _numbers(left: JsonValue, right: JsonValue) -> tuple[float, float] | None:

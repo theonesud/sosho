@@ -32,6 +32,10 @@ ACTIVE_STATUSES = frozenset(
 )
 
 
+def attempt_of(recovery_attempts: int | None) -> int:
+    return max((recovery_attempts or 1) - 1, 0)
+
+
 class UnknownDbosStatusError(ValueError):
     pass
 

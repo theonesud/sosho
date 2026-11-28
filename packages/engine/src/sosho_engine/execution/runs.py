@@ -154,8 +154,12 @@ async def start_run(params: RunParams, mode: str | None = None) -> str:
     pinned = params.model_copy(update={"version": spec.version})
     run_id = uuid.uuid4().hex
     await asyncio.to_thread(store.register_run, run_id, params.workflow_id)
-    with run_options(run_id, spec.policy.max_run_seconds):
-        await DBOS.start_workflow_async(run_workflow, pinned.model_dump(mode="json"))
+    try:
+        with run_options(run_id, spec.policy.max_run_seconds):
+            await DBOS.start_workflow_async(run_workflow, pinned.model_dump(mode="json"))
+    except BaseException:
+        await asyncio.to_thread(store.forget_runs, [run_id])
+        raise
     return run_id
 
 
@@ -183,10 +187,15 @@ async def _progress(run_id: str) -> ProgressSnapshot | None:
     return None if raw is None else ProgressSnapshot.model_validate(raw)
 
 
+def is_waiting(status: str, pending: list[PendingHuman]) -> bool:
+    return engine_status(status) is RunStatus.RUNNING and bool(pending)
+
+
 async def _is_waiting(status: WorkflowStatus) -> bool:
     if engine_status(status.status) is not RunStatus.RUNNING:
         return False
-    return bool(await _pending_humans(await _progress(status.workflow_id)))
+    pending = await _pending_humans(await _progress(status.workflow_id))
+    return is_waiting(status.status, pending)
 
 
 async def _found_runs(
@@ -268,13 +277,13 @@ async def run_detail(run_id: str) -> RunDetail:
     status = await get_status(run_id)
     progress = await _progress(run_id)
     pending = await _pending_humans(progress)
-    running = engine_status(status.status) is RunStatus.RUNNING
+    waiting = is_waiting(status.status, pending)
     return RunDetail(
-        summary=summarize(status, bool(pending) and running),
+        summary=summarize(status, waiting),
         output=_json_or_repr(status.output),
         error=str(status.error) if status.error else None,
         progress=progress,
-        pending_human=pending,
+        pending_human=pending if waiting else [],
         steps=await list_steps(run_id),
     )
 
@@ -351,9 +360,16 @@ async def _descendants(run_id: str) -> list[tuple[str, str]]:
     return found
 
 
-async def _delete_trees(run_ids: list[str]) -> None:
+async def _delete_trees(run_ids: list[str], missing_ok: bool = False) -> None:
     tree: list[tuple[str, str]] = []
+    present: list[str] = []
+    gone: list[str] = []
     for run_id in run_ids:
+        found = await DBOS.get_workflow_status_async(run_id)
+        if found is None and missing_ok:
+            gone.append(run_id)
+            continue
+        present.append(run_id)
         tree.append((run_id, (await get_status(run_id)).status))
         tree.extend(await _descendants(run_id))
     active = [name for name, status in tree if status in ACTIVE_STATUSES]
@@ -361,10 +377,10 @@ async def _delete_trees(run_ids: list[str]) -> None:
         raise ConflictError(
             f"run {active[0]} is not finished, cancel it first ({len(active)} active runs)"
         )
-    if run_ids:
-        await DBOS.delete_workflows_async(run_ids, delete_children=True)
+    if present:
+        await DBOS.delete_workflows_async(present, delete_children=True)
     store = runtime.current().store
-    await asyncio.to_thread(store.forget_runs, [name for name, _ in tree])
+    await asyncio.to_thread(store.forget_runs, [*gone, *(name for name, _ in tree)])
 
 
 async def delete_run(run_id: str) -> None:
@@ -380,4 +396,4 @@ async def indexed_run_ids(workflow_id: str) -> list[str]:
 
 
 async def delete_workflow_runs(run_ids: list[str]) -> None:
-    await _delete_trees(run_ids)
+    await _delete_trees(run_ids, missing_ok=True)

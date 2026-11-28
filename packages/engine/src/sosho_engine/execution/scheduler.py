@@ -7,7 +7,7 @@ from sosho_engine.execution.model import Failed, NodeStatus, Succeeded
 from sosho_engine.spec.catalog import JsonDict
 from sosho_engine.spec.kinds import AgentNode, LlmNode, Node, NodeKind, SkillNode
 from sosho_engine.spec.models import Edge, Policy, Workflow
-from sosho_engine.spec.templating import adjacency, incoming_edges, reachable
+from sosho_engine.spec.templating import adjacency, incoming_edges, node_references, reachable
 
 
 class Inherited(BaseModel):
@@ -38,6 +38,13 @@ class NodeJob(BaseModel):
     join_inputs: dict[str, JsonValue] = {}
     join_dead: list[str] = []
     blocked: list[str] = []
+
+
+class RunPlan(BaseModel):
+    spec: Workflow
+    deadline_ms: int | None = None
+    direct_roles: list[str] = []
+    child_seconds: dict[str, float | None] = {}
 
 
 FANOUT_KINDS = frozenset({"map", "subworkflow"})
@@ -131,6 +138,7 @@ def limit_seconds(own: float | None, remaining: float | None) -> float | None:
 
 TAKEN = "taken"
 DEAD = "dead"
+FAILED_PATH = "failed_path"
 
 
 @dataclass
@@ -142,6 +150,7 @@ class RunState:
     edge_states: dict[int, str] = field(default_factory=dict[int, str])
     loop_counts: dict[int, int] = field(default_factory=dict[int, int])
     executions: dict[str, int] = field(default_factory=dict[str, int])
+    failures: dict[str, str] = field(default_factory=dict[str, str])
 
     def incoming(self) -> dict[str, list[int]]:
         return incoming_edges(self.spec.edges, include_loops=False)
@@ -164,7 +173,7 @@ def apply_outcome(state: RunState, node_id: str, outcome: Succeeded | Failed) ->
         complete(state, node_id, outcome.output)
     else:
         failure: JsonDict = {"error": outcome.error}
-        complete(state, node_id, failure)
+        complete(state, node_id, failure, failed=True)
 
 
 def _branch_matches(edge: Edge, output: JsonDict) -> bool:
@@ -178,15 +187,24 @@ def skip(state: RunState, node_id: str) -> None:
             state.edge_states[index] = DEAD
 
 
-def complete(state: RunState, node_id: str, output: JsonDict) -> None:
+def _edge_state(edge: Edge, output: JsonDict, failed: bool) -> str:
+    if failed:
+        return TAKEN if edge.when is None else FAILED_PATH
+    return TAKEN if _branch_matches(edge, output) else DEAD
+
+
+def complete(state: RunState, node_id: str, output: JsonDict, failed: bool = False) -> None:
     state.statuses[node_id] = NodeStatus.DONE
     state.outputs[node_id] = output
     state.executions[node_id] = state.executions.get(node_id, 0) + 1
+    if failed:
+        state.failures[node_id] = str(output.get("error"))
+    else:
+        state.failures.pop(node_id, None)
     for index, edge in enumerate(state.spec.edges):
         if edge.source != node_id or edge.loop:
             continue
-        taken = _branch_matches(edge, output)
-        state.edge_states[index] = TAKEN if taken else DEAD
+        state.edge_states[index] = _edge_state(edge, output, failed)
     for index, edge in enumerate(state.spec.edges):
         if edge.source == node_id and edge.loop and _branch_matches(edge, output):
             _take_loop(state, index, edge)
@@ -247,9 +265,12 @@ def settle(state: RunState) -> list[str]:
             return sorted(ready)
 
 
-def node_data(state: RunState, node_id: str) -> dict[str, JsonValue]:
-    outputs: dict[str, JsonValue] = {key: dict(value) for key, value in state.outputs.items()}
-    iteration = state.executions.get(node_id, 0)
+def node_data(state: RunState, node: Node) -> dict[str, JsonValue]:
+    wanted = node_references(node)
+    outputs: dict[str, JsonValue] = {
+        key: dict(value) for key, value in state.outputs.items() if key in wanted
+    }
+    iteration = state.executions.get(node.id, 0)
     run_input: JsonValue = dict(state.run_input)
     return {"input": run_input, "nodes": outputs, "loop": {"iteration": iteration}}
 

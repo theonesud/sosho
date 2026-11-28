@@ -10,7 +10,12 @@ from pydantic import BaseModel, JsonValue
 
 from sosho_engine import runtime
 from sosho_engine.errors import NodeFailedError, PolicyError, RunLimitError
-from sosho_engine.execution.durable import cancel_children, get_queue, run_options
+from sosho_engine.execution.durable import (
+    cancel_children,
+    get_queue,
+    outside_workflow,
+    run_options,
+)
 from sosho_engine.execution.model import (
     ChildId,
     Failed,
@@ -28,12 +33,14 @@ from sosho_engine.execution.model import (
     RunStatus,
     Succeeded,
     Waiting,
+    attempt_of,
 )
 from sosho_engine.execution.nodes import node_workflow, run_inline_step
 from sosho_engine.execution.scheduler import (
     Inherited,
     NodeJob,
     RunParams,
+    RunPlan,
     RunState,
     apply_outcome,
     blocked_branches,
@@ -231,11 +238,12 @@ class RunContext:
     run_id: str
     spec: Workflow
     params: RunParams
-    deadline_ms: int | None = None
+    plan: RunPlan
     attempt: int = 0
+    now_ms: int = 0
 
     def remaining(self) -> float | None:
-        return remaining_seconds(self.deadline_ms, int(time.time() * 1000))
+        return remaining_seconds(self.plan.deadline_ms, self.now_ms)
 
 
 @dataclass(frozen=True)
@@ -278,7 +286,7 @@ def make_jobs(ctx: RunContext, state: RunState, ready: list[str], llm_used: int)
             NodeJob(
                 run_id=ctx.run_id,
                 node=node,
-                data=node_data(state, node_id),
+                data=node_data(state, node),
                 llm_left=shares[node_id],
                 allowed_tools=ctx.spec.policy.allowed_tools,
                 allowed_skills=ctx.spec.policy.allowed_skills,
@@ -294,8 +302,8 @@ def child_id(ctx: RunContext, state: RunState, node_id: str) -> NodeChild:
     return NodeChild(ctx.run_id, node_id, state.executions.get(node_id, 0) + 1)
 
 
-def _is_child(job: NodeJob) -> bool:
-    return runs_as_child(job.node, runtime.current().settings.direct_roles)
+def _is_child(ctx: RunContext, job: NodeJob) -> bool:
+    return runs_as_child(job.node, ctx.plan.direct_roles)
 
 
 async def _enqueue(queue: str | None, payload: dict[str, JsonValue]) -> Handle:
@@ -304,11 +312,10 @@ async def _enqueue(queue: str | None, payload: dict[str, JsonValue]) -> Handle:
     return await (await get_queue(queue)).enqueue_async(node_workflow, payload)
 
 
-async def _start_child(
-    job: NodeJob, cid: str, remaining: float | None
-) -> WorkflowHandleAsync[JsonDict]:
+async def _start_child(ctx: RunContext, job: NodeJob, cid: str) -> WorkflowHandleAsync[JsonDict]:
     node = job.node
-    on_host = is_host_node(node, runtime.current().settings.direct_roles)
+    remaining = ctx.remaining()
+    on_host = is_host_node(node, ctx.plan.direct_roles)
     queue = QueueName.HOST if on_host else node.queue
     payload: dict[str, JsonValue] = job.model_dump(mode="json")
     with SetWorkflowID(cid):
@@ -361,10 +368,8 @@ async def _collect_fanout(
     return Settled(Succeeded(output=merge_fanout(node, results), llm_calls=sum_calls(results)))
 
 
-async def _child_timeout(ctx: RunContext, node: MapNode | SubworkflowNode) -> float | None:
-    store = runtime.current().store
-    child = await asyncio.to_thread(store.get_version, node.workflow_id, node.version)
-    return limit_seconds(child.policy.max_run_seconds, ctx.remaining())
+def _child_timeout(ctx: RunContext, node: MapNode | SubworkflowNode) -> float | None:
+    return limit_seconds(ctx.plan.child_seconds.get(node.id), ctx.remaining())
 
 
 async def _dispatch(ctx: RunContext, state: RunState, job: NodeJob, runner: Launcher) -> Dispatch:
@@ -373,11 +378,11 @@ async def _dispatch(ctx: RunContext, state: RunState, job: NodeJob, runner: Laun
     cid = ChildId.build(base)
     if isinstance(node, (MapNode, SubworkflowNode)):
         params = plan_fanout(node, job, ctx.spec, ctx.params.depth)
-        timeout = await _child_timeout(ctx, node)
+        timeout = _child_timeout(ctx, node)
         return Dispatch(job, fanout=await start_fanout(runner, params, base, timeout))
-    if _is_child(job):
+    if _is_child(ctx, job):
         waiting = Waiting(child_id=cid) if node.kind == "human" else None
-        child = await _start_child(job, cid, ctx.remaining())
+        child = await _start_child(ctx, job, cid)
         return Dispatch(job, child=child, waiting=waiting)
     return Dispatch(job)
 
@@ -468,11 +473,33 @@ class Run:
         )
 
 
-async def _load_spec(run_id: str, workflow_id: str, version: int | None) -> JsonDict:
-    store = runtime.current().store
+async def _plan_run(run_id: str, workflow_id: str, version: int | None) -> JsonDict:
+    current = runtime.current()
+    store = current.store
     await asyncio.to_thread(store.register_run, run_id, workflow_id)
     spec = await asyncio.to_thread(store.get_version, workflow_id, version)
-    return spec.model_dump(mode="json")
+    status = await outside_workflow(DBOS.get_workflow_status_async(run_id))
+    child_seconds: dict[str, float | None] = {}
+    for node in spec.nodes:
+        if isinstance(node, (MapNode, SubworkflowNode)):
+            child = await asyncio.to_thread(store.get_version, node.workflow_id, node.version)
+            child_seconds[node.id] = child.policy.max_run_seconds
+    plan = RunPlan(
+        spec=spec,
+        deadline_ms=status.workflow_deadline_epoch_ms if status else None,
+        direct_roles=list(current.settings.direct_roles),
+        child_seconds=child_seconds,
+    )
+    return plan.model_dump(mode="json")
+
+
+async def _now_ms() -> int:
+    return time.time_ns() // 10**6
+
+
+async def read_attempt(run_id: str) -> int:
+    status = await outside_workflow(DBOS.get_workflow_status_async(run_id))
+    return attempt_of(status.recovery_attempts if status else None)
 
 
 def _inherit_policy(parsed: RunParams, spec: Workflow) -> Workflow:
@@ -487,19 +514,17 @@ def _inherit_policy(parsed: RunParams, spec: Workflow) -> Workflow:
 
 async def _begin(params: JsonDict) -> RunContext:
     parsed = RunParams.model_validate(params)
-    options = StepOptions(name="load_spec")
+    options = StepOptions(name="plan_run")
     run_id = current_run_id()
-    raw = await DBOS.run_step_async(options, _load_spec, run_id, parsed.workflow_id, parsed.version)
-    spec = _inherit_policy(parsed, Workflow.model_validate(raw))
+    raw = await DBOS.run_step_async(options, _plan_run, run_id, parsed.workflow_id, parsed.version)
+    plan = RunPlan.model_validate(raw)
+    spec = _inherit_policy(parsed, plan.spec)
     if parsed.depth > spec.policy.max_depth:
         raise RunLimitError(f"run depth {parsed.depth} is above {spec.policy.max_depth}")
     trigger = spec.node_map().get(parsed.trigger_node or spec.entry)
     if not isinstance(trigger, TriggerNode):
         raise NodeFailedError(f"trigger node {parsed.trigger_node} is not a trigger")
-    status = await DBOS.get_workflow_status_async(run_id)
-    deadline = status.workflow_deadline_epoch_ms if status else None
-    attempt = max((status.recovery_attempts or 1) - 1, 0) if status else 0
-    return RunContext(run_id, spec, parsed, deadline, attempt)
+    return RunContext(run_id, spec, parsed, plan, await read_attempt(run_id))
 
 
 def current_run_id() -> str:
@@ -526,7 +551,9 @@ async def _apply(run: Run, node: Node, settled: Settled) -> None:
 
 
 async def _wave(run: Run, ready: list[str]) -> None:
-    jobs = make_jobs(run.ctx, run.state, ready, run.llm_calls)
+    now = await DBOS.run_step_async(StepOptions(name="clock"), _now_ms)
+    ctx = replace(run.ctx, now_ms=now)
+    jobs = make_jobs(ctx, run.state, ready, run.llm_calls)
     for node_id in ready:
         await run.tel.node_started(node_id)
     await run.tel.progress(run.snapshot(RunStatus.RUNNING, ready))
@@ -535,7 +562,7 @@ async def _wave(run: Run, ready: list[str]) -> None:
         await run.tel.progress(run.snapshot(RunStatus.WAITING, ready, waiting))
 
     try:
-        outcomes = await run_wave(run.ctx, run.state, jobs, launch_run, announce)
+        outcomes = await run_wave(ctx, run.state, jobs, launch_run, announce)
     except WaveFailedError as failed:
         await run.tel.node_failed(failed.node_id, failed.error)
         message = f"node {failed.node_id} failed: {failed.error}"
@@ -575,10 +602,12 @@ async def _start_follow_ups(run: Run, status: RunStatus, output: JsonValue) -> N
 
 
 async def _finish(run: Run, status: RunStatus, output: JsonValue) -> None:
-    await run.tel.run_finished(status)
-    await run.tel.progress(run.snapshot(status, []))
+    try:
+        await run.tel.run_finished(status)
+        await run.tel.progress(run.snapshot(status, []))
+    finally:
+        await run.tel.close()
     await _start_follow_ups(run, status, output)
-    await run.tel.close()
 
 
 @DBOS.workflow()
@@ -597,12 +626,14 @@ async def run_workflow(params: dict[str, JsonValue]) -> dict[str, JsonValue]:
     output = terminal_outputs(run.state)
     await _finish(run, RunStatus.SUCCEEDED, output)
     statuses: dict[str, JsonValue] = {k: v.value for k, v in run.state.statuses.items()}
+    failures: dict[str, JsonValue] = dict(run.state.failures)
     return {
         "status": RunStatus.SUCCEEDED.value,
         "output": output,
         "nodes": statuses,
         "steps": run.steps,
         "llm_calls": run.llm_calls,
+        "failures": failures,
     }
 
 

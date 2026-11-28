@@ -145,12 +145,12 @@ The unit holds no secret. It has `EnvironmentFile=` that points to the repositor
 ## 5 Run Lifecycle
 
 1. `POST /workflows/{id}/runs` pins one version and starts the `run_workflow` workflow. The run id is the DBOS workflow id.
-2. The run loads the version in the `load_spec` step. It marks the entry trigger as done.
+2. The run loads the version in the `plan_run` step. The step also stores the deadline, the direct roles, and the child run limits. It marks the entry trigger as done.
 3. The interpreter finds the nodes that are ready. It runs them as one wave. Nodes in a wave run in parallel.
 4. A node on a branch that was not taken is skipped. A skipped node skips its children.
 5. The run writes events to the `log` stream and the `progress` event after each wave.
 6. A `human` node runs as a child workflow. It waits for `POST /runs/{id}/input`.
-7. The run ends with `succeeded` or `failed`. It then starts the runs of `workflow_finished` triggers.
+7. The run closes the `log` stream. It ends with `succeeded` or `failed`. It then starts the runs of `workflow_finished` triggers.
 
 Rules for a wave:
 
@@ -159,6 +159,8 @@ Rules for a wave:
 - A `map` node or a `subworkflow` node gets an equal share of the rest. A `map` node splits its share between its items.
 - A failed node uses its reserved requests. A retry counts as one request.
 - If a node fails and has no `continue_on_error`, the run fails at once. The engine cancels the other child runs of the run.
+- If a node fails and has `continue_on_error`, its output is `{"error": text}`. Edges without `when` are taken. Edges with `when` are not taken. The run result lists each failure in `failures`.
+- Each wave reads the clock in the `clock` step. The `attempt` of an event is the DBOS recovery attempt.
 - A failed run also cancels all its child runs that are still active.
 
 Rules for child runs of `map` and `subworkflow`:
