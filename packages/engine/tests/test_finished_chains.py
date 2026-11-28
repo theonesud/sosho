@@ -44,7 +44,7 @@ def test_a_workflow_cannot_be_triggered_by_its_own_end(api: Api) -> None:
     api.post("/workflows", {"id": wid, "name": wid})
     response = api.post(f"/workflows/{wid}/versions", _follower(wid))
     assert response.status == 422
-    assert dig(response.body, "issues", 0, "code") == "finished_self"
+    assert dig(response.body, "error", "issues", 0, "code") == "finished_self"
 
 
 def test_save_refuses_a_cycle_between_bound_workflows_and_stores_nothing(api: Api) -> None:
@@ -53,8 +53,8 @@ def test_save_refuses_a_cycle_between_bound_workflows_and_stores_nothing(api: Ap
     api.post("/workflows", {"id": second, "name": second})
     refused = api.post(f"/workflows/{second}/versions", _follower(first))
     assert refused.status == 422
-    assert dig(refused.body, "issues", 0, "code") == "trigger_cycle"
-    assert dig(refused.body, "issues", 0, "node") == "f"
+    assert dig(refused.body, "error", "issues", 0, "code") == "trigger_cycle"
+    assert dig(refused.body, "error", "issues", 0, "node") == "f"
     assert api.get(f"/workflows/{second}/versions").body == []
 
 

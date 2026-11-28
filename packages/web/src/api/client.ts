@@ -32,6 +32,7 @@ export interface ApiErrorInit {
   readonly status?: number;
   readonly body?: unknown;
   readonly issues?: readonly Issue[];
+  readonly currentVersion?: number;
   readonly cause?: unknown;
 }
 
@@ -40,6 +41,7 @@ export class ApiError extends Error {
   readonly status: number | null;
   readonly body: unknown;
   readonly issues: readonly Issue[];
+  readonly currentVersion: number | null;
 
   constructor(init: ApiErrorInit) {
     super(init.message, init.cause === undefined ? undefined : { cause: init.cause });
@@ -48,18 +50,23 @@ export class ApiError extends Error {
     this.status = init.status ?? null;
     this.body = init.body;
     this.issues = init.issues ?? [];
+    this.currentVersion = init.currentVersion ?? null;
   }
 }
 
 const detailEntry = z.object({
+  code: z.string(),
+  message: z.string(),
   loc: z.array(z.union([z.string(), z.number()])),
-  msg: z.string(),
-  type: z.string().optional(),
 });
+const envelopeIssue = z.union([detailEntry, issue]);
 const errorBody = z.object({
-  issues: z.array(issue).optional(),
-  error: z.string().optional(),
-  detail: z.union([z.string(), z.array(detailEntry)]).optional(),
+  error: z.object({
+    code: z.string(),
+    message: z.string(),
+    issues: z.array(envelopeIssue),
+    current_version: z.number().int().optional(),
+  }),
 });
 type DetailEntry = z.infer<typeof detailEntry>;
 type NodeIds = readonly { readonly id: string }[];
@@ -72,7 +79,7 @@ function describeDetail(entry: DetailEntry, nodes: NodeIds): Issue {
   const path = node === null ? rest : rest.slice(3);
   const where = path.length > 0 ? `${path.join(".")}: ` : "";
   const field = node !== null && typeof path[0] === "string" ? { field: path[0] } : {};
-  return { code: entry.type ?? "invalid", message: `${where}${entry.msg}`, node, ...field };
+  return { code: entry.code, message: `${where}${entry.message}`, node, ...field };
 }
 
 export const issuesFromDetail = (
@@ -90,14 +97,21 @@ async function readBody(response: Response): Promise<unknown> {
   }
 }
 
+function toIssues(entries: readonly z.infer<typeof envelopeIssue>[], nodes: NodeIds): Issue[] {
+  return entries.map((entry) => ("loc" in entry ? describeDetail(entry, nodes) : entry));
+}
+
 function failure(status: number, body: unknown, nodes: NodeIds): ApiError {
   const parsed = errorBody.safeParse(body);
-  const fields = parsed.success ? parsed.data : {};
-  const detail = Array.isArray(fields.detail) ? fields.detail : [];
-  const text = fields.error ?? (typeof fields.detail === "string" ? fields.detail : null);
-  const message = text ?? `HTTP ${status}`;
-  if (status === 409) return new ApiError({ kind: "conflict", message, status, body });
-  const issues = fields.issues ?? issuesFromDetail(detail, nodes);
+  const fields = parsed.success
+    ? parsed.data.error
+    : { code: "", message: `HTTP ${status}`, issues: [], current_version: undefined };
+  const { message, current_version: version } = fields;
+  if (status === 409) {
+    const init: ApiErrorInit = { kind: "conflict", message, status, body };
+    return new ApiError(version === undefined ? init : { ...init, currentVersion: version });
+  }
+  const issues = toIssues(fields.issues, nodes);
   if (status === 422 || issues.length > 0) {
     const summary = issues.length > 0 ? "The request has invalid fields" : message;
     return new ApiError({ kind: "validation", message: summary, status, body, issues });

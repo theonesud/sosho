@@ -1,6 +1,10 @@
+from pathlib import Path
+
+import pytest
 from engine_support import Api, dig, publish, start, wait_pending, wait_terminal
 from flows import Spec, draft, edge, tool, trigger, unique
 from pydantic import JsonValue
+from sosho_engine.execution import runs
 
 
 def _human_spec() -> Spec:
@@ -73,3 +77,21 @@ def test_workflow_delete_removes_its_runs(api: Api) -> None:
         assert api.get(f"/runs/{run_id}").status == 404
         assert not _listed(api, run_id)
     assert api.get(f"/runs/{kept}").status == 200
+
+
+def test_run_delete_removes_the_workdirs_of_the_run_and_its_children(
+    api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    removed: list[str] = []
+
+    def remove(root: Path, run_ids: list[str]) -> None:
+        del root
+        removed.extend(run_ids)
+
+    monkeypatch.setattr(runs, "remove_run_workdirs", remove)
+    wid = unique("rdwd")
+    publish(api, _human_spec(), wid)
+    run_id = start(api, wid)
+    child = _approve(api, run_id)
+    assert api.delete(f"/runs/{run_id}").status == 204
+    assert {run_id, child} <= set(removed)

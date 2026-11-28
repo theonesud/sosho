@@ -213,8 +213,7 @@ Each route needs the header `Authorization: Bearer <SOSHO_ENGINE_API_TOKEN>`. Tw
 | `GET /workflows/{id}/triggers` | Show the bound triggers of the latest version: `version` (or `null` when there is none), `schedules` (`name`, `cron`, `timezone`, `next_fire`), `webhooks` (`node_id`, `url`, `token`), and `followers` (`source_workflow_id`, `on_status`). An unknown workflow returns 404. |
 | `POST /workflows/{id}/webhooks/{node_id}/token` | Make a new token for a bound webhook. The old token stops at once. The response has `node_id`, `url`, and `token`. An unknown or unbound webhook returns 404. |
 | `GET /schedules` | List cron schedules. |
-| `POST /schedules/{name}/{pause, resume, trigger, delete}` | Manage a schedule. Another action returns 404. |
-| `DELETE /schedules/{name}` | Delete a schedule. |
+| `POST /schedules/{name}/{pause, resume, trigger, delete}` | Manage a schedule. Another action returns 422. |
 | `POST /webhooks/{workflow_id}/{node_id}` | Start a run from a `webhook` trigger. The header `X-Sosho-Token` is required. |
 
 Triggers are always live. A workflow has no on or off switch. The engine binds the trigger nodes of the latest saved version:
@@ -227,7 +226,7 @@ Triggers are always live. A workflow has no on or off switch. The engine binds t
 
 Save and bind:
 
-- The save checks the cron strings, the time zones, and the cycles before it stores the version. A failed check returns 422 with `{"error", "issues": [{code, message, node}]}`. The codes are `bad_cron`, `bad_timezone`, and `trigger_cycle`. The engine stores nothing.
+- The save checks the cron strings, the time zones, and the cycles before it stores the version. A failed check returns 422 with `{"error": {"code": "spec_invalid", "message", "issues": [{code, message, node}]}}`. The codes are `bad_cron`, `bad_timezone`, and `trigger_cycle`. The engine stores nothing.
 - After the version is stored, the engine binds it. A bind replaces a schedule that has the same name. It saves the trigger rows and the tokens in one database transaction. Then it removes the schedules of dropped trigger nodes.
 - DBOS schedules are outside the database transaction. If the bind fails after the version is stored, the engine deletes the new version and binds the previous latest version again. The save then returns the error. If the second bind also fails, the engine logs it and the startup reconcile repairs it.
 - A workflow delete removes the bindings and the tokens first.
@@ -242,7 +241,7 @@ Startup reconcile:
 
 A webhook run starts only from the webhook route. A webhook request without the header `X-Sosho-Token` returns 422. A webhook request for an unknown trigger and a request with a wrong token both return 404. A body that is not valid JSON returns 400. Each trigger accepts `SOSHO_ENGINE_WEBHOOK_RATE_PER_MINUTE` requests in one minute. More requests return 429.
 
-The API limits the body size. CORS allows only loopback origins.
+The API limits the body size. CORS and the session cookie check allow only the exact origins that `Settings.origins()` returns. Every error response has the body `{"error": {"code", "message", "issues"}}`. A version conflict adds `current_version` inside `error`.
 
 ### 6.1 Session cookie
 

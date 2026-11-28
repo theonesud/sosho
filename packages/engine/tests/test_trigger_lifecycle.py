@@ -72,8 +72,11 @@ def test_save_refuses_a_bad_cron_text_or_time_zone(api: Api) -> None:
     assert api.post("/workflows", {"id": wid, "name": wid}).status == 201
     bad_text = api.post(f"/workflows/{wid}/versions", _cron("99 99 99 99 99 99"))
     bad_zone = api.post(f"/workflows/{wid}/versions", _cron(zone="Mars/Olympus"))
-    assert (bad_text.status, dig(bad_text.body, "issues", 0, "code")) == (422, "bad_cron")
-    assert (bad_zone.status, dig(bad_zone.body, "issues", 0, "code")) == (422, "bad_timezone")
+    assert (bad_text.status, dig(bad_text.body, "error", "issues", 0, "code")) == (422, "bad_cron")
+    assert (bad_zone.status, dig(bad_zone.body, "error", "issues", 0, "code")) == (
+        422,
+        "bad_timezone",
+    )
     assert api.post(f"/workflows/{wid}/versions", _cron(zone="Europe/Paris")).status == 201
 
 

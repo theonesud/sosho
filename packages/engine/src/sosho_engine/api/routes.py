@@ -10,13 +10,13 @@ from pydantic import BaseModel, Field, JsonValue, TypeAdapter, ValidationError
 
 from sosho_engine import runtime
 from sosho_engine.api import triggers
-from sosho_engine.api.triggers import ScheduleInfo, TriggerState, WebhookState
+from sosho_engine.api.triggers import ScheduleAction, ScheduleInfo, TriggerState, WebhookState
 from sosho_engine.errors import BadRequestError, NotFoundError, VersionConflictError
 from sosho_engine.execution import runs
 from sosho_engine.execution.runs import ForkRequest, InputRequest, RunDetail, RunSummary
 from sosho_engine.execution.scheduler import RunParams
 from sosho_engine.spec.catalog import Catalog, JsonDict, build_catalog
-from sosho_engine.spec.kinds import ID_PATTERN, MapNode, SubworkflowNode
+from sosho_engine.spec.kinds import IDENTIFIER, MapNode, SubworkflowNode
 from sosho_engine.spec.models import Issue, Workflow, WorkflowDraft
 from sosho_engine.spec.validation import (
     Checked,
@@ -66,7 +66,7 @@ log = logging.getLogger(__name__)
 
 
 class WorkflowCreate(BaseModel):
-    id: str
+    id: str = Field(pattern=IDENTIFIER)
     name: str
     description: str | None = None
     draft: WorkflowDraft | None = None
@@ -111,8 +111,6 @@ async def list_workflows() -> list[WorkflowSummary]:
 
 @workflows_router.post("/workflows", status_code=201)
 async def create_workflow(body: WorkflowCreate) -> WorkflowSummary:
-    if not ID_PATTERN.match(body.id):
-        raise SpecInvalidError([Issue("bad_id", "workflow id has an invalid form")])
     store = runtime.current().store
     first = None
     if body.draft is not None:
@@ -319,14 +317,9 @@ async def list_schedules() -> list[ScheduleInfo]:
 
 
 @triggers_router.post("/schedules/{name}/{action}", status_code=202)
-async def manage(name: str, action: str) -> ScheduleInfo | None:
+async def manage(name: str, action: ScheduleAction) -> ScheduleInfo | None:
     await triggers.manage_schedule(name, action)
     return None
-
-
-@triggers_router.delete("/schedules/{name}", status_code=204)
-async def delete_schedule(name: str) -> None:
-    await triggers.manage_schedule(name, "delete")
 
 
 @webhook_router.post("/webhooks/{workflow_id}/{node_id}", status_code=202)

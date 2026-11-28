@@ -18,7 +18,7 @@ def test_a_save_with_a_stale_base_version_is_a_conflict_with_the_current_version
     assert dig(fresh.body, "version") == 2
     stale = api.post(f"/workflows/{wid}/versions", {**_simple(), "base_version": 1})
     assert stale.status == 409
-    assert dig(stale.body, "current_version") == 2
+    assert dig(stale.body, "error", "current_version") == 2
     assert dig(api.get(f"/workflows/{wid}").body, "latest_version") == 2
 
 
@@ -37,5 +37,5 @@ def test_create_workflow_with_an_invalid_draft_creates_nothing(api: Api) -> None
     broken = draft([trigger()], [edge("start", "ghost")])
     response = api.post("/workflows", {"id": wid, "name": "n", "draft": broken})
     assert response.status == 422
-    assert dig(response.body, "issues", 0, "code") == "dangling_edge"
+    assert dig(response.body, "error", "issues", 0, "code") == "dangling_edge"
     assert api.get(f"/workflows/{wid}").status == 404

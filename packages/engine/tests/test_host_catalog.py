@@ -98,7 +98,7 @@ def test_save_rejects_an_unknown_skill_with_a_clear_issue(host_api: Api) -> None
     body = draft([trigger(), _skill(skill="ghost")], [edge("start", "n")])
     reply = host_api.post(f"/workflows/{wid}/versions", body)
     assert reply.status == 422
-    assert dig(reply.body, "issues", 0, "code") == "unknown_skill"
+    assert dig(reply.body, "error", "issues", 0, "code") == "unknown_skill"
     assert (
         host_api.post(
             f"/workflows/{wid}/versions", draft([trigger(), _skill()], [edge("start", "n")])
@@ -118,7 +118,7 @@ def test_child_run_with_a_denied_skill_fails_with_policy_denies(host_api: Api) -
     assert host_api.post("/workflows", {"id": parent, "name": parent}).status == 201
     refused = host_api.post(f"/workflows/{parent}/versions", body)
     assert refused.status == 422
-    assert dig(refused.body, "issues", 0, "code") == "child_policy_denied"
+    assert dig(refused.body, "error", "issues", 0, "code") == "child_policy_denied"
     host_api.delete(f"/workflows/{parent}")
     publish_unchecked(host_api, body, parent)
     run = host_api.post(f"/workflows/{parent}/runs", {"input": {}})

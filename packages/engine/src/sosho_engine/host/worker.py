@@ -11,7 +11,7 @@ from sosho_engine.execution import runflow
 from sosho_engine.execution.nodes import litellm_models
 from sosho_engine.host.pi import terminate_all
 from sosho_engine.runtime import ModelFactory, Runtime
-from sosho_engine.settings import WORKER_EXECUTOR, Settings
+from sosho_engine.settings import LOOPBACK_HOST, WORKER_EXECUTOR, Settings
 from sosho_engine.spec.catalog import ToolRegistry, discover_skills
 from sosho_engine.spec.kinds import DEFAULT_QUEUES, QueueLimits, QueueName
 from sosho_engine.store.tables import WorkerBeat
@@ -40,7 +40,6 @@ def worker_health(
 
 logger = logging.getLogger(__name__)
 DATABASE = "sosho_engine"
-LOOPBACK = "127.0.0.1"
 
 
 def worker_settings() -> Settings:
@@ -51,7 +50,9 @@ def worker_settings() -> Settings:
     if "db_url" not in base.model_fields_set and base.pg_password is not None:
         user = quote(base.pg_user, safe="")
         password = quote(base.pg_password.get_secret_value(), safe="")
-        update["db_url"] = f"postgresql://{user}:{password}@{LOOPBACK}:{base.pg_port}/{DATABASE}"
+        update["db_url"] = (
+            f"postgresql://{user}:{password}@{LOOPBACK_HOST}:{base.pg_port}/{DATABASE}"
+        )
     return base.model_copy(update=update)
 
 

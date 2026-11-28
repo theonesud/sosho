@@ -59,7 +59,7 @@ def test_a_run_that_waits_for_a_human_is_waiting_then_cancelled(api: Api) -> Non
 def test_run_list_refuses_a_dbos_status_name(api: Api) -> None:
     response = api.get("/runs", status="SUCCESS")
     assert response.status == 400
-    assert "succeeded" in str(dig(response.body, "error"))
+    assert "succeeded" in str(dig(response.body, "error", "message"))
 
 
 def test_events_and_progress_carry_attempt_and_sequence(api: Api) -> None:

@@ -141,7 +141,7 @@ def test_policy_denying_a_tool_rejects_the_version(api: Api) -> None:
     spec = draft(nodes, [edge("start", "a")], policy={"allowed_tools": ["echo"]})
     response = api.post(f"/workflows/{wid}/versions", spec)
     assert response.status == 422
-    assert dig(response.body, "issues", 0, "code") == "tool_denied"
+    assert dig(response.body, "error", "issues", 0, "code") == "tool_denied"
 
 
 def test_run_depth_policy_blocks_recursive_chains(api: Api) -> None:

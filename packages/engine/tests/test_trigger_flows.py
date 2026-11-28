@@ -60,14 +60,14 @@ def test_schedule_can_pause_resume_and_delete(api: Api) -> None:
     assert api.post(f"/schedules/{name}/pause").status == 202
     assert dig(_schedule_names(api)[name], "status") == "PAUSED"
     assert api.post(f"/schedules/{name}/resume").status == 202
-    assert api.delete(f"/schedules/{name}").status == 204
+    assert api.post(f"/schedules/{name}/delete").status == 202
     assert name not in _schedule_names(api)
     assert api.post(f"/schedules/{name}/pause").status == 404
 
 
 def test_schedule_routes_need_the_bearer_token(api: Api) -> None:
     assert api.send("POST", "/schedules/wf.x.y/pause", headers={}).status == 401
-    assert api.send("DELETE", "/schedules/wf.x.y", headers={}).status == 401
+    assert api.send("POST", "/schedules/wf.x.y/delete", headers={}).status == 401
 
 
 def test_webhook_with_the_right_token_starts_a_run(api: Api) -> None:

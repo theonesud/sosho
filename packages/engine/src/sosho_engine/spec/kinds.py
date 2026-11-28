@@ -16,7 +16,6 @@ from pydantic import (
 )
 
 IDENTIFIER = r"^[A-Za-z][A-Za-z0-9_-]{0,63}$"
-ID_PATTERN = re.compile(IDENTIFIER)
 SKILL_NAME = r"^[a-z0-9][a-z0-9-]{0,63}$"
 SKILL_PATTERN = re.compile(SKILL_NAME)
 CRON_FIELDS = 6

@@ -20,7 +20,7 @@ def _save(
 
 
 def _codes(reply: Reply) -> set[str]:
-    issues = dig(reply.body, "issues")
+    issues = dig(reply.body, "error", "issues")
     assert isinstance(issues, list), reply.text
     return {str(dig(issue, "code")) for issue in issues}
 

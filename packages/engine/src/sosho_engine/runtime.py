@@ -22,8 +22,19 @@ class RateLimiter:
         self._clock = clock
         self._hits: dict[str, deque[float]] = {}
 
+    def __len__(self) -> int:
+        return len(self._hits)
+
+    def _sweep(self, now: float) -> None:
+        stale = [
+            key for key, hits in self._hits.items() if not hits or now - hits[-1] >= self._window
+        ]
+        for key in stale:
+            del self._hits[key]
+
     def allow(self, key: str) -> bool:
         now = self._clock()
+        self._sweep(now)
         hits = self._hits.setdefault(key, deque())
         while hits and now - hits[0] >= self._window:
             hits.popleft()

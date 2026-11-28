@@ -9,6 +9,9 @@ from sosho_engine.version import PACKAGE_DIR, source_version
 REPO_ROOT = PACKAGE_DIR.parents[3]
 ENGINE_EXECUTOR = "engine"
 WORKER_EXECUTOR = "host-worker"
+LOOPBACK_HOST = "127.0.0.1"
+LOOPBACK_NAMES = (LOOPBACK_HOST, "localhost", "[::1]")
+WEB_DEV_PORT = 5173
 
 
 class Settings(BaseSettings):
@@ -33,14 +36,15 @@ class Settings(BaseSettings):
     worker_poll_seconds: float = Field(default=2.0, gt=0.0)
     worker_beat_seconds: float = Field(default=10.0, gt=0.0)
     worker_alive_seconds: float = Field(default=30.0, gt=0.0)
-    host: str = "127.0.0.1"
+    host: str = LOOPBACK_HOST
     port: int = 8123
-    public_url: str = "http://127.0.0.1:8123"
+    public_url: str = f"http://{LOOPBACK_HOST}:8123"
     max_body_bytes: int = 1_048_576
     web_dist: Path = Field(default_factory=lambda: REPO_ROOT / "packages" / "web" / "dist")
-    session_client_hosts: list[str] = ["127.0.0.1", "::1", "localhost"]
+    session_client_hosts: list[str] = [LOOPBACK_HOST, "::1", "localhost"]
     webhook_rate_per_minute: int = Field(default=60, ge=1)
-    litellm_base_url: str = "http://127.0.0.1:4000/v1"
+    allowed_origins: list[str] | None = None
+    litellm_base_url: str = f"http://{LOOPBACK_HOST}:4000/v1"
     litellm_api_key: SecretStr | None = Field(
         default=None, validation_alias=AliasChoices("LITELLM_MASTER_KEY")
     )
@@ -49,6 +53,13 @@ class Settings(BaseSettings):
         default=None, validation_alias=AliasChoices("SOSHO_PG_PASSWORD")
     )
     pg_port: int = Field(default=5432, validation_alias=AliasChoices("SOSHO_POSTGRES_PORT"))
+
+    def origins(self) -> list[str]:
+        if self.allowed_origins is not None:
+            return self.allowed_origins
+        return [
+            f"http://{name}:{port}" for name in LOOPBACK_NAMES for port in (self.port, WEB_DEV_PORT)
+        ]
 
     def pi_path(self) -> str:
         return self.pi_command or str(self.repo_root / "bin" / "pi-launcher.sh")

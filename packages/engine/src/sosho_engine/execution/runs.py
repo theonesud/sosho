@@ -21,6 +21,7 @@ from sosho_engine.execution.model import (
 from sosho_engine.execution.nodes import HUMAN_TOPIC, PENDING_EVENT, HumanReply, PendingEvent
 from sosho_engine.execution.runflow import LOG_STREAM, PROGRESS_EVENT, run_workflow
 from sosho_engine.execution.scheduler import RunParams
+from sosho_engine.host.pi import remove_run_workdirs
 from sosho_engine.spec.kinds import HumanAction, TriggerNode
 
 
@@ -381,8 +382,10 @@ async def _delete_trees(run_ids: list[str], missing_ok: bool = False) -> None:
         )
     if present:
         await DBOS.delete_workflows_async(present, delete_children=True)
-    store = runtime.current().store
-    await asyncio.to_thread(store.forget_runs, [*gone, *(name for name, _ in tree)])
+    active = runtime.current()
+    forgotten = [*gone, *(name for name, _ in tree)]
+    await asyncio.to_thread(active.store.forget_runs, forgotten)
+    await asyncio.to_thread(remove_run_workdirs, active.settings.runs_dir, forgotten)
 
 
 async def delete_run(run_id: str) -> None:

@@ -1,5 +1,6 @@
 import asyncio
 from collections.abc import Mapping, Sequence
+from contextlib import AsyncExitStack
 
 import psycopg
 from dbos import DBOS, DBOSConfig
@@ -55,23 +56,26 @@ def engine_queues(queues: Mapping[QueueName, QueueLimits] = DEFAULT_QUEUES) -> l
 
 
 async def launch(active: Runtime, listen: Sequence[QueueName]) -> None:
-    sqlite = active.settings.sqlite_path()
-    if sqlite is not None:
-        await asyncio.to_thread(sqlite.parent.mkdir, parents=True, exist_ok=True)
-    await asyncio.to_thread(ensure_database, active.settings.db_url)
-    await asyncio.to_thread(active.store.create_tables)
-    runtime.install(active)
-    DBOS(config=dbos_config(active.settings))
-    DBOS.listen_queues([name.value for name in listen])
-    await asyncio.to_thread(DBOS.launch)
-    for name, limits in active.queues.items():
-        await DBOS.register_queue_async(
-            name,
-            global_concurrency=limits.global_concurrency,
-            worker_concurrency=limits.worker_concurrency,
-        )
+    async with AsyncExitStack() as stack:
+        stack.push_async_callback(shutdown, active)
+        sqlite = active.settings.sqlite_path()
+        if sqlite is not None:
+            await asyncio.to_thread(sqlite.parent.mkdir, parents=True, exist_ok=True)
+        await asyncio.to_thread(ensure_database, active.settings.db_url)
+        await asyncio.to_thread(active.store.create_tables)
+        runtime.install(active)
+        DBOS(config=dbos_config(active.settings))
+        DBOS.listen_queues([name.value for name in listen])
+        await asyncio.to_thread(DBOS.launch)
+        for name, limits in active.queues.items():
+            await DBOS.register_queue_async(
+                name,
+                global_concurrency=limits.global_concurrency,
+                worker_concurrency=limits.worker_concurrency,
+            )
+        stack.pop_all()
 
 
 async def shutdown(active: Runtime) -> None:
-    DBOS.destroy()
+    await asyncio.to_thread(DBOS.destroy)
     active.store.close()

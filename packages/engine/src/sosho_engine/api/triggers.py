@@ -3,6 +3,7 @@ import hmac
 import logging
 import secrets
 from datetime import UTC, datetime
+from enum import StrEnum
 from zoneinfo import ZoneInfo
 
 from croniter import croniter
@@ -19,6 +20,15 @@ from sosho_engine.spec.validation import SpecInvalidError, check_cron
 from sosho_engine.store.tables import TriggerRow
 
 SCHEDULE_PREFIX = "wf."
+
+
+class ScheduleAction(StrEnum):
+    PAUSE = "pause"
+    RESUME = "resume"
+    TRIGGER = "trigger"
+    DELETE = "delete"
+
+
 _JSON: TypeAdapter[JsonValue] = TypeAdapter(JsonValue)
 
 
@@ -209,16 +219,14 @@ async def regenerate_token(workflow_id: str, node_id: str) -> WebhookState:
 
 
 async def verify_webhook(workflow_id: str, node_id: str, token: str) -> TriggerRow:
-    if not runtime.current().webhook_limiter.allow(f"{workflow_id}/{node_id}"):
-        raise RateLimitError("too many webhook requests for this trigger")
-    store = runtime.current().store
-    rows = await asyncio.to_thread(store.list_triggers, workflow_id)
+    active = runtime.current()
+    rows = await asyncio.to_thread(active.store.list_triggers, workflow_id)
     row = next((item for item in rows if item.node_id == node_id and item.mode == "webhook"), None)
-    stored = (await asyncio.to_thread(store.get_tokens, workflow_id)).get(node_id)
-    expected = stored if stored is not None else token
-    matches = hmac.compare_digest(token.encode(), expected.encode())
-    if row is None or stored is None or not matches:
+    stored = (await asyncio.to_thread(active.store.get_tokens, workflow_id)).get(node_id)
+    if row is None or stored is None or not hmac.compare_digest(token.encode(), stored.encode()):
         raise NotFoundError("webhook not found")
+    if not active.webhook_limiter.allow(f"{workflow_id}/{node_id}"):
+        raise RateLimitError("too many webhook requests for this trigger")
     return row
 
 
@@ -242,18 +250,16 @@ async def _require_schedule(name: str) -> None:
         raise NotFoundError(f"schedule {name} not found")
 
 
-async def manage_schedule(name: str, action: str) -> None:
+async def manage_schedule(name: str, action: ScheduleAction) -> None:
     await _require_schedule(name)
-    if action == "pause":
+    if action is ScheduleAction.PAUSE:
         await DBOS.pause_schedule_async(name)
-    elif action == "resume":
+    elif action is ScheduleAction.RESUME:
         await DBOS.resume_schedule_async(name)
-    elif action == "trigger":
+    elif action is ScheduleAction.TRIGGER:
         await asyncio.to_thread(DBOS.trigger_schedule, name)
-    elif action == "delete":
-        await DBOS.delete_schedule_async(name)
     else:
-        raise NotFoundError(f"schedule action {action} is unknown")
+        await DBOS.delete_schedule_async(name)
 
 
 log = logging.getLogger(__name__)

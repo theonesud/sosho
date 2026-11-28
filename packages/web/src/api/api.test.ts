@@ -111,6 +111,15 @@ describe("response fixtures", () => {
   });
 });
 
+function envelope(
+  code: string,
+  message: string,
+  issues: readonly unknown[] = [],
+  extra: Record<string, unknown> = {},
+): unknown {
+  return { error: { code, message, issues, ...extra } };
+}
+
 function reply(status: number, body: unknown): void {
   const text = typeof body === "string" ? body : JSON.stringify(body);
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(text, { status })));
@@ -146,37 +155,53 @@ describe("api errors", () => {
   });
 
   it("maps 409 to conflict and other statuses to http", async () => {
-    reply(409, { error: "run r1 is not finished" });
+    reply(409, envelope("conflict", "run r1 is not finished"));
     const conflict = await failure(() => getRun("r1"));
-    expect([conflict.kind, conflict.status, conflict.message]).toEqual([
+    expect([conflict.kind, conflict.status, conflict.message, conflict.currentVersion]).toEqual([
       "conflict",
       409,
       "run r1 is not finished",
+      null,
     ]);
     reply(500, "boom");
     const http = await failure(() => getRun("r1"));
     expect([http.kind, http.status, http.message]).toEqual(["http", 500, "HTTP 500"]);
+    reply(404, envelope("not_found", "run r1 not found"));
+    const missing = await failure(() => getRun("r1"));
+    expect([missing.kind, missing.status, missing.message]).toEqual([
+      "http",
+      404,
+      "run r1 not found",
+    ]);
+  });
+
+  it("carries the current version of a version conflict", async () => {
+    reply(409, envelope("version_conflict", "stale", [], { current_version: 4 }));
+    const error = await failure(() => saveVersion("a", draft));
+    expect([error.kind, error.currentVersion]).toEqual(["conflict", 4]);
   });
 
   it("maps an engine issue list on 422 to validation issues", async () => {
     const issues = [{ code: "cycle", message: "m", node: null }];
-    reply(422, { error: "invalid", issues });
+    reply(422, envelope("spec_invalid", "invalid", issues));
     const error = await failure(() => saveVersion("a", draft));
     expect(error.kind).toBe("validation");
     expect(error.issues).toEqual(issues);
   });
 
   it("maps a FastAPI 422 detail array to validation issues, not HTTP 422", async () => {
-    reply(422, {
-      detail: [
+    reply(
+      422,
+      envelope("validation_error", "the request is not valid", [
         {
-          type: "string_pattern_mismatch",
+          code: "string_pattern_mismatch",
           loc: ["body", "nodes", 1, "router", "branches", 0, "name"],
-          msg: "String should match pattern",
+          message: "String should match pattern",
+          node: null,
         },
-        { type: "missing", loc: ["body", "entry"], msg: "Field required" },
-      ],
-    });
+        { code: "missing", loc: ["body", "entry"], message: "Field required", node: null },
+      ]),
+    );
     const error = await failure(() => saveVersion("a", draft));
     expect(error.kind).toBe("validation");
     expect(error.message).not.toContain("HTTP 422");
@@ -206,9 +231,9 @@ describe("api errors", () => {
   });
 
   it("maps detail entries without a node to a field free issue", () => {
-    expect(issuesFromDetail([{ loc: ["body", "draft", "entry"], msg: "bad" }], [])).toEqual([
-      { code: "invalid", message: "entry: bad", node: null },
-    ]);
+    expect(
+      issuesFromDetail([{ code: "invalid", loc: ["body", "draft", "entry"], message: "bad" }], []),
+    ).toEqual([{ code: "invalid", message: "entry: bad", node: null }]);
   });
 });
 

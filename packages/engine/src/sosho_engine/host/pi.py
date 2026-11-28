@@ -1,6 +1,8 @@
 import asyncio
+import contextlib
 import hashlib
 import json
+import logging
 import os
 import re
 import shutil
@@ -10,6 +12,7 @@ import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import IO
 
 from dbos import DBOS
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
@@ -25,7 +28,25 @@ from sosho_engine.spec.kinds import AgentNode, HostNode, LlmNode, SkillNode
 from sosho_engine.spec.templating import render_template
 
 MAX_TOOL_CALLS = 200
+logger = logging.getLogger(__name__)
 TRACKED = frozenset({"message_end", "turn_end", "tool_execution_end", "agent_end"})
+FATAL_WHEN_MALFORMED = frozenset({"message_end", "agent_end"})
+ENV_ALLOWLIST = frozenset(
+    {
+        "PATH",
+        "HOME",
+        "LANG",
+        "LC_ALL",
+        "TERM",
+        "TMPDIR",
+        "SOSHO_ROOT",
+        "LITELLM_BASE_URL",
+        "LITELLM_MASTER_KEY",
+        "PHOENIX_COLLECTOR_ENDPOINT",
+        "PHOENIX_PROJECT_NAME",
+    }
+)
+ENV_PREFIXES = ("PI_",)
 
 
 class Wire(BaseModel):
@@ -88,9 +109,10 @@ class PiTrace:
     stop_reason: str | None = None
     error_message: str | None = None
     ended: bool = False
+    dropped: int = 0
 
     def feed(self, line: bytes) -> str | None:
-        event = _parse(line)
+        event = self._parse(line)
         if event is None:
             return None
         if event.type == "message_end":
@@ -102,6 +124,13 @@ class PiTrace:
         elif event.type == "agent_end":
             self._finish(event.messages)
         return event.type
+
+    def _parse(self, line: bytes) -> WireEvent | None:
+        try:
+            return _parse(line)
+        except ValidationError:
+            self.dropped += 1
+            return None
 
     def _add_usage(self, message: WireMessage | None) -> None:
         if message is None or message.role != "assistant" or message.usage is None:
@@ -144,8 +173,10 @@ def _parse(line: bytes) -> WireEvent | None:
         return WireEvent(type=kind)
     try:
         return WireEvent.model_validate(raw)
-    except ValidationError:
-        return None
+    except ValidationError as error:
+        if kind in FATAL_WHEN_MALFORMED:
+            raise PiOutputError(f"pi sent a malformed {kind} event") from error
+        raise
 
 
 EVENT_LOG = "events.jsonl"
@@ -192,13 +223,12 @@ def _signal_group(proc: "asyncio.subprocess.Process", number: int) -> None:
 
 
 async def terminate(proc: "asyncio.subprocess.Process") -> None:
-    if proc.returncode is not None:
-        return
     _signal_group(proc, signal.SIGTERM)
-    try:
-        await asyncio.wait_for(proc.wait(), KILL_WAIT_SECONDS)
-    except TimeoutError:
-        _signal_group(proc, signal.SIGKILL)
+    if proc.returncode is None:
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(proc.wait(), KILL_WAIT_SECONDS)
+    _signal_group(proc, signal.SIGKILL)
+    if proc.returncode is None:
         await proc.wait()
 
 
@@ -210,7 +240,8 @@ def terminate_all() -> None:
 
 async def _read(stream: asyncio.StreamReader, run: PiRun, trace: PiTrace) -> None:
     total = 0
-    with (run.cwd / EVENT_LOG).open("wb") as events:
+    events = await asyncio.to_thread((run.cwd / EVENT_LOG).open, "wb")
+    try:
         while True:
             try:
                 line = await stream.readline()
@@ -221,9 +252,11 @@ async def _read(stream: asyncio.StreamReader, run: PiRun, trace: PiTrace) -> Non
             total += len(line)
             if total > run.stdout_cap_bytes:
                 raise PiOutputError(f"pi output is above {run.stdout_cap_bytes} bytes")
-            events.write(line)
+            await asyncio.to_thread(events.write, line)
             if trace.feed(line) == "turn_start" and trace.turns >= run.max_turns:
                 raise PiTurnLimitError(f"pi needs more than {run.max_turns} turns")
+    finally:
+        await asyncio.to_thread(events.close)
 
 
 async def _supervise(reader: "asyncio.Task[None]", run: PiRun) -> None:
@@ -247,39 +280,55 @@ async def _await_exit(proc: "asyncio.subprocess.Process") -> None:
         raise PiTimeoutError("pi did not exit after its output ended") from error
 
 
-def _tail(path: Path) -> str:
+def stderr_tail(path: Path) -> str:
     data = path.read_bytes()[-STDERR_TAIL_BYTES:]
     return data.decode("utf-8", errors="replace").strip()
+
+
+async def _spawn(run: PiRun, errors: IO[bytes]) -> "asyncio.subprocess.Process":
+    return await asyncio.create_subprocess_exec(
+        *run.argv,
+        cwd=run.cwd,
+        env=run.env,
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=errors,
+        start_new_session=True,
+        limit=run.line_cap_bytes,
+    )
+
+
+async def _drive(proc: "asyncio.subprocess.Process", run: PiRun, trace: PiTrace) -> None:
+    ACTIVE.add(proc)
+    reader: asyncio.Task[None] | None = None
+    try:
+        if proc.stdout is None:
+            raise NodeFailedError("pi has no output stream")
+        reader = asyncio.create_task(_read(proc.stdout, run, trace))
+        await _supervise(reader, run)
+        await _await_exit(proc)
+    finally:
+        if reader is not None:
+            reader.cancel()
+            await asyncio.gather(reader, return_exceptions=True)
+        await terminate(proc)
+        ACTIVE.discard(proc)
 
 
 async def run_pi(run: PiRun) -> PiTrace:
     trace = PiTrace()
     stderr_path = run.cwd / STDERR_LOG
-    with stderr_path.open("wb") as errors:
-        proc = await asyncio.create_subprocess_exec(
-            *run.argv,
-            cwd=run.cwd,
-            env=run.env,
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=errors,
-            start_new_session=True,
-            limit=run.line_cap_bytes,
-        )
-        ACTIVE.add(proc)
-        if proc.stdout is None:
-            raise NodeFailedError("pi has no output stream")
-        reader = asyncio.create_task(_read(proc.stdout, run, trace))
-        try:
-            await _supervise(reader, run)
-            await _await_exit(proc)
-        finally:
-            reader.cancel()
-            await asyncio.gather(reader, return_exceptions=True)
-            await terminate(proc)
-            ACTIVE.discard(proc)
+    errors = await asyncio.to_thread(stderr_path.open, "wb")
+    try:
+        proc = await _spawn(run, errors)
+        await _drive(proc, run, trace)
+    finally:
+        await asyncio.to_thread(errors.close)
+    if trace.dropped:
+        logger.warning("pi dropped %d malformed events", trace.dropped)
     if proc.returncode != 0:
-        raise NodeFailedError(f"pi exited with code {proc.returncode}: {_tail(stderr_path)}")
+        tail = await asyncio.to_thread(stderr_tail, stderr_path)
+        raise NodeFailedError(f"pi exited with code {proc.returncode}: {tail}")
     return trace
 
 
@@ -345,7 +394,11 @@ def build_argv(settings: Settings, node: HostNode, job: NodeJob) -> list[str]:
 
 
 def build_env(settings: Settings, job: NodeJob) -> dict[str, str]:
-    env = dict(os.environ)
+    env = {
+        name: value
+        for name, value in os.environ.items()
+        if name in ENV_ALLOWLIST or name.startswith(ENV_PREFIXES)
+    }
     env["PI_SKIP_WARMUP"] = "1"
     env["SOSHO_ROOT"] = str(settings.repo_root)
     env["SOSHO_PI_STATE"] = "root"
@@ -414,9 +467,8 @@ def turn_limit(node: HostNode, job: NodeJob, attempt: int) -> int:
 async def _run(settings: Settings, node: HostNode, job: NodeJob, limit: int) -> Succeeded:
     attempt = attempt_number()
     started = time.monotonic()
-    path = workdir_for(settings.runs_dir, job.run_id, node.id)
-    skills = node_skills(node)
-    prepare_workdir(path, settings.skills_path(), skills)
+    path = workdir_for(settings.runs_dir, job.run_id, node.id, _iteration(job), attempt)
+    await prepare_in_thread(path, settings.skills_path(), node_skills(node))
     request = PiRun(
         argv=build_argv(settings, node, job),
         env=build_env(settings, job),
@@ -459,12 +511,18 @@ def _safe(name: str) -> str:
     return cleaned or "_"
 
 
-def workdir_for(runs_dir: Path, run_id: str, node_id: str) -> Path:
+def workdir_for(runs_dir: Path, run_id: str, node_id: str, iteration: int, attempt: int) -> Path:
     root = runs_dir.expanduser().resolve()
-    path = root / _safe(run_id) / _safe(node_id)
+    path = root / _safe(run_id) / _safe(node_id) / f"{iteration}-{attempt}"
     if not path.is_relative_to(root):
         raise NodeFailedError(f"workdir {path} is outside {root}")
     return path
+
+
+def _iteration(job: NodeJob) -> int:
+    loop = job.data.get("loop")
+    count = loop.get("iteration") if isinstance(loop, dict) else None
+    return count if isinstance(count, int) else 0
 
 
 def prepare_workdir(path: Path, skills_dir: Path, skills: list[str]) -> Path:
@@ -473,6 +531,18 @@ def prepare_workdir(path: Path, skills_dir: Path, skills: list[str]) -> Path:
     path.mkdir(parents=True)
     link_skills(path, skills_dir, skills)
     return path
+
+
+async def prepare_in_thread(path: Path, skills_dir: Path, skills: list[str]) -> Path:
+    return await asyncio.to_thread(prepare_workdir, path, skills_dir, skills)
+
+
+def remove_run_workdirs(runs_dir: Path, run_ids: list[str]) -> None:
+    root = runs_dir.expanduser().resolve()
+    for run_id in run_ids:
+        path = root / _safe(run_id)
+        if path.is_relative_to(root) and path != root:
+            shutil.rmtree(path, ignore_errors=True)
 
 
 FENCE = re.compile(r"^```[a-zA-Z]*\s*(.*?)\s*```$", re.DOTALL)

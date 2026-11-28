@@ -1,42 +1,32 @@
 import asyncio
 import hashlib
 import hmac
-import re
 import time
-from collections.abc import AsyncGenerator, Awaitable, Callable
-from contextlib import asynccontextmanager
-from dataclasses import asdict, dataclass
+from collections.abc import AsyncGenerator
+from contextlib import AsyncExitStack, asynccontextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
+from urllib.parse import urlsplit
 
 from fastapi import Cookie, Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.params import Depends as DependsParam
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from sosho_engine import lifecycle, runtime
 from sosho_engine.api import routes
+from sosho_engine.api.errors import PAYLOAD_TOO_LARGE, envelope_bytes, install_error_handlers
 from sosho_engine.api.triggers import reconcile_triggers
-from sosho_engine.errors import (
-    ConflictError,
-    EngineError,
-    NotFoundError,
-    PolicyError,
-    RateLimitError,
-    RunLimitError,
-    VersionConflictError,
-)
 from sosho_engine.host.worker import WorkerHealth, worker_health
 from sosho_engine.runtime import Runtime
 from sosho_engine.settings import Settings
-from sosho_engine.spec.validation import SpecInvalidError
 
 SESSION_COOKIE = "sosho_session"
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
-LOOPBACK_URL = re.compile(r"^https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(/|$)")
 
 
 def session_value(token: str) -> str:
@@ -53,6 +43,14 @@ def _cookie_valid(cookie: str | None, token: str) -> bool:
     return cookie is not None and hmac.compare_digest(cookie.encode(), expected.encode())
 
 
+def _source_origin(request: Request) -> str:
+    origin = request.headers.get("origin")
+    if origin:
+        return origin
+    parts = urlsplit(request.headers.get("referer", ""))
+    return f"{parts.scheme}://{parts.netloc}" if parts.scheme and parts.netloc else ""
+
+
 async def require_token(
     request: Request,
     authorization: Annotated[str | None, Header()] = None,
@@ -63,52 +61,15 @@ async def require_token(
         return
     if not _cookie_valid(sosho_session, token):
         raise HTTPException(status_code=401, detail="a valid bearer token is required")
-    if request.method not in SAFE_METHODS:
-        source = request.headers.get("origin") or request.headers.get("referer") or ""
-        if not LOOPBACK_URL.match(source):
-            raise HTTPException(status_code=403, detail="a loopback origin is required")
+    allowed = runtime.current().settings.origins()
+    if request.method not in SAFE_METHODS and _source_origin(request) not in allowed:
+        raise HTTPException(status_code=403, detail="an allowed origin is required")
 
 
 AUTH: list[DependsParam] = [Depends(require_token)]
 
 
-def _handler(status: int) -> Callable[[Request, Exception], Awaitable[JSONResponse]]:
-    async def handle(request: Request, error: Exception) -> JSONResponse:
-        del request
-        return JSONResponse({"error": str(error)}, status_code=status)
-
-    return handle
-
-
-async def _invalid(request: Request, error: Exception) -> JSONResponse:
-    del request
-    if not isinstance(error, SpecInvalidError):
-        return JSONResponse({"error": str(error)}, status_code=500)
-    issues = [asdict(issue) for issue in error.issues]
-    return JSONResponse({"error": "the workflow is not valid", "issues": issues}, status_code=422)
-
-
-async def _version_conflict(request: Request, error: Exception) -> JSONResponse:
-    del request
-    if not isinstance(error, VersionConflictError):
-        return JSONResponse({"error": str(error)}, status_code=500)
-    body = {"error": str(error), "current_version": error.current_version}
-    return JSONResponse(body, status_code=409)
-
-
-def install_error_handlers(app: FastAPI) -> None:
-    app.add_exception_handler(NotFoundError, _handler(404))
-    app.add_exception_handler(ConflictError, _handler(409))
-    app.add_exception_handler(VersionConflictError, _version_conflict)
-    app.add_exception_handler(RunLimitError, _handler(409))
-    app.add_exception_handler(PolicyError, _handler(403))
-    app.add_exception_handler(RateLimitError, _handler(429))
-    app.add_exception_handler(EngineError, _handler(400))
-    app.add_exception_handler(SpecInvalidError, _invalid)
-
-
-PAYLOAD_TOO_LARGE = 413
-TOO_LARGE_BODY = b'{"error":"request body exceeds the limit"}'
+TOO_LARGE_BODY = envelope_bytes("payload_too_large", "request body exceeds the limit")
 
 
 class BodyTooLargeError(Exception):
@@ -186,8 +147,8 @@ def install_ui(app: FastAPI, settings: Settings) -> None:
     trusted = set(settings.session_client_hosts)
 
     async def page(request: Request) -> Response:
-        if not index.is_file():
-            return PlainTextResponse("the web app is not built", status_code=404)
+        if not await asyncio.to_thread(index.is_file):
+            raise HTTPException(status_code=404, detail="the web app is not built")
         response = FileResponse(index)
         if request.client is not None and request.client.host in trusted:
             response.set_cookie(
@@ -206,9 +167,6 @@ def install_ui(app: FastAPI, settings: Settings) -> None:
         app.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")
 
 
-LOOPBACK_ORIGINS = r"^https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$"
-
-
 class Health(BaseModel):
     status: str
     app_version: str
@@ -219,20 +177,19 @@ def create_app(active: Runtime) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         del app
-        await lifecycle.launch(active, lifecycle.engine_queues())
-        await reconcile_triggers()
-        try:
+        async with AsyncExitStack() as stack:
+            await lifecycle.launch(active, lifecycle.engine_queues())
+            stack.push_async_callback(lifecycle.shutdown, active)
+            await reconcile_triggers()
             yield
-        finally:
-            await lifecycle.shutdown(active)
 
     app = FastAPI(title="Sosho engine", lifespan=lifespan)
     app.add_middleware(BodyLimitMiddleware, max_bytes=active.settings.max_body_bytes)
     app.add_middleware(
         CORSMiddleware,
-        allow_origin_regex=LOOPBACK_ORIGINS,
+        allow_origins=active.settings.origins(),
         allow_methods=["*"],
-        allow_headers=["Authorization", "Content-Type", "Last-Event-ID", "X-Sosho-Token"],
+        allow_headers=["Authorization", "Content-Type", "Last-Event-ID"],
     )
     install_error_handlers(app)
 

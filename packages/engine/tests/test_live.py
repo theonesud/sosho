@@ -114,8 +114,8 @@ def test_bad_cron_or_zone_on_save_returns_422_and_stores_nothing(
     assert api.post("/workflows", {"id": wid, "name": wid}).status == 201
     refused = api.post(f"/workflows/{wid}/versions", _spec(cron, zone))
     assert refused.status == 422
-    assert dig(refused.body, "issues", 0, "code") == code
-    assert dig(refused.body, "issues", 0, "node") == "start"
+    assert dig(refused.body, "error", "issues", 0, "code") == code
+    assert dig(refused.body, "error", "issues", 0, "node") == "start"
     assert api.get(f"/workflows/{wid}/versions").body == []
     assert _schedules(api, wid) == []
 

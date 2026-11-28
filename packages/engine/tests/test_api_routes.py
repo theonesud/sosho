@@ -111,7 +111,7 @@ def test_invalid_version_is_refused_with_issues(api: Api) -> None:
     spec = draft([trigger()], [edge("start", "ghost")])
     response = api.post(f"/workflows/{wid}/versions", spec)
     assert response.status == 422
-    assert dig(response.body, "issues", 0, "code") == "dangling_edge"
+    assert dig(response.body, "error", "issues", 0, "code") == "dangling_edge"
 
 
 def test_version_with_unknown_child_workflow_is_refused(api: Api) -> None:
@@ -119,7 +119,7 @@ def test_version_with_unknown_child_workflow_is_refused(api: Api) -> None:
     node: Spec = {"id": "m", "kind": "subworkflow", "workflow_id": "missing", "version": 1}
     spec = draft([trigger(), node], [edge("start", "m")])
     response = api.post(f"/workflows/{wid}/versions", spec)
-    assert dig(response.body, "issues", 0, "code") == "unknown_workflow"
+    assert dig(response.body, "error", "issues", 0, "code") == "unknown_workflow"
 
 
 def test_run_routes_report_unknown_ids(api: Api) -> None:
@@ -150,8 +150,8 @@ def test_oversized_body_is_refused_with_413(api: Api) -> None:
     assert api.post("/workflows", big).status == 413
 
 
-def test_cors_allows_loopback_origins_only(client: TestClient) -> None:
-    local = client.get("/health", headers={"Origin": "http://localhost:3000"})
+def test_cors_allows_configured_origins_only(client: TestClient) -> None:
+    local = client.get("/health", headers={"Origin": "http://localhost:5173"})
     other = client.get("/health", headers={"Origin": "https://example.com"})
-    assert local.headers["access-control-allow-origin"] == "http://localhost:3000"
+    assert local.headers["access-control-allow-origin"] == "http://localhost:5173"
     assert "access-control-allow-origin" not in other.headers

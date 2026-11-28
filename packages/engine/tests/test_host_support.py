@@ -55,15 +55,16 @@ def test_trace_ignores_an_event_with_a_wrong_shape() -> None:
 
 
 def test_workdir_path_stays_under_the_runs_directory(tmp_path: Path) -> None:
-    path = workdir_for(tmp_path, "../../etc:run", "node")
+    path = workdir_for(tmp_path, "../../etc:run", "node", 0, 1)
     assert path.is_relative_to(tmp_path.resolve())
-    assert path.name == "node"
-    assert workdir_for(tmp_path, "..", "..").relative_to(tmp_path.resolve()).as_posix() == "_/_"
+    assert path.name == "0-1"
+    relative = workdir_for(tmp_path, "..", "..", 2, 3).relative_to(tmp_path.resolve())
+    assert relative.as_posix() == "_/_/2-3"
 
 
 def test_prepare_workdir_is_safe_to_run_twice(tmp_path: Path) -> None:
     skills = _skills(tmp_path / "skills", "alpha")
-    path = workdir_for(tmp_path / "runs", "run1", "n")
+    path = workdir_for(tmp_path / "runs", "run1", "n", 0, 1)
     prepare_workdir(path, skills, ["alpha"])
     (path / "stale.txt").write_text("old")
     prepare_workdir(path, skills, ["alpha"])

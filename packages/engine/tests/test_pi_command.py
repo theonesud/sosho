@@ -111,7 +111,7 @@ def test_default_pi_command_is_the_launcher_in_the_repository() -> None:
 
 
 def test_workdir_is_below_the_runs_directory(tmp_path: Path) -> None:
-    assert workdir_for(tmp_path, "run-1", "n").is_relative_to(tmp_path)
+    assert workdir_for(tmp_path, "run-1", "n", 0, 1).is_relative_to(tmp_path)
 
 
 def test_output_text_above_the_cap_is_cut_and_marked() -> None:
