@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 LITELLM_URL = os.environ.get("SOSHO_LITELLM_URL", "http://127.0.0.1:4000")
 PHOENIX_URL = os.environ.get("SOSHO_PHOENIX_URL", "http://127.0.0.1:6006")
-ENGINE_URL = os.environ.get("SOSHO_ENGINE_URL", "http://127.0.0.1:8123")
+ENGINE_URL = os.environ.get("SOSHO_ENGINE_URL", "http://127.0.0.1:3000")
 
 
 def require_service(name: str, url: str) -> None:

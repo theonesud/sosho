@@ -21,7 +21,7 @@ Work method: Claude Code acts as coordinator only. Sonnet subagents write code. 
 - Commit `ca6a7aa` adds `packages/web` and the engine UI support (now `api/app.py`, `api/triggers.py`, and `delete_run` in `execution/runs.py`; always-live triggers).
 - `make test-fast` exits 0 with 240 Vitest tests, 604 engine and unit pytest tests, and 20 memory-graph unit tests.
 - Integration tests in `tests/integration/` (including the 7 live memory integration tests) wait for a live stack run with owner approval. Ask the owner before you run `make test`, commit, or push.
-- `compose.yaml` services: `model-download`, `llama-cpp`, `strata`, `litellm`, and `engine`. The `music` profile adds the `yue2-*` services. The services `postgres`, `phoenix-db-init`, and `phoenix` are in the same file. The volume `sosho_postgres` holds the data of `postgres`. - The engine listens on `127.0.0.1:8123`. Every route needs the bearer token `SOSHO_ENGINE_API_TOKEN`, except `GET /health` and the webhook route.
+- `compose.yaml` services: `model-download`, `llama-cpp`, `strata`, `litellm`, and `engine`. The `music` profile adds the `yue2-*` services. The services `postgres`, `phoenix-db-init`, and `phoenix` are in the same file. The volume `sosho_postgres` holds the data of `postgres`. - The engine listens on `127.0.0.1:3000`. Every route needs the bearer token `SOSHO_ENGINE_API_TOKEN`, except `GET /health` and the webhook route.
 - The DBOS system database `sosho_engine` lives on the `postgres` service. The host worker reaches it on `127.0.0.1:${SOSHO_POSTGRES_PORT:-5432}`.
 - The host worker runs as the systemd user service `sosho-worker`.
 - The DBOS executor id of the engine is `engine`. The id of the worker is `host-worker`. Source: `packages/engine/src/sosho_engine/settings.py:10` and `settings.py:11`.
@@ -231,7 +231,7 @@ When the list changes, edit every file that names these paths. See `Makefile`, `
   - `SOSHO_PI_STATE=root` forces the root `.pi`.
 - The GPU has one slot for `local-uncensored`. Parallel test runs and an interactive pi session slow each other.
 - In a `!` shell line, a leading `!` negates the command in bash. Give the owner commands without a second `!`.
-- `make test` skips the engine integration tests if another service answers on port 8123. Set `SOSHO_ENGINE_URL`, or set `LIVE_STRICT=1` to fail instead.
+- `make test` skips the engine integration tests if another service answers on port 3000. Set `SOSHO_ENGINE_URL`, or set `LIVE_STRICT=1` to fail instead.
 - `shellcheck` needs `-x` for `bin/pi-launcher.sh`. Without `-x`, it prints SC1091 as info.
 - lefthook 2 ignores a regex `exclude`. Use a list of globs.
 - gitleaks reads past the end of a line in `.env.example`. Mark an empty key line with `# gitleaks:allow`. See `docs/standards/code.md`.

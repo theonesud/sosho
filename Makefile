@@ -164,6 +164,7 @@ web-build:
 up:
 	$(RUN) $(COMPOSE) up -d
 	@./bin/worker-service.sh restart
+	@echo "Sosho UI:    http://127.0.0.1:$(or $(SOSHO_ENGINE_PORT),3000)"
 	@echo "Phoenix:     http://127.0.0.1:6006"
 	@echo "LiteLLM:     http://127.0.0.1:4000"
 

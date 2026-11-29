@@ -16,7 +16,7 @@ Use these commands to run or build the web application:
 
 - `./run.sh start`: Check the engine, read the token, and start Vite on `http://127.0.0.1:5173/`. The Vite proxy adds the bearer token. Do not stop the dev server on port 5173 while the owner watches it.
 - `./run.sh stop`, `./run.sh status`, `./run.sh logs`, `./run.sh build`: Control the dev server.
-- `make web-build`: Build `packages/web/dist`. The engine serves it on `http://127.0.0.1:8123/` with an HttpOnly session cookie named `sosho_session`.
+- `make web-build`: Build `packages/web/dist`. The engine serves it on `http://127.0.0.1:3000/` with an HttpOnly session cookie named `sosho_session`.
 - `docker compose -p sosho up -d --build engine`: Rebuild only the engine container. Do not use `make up` for an engine-only rebuild. `make up` starts every service and the graphics processing unit service.
 
 ## 2 Owner Rules for UI Work

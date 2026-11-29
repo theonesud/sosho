@@ -33,8 +33,8 @@ RUN uv sync --frozen --no-dev --no-editable --package sosho-engine
 COPY --from=web /build/packages/web/dist /web-dist
 COPY .agents/skills /app/.agents/skills
 
-EXPOSE 8123
+EXPOSE 3000
 USER 10001:10001
 HEALTHCHECK --interval=10s --timeout=3s --start-period=20s --retries=10 \
-    CMD ["/app/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8123/health', timeout=2)"]
+    CMD ["/app/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3000/health', timeout=2)"]
 CMD ["/app/.venv/bin/python", "-m", "sosho_engine"]

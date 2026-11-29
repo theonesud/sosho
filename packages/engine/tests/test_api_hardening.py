@@ -111,10 +111,10 @@ def test_only_the_exact_configured_origins_are_trusted(client: TestClient) -> No
     other_port = {"Origin": "http://127.0.0.1:9999"}
     assert local.post("/validate", json=body, headers=other_port).status_code == 403
     assert (
-        local.post("/validate", json=body, headers={"Origin": "http://127.0.0.1:8123"}).status_code
+        local.post("/validate", json=body, headers={"Origin": "http://127.0.0.1:3000"}).status_code
         != 403
     )
-    preflight = {"Origin": "http://localhost:3000", "Access-Control-Request-Method": "GET"}
+    preflight = {"Origin": "http://localhost:3001", "Access-Control-Request-Method": "GET"}
     assert "access-control-allow-origin" not in client.options("/health", headers=preflight).headers
 
 
@@ -174,8 +174,8 @@ def test_an_unknown_schedule_action_is_unprocessable_and_delete_has_one_route(ap
 
 
 def test_settings_origins_are_exact_and_loopback_only() -> None:
-    settings = Settings.model_validate({"api_token": TOKEN, "port": 8123})
-    assert "http://127.0.0.1:8123" in settings.origins()
+    settings = Settings.model_validate({"api_token": TOKEN, "port": 3000})
+    assert "http://127.0.0.1:3000" in settings.origins()
     assert all(origin.startswith("http://") for origin in settings.origins())
     assert base_settings(Path("x.sqlite")).origins() == settings.origins()
 

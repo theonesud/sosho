@@ -28,8 +28,8 @@ pytestmark = pytest.mark.integration
 
 _TEXTS = (
     "Always prefer short answers with exact file paths",
-    "Port 8123 already in use when starting worker",
-    "Stop the stale worker process before binding port 8123",
+    "Port 3000 already in use when starting worker",
+    "Stop the stale worker process before binding port 3000",
 )
 
 
@@ -72,7 +72,7 @@ def _write_steps(vectors: Sequence[Sequence[float]]) -> list[tuple[str, JsonDict
             {
                 "kind": NodeKind.ERROR.value,
                 "key": "err_port_busy",
-                "label": "Port 8123 already in use",
+                "label": "Port 3000 already in use",
                 "content": _TEXTS[1],
                 "embedding": _as_json_vector(vectors[1]),
                 "agent_id": "subagent-1",
@@ -118,7 +118,7 @@ async def _verify_recall_and_audit(bridge: MemoryBridge, registry: ToolRegistry)
         project_id="bridge-proj",
         role_name="subagent",
         instructions="Follow repository rules.",
-        task="Port 8123 already in use when starting worker",
+        task="Port 3000 already in use when starting worker",
     )
     assert instructions is not None
     assert "[MEMORY CONTEXT]" in instructions

@@ -4,7 +4,7 @@ The engine runs workflows as durable DBOS Transact workflows. A workflow is a ve
 
 ## 1 Facts
 
-- Module: `sosho_engine`. Service port: 8123. Command: `python -m sosho_engine`.
+- Module: `sosho_engine`. Service port: 3000. Command: `python -m sosho_engine`.
 - DBOS keeps the state of each run in its system database. A run continues after a crash or a restart.
 - A step can run again after a crash. Each tool must be safe to run twice.
 - The engine stores workflow definitions and versions in the same database.
@@ -246,14 +246,14 @@ The API limits the body size. CORS and the session cookie check allow only the e
 
 ### 6.1 Session cookie
 
-The engine sets the cookie `sosho_session` on a page request only when the client host is in `SOSHO_ENGINE_SESSION_CLIENT_HOSTS`. In compose, a request through the published port `127.0.0.1:8123` shows the gateway `172.19.0.1` of the network `sosho-net` as the client, so `compose.yaml` lists that address. Other containers on the network reach the engine through its container address and not through the gateway, so they get no cookie. If Docker gives the network a new gateway, change the address in `compose.yaml`.
+The engine sets the cookie `sosho_session` on a page request only when the client host is in `SOSHO_ENGINE_SESSION_CLIENT_HOSTS`. In compose, a request through the published port `127.0.0.1:3000` shows the gateway `172.19.0.1` of the network `sosho-net` as the client, so `compose.yaml` lists that address. Other containers on the network reach the engine through its container address and not through the gateway, so they get no cookie. If Docker gives the network a new gateway, change the address in `compose.yaml`.
 
 ## 7 Settings
 
 | Variable | Meaning |
 | :--- | :--- |
 | `SOSHO_ENGINE_API_TOKEN` | Bearer token for all routes except health and webhook. Required. It needs at least 16 characters. `make setup` creates it. |
-| `SOSHO_ENGINE_PUBLIC_URL` | Base URL in the webhook `url`. The default is `http://127.0.0.1:8123`. |
+| `SOSHO_ENGINE_PUBLIC_URL` | Base URL in the webhook `url`. The default is `http://127.0.0.1:3000`. |
 | `SOSHO_ENGINE_DB_URL` | System database URL. SQLite and Postgres work. |
 | `SOSHO_ENGINE_APP_VERSION` | DBOS application version. A run recovers only on the same version. The default is a hash of the package source. |
 | `SOSHO_ENGINE_EXECUTOR_ID` | DBOS executor id. The default is `engine`. The worker uses `host-worker`. |
@@ -267,7 +267,7 @@ The engine sets the cookie `sosho_session` on a page request only when the clien
 | `SOSHO_ENGINE_LITELLM_BASE_URL` | Base URL of LiteLLM. |
 | `SOSHO_ENGINE_MAX_BODY_BYTES` | Maximum request body size. |
 | `SOSHO_ENGINE_WEBHOOK_RATE_PER_MINUTE` | Webhook requests for each trigger in one minute. The default is 60. |
-| `SOSHO_ENGINE_PORT` | Host port in `compose.yaml`. The default is 8123. |
+| `SOSHO_ENGINE_PORT` | Host port in `compose.yaml`. The default is 3000. |
 | `LITELLM_MASTER_KEY` | Key for LiteLLM. |
 
 ## 8 Limits
@@ -301,6 +301,6 @@ The engine sets the cookie `sosho_session` on a page request only when the clien
 - `tests/fault_proxy.py` is an HTTP proxy that fails the first requests and forwards the rest to the real LiteLLM. A test that needs a retry points the engine, or the worker through `SOSHO_ENGINE_REPO_ROOT` and a copy of `.pi/models.json`, at the proxy. The model stays real.
 - A test that needs the live stack uses the fixture `live_api` or `live_host_api`. The fixture `live_stack` marks the test `integration`. The test skips when LiteLLM does not answer. Set `LIVE_STRICT=1` to fail instead.
 - Tests that check the pi command line call `build_argv` and `build_env` in `tests/test_pi_command.py`. They start no pi.
-- `tests/integration/test_engine.py` needs the running service. Set `SOSHO_ENGINE_URL` when the service is not on port 8123.
+- `tests/integration/test_engine.py` needs the running service. Set `SOSHO_ENGINE_URL` when the service is not on port 3000.
 - `tests/integration/test_engine_worker.py` needs `make up` and the Postgres port. It runs the real pi on `local-uncensored`. It uses the unit `sosho-worker` when the unit is active.
 - The engine tests are 258 of the 502 tests that pytest collects. Most of their time is pi sessions of about 15 seconds each. The test `test_nested_subworkflow_with_agent_nodes_does_not_deadlock` runs 2 sessions with 1 host slot (`SOSHO_TEST_HOST_SLOTS=1`). It needs 35 to 70 seconds. The test `test_limits_stop_the_node_and_count_calls_on_both_paths` needs about 80 seconds. Full run time of the engine tests: not verified.

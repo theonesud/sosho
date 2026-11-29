@@ -4,7 +4,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 
-ENGINE_PORT="${SOSHO_ENGINE_PORT:-8123}"
+ENGINE_PORT="${SOSHO_ENGINE_PORT:-3000}"
 WEB_PORT="${SOSHO_WEB_PORT:-5173}"
 ENGINE_URL="http://127.0.0.1:${ENGINE_PORT}"
 WEB_URL="http://127.0.0.1:${WEB_PORT}"

@@ -37,8 +37,8 @@ class Settings(BaseSettings):
     worker_beat_seconds: float = Field(default=10.0, gt=0.0)
     worker_alive_seconds: float = Field(default=30.0, gt=0.0)
     host: str = LOOPBACK_HOST
-    port: int = 8123
-    public_url: str = f"http://{LOOPBACK_HOST}:8123"
+    port: int = 3000
+    public_url: str = f"http://{LOOPBACK_HOST}:3000"
     max_body_bytes: int = 1_048_576
     web_dist: Path = Field(default_factory=lambda: REPO_ROOT / "packages" / "web" / "dist")
     session_client_hosts: list[str] = [LOOPBACK_HOST, "::1", "localhost"]
