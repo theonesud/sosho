@@ -15,11 +15,7 @@ export interface HudProps {
   readonly version: number | null;
   readonly dirty: boolean;
   readonly runMode: boolean;
-  readonly saving: boolean;
-  readonly canSave: boolean;
-  readonly saveLabel: string;
   readonly onRename: (name: string) => Promise<string | null>;
-  readonly onSave: () => void;
   readonly runButton: RunButtonProps;
   readonly runBar: RunBarProps;
   readonly tools: Omit<HudToolsProps, "runMode">;
@@ -40,7 +36,7 @@ export function WorkflowIssues({ messages }: { readonly messages: readonly strin
 }
 
 export function Hud(props: HudProps) {
-  const { dirty, runMode, saving, canSave, saveLabel } = props;
+  const { dirty, runMode } = props;
   return (
     <div className="hud-wrap">
       <div className="hud" role="toolbar" aria-label="Workflow">
@@ -58,10 +54,6 @@ export function Hud(props: HudProps) {
         ) : null}
         {runMode ? <RunBar {...props.runBar} /> : null}
         <HudTools runMode={runMode} {...props.tools} />
-        <Button data-variant="secondary" onClick={props.onSave} disabled={!canSave}>
-          {saving ? <span className="spinner" aria-hidden="true" /> : null}
-          {saveLabel}
-        </Button>
         <RunButton {...props.runButton} />
       </div>
     </div>
@@ -417,7 +409,7 @@ export interface RunButtonInput {
   readonly runMode: boolean;
   readonly status: RunStatus | null;
   readonly latest: number | null;
-  readonly dirty: boolean;
+  readonly dirty?: boolean;
   readonly inputError: string | null;
   readonly starting: boolean;
   readonly busy: boolean;
@@ -440,8 +432,12 @@ export function runButtonView(input: RunButtonInput): RunButtonView {
     }
     return { kind: "edit", label: "Edit", tip: null, disabled: false };
   }
-  if (latest === null) return { kind: "run", label: "Run", tip: SAVE_FIRST_TIP, disabled: true };
-  if (inputError !== null) return { kind: "run", label: "Run", tip: inputError, disabled: true };
-  const tip = dirty ? `Runs v${latest}. Unsaved edits are not included.` : null;
-  return { kind: "run", label: "Run", tip, disabled: starting };
+  const saveAndRun = dirty === true;
+  const label = saveAndRun ? "Save and run" : "Run";
+  if (latest === null) return { kind: "run", label, tip: SAVE_FIRST_TIP, disabled: true };
+  if (inputError !== null) return { kind: "run", label, tip: inputError, disabled: true };
+  const tip = saveAndRun
+    ? "Saves the current edit as a new version, then runs it."
+    : "Runs the saved version.";
+  return { kind: "run", label, tip, disabled: starting };
 }

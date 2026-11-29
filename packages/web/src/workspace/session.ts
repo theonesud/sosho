@@ -549,6 +549,7 @@ interface RunModeOptions {
   readonly dispatch: (action: EditorAction) => void;
   readonly refreshRuns: () => void;
   readonly openedNodes: readonly Node[];
+  readonly saveCurrent: () => Promise<number | null>;
   readonly notify: Notify;
 }
 
@@ -607,25 +608,39 @@ interface StartOptions {
   readonly openedVersion: number | null;
   readonly openedNodes: readonly Node[];
   readonly parsed: ReturnType<typeof parseRunInput>;
+  readonly dirty: boolean;
+  readonly saveCurrent: () => Promise<number | null>;
   readonly refreshRuns: () => void;
   readonly notify: Notify;
   readonly setError: SetText;
 }
 
 function useStartRun(options: StartOptions) {
-  const { workflowId, latest, openedVersion, openedNodes, parsed } = options;
+  const { workflowId, latest, openedVersion, openedNodes, parsed, dirty, saveCurrent } = options;
   const { refreshRuns, notify, setError } = options;
   const [starting, setStarting] = useState(false);
   const start = useCallback(async () => {
-    if (workflowId === null || latest === null || !parsed.ok) return;
+    if (workflowId === null || !parsed.ok) return;
+    if (latest === null && !dirty) return;
     setStarting(true);
     setError(null);
     try {
+      let runVersion = latest;
+      let savedNow = false;
+      if (dirty || runVersion === null) {
+        const saved = await saveCurrent();
+        if (saved === null) return;
+        runVersion = saved;
+        savedNow = true;
+      }
+      if (runVersion === null) return;
       const nodes =
-        latest === openedVersion ? openedNodes : (await getVersion(workflowId, latest)).nodes;
+        runVersion === openedVersion
+          ? openedNodes
+          : (await getVersion(workflowId, runVersion)).nodes;
       const triggerNode = firstTriggerId(nodes);
       const ref = await startRun(workflowId, {
-        version: latest,
+        version: runVersion,
         input: parsed.value,
         ...(triggerNode === null ? {} : { trigger_node: triggerNode }),
       });
@@ -635,7 +650,7 @@ function useStartRun(options: StartOptions) {
       navigate({
         kind: "workflow",
         id: workflowId,
-        version: openedVersion ?? latest,
+        version: savedNow ? runVersion : (openedVersion ?? runVersion),
         runId: ref.run_id,
       });
     } catch (caught) {
@@ -643,7 +658,18 @@ function useStartRun(options: StartOptions) {
     } finally {
       setStarting(false);
     }
-  }, [workflowId, latest, parsed, openedVersion, refreshRuns, openedNodes, notify, setError]);
+  }, [
+    workflowId,
+    latest,
+    parsed,
+    openedVersion,
+    refreshRuns,
+    openedNodes,
+    notify,
+    setError,
+    dirty,
+    saveCurrent,
+  ]);
   return { starting, start };
 }
 
@@ -802,7 +828,7 @@ function buildRunBar(
 
 export function useRunMode(options: RunModeOptions) {
   const { workflowId, runId, dirty, openedVersion, latest, selection, dispatch, notify } = options;
-  const { refreshRuns, openedNodes, onEdit } = options;
+  const { refreshRuns, openedNodes, onEdit, saveCurrent } = options;
   const run = useRun(runId);
   const { state, statuses, status, setHumanIds } = run;
   const detail = state.detail;
@@ -822,6 +848,8 @@ export function useRunMode(options: RunModeOptions) {
     openedVersion,
     openedNodes,
     parsed,
+    dirty,
+    saveCurrent,
     refreshRuns,
     notify,
     setError,

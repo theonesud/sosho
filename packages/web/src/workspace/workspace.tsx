@@ -7,7 +7,7 @@ import { Canvas } from "../canvas/canvas";
 import { navigate, useRoute } from "../route";
 import { useWaiting, waitingCount } from "../run/use-run";
 import { baseVersionOf, useEditor } from "../state/editor";
-import { canSave, issuesByNode, latestOfList, nextVersion, workflowIssues } from "../state/graph";
+import { issuesByNode, latestOfList, workflowIssues } from "../state/graph";
 import { type NoteTone, useNote } from "../ui/note";
 import { Callout, EmptyState } from "../ui/primitives";
 import { Hud, WorkflowIssues } from "./hud";
@@ -203,11 +203,22 @@ interface WorkspaceRunModeOptions {
   readonly latest: number | null;
   readonly data: Data;
   readonly refreshRuns: () => void;
+  readonly saveCurrent: () => Promise<number | null>;
   readonly notify: (text: string) => void;
 }
 
 function useWorkspaceRunMode(options: WorkspaceRunModeOptions) {
-  const { editor, workflowId, runId, routeVersion, latest, data, refreshRuns, notify } = options;
+  const {
+    editor,
+    workflowId,
+    runId,
+    routeVersion,
+    latest,
+    data,
+    refreshRuns,
+    saveCurrent,
+    notify,
+  } = options;
   return useRunMode({
     workflowId,
     runId,
@@ -222,6 +233,7 @@ function useWorkspaceRunMode(options: WorkspaceRunModeOptions) {
     dispatch: editor.dispatch,
     refreshRuns,
     openedNodes: data.opened.data?.nodes ?? NO_ITEMS,
+    saveCurrent,
     notify,
   });
 }
@@ -287,6 +299,7 @@ function useWorkspace() {
     latest,
     data,
     refreshRuns: runList.refetch,
+    saveCurrent: () => actions.save(summaryName ?? state.workflow.name),
     notify,
   });
   const derived = useDerived({
@@ -353,27 +366,17 @@ function WorkflowHud({
 }: BoxToolProps & {
   readonly model: Model;
 }) {
-  const { editor, actions, data, latest, summaryName } = model;
+  const { editor, data, summaryName } = model;
   const { state, dirty } = editor;
   const name = summaryName ?? state.workflow.name;
   const editing = state.mode.kind === "edit";
-  const save = {
-    dirty,
-    opened: data.openedN,
-    latest,
-    saving: actions.saving,
-  };
   return (
     <Hud
       name={name}
       version={data.openedN}
       dirty={dirty}
       runMode={!editing}
-      saving={actions.saving}
-      canSave={canSave(save) && editing}
-      saveLabel={`Save as v${nextVersion(latest)}`}
-      onRename={actions.rename}
-      onSave={() => actions.save(name)}
+      onRename={model.actions.rename}
       runButton={model.runMode.runButton}
       runBar={model.runMode.runBar}
       tools={{

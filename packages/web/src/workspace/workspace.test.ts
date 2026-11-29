@@ -284,11 +284,20 @@ const base: RunButtonInput = {
 };
 
 describe("run button view", () => {
-  it("runs the latest saved version in edit mode", () => {
-    expect(runButtonView(base)).toEqual({ kind: "run", label: "Run", tip: null, disabled: false });
-    expect(runButtonView({ ...base, dirty: true }).tip).toBe(
-      "Runs v3. Unsaved edits are not included.",
-    );
+  it("saves and runs the current edit in edit mode", () => {
+    expect(runButtonView(base)).toEqual({
+      kind: "run",
+      label: "Run",
+      tip: "Runs the saved version.",
+      disabled: false,
+    });
+    expect(runButtonView({ ...base, dirty: true })).toEqual({
+      kind: "run",
+      label: "Save and run",
+      tip: "Saves the current edit as a new version, then runs it.",
+      disabled: false,
+    });
+
     expect(runButtonView({ ...base, starting: true }).disabled).toBe(true);
   });
 
