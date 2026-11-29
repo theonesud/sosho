@@ -279,12 +279,6 @@ export const cancelRun = (runId: string): Promise<RunRef> =>
 export const resumeRun = (runId: string): Promise<RunRef> =>
   request({ method: "POST", path: `/runs/${enc(runId)}/resume`, schema: runRef });
 
-export const forkRun = (
-  runId: string,
-  body: { node_id: string; occurrence?: number },
-): Promise<RunRef> =>
-  request({ method: "POST", path: `/runs/${enc(runId)}/fork`, schema: runRef, body });
-
 export interface RunEventHandlers {
   readonly onEvent: (event: RunEvent) => void;
   readonly onEnd: () => void;

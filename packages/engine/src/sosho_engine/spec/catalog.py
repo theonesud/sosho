@@ -1,3 +1,4 @@
+import json
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -472,12 +473,28 @@ class ToolEntry(BaseModel):
     json_schema: JsonDict
 
 
+class RoleDefaults(BaseModel):
+    temperature: float | None
+    max_tokens: int | None
+    timeout_seconds: float | None
+
+
+def _load_role_defaults() -> dict[str, RoleDefaults]:
+    path = Path(__file__).with_name("role_defaults.json")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return {name: RoleDefaults.model_validate(value) for name, value in data.items()}
+
+
+ROLE_DEFAULTS = _load_role_defaults()
+
+
 class Catalog(BaseModel):
     kinds: list[KindEntry]
     tools: list[ToolEntry]
     queues: dict[QueueName, QueueLimits]
     skills: list[str]
     pi_roles: list[str]
+    role_defaults: dict[str, RoleDefaults]
 
 
 def _trigger_schema() -> JsonDict:
@@ -542,4 +559,5 @@ def build_catalog(
         queues=dict(queues),
         skills=skills,
         pi_roles=sorted(PI_ROLES),
+        role_defaults=dict(ROLE_DEFAULTS),
     )

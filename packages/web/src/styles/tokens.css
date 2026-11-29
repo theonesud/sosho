@@ -39,7 +39,9 @@
     --kind-trigger-soft: oklch(0.8 0.1 170 / 0.14);
     --kind-trigger-line: oklch(0.8 0.1 170 / 0.4);
 
-    --kind-llm-soft: oklch(0.8 0.01 260 / 0.14);
+    --kind-llm: oklch(0.8 0.1 250);
+    --kind-llm-soft: oklch(0.8 0.1 250 / 0.14);
+    --kind-llm-line: oklch(0.8 0.1 250 / 0.4);
     --kind-agent-soft: oklch(0.8 0.01 260 / 0.14);
     --kind-skill-soft: oklch(0.8 0.01 260 / 0.14);
     --kind-tool-soft: oklch(0.8 0.01 260 / 0.14);

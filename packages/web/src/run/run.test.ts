@@ -232,18 +232,55 @@ describe("run events the snapshot cannot explain", () => {
       completedAt: 9,
     });
   });
+
+  it("reads output from a host child node result", () => {
+    const state = apply({
+      type: "detail",
+      detail: detail(
+        "succeeded",
+        { a: "done" },
+        {
+          steps: [
+            {
+              step: 2,
+              name: "node_workflow",
+              child_run_id: "r1:n:a:1",
+              error: null,
+              started_at: 5,
+              completed_at: 10,
+              output: null,
+            },
+            {
+              step: 3,
+              name: "DBOS.getResult",
+              child_run_id: "r1:n:a:1",
+              error: null,
+              started_at: 10,
+              completed_at: 10,
+              output: { output: { text: "hello", role: "local-uncensored" }, llm_calls: 1 },
+            },
+          ],
+        },
+      ),
+    });
+    expect(nodeStep(state.detail, "a")).toMatchObject({
+      output: { text: "hello", role: "local-uncensored" },
+      startedAt: 5,
+      completedAt: 10,
+    });
+  });
 });
 
 describe("run action availability", () => {
   it("offers each action only for the statuses that allow it", () => {
-    expect(availableActions("pending")).toEqual({ cancel: true, resume: false, fork: false });
-    expect(availableActions("running")).toEqual({ cancel: true, resume: false, fork: false });
-    expect(availableActions("waiting")).toEqual({ cancel: true, resume: false, fork: false });
-    expect(availableActions("succeeded")).toEqual({ cancel: false, resume: false, fork: true });
-    expect(availableActions("failed")).toEqual({ cancel: false, resume: false, fork: true });
-    expect(availableActions("cancelled")).toEqual({ cancel: false, resume: true, fork: true });
+    expect(availableActions("pending")).toEqual({ cancel: true, resume: false });
+    expect(availableActions("running")).toEqual({ cancel: true, resume: false });
+    expect(availableActions("waiting")).toEqual({ cancel: true, resume: false });
+    expect(availableActions("succeeded")).toEqual({ cancel: false, resume: false });
+    expect(availableActions("failed")).toEqual({ cancel: false, resume: false });
+    expect(availableActions("cancelled")).toEqual({ cancel: false, resume: true });
     expect(availableActions("failed", "MAX_RECOVERY_ATTEMPTS_EXCEEDED").resume).toBe(true);
-    expect(availableActions(null)).toEqual({ cancel: false, resume: false, fork: false });
+    expect(availableActions(null)).toEqual({ cancel: false, resume: false });
   });
 });
 

@@ -229,7 +229,6 @@ function useWorkspaceRunMode(options: WorkspaceRunModeOptions) {
       workflowId === null
         ? undefined
         : navigate({ kind: "workflow", id: workflowId, version: routeVersion, runId: null }),
-    selection: editor.state.selection,
     dispatch: editor.dispatch,
     refreshRuns,
     openedNodes: data.opened.data?.nodes ?? NO_ITEMS,
@@ -378,6 +377,7 @@ function WorkflowHud({
       runMode={!editing}
       onRename={model.actions.rename}
       runButton={model.runMode.runButton}
+      runAgainButton={model.runMode.runAgainButton}
       runBar={model.runMode.runBar}
       tools={{
         canUndo: editing && state.past.length > 0,

@@ -304,6 +304,21 @@ interface FieldListProps {
   readonly onChange: (value: JsonObject) => void;
 }
 
+export function applyRoleDefaults(
+  value: JsonObject,
+  role: string,
+  catalog: Catalog | null,
+): JsonObject {
+  const defaults = catalog?.role_defaults[role];
+  if (!defaults) return value;
+  return {
+    ...value,
+    temperature: defaults.temperature,
+    max_tokens: defaults.max_tokens,
+    timeout_seconds: defaults.timeout_seconds,
+  };
+}
+
 export function FieldList({ fields, value, env, onChange }: FieldListProps) {
   return (
     <div className="form-fields">
@@ -313,7 +328,14 @@ export function FieldList({ fields, value, env, onChange }: FieldListProps) {
           field={field}
           value={fieldValue(field, value)}
           env={env}
-          onChange={(next) => onChange(setKey(value, field, next))}
+          onChange={(next) => {
+            const out = setKey(value, field, next);
+            onChange(
+              field.key === "role" && typeof next === "string" && value.kind === "llm"
+                ? applyRoleDefaults(out, next, env.catalog)
+                : out,
+            );
+          }}
         />
       ))}
     </div>
@@ -624,7 +646,8 @@ function seedObject(fields: readonly Field[]): JsonObject {
 
 export function nodeFromSchema(schema: JsonObject, kind: string, id: string): JsonObject {
   const fields = fieldsFromSchema(schema).filter((field) => !HIDDEN_KEYS.has(field.key));
-  return { id, kind, ...seedObject(fields) };
+  const seeded = seedObject(fields);
+  return { id, kind, ...seeded, ...(kind === "llm" ? { role: "local-uncensored" } : {}) };
 }
 
 function isEmpty(field: Field, value: JsonValue | undefined): boolean {

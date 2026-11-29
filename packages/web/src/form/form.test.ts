@@ -7,6 +7,7 @@ import {
   type TriggerInfo,
 } from "../api/schema";
 import {
+  applyRoleDefaults,
   fieldsFromSchema,
   groupFields,
   nodeFromSchema,
@@ -112,6 +113,49 @@ describe("seed values", () => {
       type: "object",
     });
     expect(fields.map((field) => seedValue(field))).toEqual(["branch_1", "input.value", ""]);
+  });
+
+  it("defaults an llm node role to local-uncensored", () => {
+    const llmSchema: JsonObject = {
+      properties: {
+        id: { type: "string" },
+        kind: { const: "llm", default: "llm", type: "string" },
+        role: { type: "string" },
+        prompt: { type: "string" },
+      },
+      required: ["id", "kind", "role", "prompt"],
+      type: "object",
+    };
+    const node = nodeFromSchema(llmSchema, "llm", "llm");
+    expect(node.role).toBe("local-uncensored");
+  });
+});
+
+describe("role defaults", () => {
+  it("applies catalog defaults for the selected role", () => {
+    const catalog: Catalog = {
+      kinds: [],
+      tools: [],
+      queues: {},
+      skills: [],
+      pi_roles: ["local-uncensored"],
+      role_defaults: {
+        "local-uncensored": { temperature: 0.6, max_tokens: 8192, timeout_seconds: 600 },
+      },
+    };
+    const next = applyRoleDefaults(
+      { id: "n", kind: "llm", role: "local-uncensored" },
+      "local-uncensored",
+      catalog,
+    );
+    expect(next).toEqual({
+      id: "n",
+      kind: "llm",
+      role: "local-uncensored",
+      temperature: 0.6,
+      max_tokens: 8192,
+      timeout_seconds: 600,
+    });
   });
 });
 
@@ -459,6 +503,7 @@ describe("retry for a tool", () => {
     queues: {},
     skills: [],
     pi_roles: [],
+    role_defaults: {},
   };
   const call = (name: string): Node => ({ id: "n", kind: "tool", tool: name });
 

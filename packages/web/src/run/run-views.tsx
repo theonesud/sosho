@@ -2,6 +2,7 @@ import { Button } from "@ui-sdk/react/button";
 import { FieldDescription, FieldError, FieldLabel, Field as UiField } from "@ui-sdk/react/field";
 import { useState } from "react";
 import type { HumanAction, JsonObject, JsonValue, Node, PendingHuman } from "../api/schema";
+import { isRecord } from "../api/schema";
 import { nodeDisplayName } from "../display";
 import { TextControl } from "../form/controls";
 import { formatTimestamp } from "../format-time";
@@ -49,6 +50,20 @@ function TriggerInput({ input }: { readonly input: JsonObject | null }) {
   );
 }
 
+function OutputView({ node, output }: { readonly node: Node; readonly output: JsonValue }) {
+  if (node.kind === "llm" && isRecord(output) && typeof output.text === "string") {
+    const data = "data" in output ? output.data : undefined;
+    return (
+      <div className="stack-tight">
+        <p className="muted">Output</p>
+        <pre className="run-output mono">{output.text}</pre>
+        {data !== undefined ? <JsonViewer value={data} label="Data" /> : null}
+      </div>
+    );
+  }
+  return <JsonViewer value={output} label={`${nodeDisplayName(node)} output`} />;
+}
+
 export function RunNodeBody({ node, info }: RunNodeBodyProps) {
   const { status, step, failure, pending, input, sent, onReply } = info;
   const error = failure ?? (status === "failed" ? "The node failed." : null);
@@ -71,9 +86,7 @@ export function RunNodeBody({ node, info }: RunNodeBodyProps) {
           {error}
         </Callout>
       ) : null}
-      {step?.output !== undefined ? (
-        <JsonViewer value={step.output} label={`${nodeDisplayName(node)} output`} />
-      ) : null}
+      {step?.output !== undefined ? <OutputView node={node} output={step.output} /> : null}
     </div>
   );
 }

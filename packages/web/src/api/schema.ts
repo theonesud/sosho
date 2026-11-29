@@ -306,12 +306,20 @@ export const toolEntry = z.strictObject({
   idempotent: z.boolean(),
   json_schema: jsonObject,
 });
+export const roleDefaults = z.strictObject({
+  temperature: num.nullable(),
+  max_tokens: num.nullable(),
+  timeout_seconds: num.nullable(),
+});
+export type RoleDefaults = z.infer<typeof roleDefaults>;
+
 export const catalog = z.strictObject({
   kinds: z.array(kindEntry).readonly(),
   tools: z.array(toolEntry).readonly(),
   queues: z.record(z.string(), z.record(z.string(), num)),
   skills: z.array(text).readonly(),
   pi_roles: z.array(text).readonly(),
+  role_defaults: z.record(z.string(), roleDefaults),
 });
 export type Catalog = z.infer<typeof catalog>;
 

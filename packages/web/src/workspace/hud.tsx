@@ -17,6 +17,7 @@ export interface HudProps {
   readonly runMode: boolean;
   readonly onRename: (name: string) => Promise<string | null>;
   readonly runButton: RunButtonProps;
+  readonly runAgainButton: RunButtonProps | null;
   readonly runBar: RunBarProps;
   readonly tools: Omit<HudToolsProps, "runMode">;
 }
@@ -55,6 +56,7 @@ export function Hud(props: HudProps) {
         {runMode ? <RunBar {...props.runBar} /> : null}
         <HudTools runMode={runMode} {...props.tools} />
         <RunButton {...props.runButton} />
+        {props.runAgainButton ? <RunButton {...props.runAgainButton} /> : null}
       </div>
     </div>
   );
@@ -341,11 +343,8 @@ export interface RunBarProps {
   readonly createdAt: number | null;
   readonly updatedAt: number | null;
   readonly actions: RunAvailability;
-  readonly forkNode: string | null;
   readonly busy: boolean;
   readonly onResume: () => void;
-  readonly forkName: string | null;
-  readonly onFork: () => void;
 }
 
 function formatElapsed(ms: number): string {
@@ -390,14 +389,6 @@ export function RunBar(props: RunBarProps) {
       <Elapsed status={status} createdAt={props.createdAt} updatedAt={props.updatedAt} />
       {actions.resume ? (
         <IconTip icon="refresh" label="Resume" disabled={busy} onClick={props.onResume} />
-      ) : null}
-      {actions.fork ? (
-        <IconTip
-          icon="branch"
-          label={props.forkName === null ? "No node to fork from" : `Fork from ${props.forkName}`}
-          disabled={busy || props.forkNode === null}
-          onClick={props.onFork}
-        />
       ) : null}
     </>
   );

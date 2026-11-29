@@ -125,7 +125,6 @@ export function unexplained(state: RunState, event: RunEvent): boolean {
 export interface RunAvailability {
   readonly cancel: boolean;
   readonly resume: boolean;
-  readonly fork: boolean;
 }
 
 export function availableActions(
@@ -134,7 +133,7 @@ export function availableActions(
 ): RunAvailability {
   const cancel = status === "pending" || status === "running" || status === "waiting";
   const resume = status === "cancelled" || dbosStatus === "MAX_RECOVERY_ATTEMPTS_EXCEEDED";
-  return { cancel, resume, fork: isTerminal(status) };
+  return { cancel, resume };
 }
 
 export interface NodeStep {
@@ -157,7 +156,7 @@ function unwrap(output: JsonValue): JsonValue | undefined {
 
 function stepOf(runId: string, nodeId: string, steps: readonly StepSummary[]): NodeStep | null {
   const own = steps.filter((step) => step.name.match(INLINE)?.[2] === nodeId);
-  const prefix = `${runId}:${nodeId}:`;
+  const prefix = `${runId}:n:${nodeId}:`;
   const children = steps.filter((step) => step.child_run_id?.startsWith(prefix));
   const inline = own.at(-1);
   const result = children.findLast((step) => step.name === RESULT_STEP);
@@ -192,23 +191,6 @@ export function failureOf(state: RunState, nodeId: string): string | null {
 
 export const pendingFor = (state: RunState, nodeId: string): PendingHuman | null =>
   state.detail?.pending_human.find((item) => item.node_id === nodeId) ?? null;
-
-export function forkTarget(
-  state: RunState,
-  statuses: ReadonlyMap<string, NodeStatus>,
-  selected: string | null,
-  triggerIds: ReadonlySet<string>,
-): string | null {
-  const ran = (id: string) => {
-    const status = statuses.get(id);
-    return !triggerIds.has(id) && (status === "succeeded" || status === "failed");
-  };
-  if (selected !== null && ran(selected)) return selected;
-  const failed = [...statuses].find(([, status]) => status === "failed");
-  if (failed) return failed[0];
-  const last = state.events.findLast((event) => event.type === "node_finished" && ran(event.node));
-  return last?.type === "node_finished" ? last.node : null;
-}
 
 export type ParsedInput =
   | { readonly ok: true; readonly value: JsonObject }

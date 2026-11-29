@@ -441,7 +441,6 @@ export interface HelpRow {
 
 export const HELP_ROWS: readonly HelpRow[] = [
   { action: "Pan", keys: ["Drag"], run: true },
-  { action: "Zoom", keys: ["Wheel"], run: true },
   { action: "Select or expand a node", keys: ["Click"], run: true },
   { action: "Add to selection", keys: ["shift+Click"], run: false },
   { action: "Box select", keys: ["shift+Drag"], run: false },

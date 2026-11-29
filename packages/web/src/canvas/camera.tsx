@@ -59,8 +59,6 @@ export function viewTransform(view: Viewport): string {
 }
 
 const DRAG_THRESHOLD = 4;
-const LINE_PX = 16;
-const WHEEL_RATE = 0.0015;
 
 function readView(world: HTMLElement): Viewport {
   const matrix = new DOMMatrixReadOnly(getComputedStyle(world).transform);
@@ -79,11 +77,10 @@ function freeze(world: HTMLElement): Viewport {
   return view;
 }
 
-function isInsideScroller(start: Element, stop: Element | null): boolean {
+function inScroller(start: Element, stop: Element | null): boolean {
   for (let el: Element | null = start; el && el !== stop; el = el.parentElement) {
-    if (el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY)) {
-      return true;
-    }
+    if (el.scrollHeight <= el.clientHeight) continue;
+    if (/auto|scroll/.test(getComputedStyle(el).overflowY)) return true;
   }
   return false;
 }
@@ -98,26 +95,8 @@ function useWheelZoom(
     function onWheel(event: WheelEvent) {
       const target = world.current;
       if (!target || !(event.target instanceof Element)) return;
-      const onCard = event.target.closest(".cv-node-body") !== null;
-      if (!onCard && event.target.closest("[data-no-pan]")) return;
-      if (onCard && event.ctrlKey && isInsideScroller(event.target, element)) {
-        event.preventDefault();
-        const lines = event.deltaMode === 1 ? LINE_PX : 1;
-        const view = freeze(target);
-        setView(target, { ...view, y: view.y - event.deltaY * lines }, false);
-        return;
-      }
+      if (event.target.closest(".cv-node-body") && inScroller(event.target, element)) return;
       event.preventDefault();
-      const rect = element?.getBoundingClientRect();
-      if (!rect) return;
-      const factor = Math.exp(-event.deltaY * WHEEL_RATE);
-      const next = zoomAt(
-        freeze(target),
-        factor,
-        event.clientX - rect.left,
-        event.clientY - rect.top,
-      );
-      setView(target, next, false);
     }
     element.addEventListener("wheel", onWheel, { passive: false });
     return () => element.removeEventListener("wheel", onWheel);
