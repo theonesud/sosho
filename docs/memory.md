@@ -8,7 +8,7 @@ Read when: You edit `packages/memory-graph` or memory bridge code.
 
 - Date of this state: 2026-11-28. Branch: `refactor`.
 - Package: `packages/memory-graph` with version `sosho-memory==0.1.0`, and engine adapter `packages/engine/src/sosho_engine/spec/catalog.py`.
-- All eight implementation groups and all 20 Layer 1 offline unit tests in `packages/memory-graph/tests/` are complete. They pass `make test-fast` with zero model calls.
+- All eight implementation groups and all 20 Layer 1 offline unit tests in `packages/memory-graph/tests/` are complete. They pass `make test FAST=1` with zero model calls.
 - Seven live Layer 2 and Layer 3 integration tests in `tests/integration/test_memory_*.py` wait for a live stack run with owner approval.
 - Legacy `packages/memory` and its `.mcp.json` and `.pi/mcp.json` entries stay intact until the live integration tests pass and the owner approves cutover.
 
@@ -74,7 +74,7 @@ Local operations commands in `Makefile`:
 
 | Layer | Command | Models Used | Scope |
 | :--- | :--- | :--- | :--- |
-| Layer 1 | `make test-fast` | None | Schema, ConceptNet filters, spine reduction, isolation, write gate, tags, rollback, token budget, decay math in `packages/memory-graph/tests/` |
+| Layer 1 | `make test FAST=1` | None | Schema, ConceptNet filters, spine reduction, isolation, write gate, tags, rollback, token budget, decay math in `packages/memory-graph/tests/` |
 | Layer 2 | `LIVE_STRICT=1 uv run pytest tests/integration/test_memory_*.py` | Local `embed` and `decision` | Real vectors, contradiction closure, ontology growth, hybrid recall, maintenance |
 | Layer 3 | `LIVE_STRICT=1 uv run pytest tests/integration/test_memory_*_bridge.py` | Local models and real `pi` | End-to-end engine and multi-session `pi` recall and rollback |
 

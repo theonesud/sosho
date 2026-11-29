@@ -19,7 +19,7 @@ Work method: Claude Code acts as coordinator only. Sonnet subagents write code. 
 - Date of this state: 2026-11-28, evening. Branch `refactor`.
 - Commit `68e3a4b` (`229cd7e`) adds `packages/memory-graph` (`sosho-memory==0.1.0`) and `packages/engine/src/sosho_engine/spec/catalog.py` (module `sosho_engine.spec.catalog`).
 - Commit `ca6a7aa` adds `packages/web` and the engine UI support (now `api/app.py`, `api/triggers.py`, and `delete_run` in `execution/runs.py`; always-live triggers).
-- `make test-fast` exits 0 with 240 Vitest tests, 604 engine and unit pytest tests, and 20 memory-graph unit tests.
+- `make test FAST=1` exits 0 with 240 Vitest tests, 604 engine and unit pytest tests, and 20 memory-graph unit tests.
 - Integration tests in `tests/integration/` (including the 7 live memory integration tests) wait for a live stack run with owner approval. Ask the owner before you run `make test`, commit, or push.
 - `compose.yaml` services: `model-download`, `llama-cpp`, `strata`, `litellm`, and `engine`. The `music` profile adds the `yue2-*` services. The services `postgres`, `phoenix-db-init`, and `phoenix` are in the same file. The volume `sosho_postgres` holds the data of `postgres`. - The engine listens on `127.0.0.1:3000`. Every route needs the bearer token `SOSHO_ENGINE_API_TOKEN`, except `GET /health` and the webhook route.
 - The DBOS system database `sosho_engine` lives on the `postgres` service. The host worker reaches it on `127.0.0.1:${SOSHO_POSTGRES_PORT:-5432}`.
@@ -121,7 +121,7 @@ f) Local inference work of 2026-11-26. State and open items.
    - Record: `.agents/skills/local-inference-tuning/`. Read `SKILL.md` first. The campaign `PLAN.md` holds every measurement. The skill folder came from `~/local-inference-tuning`. It is in commit `960dc5d`. The ignored campaign data stays only on this machine.
    - The skill `.gitignore` keeps out the campaign data: the replays hold real recorded pi requests. Never commit them.
    - Two checks failed after the move: the agent-docs checker read the git-ignored replay files, and `tests/unit/test_direct_hosts.py` flagged the harness scripts. Fixes in commits `990873f` and `960dc5d`: `files_under()` in `bin/agent_docs/common.py` skips git-ignored files, with a test in `tests/unit/test_check_agent_docs.py`. `LLAMA_ALLOWED` in `tests/unit/test_direct_hosts.py` lists the skill `scripts/run.py`, the campaign `PLAN.md`, and `step-gates.sh`.
-   - `make test-fast` exit code 0 on 2026-11-26 evening, with all of the above in the work tree: 452 passed, 0 lint errors.
+   - `make test FAST=1` exit code 0 on 2026-11-26 evening, with all of the above in the work tree: 452 passed, 0 lint errors.
    - Result: the `strata` config replays the recorded agent sessions 12.5% faster than RustingStrata defaults, and 11.9% faster with one extra busy CPU core. Gates: greedy agreement with the defaults at the noise floor, needle 3 of 3 at 32K and 64K, llama.cpp cross-check partial pass.
    - Not done: the `base` load test with the owner's real apps, the token-by-token parity tool, a KL divergence measure of q8 KV, and a speed comparison against llama.cpp on this machine. The llama.cpp yardstick container exited at start with an empty log. The owner chose RustingStrata without that comparison.
    - YuE2 music jobs can wait up to 15 minutes for the `strata` unload. Fix idea: add an unload endpoint to the fork. Ask the owner.
@@ -156,7 +156,7 @@ Decisions made by the owner on 2026-11-25 and 2026-11-26. Most rules are now in 
 - The optional node field `thinking` sets the pi `--thinking` level. Direct `llm` nodes reject it.
 - Tests use real pi and local models only. No cloud tests.
 - Two test levels exist. See section 7.
-- Test speed prints by default. Coverage runs with `--cov`, with `make cov`, or with `make test COV=1`. A set cover summary is printed.
+- Test speed prints by default. Coverage runs with `--cov` or with `make test COV=1`. A set cover summary is printed.
 - pi and the pi extensions always use the latest version.
 - Launcher state. The launcher uses the root `.pi` inside the repository. Outside the repository, it uses its own `.pi`. `SOSHO_PI_STATE=root` forces the root state. The host worker sets it.
 - Ask the owner before you run a benchmark.
@@ -180,11 +180,11 @@ When the list changes, edit every file that names these paths. See `Makefile`, `
 
 - Two test levels exist.
   - `make test` is the full level. It runs all checks and all tests, live tests included. It takes about 10 to 11 minutes.
-  - `make test-fast` is the fast level. It runs the same checks and `pytest -m "not integration"`. It needs no model, no GPU, and no live stack. It takes about 77 seconds.
-  - The pre-push hook runs `make test-fast`.
+  - `make test FAST=1` is the fast level. It runs the same checks and `pytest -m "not integration"`. It needs no model, no GPU, and no live stack. It takes about 77 seconds.
+  - The pre-push hook runs `make test FAST=1`.
   - Run `make test` before you report a finished batch.
   - Vale prints warnings only. Exit code 0 is required.
-- Coverage: `make cov` runs only the pytest tests with coverage. `make test COV=1` adds coverage to the full run.
+- Coverage: `make test COV=1` runs checks and tests with coverage.
 - The marker `integration` marks each test that needs the live stack. The `live_stack` fixture adds the marker by itself.
 - A test that needs the live stack uses `live_api` or `live_host_api`. It skips when LiteLLM does not answer. Set `LIVE_STRICT=1` to fail instead.
 - Engine tests are in `packages/engine/tests`. The engine uses SQLite. A second process, the host worker, runs the real pi through `bin/pi-launcher.sh --raw`. There is no fake pi and no fake model.

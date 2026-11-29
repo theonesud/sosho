@@ -8,16 +8,17 @@ Read when: You edit code in `packages/web`. Also read `packages/web/DESIGN.md` a
 
 - Date of this state: 2026-11-28. Branch: `refactor`.
 - Commit `ca6a7aa` holds the initial web application and the engine user interface support. The abbreviation UI means user interface in this guide.
-- The fast checks pass. `make test-fast` exits 0 with 240 Vitest tests and 604 pytest tests in the engine.
+- The fast checks pass. `make test FAST=1` exits 0 with 240 Vitest tests and 604 pytest tests in the engine.
 - The trigger node is the only node kind that has full per-kind form treatment and owner verification. All other node kinds wait for per-kind forms.
 - Read [docs/workflow-refactor-plan.md](workflow-refactor-plan.md) for the structural condensation and defect repair plan.
 
 Use these commands to run or build the web application:
 
-- `./run.sh start`: Check the engine, read the token, and start Vite on `http://127.0.0.1:5173/`. The Vite proxy adds the bearer token. Do not stop the dev server on port 5173 while the owner watches it.
+- `make up`: Start the Docker services. The engine serves the production build on `http://127.0.0.1:3000/`.
+- `make up RELOAD=1`: Start the Docker services and the Vite dev server with hot reload on `http://127.0.0.1:3000/`. The engine moves to port 3001. The Vite proxy adds the bearer token. Do not stop the dev server on port 3000 while the owner watches it.
+- `./run.sh start`: Start only the Vite dev server on `http://127.0.0.1:5173/`.
 - `./run.sh stop`, `./run.sh status`, `./run.sh logs`, `./run.sh build`: Control the dev server.
-- `make web-build`: Build `packages/web/dist`. The engine serves it on `http://127.0.0.1:3000/` with an HttpOnly session cookie named `sosho_session`.
-- `docker compose -p sosho up -d --build engine`: Rebuild only the engine container. Do not use `make up` for an engine-only rebuild. `make up` starts every service and the graphics processing unit service.
+- `docker compose -p sosho up -d --build engine`: Rebuild only the engine container. `make up` starts every service and the graphics processing unit service.
 
 ## 2 Owner Rules for UI Work
 

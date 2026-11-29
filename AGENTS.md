@@ -82,7 +82,7 @@ CAUTION: Destructive and outward-facing actions are hard to undo.
 | :--- | :--- |
 | `make setup` | Install tools, dependencies, and git hooks. Run it one time on each machine. |
 | `make test` | Run all checks and all tests, live tests included. It does not change files. |
-| `make test-fast` | Run all checks and the tests that are not marked `integration`. No model call, no live stack. It does not change files. |
+| `make test FAST=1` | Run all checks and the tests that are not marked `integration`. No model call, no live stack. It does not change files. |
 | `make fix` | Format and fix files. |
 
 5.3 These actions run automatically in every agent through its adapter file. Section 7 lists the adapter files.
@@ -91,7 +91,7 @@ CAUTION: Destructive and outward-facing actions are hard to undo.
 - After each edit, `bin/agent-post-edit.sh` runs. Then `bin/agent-format.sh` formats the edited file.
 - At pre-commit, the hook fixes and re-stages staged files. It also scans for secrets and warns on prose.
 - At commit-msg, the hook checks the Conventional Commits format.
-- At pre-push, the hook runs `make test-fast`.
+- At pre-push, the hook runs `make test FAST=1`.
 
 5.4 The hooks must pass. Never use `--no-verify`.
 

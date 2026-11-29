@@ -30,7 +30,7 @@ Apply these invariants in every phase.
   - the `/design-ref` cases in `packages/engine/tests/test_web_ui.py:19`
 - `packages/engine/tests/test_finished_chains.py:94` calls the removed `/live` route. `test_live.py:185-186` proves that the removal is intended. Delete that line.
 - For every repaired defect, write a failing regression test first. See `testing.md` 5.1.
-- After each phase, run `make fix`, `make test-fast`, and `make web-build`. Each command must exit with code 0.
+- After each phase, run `make fix`, `make test FAST=1`, and `pnpm --filter @sosho/web build`. Each command must exit with code 0.
 
 ## 2 Design Principles
 
@@ -730,7 +730,7 @@ After the moves, update these references:
 
 ## 9 Execution Order
 
-Each step ends when `make fix`, `make test-fast`, and `make web-build` all exit with code 0. Create one commit for each step.
+Each step ends when `make fix`, `make test FAST=1`, and `pnpm --filter @sosho/web build` all exit with code 0. Create one commit for each step.
 
 1. Phase 1 engine (3.1). Run these checks:
    - `uv run pytest packages/engine/tests -m "not integration" -q`

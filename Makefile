@@ -1,4 +1,4 @@
-.PHONY: setup test test-fast cov fix web-build up down logs worker worker-install worker-uninstall worker-logs memory-init memory-preload memory-audit memory-rollback memory-health
+.PHONY: setup test fix up down logs memory-init memory-preload memory-audit memory-rollback memory-health
 
 MISE := $(shell command -v mise 2>/dev/null || echo $(HOME)/.local/bin/mise)
 
@@ -28,22 +28,16 @@ SHFMT := $(RUN) shfmt -i 2 -ci
 
 .DEFAULT_GOAL := _usage
 _usage:
-	@echo "Sosho targets: setup, test, test-fast, cov, fix, up, down, logs, worker, worker-install, worker-uninstall, worker-logs, web-build."
-	@echo "make setup: install mise, the pinned tools, and dependencies. Link the pi and yue2-music launchers."
+	@echo "Sosho targets: setup, test (FAST=1, COV=1), fix, up, down, logs, memory-init, memory-preload, memory-audit, memory-rollback, memory-health."
+	@echo "make setup: install mise, the pinned tools, dependencies, and the host worker."
 	@echo "make test: run every non-mutating check and test. Vale prints warnings only."
 	@echo "  Integration tests skip a service that does not answer. Run make up first."
 	@echo "  LIVE_STRICT=1 fails on a missing service. Tests call only local models."
-	@echo "make test-fast: run every check and pytest -m 'not integration'. No model, no GPU, no live stack."
-	@echo "  The pre-push hook runs it. Skip the outdated dependency report."
-	@echo "make cov: run only the pytest tests with coverage. make test COV=1 adds coverage to the full run."
+	@echo "  Use FAST=1 for the fast subset. Use COV=1 for coverage."
 	@echo "make fix: apply safe auto-fixes (format and lint fixes)."
-	@echo "make web-build: build packages/web into packages/web/dist. The engine serves that folder."
-	@echo "make up: start the Docker services. Print the service URLs."
-	@echo "make down: stop all Docker services, music profile included."
-	@echo "make logs: follow Docker logs for all services. Use S=<service> for one service."
-	@echo "make worker: run the host worker for pi sessions in the foreground."
-	@echo "make worker-install: install and start the systemd user service sosho-worker."
-	@echo "make worker-uninstall: stop and remove the service. make worker-logs: follow its log."
+	@echo "make up: start the Docker services and the Vite dev server. Print the service URLs."
+	@echo "make down: stop the worker and all Docker services."
+	@echo "make logs: follow Docker and worker logs."
 	@echo "Music profile: docker compose -p sosho --profile music up -d"
 	@echo "Override variables in local.mk (gitignored) or on the command line."
 
@@ -92,15 +86,15 @@ setup:
 	if [ -n "$$changed" ]; then echo "Changed files:$$changed. Open a new shell to load them."; \
 	else echo "No shell rc file changed."; fi
 	@if [ -f pnpm-workspace.yaml ] && grep -q '^  - ' pnpm-workspace.yaml; then PATH="$(NODE_BIN):$$PATH" $(RUN) pnpm install; fi
+	@$(RUN) uv sync --package sosho-engine
+	@./bin/worker-service.sh install
 
 COVFLAG := $(if $(COV),--cov)
+PYTEST_SELECT := $(if $(FAST),-m "not integration",)
 LEGACY_TS_TESTS := packages/memory/test .pi/extensions/subagents/src
 EXT_TS_TESTS := .pi/extensions/phoenix/src
 
-test: PYTEST_SELECT :=
-test-fast: PYTEST_SELECT := -m "not integration"
-test-fast: FAST := 1
-test test-fast:
+test:
 	@rc=0; \
 	echo "== agent docs"; ./bin/check-agent-docs.sh || rc=1; \
 	echo "== comments"; $(RUN) uv run python bin/check-comments.py $(ALL_FILES) || rc=1; \
@@ -148,9 +142,6 @@ test test-fast:
 	else $(RUN) vale --config .config/vale/vale.ini --no-exit $(MD_FILES) || true; fi; \
 	exit $$rc
 
-cov:
-	$(RUN) uv run pytest -q -rs --cov
-
 fix:
 	$(RUN) pnpm exec biome check --write --no-errors-on-unmatched .
 	$(RUN) uv run ruff format .
@@ -158,33 +149,31 @@ fix:
 	@if [ -n "$(SH_FILES)" ]; then $(SHFMT) -w $(SH_FILES); fi
 	@if [ -n "$(TOML_FILES)" ]; then $(RUN) taplo fmt $(TOML_FILES); fi
 
-web-build:
-	PATH="$(NODE_BIN):$$PATH" $(RUN) pnpm --filter @sosho/web build
-
 up:
-	$(RUN) $(COMPOSE) up -d
-	@./bin/worker-service.sh restart
-	@echo "Sosho UI:    http://127.0.0.1:$(or $(SOSHO_ENGINE_PORT),3000)"
+	@if [ "$(RELOAD)" = "1" ]; then \
+		export SOSHO_ENGINE_PORT=3001; export SOSHO_WEB_PORT=3000; \
+		$(RUN) $(COMPOSE) up -d; \
+		if [ -f "$$HOME/.config/systemd/user/sosho-worker.service" ]; then ./bin/worker-service.sh restart; else ./bin/worker-service.sh install; fi; \
+		if [ "$$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://127.0.0.1:3000/)" != 200 ]; then SOSHO_ENGINE_PORT=3001 SOSHO_WEB_PORT=3000 ./run.sh start; else echo "Web dev server already running: http://127.0.0.1:3000/"; fi; \
+		echo "Sosho UI:    http://127.0.0.1:3000"; \
+	else \
+		if [ "$$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://127.0.0.1:3000/health)" != 200 ]; then SOSHO_WEB_PORT=3000 ./run.sh stop || true; fi; \
+		$(RUN) $(COMPOSE) up -d; \
+		if [ -f "$$HOME/.config/systemd/user/sosho-worker.service" ]; then ./bin/worker-service.sh restart; else ./bin/worker-service.sh install; fi; \
+		echo "Sosho UI:    http://127.0.0.1:$(or $(SOSHO_ENGINE_PORT),3000)"; \
+	fi
 	@echo "Phoenix:     http://127.0.0.1:6006"
 	@echo "LiteLLM:     http://127.0.0.1:4000"
 
 down:
+	@./bin/worker-service.sh stop
 	$(RUN) $(COMPOSE) --profile music down
 
 logs:
-	$(RUN) $(COMPOSE) --profile music logs -f $(S)
-
-worker:
-	./bin/worker-service.sh run
-
-worker-install:
-	PATH="$(NODE_BIN):$$PATH" ./bin/worker-service.sh install
-
-worker-uninstall:
-	./bin/worker-service.sh uninstall
-
-worker-logs:
-	./bin/worker-service.sh logs
+	@trap 'kill 0' INT TERM EXIT; \
+	if [ -f "$$HOME/.config/systemd/user/sosho-worker.service" ]; then ./bin/worker-service.sh logs & fi; \
+	$(RUN) $(COMPOSE) --profile music logs -f $(S); \
+	wait
 
 memory-init:
 	$(RUN) uv run python -m sosho_memory.cli init $(if $(P),--project $(P))

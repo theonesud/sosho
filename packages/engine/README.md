@@ -124,11 +124,12 @@ Service commands:
 
 | Command | Purpose |
 | :--- | :--- |
-| `make worker` | Run the worker in the foreground. |
-| `make worker-install` | Write `~/.config/systemd/user/sosho-worker.service`. Enable and start it. |
-| `make worker-uninstall` | Stop, disable, and remove the unit. |
-| `make worker-logs` | Follow the journal of the unit. |
-| `make up` | Starts the containers, then restarts the unit when it is active. |
+| `make up` | Starts the containers and starts or restarts the worker. |
+| `make down` | Stops the worker and all containers. |
+| `make logs` | Follows Docker logs and worker logs. |
+| `./bin/worker-service.sh run` | Run the worker in the foreground. |
+| `./bin/worker-service.sh install` | Write and start `~/.config/systemd/user/sosho-worker.service`. |
+| `./bin/worker-service.sh uninstall` | Stop, disable, and remove the unit. |
 
 The unit holds no secret. It has `EnvironmentFile=` that points to the repository secrets file. Systemd reads the file at each start. The unit restarts on failure, and it starts at login. Run `loginctl enable-linger` to start it at boot. The worker builds its database URL from `SOSHO_PG_USER`, `SOSHO_PG_PASSWORD`, and `SOSHO_POSTGRES_PORT`.
 
@@ -290,7 +291,7 @@ The engine sets the cookie `sosho_session` on a page request only when the clien
 
 - Run `make test` from the repository root.
 - Every run prints the duration of each test and a table of tests sorted by duration.
-- Add `--cov` to a pytest command, or run `make cov`, to see coverage. The table then shows the lines that each test covers and the lines that only this test covers. Use it to find slow tests and tests that add no coverage.
+- Add `--cov` to a pytest command, or run `make test COV=1`, to see coverage. The table then shows the lines that each test covers and the lines that only this test covers. Use it to find slow tests and tests that add no coverage.
 - Coverage also measures the child processes of the tests. Their lines are in the file report but not in the per-test columns.
 - Tests call only local models. No test uses a fake pi, a fake model, or a cloud role.
   - A pi session runs the real pi through `bin/pi-launcher.sh --raw` on the role `local-uncensored`. The GPU has one slot, so pi sessions run one at a time.

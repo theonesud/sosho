@@ -29,8 +29,8 @@ Read when: You write or change a test.
 
 4.1 Mark each integration test. Use `describe.skipIf` or a Vitest project in TypeScript. Use `@pytest.mark.integration` in Python.
 4.2 Keep integration tests separate from unit tests. Put Python integration tests in `tests/integration/`.
-4.3 `make test` runs unit tests and integration tests. `make test-fast` runs only the tests that are not marked `integration`.
-4.3.1 Keep every test outside the `integration` marker free of model calls, GPU use, Docker, and live services. The pre-push hook runs `make test-fast` and must stay fast.
+4.3 `make test` runs unit tests and integration tests. `make test FAST=1` runs only the tests that are not marked `integration`.
+4.3.1 Keep every test outside the `integration` marker free of model calls, GPU use, Docker, and live services. The pre-push hook runs `make test FAST=1` and must stay fast.
 4.4 If a service does not answer, the integration test skips with the reason. Set `LIVE_STRICT=1` to fail instead.
 4.5 A test must call only local models. Do not call a cloud model in a test.
 4.6 A test that needs a live service, a real model, or the real pi is an integration test.
@@ -53,9 +53,8 @@ CAUTION: A weak test hides a defect.
 | Command | Purpose |
 | :--- | :--- |
 | `make test` | Run all checks, unit tests, and integration tests |
-| `make test-fast` | Run all checks and `pytest -m "not integration"`. The pre-push hook runs it |
-| `make cov` | Run only the pytest tests with coverage |
-| `make test COV=1` | Run `make test` with pytest coverage |
+| `make test FAST=1` | Run all checks and `pytest -m "not integration"`. The pre-push hook runs it |
+| `make test COV=1` | Run checks and tests with coverage |
 | `uv run pytest <path> --cov` | Run one test path with coverage |
 
 `make test` also runs the legacy `tsx` test scripts. They move to Vitest when their package passes review.
@@ -64,7 +63,7 @@ CAUTION: A weak test hides a defect.
 
 8.1 Every pytest run prints the duration of each test that takes 0.05 seconds or more. It also prints a short table of tests sorted by duration.
 8.2 The table lists all tests if the run has 60 tests or fewer. Otherwise it lists the 40 slowest tests.
-8.3 Coverage is off by default. Add `--cov` to a pytest command, or use `make cov` or `make test COV=1`.
+8.3 Coverage is off by default. Add `--cov` to a pytest command, or use `make test COV=1`.
 8.4 If coverage is on, the run uses one context for each test. It prints the missing lines of each file.
 8.5 If coverage is on, the summary replaces the table with a greedy set cover over the lines that each test covers. The test with the most new lines for each second of test time comes first. The summary lists:
 

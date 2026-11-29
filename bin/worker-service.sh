@@ -109,6 +109,12 @@ main() {
         echo "Restarted $UNIT_NAME"
       fi
       ;;
+    stop)
+      command -v systemctl >/dev/null 2>&1 || exit 0
+      [ -f "$UNIT_PATH" ] || exit 0
+      systemctl --user stop "$UNIT_NAME" 2>/dev/null || true
+      echo "Stopped $UNIT_NAME"
+      ;;
     logs)
       need_systemd
       exec journalctl --user -u "$UNIT_NAME" -f
