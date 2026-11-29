@@ -22,6 +22,7 @@ Work method: Claude Code acts as coordinator only. Sonnet subagents write code. 
 - `make test FAST=1` exits 0 with 240 Vitest tests, 604 engine and unit pytest tests, and 20 memory-graph unit tests.
 - Integration tests in `tests/integration/` (including the 7 live memory integration tests) wait for a live stack run with owner approval. Ask the owner before you run `make test`, commit, or push.
 - `compose.yaml` services: `model-download`, `llama-cpp`, `strata`, `litellm`, and `engine`. The `music` profile adds the `yue2-*` services. The services `postgres`, `phoenix-db-init`, and `phoenix` are in the same file. The volume `sosho_postgres` holds the data of `postgres`. - The engine listens on `127.0.0.1:3000`. Every route needs the bearer token `SOSHO_ENGINE_API_TOKEN`, except `GET /health` and the webhook route.
+- Model params are centralized in `models.yaml`. Run `make setup` or `uv run python bin/generate-model-config.py` to generate `compose.yaml` strata command/env, `docker/llama-models.ini`, `docker/litellm.yaml`, `.pi/models.json`, `.pi/model-roles.json`, and `opencode.json`. `make test` checks that generated files match.
 - The DBOS system database `sosho_engine` lives on the `postgres` service. The host worker reaches it on `127.0.0.1:${SOSHO_POSTGRES_PORT:-5432}`.
 - The host worker runs as the systemd user service `sosho-worker`.
 - The DBOS executor id of the engine is `engine`. The id of the worker is `host-worker`. Source: `packages/engine/src/sosho_engine/settings.py:10` and `settings.py:11`.
@@ -106,7 +107,7 @@ The owner must start host Chrome with the Dokobot extension first. The file `~/.
 ### 3 Cost and session id
 
 - Done for session id. The header `x-litellm-session-id` makes LiteLLM write `session.id` on the `chat` span. The header `x-litellm-customer-id` also sets an end user, but the OTel v2 path does not map it to `session.id`.
-- Done for local models. `decision`, `embed`, and `local-uncensored` have zero cost in `docker/litellm.yaml`.
+- Done for local models. `decision`, `embed`, and `local-uncensored` have zero cost in `models.yaml`, generated into `docker/litellm.yaml`.
 - Partial for cloud models. The built-in LiteLLM price map has no price for `main`, `subagent`, `subagent-code`, and `cloud-uncensored`. Their cost stays empty until the owner gives prices for `model_info`.
 
 ### 4 Legacy paths
@@ -143,7 +144,7 @@ Decisions made by the owner on 2026-11-25 and 2026-11-26. Most rules are now in 
 - The sandbox stays off.
 - One file limit of 1000 lines. One function limit of 60 lines. The checker is `bin/check-file-length.py`.
 - Unused Docker items are removed.
-- `local-uncensored` runs on the `strata` service: RustingStrata built from the fork `theonesud/RustingStrata`, commit `c33b153a08bbc53ababf578eecb33ed6a0fec33e`, with the model Qwen3.6-35B-A3B Heretic Q4_K_M. Keep the tuned flags in `compose.yaml`. The tuning record is `.agents/skills/local-inference-tuning/campaigns/qwen36-35b-a3b-heretic-q4km__rustingstrata__beast/PLAN.md`.
+- `local-uncensored` runs on the `strata` service: RustingStrata built from the fork `theonesud/RustingStrata`, commit `c33b153a08bbc53ababf578eecb33ed6a0fec33e`, with the model Qwen3.6-35B-A3B Heretic Q4_K_M. Set the tuned flags in `models.yaml`. The generator writes them into `compose.yaml`. The tuning record is `.agents/skills/local-inference-tuning/campaigns/qwen36-35b-a3b-heretic-q4km__rustingstrata__beast/PLAN.md`.
 - `strata` has no host port. It serves the model alias `Qwen3.6-35B-A3B`. It has sampling defaults `temp` 0.6, `top-p` 0.95, `top-k` 20, `min-p` 0, because pi sends no sampling values. It unloads the model after 900 idle seconds. `/health` answers 200 while unloaded.
 - The image is built for the CPU of this host with `target-cpu=native`.
 - `decision` and `embed` run on the CPU only. They use `device = none` and `sleep-idle-seconds = 900`.

@@ -29,7 +29,7 @@ SHFMT := $(RUN) shfmt -i 2 -ci
 .DEFAULT_GOAL := _usage
 _usage:
 	@echo "Sosho targets: setup, test (FAST=1, COV=1), fix, up, down, logs, memory-init, memory-preload, memory-audit, memory-rollback, memory-health."
-	@echo "make setup: install mise, the pinned tools, dependencies, and the host worker."
+	@echo "make setup: install mise, the pinned tools, dependencies, the host worker, and generate model config from models.yaml."
 	@echo "make test: run every non-mutating check and test. Vale prints warnings only."
 	@echo "  Integration tests skip a service that does not answer. Run make up first."
 	@echo "  LIVE_STRICT=1 fails on a missing service. Tests call only local models."
@@ -87,6 +87,7 @@ setup:
 	else echo "No shell rc file changed."; fi
 	@if [ -f pnpm-workspace.yaml ] && grep -q '^  - ' pnpm-workspace.yaml; then PATH="$(NODE_BIN):$$PATH" $(RUN) pnpm install; fi
 	@$(RUN) uv sync --package sosho-engine
+	@$(RUN) uv run python bin/generate-model-config.py
 	@./bin/worker-service.sh install
 
 COVFLAG := $(if $(COV),--cov)
@@ -104,6 +105,7 @@ test:
 	if [ -z "$(TSCONFIGS)" ]; then echo "NOTE: no TypeScript project found. Skip tsc."; \
 	else for p in $(TSCONFIGS); do $(RUN) pnpm exec tsc -p "$$p" --noEmit || rc=1; done; fi; \
 	echo "== ruff"; $(RUN) uv run ruff format --check . || rc=1; $(RUN) uv run ruff check . || rc=1; \
+	echo "== model config"; $(RUN) uv run python bin/generate-model-config.py --check || rc=1; \
 	echo "== pyright"; \
 	if [ -z "$(PY_FILES)" ]; then echo "NOTE: no Python file found. Skip Pyright."; \
 	else $(RUN) uv run pyright $(PY_FILES) || rc=1; fi; \

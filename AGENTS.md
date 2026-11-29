@@ -136,10 +136,11 @@ CAUTION: Destructive and outward-facing actions are hard to undo.
 8.2 Models and GPU:
 
 - Keep the `decision` and `embed` models on the CPU.
-- Serve the `local-uncensored` model with the `strata` service. It runs a custom build of RustingStrata, with the tuned flags and environment in `compose.yaml` and the build in `docker/Dockerfile.strata`. It is the only GPU user in the chat stack.
+- Edit model params in `models.yaml`. Run `make setup` or `uv run python bin/generate-model-config.py` to generate the derived files. `make test` checks that the derived files match `models.yaml`.
+- Serve the `local-uncensored` model with the `strata` service. It runs a custom build of RustingStrata, with the build in `docker/Dockerfile.strata`. The generator writes the tuned flags into `compose.yaml`. It is the only GPU user in the chat stack.
 - Let each idle model unload from memory.
-- Before you propose a change to the `local-uncensored` model or the GPU, read the `strata` service in `compose.yaml`, its git log, and `.agents/skills/local-inference-tuning/campaigns/qwen36-35b-a3b-heretic-q4km__rustingstrata__beast/PLAN.md`. The owner tuned these settings. That file is the record of the tuning.
-- Before you propose a change to the `decision` or `embed` models, read `docker/llama-models.ini`, its git log, and the current llama.cpp docs.
+- Before you propose a change to the `local-uncensored` model or the GPU, read `models.yaml`, the `strata` service in `compose.yaml`, its git log, and `.agents/skills/local-inference-tuning/campaigns/qwen36-35b-a3b-heretic-q4km__rustingstrata__beast/PLAN.md`. The owner tuned these settings. That file is the record of the tuning.
+- Before you propose a change to the `decision` or `embed` models, read `models.yaml`, `docker/llama-models.ini`, its git log, and the current llama.cpp docs.
 - Ask the owner before you run a benchmark.
 
 8.3 Tests:

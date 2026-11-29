@@ -49,6 +49,7 @@ class ComposeService(BaseModel):
     ports: list[str] = []
     volumes: list[str] = []
     command: list[str] | str = []
+    environment: dict[str, object] | list[str] | None = None
     deploy: dict[str, object] = {}
 
 
