@@ -1,0 +1,114 @@
+{
+  "name": "Security Analysis",
+  "description": "Analyze a device.",
+  "nodes": [
+    {
+      "id": "t",
+      "kind": "trigger",
+      "name": "Manual trigger",
+      "queue": null,
+      "retry": {
+        "max_attempts": 1,
+        "interval_seconds": 1.0,
+        "backoff_rate": 2.0
+      },
+      "timeout_seconds": null,
+      "continue_on_error": false,
+      "mode": "manual"
+    },
+    {
+      "id": "scan",
+      "kind": "agent",
+      "name": "Scan",
+      "queue": null,
+      "retry": {
+        "max_attempts": 1,
+        "interval_seconds": 1.0,
+        "backoff_rate": 2.0
+      },
+      "timeout_seconds": 600.0,
+      "continue_on_error": false,
+      "role": "local-uncensored",
+      "prompt": "Scan {{input.target}}.",
+      "instructions": null,
+      "skills": ["security-lab"],
+      "max_turns": 20,
+      "thinking": null
+    },
+    {
+      "id": "report",
+      "kind": "llm",
+      "name": "Report",
+      "queue": null,
+      "retry": {
+        "max_attempts": 1,
+        "interval_seconds": 1.0,
+        "backoff_rate": 2.0
+      },
+      "timeout_seconds": 120.0,
+      "continue_on_error": false,
+      "role": "main",
+      "prompt": "Summarize findings.",
+      "system": null,
+      "temperature": null,
+      "max_tokens": null,
+      "json_output": false,
+      "thinking": null
+    },
+    {
+      "id": "review",
+      "kind": "human",
+      "name": "Review",
+      "queue": null,
+      "retry": {
+        "max_attempts": 1,
+        "interval_seconds": 1.0,
+        "backoff_rate": 2.0
+      },
+      "timeout_seconds": null,
+      "continue_on_error": false,
+      "prompt": "Review report.",
+      "actions": ["approve", "reject"],
+      "wait_seconds": 86400.0,
+      "default_action": "reject",
+      "default_value": null,
+      "show": null
+    }
+  ],
+  "edges": [
+    {
+      "source": "t",
+      "target": "scan",
+      "when": null,
+      "loop": false,
+      "max_iterations": null,
+      "on_limit": "exit"
+    },
+    {
+      "source": "scan",
+      "target": "report",
+      "when": null,
+      "loop": false,
+      "max_iterations": null,
+      "on_limit": "exit"
+    },
+    {
+      "source": "report",
+      "target": "review",
+      "when": null,
+      "loop": false,
+      "max_iterations": null,
+      "on_limit": "exit"
+    }
+  ],
+  "entry": "t",
+  "policy": {
+    "allowed_kinds": null,
+    "allowed_tools": null,
+    "allowed_skills": null,
+    "max_steps": 200,
+    "max_run_seconds": 3600,
+    "max_llm_calls": 50,
+    "max_depth": 3
+  }
+}

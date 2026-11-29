@@ -66,7 +66,16 @@ function useCanvasWiring({ nodes, edges, selection, select, boxTool, edit }: Can
   const { moveTo, getView, onPointerDown: camera, wasDragged } = useCamera(frame, world);
   const connecting = useConnectDrag({ frame, getView, onConnect: edit.connect });
   const expandedId = singleNode(selection);
-  useCameraFollow({ frame, world, layout, version, expandedId, moveTo, getView });
+  useCameraFollow({
+    frame,
+    world,
+    layout,
+    version,
+    expandedId,
+    resetKey: edit.editable,
+    moveTo,
+    getView,
+  });
   const zoom = useZoomControls({ frame, layout, getView, moveTo });
   const boxing = useBoxSelect({
     frame,
@@ -252,6 +261,7 @@ function NodeBody({
           catalog={edit.catalog}
           taken={taken}
           disabled={!edit.editable}
+          workflows={edit.workflows}
           onChange={(next) => edit.updateNode(node.id, next)}
         />
       ) : (
@@ -400,7 +410,7 @@ export function OutputHandle({ node, kinds, canAdd, onPointerDown, onAdd }: Outp
       <Menu open={open} onOpenChange={(next) => setOpen(next)}>
         <MenuContent data-no-pan anchor={button.current} side="right" align="start" sideOffset={8}>
           {kinds
-            .filter((entry) => canAdd(entry.kind))
+            .filter((entry) => entry.kind !== "skill" && canAdd(entry.kind))
             .map((entry) => (
               <MenuItem key={entry.kind} value={entry.kind} onSelect={() => onAdd(entry.kind)}>
                 <span className="cv-kind-item">

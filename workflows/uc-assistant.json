@@ -1,0 +1,85 @@
+{
+  "name": "Personal Assistant",
+  "description": "Answer personal questions.",
+  "nodes": [
+    {
+      "id": "t",
+      "kind": "trigger",
+      "name": "Manual trigger",
+      "queue": null,
+      "retry": {
+        "max_attempts": 1,
+        "interval_seconds": 1.0,
+        "backoff_rate": 2.0
+      },
+      "timeout_seconds": null,
+      "continue_on_error": false,
+      "mode": "manual"
+    },
+    {
+      "id": "reply",
+      "kind": "llm",
+      "name": "Reply",
+      "queue": null,
+      "retry": {
+        "max_attempts": 1,
+        "interval_seconds": 1.0,
+        "backoff_rate": 2.0
+      },
+      "timeout_seconds": 120.0,
+      "continue_on_error": false,
+      "role": "main",
+      "prompt": "Reply helpfully to {{input.message}}.",
+      "system": null,
+      "temperature": null,
+      "max_tokens": null,
+      "json_output": false,
+      "thinking": null
+    },
+    {
+      "id": "save",
+      "kind": "tool",
+      "name": "Save reply",
+      "queue": null,
+      "retry": {
+        "max_attempts": 1,
+        "interval_seconds": 1.0,
+        "backoff_rate": 2.0
+      },
+      "timeout_seconds": null,
+      "continue_on_error": false,
+      "tool": "echo",
+      "args": {
+        "value": "{{nodes.reply.text}}"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "source": "t",
+      "target": "reply",
+      "when": null,
+      "loop": false,
+      "max_iterations": null,
+      "on_limit": "exit"
+    },
+    {
+      "source": "reply",
+      "target": "save",
+      "when": null,
+      "loop": false,
+      "max_iterations": null,
+      "on_limit": "exit"
+    }
+  ],
+  "entry": "t",
+  "policy": {
+    "allowed_kinds": null,
+    "allowed_tools": null,
+    "allowed_skills": null,
+    "max_steps": 200,
+    "max_run_seconds": 3600,
+    "max_llm_calls": 50,
+    "max_depth": 3
+  }
+}

@@ -474,6 +474,7 @@ export function Workspace() {
         busy={actions.busy}
         onRetry={list.refetch}
         onNew={actions.createNew}
+        onImport={actions.importWorkflow}
         onDuplicate={actions.duplicate}
       />
       <WorkspaceMain model={model} boxTool={boxTool} onBoxTool={setBoxTool} />

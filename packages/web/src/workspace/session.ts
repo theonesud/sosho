@@ -146,6 +146,34 @@ function useCreateActions(deps: ActionDeps, setBusy: SetFlag, setError: SetError
     [create],
   );
 
+  const importWorkflow = useCallback(
+    async (file: File) => {
+      setBusy(true);
+      setError(null);
+      try {
+        const text = await file.text();
+        const parsed = JSON.parse(text) as {
+          readonly name?: string;
+          readonly id?: string;
+          readonly version?: number;
+        };
+        const draft =
+          parsed.id !== undefined && parsed.version !== undefined
+            ? toDraft(parsed as never)
+            : (parsed as WorkflowDraft);
+        const name = (parsed.name ?? "Imported workflow").slice(0, MAX_NAME);
+        await create(newWorkflowId(Date.now()), name || "Imported workflow", () =>
+          Promise.resolve(draft),
+        );
+      } catch (caught) {
+        setError(messageOf(caught));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [create, setBusy, setError],
+  );
+
   const duplicate = useCallback(
     (source: DuplicateSource) => {
       const taken = new Set(summaries.map((item) => item.id));
@@ -156,7 +184,7 @@ function useCreateActions(deps: ActionDeps, setBusy: SetFlag, setError: SetError
     [create, summaries],
   );
 
-  return { createNew, duplicate };
+  return { createNew, duplicate, importWorkflow };
 }
 
 function useSaveActions(deps: ActionDeps, setSaving: SetFlag, setError: SetError, report: Report) {
@@ -273,7 +301,7 @@ export function useActions(deps: ActionDeps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { refused, conflict, report } = useSaveReport(setError);
-  const { createNew, duplicate } = useCreateActions(deps, setBusy, setError);
+  const { createNew, duplicate, importWorkflow } = useCreateActions(deps, setBusy, setError);
   const { save, rename, renameById } = useSaveActions(deps, setSaving, setError, report);
   const { gone, remove } = useDeleteAction(deps);
   const reload = useReload(deps, report);
@@ -288,6 +316,7 @@ export function useActions(deps: ActionDeps) {
     reload,
     createNew,
     duplicate,
+    importWorkflow,
     save,
     rename,
     renameById,

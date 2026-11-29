@@ -11,7 +11,7 @@ import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { FetchState } from "../api/client";
-import { ApiError, listRuns, listVersions, useFetch } from "../api/client";
+import { ApiError, getVersion, listRuns, listVersions, useFetch } from "../api/client";
 import type { RunStatus, RunSummary, VersionSummary, WorkflowSummary } from "../api/schema";
 import { workflowDisplayName } from "../display";
 import { formatTimestamp } from "../format-time";
@@ -49,8 +49,23 @@ function SoundToggle() {
 }
 
 export function WorkflowPanel(props: WorkflowPanelProps) {
-  const { busy, onNew, list, runList, waitingCount, collapsed, onCollapsedChange } = props;
+  const { busy, onNew, onImport, list, runList, waitingCount, collapsed, onCollapsedChange } =
+    props;
   const flow = useDeleteFlow(props.onRemove);
+  async function exportVersion(id: string, version: number) {
+    try {
+      const workflow = await getVersion(id, version);
+      const blob = new Blob([JSON.stringify(workflow, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${workflow.name}-v${version}.json`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      return;
+    }
+  }
   return (
     <aside
       className="workspace-panel"
@@ -81,6 +96,8 @@ export function WorkflowPanel(props: WorkflowPanelProps) {
           onRename={props.onRename}
           onDelete={flow.ask}
           onNew={onNew}
+          {...(onImport ? { onImport } : {})}
+          onExportVersion={exportVersion}
           waitingCount={waitingCount}
           runList={runList}
           activeRunId={props.activeRunId}
@@ -103,10 +120,12 @@ export interface PanelTabsProps extends WorkflowTreeProps {
   readonly runList: RunListModel;
   readonly activeRunId: string | null;
   readonly onNew: () => void;
+  readonly onImport?: (file: File) => void;
 }
 
 export function PanelTabs(props: PanelTabsProps) {
-  const { busy, onNew, list, runList, waitingCount } = props;
+  const { busy, onNew, onImport, list, runList, waitingCount } = props;
+  const fileInput = useRef<HTMLInputElement | null>(null);
   const [tab, setTab] = useState<string | null>("workflows");
   const names = useMemo(
     () => new Map((list.data ?? []).map((item) => [item.id, item.name])),
@@ -150,6 +169,25 @@ export function PanelTabs(props: PanelTabsProps) {
             <Icon name="plus" />
             New
           </Button>
+          <Button
+            data-variant="secondary"
+            onClick={() => fileInput.current?.click()}
+            disabled={busy || onImport === undefined}
+          >
+            <Icon name="paste" />
+            Import
+          </Button>
+          <input
+            ref={fileInput}
+            type="file"
+            accept="application/json"
+            hidden
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file !== undefined && onImport !== undefined) void onImport(file);
+              event.target.value = "";
+            }}
+          />
         </div>
         <div className="wp-list">
           <WorkflowTree {...props} />
@@ -199,6 +237,7 @@ export interface WorkflowTreeProps extends GroupActions {
   readonly activeId: string | null;
   readonly openedVersion: number | null;
   readonly onRetry: () => void;
+  readonly onExportVersion?: (id: string, version: number) => void;
 }
 
 function Skeletons() {
@@ -261,6 +300,7 @@ export interface GroupActions {
   readonly onDuplicate: (source: DuplicateSource) => void;
   readonly onRename: (id: string, name: string) => Promise<string | null>;
   readonly onDelete: (id: string, name: string) => void;
+  readonly onExportVersion?: (id: string, version: number) => void;
 }
 
 interface WorkflowGroupProps extends GroupActions {
@@ -346,9 +386,10 @@ interface VersionRowProps {
   readonly current: boolean;
   readonly busy: boolean;
   readonly onDuplicate: (source: DuplicateSource) => void;
+  readonly onExport: (id: string, version: number) => void;
 }
 
-function VersionRow({ item, entry, current, busy, onDuplicate }: VersionRowProps) {
+function VersionRow({ item, entry, current, busy, onDuplicate, onExport }: VersionRowProps) {
   return (
     <li className="wp-item" data-row="version">
       <Hint
@@ -369,8 +410,15 @@ function VersionRow({ item, entry, current, busy, onDuplicate }: VersionRowProps
       </Hint>
       <RowMenu
         label={`${item.name} v${entry.version}`}
-        items={[{ value: "duplicate", label: "Duplicate from this version", disabled: busy }]}
-        onAction={() => onDuplicate({ id: item.id, name: item.name, version: entry.version })}
+        items={[
+          { value: "duplicate", label: "Duplicate from this version", disabled: busy },
+          { value: "export", label: "Export as JSON" },
+        ]}
+        onAction={(value) => {
+          if (value === "duplicate")
+            onDuplicate({ id: item.id, name: item.name, version: entry.version });
+          if (value === "export") onExport(item.id, entry.version);
+        }}
       />
     </li>
   );
@@ -388,6 +436,7 @@ function Versions(props: WorkflowGroupProps & { readonly rows: readonly VersionS
           current={item.id === activeId && entry.version === openedVersion}
           busy={busy}
           onDuplicate={onDuplicate}
+          onExport={(id, version) => props.onExportVersion?.(id, version)}
         />
       ))}
     </ul>
@@ -587,7 +636,6 @@ export function useRunList() {
   const latest = useRef(limit);
   latest.current = limit;
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the generation is the trigger
   useEffect(() => {
     const controller = new AbortController();
     listRuns({ limit: latest.current }, controller.signal).then(

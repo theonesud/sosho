@@ -3,7 +3,7 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react
 import { FieldDescription, FieldLabel, Field as UiField } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
 import { useMemo, useState } from "react";
-import type { Catalog, JsonObject, JsonValue, Node } from "../api/schema";
+import type { Catalog, JsonObject, JsonValue, Node, WorkflowSummary } from "../api/schema";
 import { isJsonObject, isJsonValue, isNode, jsonObject } from "../api/schema";
 import { Icon } from "../ui/primitives";
 import {
@@ -64,6 +64,7 @@ interface NodeFormProps {
   readonly catalog: Catalog | null;
   readonly taken: ReadonlySet<string>;
   readonly disabled: boolean;
+  readonly workflows?: readonly WorkflowSummary[];
   readonly onChange: (node: Node) => void;
 }
 
@@ -72,7 +73,15 @@ export function toObject(node: Node): JsonObject {
   return parsed.success ? parsed.data : {};
 }
 
-export function NodeForm({ node, schema, catalog, taken, disabled, onChange }: NodeFormProps) {
+export function NodeForm({
+  node,
+  schema,
+  catalog,
+  taken,
+  disabled,
+  workflows,
+  onChange,
+}: NodeFormProps) {
   const draft = useMemo(() => toObject(node), [node]);
   const change = (next: JsonObject) => {
     if (isNode(next)) onChange(next);
@@ -81,7 +90,7 @@ export function NodeForm({ node, schema, catalog, taken, disabled, onChange }: N
   const advanced = retryAllowed(node, catalog)
     ? groups.advanced
     : groups.advanced.filter((item) => item.key !== "retry");
-  const env: FormEnv = { catalog, disabled };
+  const env: FormEnv = { catalog, disabled, workflows: workflows ?? [] };
   const idText = node.id;
 
   return (
@@ -117,6 +126,7 @@ export function NodeForm({ node, schema, catalog, taken, disabled, onChange }: N
 export interface FormEnv {
   readonly catalog: Catalog | null;
   readonly disabled: boolean;
+  readonly workflows: readonly WorkflowSummary[];
 }
 
 interface FieldViewProps {
@@ -132,7 +142,7 @@ const asStrings = (value: JsonValue | undefined): readonly string[] =>
 
 function StringControl({ field, value, env, onChange }: FieldViewProps) {
   if (field.type !== "string" && field.type !== "enum") return null;
-  const choices = choicesFor(field.key, env.catalog);
+  const choices = choicesFor(field.key, env.catalog, env.workflows);
   const options = choices ?? (field.type === "enum" ? field.options : null);
   if (options) {
     return (
@@ -210,7 +220,8 @@ function ArrayControl({ field, value, env, onChange }: FieldViewProps) {
   if (field.type !== "array") return null;
   const { item } = field;
   const choices =
-    choicesFor(field.key, env.catalog) ?? (item.type === "enum" ? item.options : null);
+    choicesFor(field.key, env.catalog, env.workflows) ??
+    (item.type === "enum" ? item.options : null);
   if (choices && item.type !== "object") {
     return (
       <MultiSelect
@@ -632,18 +643,24 @@ export function fieldValue(field: Field, object: JsonObject): JsonValue | undefi
   return own === undefined ? field.defaultValue : own;
 }
 
-export function choicesFor(key: string, catalog: Catalog | null): readonly string[] | null {
-  if (catalog === null) return null;
+export function choicesFor(
+  key: string,
+  catalog: Catalog | null,
+  workflows: readonly WorkflowSummary[] = [],
+): readonly string[] | null {
   switch (key) {
     case "tool":
-      return catalog.tools.map((tool) => tool.name);
+      return catalog === null ? null : catalog.tools.map((tool) => tool.name);
     case "skill":
     case "skills":
-      return catalog.skills;
+      return catalog === null ? null : catalog.skills;
     case "queue":
-      return Object.keys(catalog.queues);
+      return catalog === null ? null : Object.keys(catalog.queues);
     case "role":
-      return catalog.pi_roles;
+      return catalog === null ? null : catalog.pi_roles;
+    case "workflow_id":
+    case "source_workflow_id":
+      return workflows.length === 0 ? null : workflows.map((workflow) => workflow.id);
     default:
       return null;
   }

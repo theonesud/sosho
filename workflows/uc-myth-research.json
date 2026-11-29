@@ -1,0 +1,125 @@
+{
+  "name": "Myth and Conspiracy Research",
+  "description": "Investigate a claim and report truth.",
+  "nodes": [
+    {
+      "id": "t",
+      "kind": "trigger",
+      "name": "Manual trigger",
+      "queue": null,
+      "retry": {
+        "max_attempts": 1,
+        "interval_seconds": 1.0,
+        "backoff_rate": 2.0
+      },
+      "timeout_seconds": null,
+      "continue_on_error": false,
+      "mode": "manual"
+    },
+    {
+      "id": "investigate",
+      "kind": "agent",
+      "name": "Investigate",
+      "queue": null,
+      "retry": {
+        "max_attempts": 1,
+        "interval_seconds": 1.0,
+        "backoff_rate": 2.0
+      },
+      "timeout_seconds": 300.0,
+      "continue_on_error": false,
+      "role": "local-uncensored",
+      "prompt": "Investigate {{input.claim}}.",
+      "instructions": null,
+      "skills": ["dokobot"],
+      "max_turns": 20,
+      "thinking": null
+    },
+    {
+      "id": "confidence",
+      "kind": "router",
+      "name": "Confidence router",
+      "queue": null,
+      "retry": {
+        "max_attempts": 1,
+        "interval_seconds": 1.0,
+        "backoff_rate": 2.0
+      },
+      "timeout_seconds": null,
+      "continue_on_error": false,
+      "branches": [
+        {
+          "name": "high",
+          "when": {
+            "path": "nodes.investigate.text",
+            "op": "exists"
+          }
+        },
+        {
+          "name": "low",
+          "when": {
+            "path": "nodes.investigate.text",
+            "op": "exists"
+          }
+        }
+      ],
+      "default": "low"
+    },
+    {
+      "id": "report",
+      "kind": "llm",
+      "name": "Report",
+      "queue": null,
+      "retry": {
+        "max_attempts": 1,
+        "interval_seconds": 1.0,
+        "backoff_rate": 2.0
+      },
+      "timeout_seconds": 120.0,
+      "continue_on_error": false,
+      "role": "main",
+      "prompt": "Write a balanced report on {{input.claim}}.",
+      "system": null,
+      "temperature": null,
+      "max_tokens": null,
+      "json_output": false,
+      "thinking": null
+    }
+  ],
+  "edges": [
+    {
+      "source": "t",
+      "target": "investigate",
+      "when": null,
+      "loop": false,
+      "max_iterations": null,
+      "on_limit": "exit"
+    },
+    {
+      "source": "investigate",
+      "target": "confidence",
+      "when": null,
+      "loop": false,
+      "max_iterations": null,
+      "on_limit": "exit"
+    },
+    {
+      "source": "confidence",
+      "target": "report",
+      "when": "high",
+      "loop": false,
+      "max_iterations": null,
+      "on_limit": "exit"
+    }
+  ],
+  "entry": "t",
+  "policy": {
+    "allowed_kinds": null,
+    "allowed_tools": null,
+    "allowed_skills": null,
+    "max_steps": 200,
+    "max_run_seconds": 3600,
+    "max_llm_calls": 50,
+    "max_depth": 3
+  }
+}

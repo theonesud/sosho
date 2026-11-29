@@ -1,0 +1,84 @@
+{
+  "name": "Generative Art",
+  "description": "Create generative art.",
+  "nodes": [
+    {
+      "id": "t",
+      "kind": "trigger",
+      "name": "Manual trigger",
+      "queue": null,
+      "retry": {
+        "max_attempts": 1,
+        "interval_seconds": 1.0,
+        "backoff_rate": 2.0
+      },
+      "timeout_seconds": null,
+      "continue_on_error": false,
+      "mode": "manual"
+    },
+    {
+      "id": "art",
+      "kind": "agent",
+      "name": "Create art",
+      "queue": null,
+      "retry": {
+        "max_attempts": 1,
+        "interval_seconds": 1.0,
+        "backoff_rate": 2.0
+      },
+      "timeout_seconds": 300.0,
+      "continue_on_error": false,
+      "role": "subagent",
+      "prompt": "Create art: {{input.idea}}.",
+      "instructions": null,
+      "skills": ["creative-canvas"],
+      "max_turns": 20,
+      "thinking": null
+    },
+    {
+      "id": "preview",
+      "kind": "tool",
+      "name": "Preview",
+      "queue": null,
+      "retry": {
+        "max_attempts": 1,
+        "interval_seconds": 1.0,
+        "backoff_rate": 2.0
+      },
+      "timeout_seconds": null,
+      "continue_on_error": false,
+      "tool": "echo",
+      "args": {
+        "value": "{{nodes.art.text}}"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "source": "t",
+      "target": "art",
+      "when": null,
+      "loop": false,
+      "max_iterations": null,
+      "on_limit": "exit"
+    },
+    {
+      "source": "art",
+      "target": "preview",
+      "when": null,
+      "loop": false,
+      "max_iterations": null,
+      "on_limit": "exit"
+    }
+  ],
+  "entry": "t",
+  "policy": {
+    "allowed_kinds": null,
+    "allowed_tools": null,
+    "allowed_skills": null,
+    "max_steps": 200,
+    "max_run_seconds": 3600,
+    "max_llm_calls": 50,
+    "max_depth": 3
+  }
+}

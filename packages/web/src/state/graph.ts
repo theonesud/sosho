@@ -330,6 +330,7 @@ function checkLink(
   options: LinkOptions,
 ): boolean {
   if (source === undefined || target.kind === "trigger") return false;
+  if (source.kind === "trigger" && target.kind === "join") return false;
   if (edgesOf(workflow).some((e) => e.source === source.id && e.target === target.id)) return false;
   if (options.when && !BRANCH_KINDS.has(source.kind)) return false;
   const forward = forwardEdges(workflow);

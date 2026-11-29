@@ -100,14 +100,14 @@ function useWheelZoom(
       if (!target || !(event.target instanceof Element)) return;
       const onCard = event.target.closest(".cv-node-body") !== null;
       if (!onCard && event.target.closest("[data-no-pan]")) return;
-      if (onCard && !event.ctrlKey && isInsideScroller(event.target, element)) return;
-      event.preventDefault();
-      if (onCard && !event.ctrlKey) {
+      if (onCard && event.ctrlKey && isInsideScroller(event.target, element)) {
+        event.preventDefault();
         const lines = event.deltaMode === 1 ? LINE_PX : 1;
         const view = freeze(target);
         setView(target, { ...view, y: view.y - event.deltaY * lines }, false);
         return;
       }
+      event.preventDefault();
       const rect = element?.getBoundingClientRect();
       if (!rect) return;
       const factor = Math.exp(-event.deltaY * WHEEL_RATE);
@@ -192,6 +192,7 @@ interface FollowOptions {
   readonly layout: CanvasLayout;
   readonly version: number;
   readonly expandedId: string | null;
+  readonly resetKey?: unknown;
   readonly moveTo: (view: Viewport, animate: boolean) => void;
   readonly getView: () => Viewport | null;
 }
@@ -224,6 +225,7 @@ function useFitOnResize(
     const observer = new ResizeObserver(() => {
       const size = frameSize(frame);
       if (!size || !fitted.current || latest.current.expandedId !== null) return;
+      if (latest.current.layout.rects.size === 0) return;
       moveTo(fitViewport(latest.current.layout, size), false);
     });
     observer.observe(element);
@@ -237,48 +239,103 @@ export function useCameraFollow({
   layout,
   version,
   expandedId,
+  resetKey,
   moveTo,
   getView,
 }: FollowOptions): void {
+  void getView;
   const fitted = useRef(false);
-  const stamp = useRef(0);
-  const awaiting = useRef(false);
-  const followed = useRef<Rect | undefined>(undefined);
+  const followedId = useRef<string | null>(null);
+  const followedRect = useRef<Rect | undefined>(undefined);
+  const pendingFit = useRef(false);
+  const pendingCenter = useRef(false);
+  const closeVersion = useRef(0);
+  const fitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latest = useRef({ layout, expandedId, version });
   latest.current = { layout, expandedId, version };
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the stamp must change only when the expanded node changes
   useLayoutEffect(() => {
-    stamp.current = latest.current.version;
-    awaiting.current = true;
-    followed.current = undefined;
-  }, [expandedId]);
+    void resetKey;
+    fitted.current = false;
+    followedId.current = null;
+    followedRect.current = undefined;
+    pendingFit.current = false;
+    pendingCenter.current = false;
+    if (fitTimer.current) clearTimeout(fitTimer.current);
+  }, [resetKey]);
 
   useEffect(() => {
+    void resetKey;
     const size = frameSize(frame);
     if (!size || version === 0) return;
     const rect = expandedId === null ? undefined : layout.rects.get(expandedId);
+    if (layout.rects.size === 0) return;
+
     if (!fitted.current) {
       fitted.current = true;
-      awaiting.current = false;
-      moveTo(fitViewport(layout, size), false);
+      followedId.current = expandedId;
+      followedRect.current = rect;
+      if (expandedId !== null && rect) {
+        moveTo(revealRect(rect, size, 1), false);
+      } else {
+        moveTo(fitViewport(layout, size), false);
+      }
       requestAnimationFrame(() => world.current?.setAttribute("data-ready", ""));
       return;
     }
-    if (awaiting.current) {
-      if (version <= stamp.current) return;
-      awaiting.current = false;
-      followed.current = rect;
-      moveTo(rect ? revealRect(rect, size, 1) : fitViewport(layout, size), true);
+
+    if (expandedId !== followedId.current) {
+      const closing = expandedId === null && followedId.current !== null;
+      followedId.current = expandedId;
+      followedRect.current = rect;
+      if (closing) {
+        pendingFit.current = true;
+        closeVersion.current = version;
+        if (fitTimer.current) clearTimeout(fitTimer.current);
+        fitTimer.current = setTimeout(() => {
+          if (!pendingFit.current) return;
+          pendingFit.current = false;
+          const nextSize = frameSize(frame);
+          if (nextSize) moveTo(fitViewport(latest.current.layout, nextSize), true);
+        }, 120);
+        return;
+      }
+      if (expandedId !== null && rect) {
+        pendingCenter.current = true;
+        followedRect.current = rect;
+        if (fitTimer.current) clearTimeout(fitTimer.current);
+        fitTimer.current = setTimeout(() => {
+          if (!pendingCenter.current) return;
+          pendingCenter.current = false;
+          const nextSize = frameSize(frame);
+          const nextRect =
+            expandedId === null ? undefined : latest.current.layout.rects.get(expandedId);
+          if (nextSize && nextRect) moveTo(revealRect(nextRect, nextSize, 1), true);
+        }, 120);
+      } else {
+        moveTo(fitViewport(layout, size), true);
+      }
       return;
     }
-    if (rect && !sameRect(rect, followed.current)) {
-      const previous = followed.current;
-      const view = getView();
-      followed.current = rect;
-      if (previous && view) moveTo(holdTop(view, previous, rect), true);
+
+    if (pendingFit.current && expandedId === null) {
+      if (version > closeVersion.current) {
+        pendingFit.current = false;
+        if (fitTimer.current) clearTimeout(fitTimer.current);
+        moveTo(fitViewport(layout, size), true);
+      }
+      return;
     }
-  }, [frame, world, layout, version, expandedId, moveTo, getView]);
+
+    if (expandedId !== null && rect && !sameRect(rect, followedRect.current)) {
+      followedRect.current = rect;
+      if (pendingCenter.current) {
+        pendingCenter.current = false;
+        if (fitTimer.current) clearTimeout(fitTimer.current);
+      }
+      moveTo(revealRect(rect, size, 1), true);
+    }
+  }, [frame, world, layout, version, expandedId, moveTo, resetKey]);
 
   useFitOnResize(frame, fitted, latest, moveTo);
 }
