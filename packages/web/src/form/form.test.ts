@@ -1,20 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   type Catalog,
+  type Issue,
   isJsonObject,
   type JsonObject,
-  type Node,
   type TriggerInfo,
 } from "../api/schema";
-import {
-  applyRoleDefaults,
-  fieldsFromSchema,
-  groupFields,
-  nodeFromSchema,
-  retryAllowed,
-  seedValue,
-  setKey,
-} from "./schema-form";
+import { fieldsFromSchema, groupFields, setKey } from "./field-model";
+import { placeProblems } from "./field-rules";
+import { nodeFromSchema, seedNext, seedValue } from "./field-seed";
+import { retryAllowed, visibleFields } from "./node-problems";
 import {
   browserZone,
   createTypeaheadBuffer,
@@ -115,6 +110,53 @@ describe("seed values", () => {
     expect(fields.map((field) => seedValue(field))).toEqual(["branch_1", "input.value", ""]);
   });
 
+  it("names a new branch with the first free number", () => {
+    const [field] = fieldsFromSchema({
+      properties: { name: { pattern: "^[A-Za-z][A-Za-z0-9_-]{0,63}$", type: "string" } },
+      required: ["name"],
+      type: "object",
+    });
+    if (!field) throw new Error("field missing");
+    expect(seedNext(field, ["branch_1", "x", "branch_3"])).toBe("branch_2");
+    expect(seedNext(field, [])).toBe("branch_1");
+  });
+
+  it("names a new branch object with the first free number", () => {
+    const [field] = fieldsFromSchema({
+      properties: {
+        branches: {
+          items: {
+            properties: { name: { pattern: "^[A-Za-z][A-Za-z0-9_-]{0,63}$", type: "string" } },
+            required: ["name"],
+            type: "object",
+          },
+          type: "array",
+        },
+      },
+      required: ["branches"],
+      type: "object",
+    });
+    if (field?.type !== "array") throw new Error("array field missing");
+    const item = { ...field.item, required: true };
+    expect(seedNext(item, [{ name: "branch_1" }])).toEqual({ name: "branch_2" });
+  });
+
+  it("seeds a valid value for an exclusive minimum", () => {
+    const schema: JsonObject = {
+      properties: {
+        a: { exclusiveMinimum: 0, type: "integer" },
+        b: { exclusiveMinimum: 0, type: "number" },
+        c: { exclusiveMinimum: 0, exclusiveMaximum: 1, type: "number" },
+      },
+      required: ["a", "b", "c"],
+      type: "object",
+    };
+    const node = nodeFromSchema(schema, "x", "x");
+    expect(node.a).toBe(1);
+    expect(node.b).toBe(1);
+    expect(node.c).toBe(0.5);
+  });
+
   it("defaults an llm node role to local-uncensored", () => {
     const llmSchema: JsonObject = {
       properties: {
@@ -128,34 +170,6 @@ describe("seed values", () => {
     };
     const node = nodeFromSchema(llmSchema, "llm", "llm");
     expect(node.role).toBe("local-uncensored");
-  });
-});
-
-describe("role defaults", () => {
-  it("applies catalog defaults for the selected role", () => {
-    const catalog: Catalog = {
-      kinds: [],
-      tools: [],
-      queues: {},
-      skills: [],
-      pi_roles: ["local-uncensored"],
-      role_defaults: {
-        "local-uncensored": { temperature: 0.6, max_tokens: 8192, timeout_seconds: 600 },
-      },
-    };
-    const next = applyRoleDefaults(
-      { id: "n", kind: "llm", role: "local-uncensored" },
-      "local-uncensored",
-      catalog,
-    );
-    expect(next).toEqual({
-      id: "n",
-      kind: "llm",
-      role: "local-uncensored",
-      temperature: 0.6,
-      max_tokens: 8192,
-      timeout_seconds: 600,
-    });
   });
 });
 
@@ -238,14 +252,19 @@ describe("schedule time zone", () => {
   it("shows a five-field message for a bad engine cron", () => {
     const node: TriggerSpec = { ...base, mode: "cron", cron: "0 61 9 * * *" };
     const view = triggerIssueView(node, [
-      { code: "bad_cron", message: "cron string 0 61 9 * * * is not valid", node: "trigger" },
+      {
+        code: "bad_cron",
+        message: "cron string 0 61 9 * * * is not valid",
+        node: "trigger",
+        severity: "error",
+      },
     ]);
     expect(view.fields.cron).toBe("Minute must be 0 to 59");
   });
 });
 
 describe("mode switch", () => {
-  it("drops the stale fields of the old mode", () => {
+  it("drops the stale fields of the old mode and keeps the shared node settings", () => {
     const cron: TriggerSpec = {
       ...base,
       mode: "cron",
@@ -259,12 +278,16 @@ describe("mode switch", () => {
       kind: "trigger",
       name: "After workflow",
       mode: "workflow_finished",
+      queue: "host",
+      continue_on_error: true,
     });
     expect(switchMode({ ...cron, mode: "cron" }, "manual")).toEqual({
       id: "trigger",
       kind: "trigger",
       name: "Manual",
       mode: "manual",
+      queue: "host",
+      continue_on_error: true,
     });
   });
 
@@ -284,6 +307,7 @@ describe("issue to field mapping", () => {
       code,
       message,
       node: "trigger",
+      severity: "error" as const,
       ...(field ? { field } : {}),
     });
     expect(fieldOfIssue(issue("bad_cron", "cron string x is not valid"))).toBe("cron");
@@ -313,18 +337,43 @@ describe("issue to field mapping", () => {
       source_workflow_id: "Choose the workflow to follow.",
     });
     const view = triggerIssueView({ ...cron, cron_timezone: "Foo/Bar" }, [
-      { code: "bad_timezone", message: "time zone Foo/Bar is unknown", node: "trigger" },
-      { code: "queue_kind", message: "a trigger node has no queue", node: "trigger" },
-      { code: "queue_kind", message: "a trigger node has no queue", node: "trigger" },
+      {
+        code: "bad_timezone",
+        message: "time zone Foo/Bar is unknown",
+        node: "trigger",
+        severity: "error",
+      },
+      {
+        code: "queue_kind",
+        message: "a trigger node has no queue",
+        node: "trigger",
+        severity: "error",
+      },
+      {
+        code: "queue_kind",
+        message: "a trigger node has no queue",
+        node: "trigger",
+        severity: "error",
+      },
     ]);
     expect(view.fields).toEqual({ cron_timezone: "Time zone Foo/Bar is unknown" });
     expect(view.general).toEqual(["A trigger node has no queue"]);
   });
 
   it("drops issues of fields that the mode no longer shows", () => {
-    const stale = [
-      { code: "bad_cron", message: "cron string x is not valid", node: "trigger" },
-      { code: "bad_timezone", message: "time zone x is unknown", node: "trigger" },
+    const stale: Issue[] = [
+      {
+        code: "bad_cron",
+        message: "cron string x is not valid",
+        node: "trigger",
+        severity: "error",
+      },
+      {
+        code: "bad_timezone",
+        message: "time zone x is unknown",
+        node: "trigger",
+        severity: "error",
+      },
     ];
     const hook: TriggerSpec = { ...base, mode: "webhook" };
     expect(triggerIssueView(hook, stale)).toEqual({ fields: {}, general: [] });
@@ -503,13 +552,51 @@ describe("retry for a tool", () => {
     queues: {},
     skills: [],
     pi_roles: [],
+    direct_roles: [],
     role_defaults: {},
   };
-  const call = (name: string): Node => ({ id: "n", kind: "tool", tool: name });
+  const call = (name: string, retry?: JsonObject): JsonObject => ({
+    id: "n",
+    kind: "tool",
+    tool: name,
+    ...(retry === undefined ? {} : { retry }),
+  });
 
-  it("is hidden for a tool that is not idempotent", () => {
+  it("is hidden for a clean tool that is not idempotent", () => {
     expect(retryAllowed(call("effect"), catalog)).toBe(false);
     expect(retryAllowed(call("echo"), catalog)).toBe(true);
+  });
+
+  it("stays hidden for a non-idempotent tool, even when the node has a retry", () => {
+    expect(retryAllowed(call("effect", {}), catalog)).toBe(false);
+    expect(retryAllowed(call("effect", { max_attempts: 1 }), catalog)).toBe(false);
+    expect(retryAllowed(call("effect", { max_attempts: 3 }), catalog)).toBe(false);
+  });
+
+  it("lists a retry_not_idempotent issue at card level while the retry field is hidden", () => {
+    const tools = catalog.tools.filter((item) => item.name === "effect");
+    const schema: JsonObject = {
+      type: "object",
+      properties: { retry: { type: "object" }, tool: { type: "string" } },
+    };
+    const draft = call("effect", { max_attempts: 3 });
+    const shown = visibleFields(schema, draft, { ...catalog, tools });
+    expect(shown.all.map((field) => field.label)).not.toContain("Retry");
+    const { problems, loose } = placeProblems(
+      shown.all,
+      [
+        {
+          node: "n",
+          field: "retry",
+          code: "retry_not_idempotent",
+          message: "Not idempotent.",
+          severity: "error",
+        },
+      ],
+      null,
+    );
+    expect(problems.has("retry")).toBe(false);
+    expect(loose).toEqual(["Not idempotent."]);
   });
 
   it("stays available for other kinds, unknown tools and a missing catalog", () => {

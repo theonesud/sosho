@@ -76,6 +76,9 @@ def test_tools() -> ToolRegistry:
     registry.register(
         "effect", "Side effect.", CountParams, _effect, idempotent=False, side_effect=True
     )
+    registry.register(
+        "notify", "Idempotent side effect.", CountParams, _count, idempotent=True, side_effect=True
+    )
     return registry
 
 

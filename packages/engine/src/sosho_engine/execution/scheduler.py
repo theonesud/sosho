@@ -5,7 +5,7 @@ from pydantic import BaseModel, JsonValue
 from sosho_engine.errors import LoopLimitError, PolicyError, RunLimitError
 from sosho_engine.execution.model import Failed, NodeStatus, Succeeded
 from sosho_engine.spec.catalog import JsonDict
-from sosho_engine.spec.kinds import AgentNode, LlmNode, Node, NodeKind, SkillNode
+from sosho_engine.spec.kinds import AgentNode, LlmNode, Node, NodeKind
 from sosho_engine.spec.models import Edge, Policy, Workflow, meet_allowed
 from sosho_engine.spec.templating import adjacency, incoming_edges, node_references, reachable
 
@@ -46,16 +46,18 @@ class RunPlan(BaseModel):
     deadline_ms: int | None = None
     direct_roles: list[str] = []
     child_seconds: dict[str, float | None] = {}
+    skills: list[str] = []
+    children: list[Workflow] = []
 
 
 FANOUT_KINDS = frozenset({"map", "subworkflow"})
-COUNTED_KINDS = frozenset({"llm", "agent", "skill", "map", "subworkflow"})
+COUNTED_KINDS = frozenset({"llm", "agent", "map", "subworkflow"})
 
 
 def _want(node: Node) -> int:
     if isinstance(node, LlmNode):
         return node.retry.max_attempts
-    if isinstance(node, (AgentNode, SkillNode)):
+    if isinstance(node, AgentNode):
         return node.max_turns * node.retry.max_attempts
     return 0
 
@@ -199,7 +201,7 @@ def complete(state: RunState, node_id: str, output: JsonDict, failed: bool = Fal
             continue
         state.edge_states[index] = _edge_state(edge, output, failed)
     for index, edge in enumerate(state.spec.edges):
-        if edge.source == node_id and edge.loop and _branch_matches(edge, output):
+        if edge.source == node_id and edge.loop and not failed and _branch_matches(edge, output):
             _take_loop(state, index, edge)
 
 

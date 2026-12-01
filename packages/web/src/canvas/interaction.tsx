@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import type { Node } from "../api/schema";
+import { outputOffset, outputReach } from "../state/branches";
 import { nodesSelection, type Selection, sameSelection } from "../state/editor";
 import type { SelectApi } from "./canvas";
 import type { Point } from "./edges";
@@ -17,12 +18,12 @@ import type { Rect, Viewport } from "./geometry";
 
 export const NO_PAN = "input, textarea, select, button, a, [contenteditable], [data-no-pan]";
 
-export interface PointerPoint {
+interface PointerPoint {
   readonly clientX: number;
   readonly clientY: number;
 }
 
-export interface DragEnd {
+interface DragEnd {
   readonly cancelled: boolean;
 }
 
@@ -127,11 +128,14 @@ export function useCanvasInput({
   }
 
   function handleDown(node: Node) {
-    return (event: ReactPointerEvent, onClickHandle: () => void) => {
+    return (event: ReactPointerEvent, onClickHandle: () => void, when?: string) => {
       const rect = rects.get(node.id);
       if (!rect) return;
-      const from = { x: rect.x + rect.width, y: rect.y + rect.height / 2 };
-      connecting.begin(event, node.id, from, onClickHandle);
+      const from = {
+        x: rect.x + rect.width + outputReach(node),
+        y: rect.y + rect.height / 2 + outputOffset(node, when),
+      };
+      connecting.begin(event, node.id, from, onClickHandle, when);
     };
   }
 
@@ -258,7 +262,7 @@ export interface ConnectDrag {
 interface Options {
   readonly frame: RefObject<HTMLDivElement | null>;
   readonly getView: () => Viewport | null;
-  readonly onConnect: (source: string, target: string) => void;
+  readonly onConnect: (source: string, target: string, when?: string) => void;
 }
 
 function nodeAt(x: number, y: number): string | null {
@@ -285,7 +289,7 @@ export function useConnectDrag({ frame, getView, onConnect }: Options) {
   );
 
   const begin = useCallback(
-    (event: ReactPointerEvent, source: string, from: Point, onClick: () => void) => {
+    (event: ReactPointerEvent, source: string, from: Point, onClick: () => void, when?: string) => {
       if (event.button !== 0) return;
       event.stopPropagation();
       const startX = event.clientX;
@@ -311,7 +315,7 @@ export function useConnectDrag({ frame, getView, onConnect }: Options) {
           setTimeout(() => {
             consumed.current = false;
           }, 0);
-          if (target !== null && target !== source) onConnect(source, target);
+          if (target !== null && target !== source) onConnect(source, target, when);
         },
       });
     },
@@ -322,9 +326,9 @@ export function useConnectDrag({ frame, getView, onConnect }: Options) {
   return { drag, begin, wasConnecting };
 }
 
-export type Shortcut = "undo" | "redo" | "delete" | "escape" | "selectAll" | "duplicate";
+type Shortcut = "undo" | "redo" | "delete" | "escape" | "selectAll" | "duplicate";
 
-export interface KeyInput {
+interface KeyInput {
   readonly key: string;
   readonly ctrlKey: boolean;
   readonly metaKey: boolean;
@@ -433,13 +437,13 @@ export function HelpBox({ runMode }: { readonly runMode: boolean }) {
   );
 }
 
-export interface HelpRow {
+interface HelpRow {
   readonly action: string;
   readonly keys: readonly string[];
   readonly run: boolean;
 }
 
-export const HELP_ROWS: readonly HelpRow[] = [
+const HELP_ROWS: readonly HelpRow[] = [
   { action: "Pan", keys: ["Drag"], run: true },
   { action: "Select or expand a node", keys: ["Click"], run: true },
   { action: "Add to selection", keys: ["shift+Click"], run: false },

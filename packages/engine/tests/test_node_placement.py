@@ -58,6 +58,6 @@ def test_human_wait_reads_the_clock_only_inside_steps(monkeypatch: pytest.Monkey
     monkeypatch.setattr(DBOS, "run_step_async", run_step)
     monkeypatch.setattr(DBOS, "recv_async", recv)
     node = HumanNode(id="h", prompt="p", wait_seconds=5)
-    reply = asyncio.run(nodes.await_reply(node, ["approve", "reject"]))
+    reply = asyncio.run(nodes.await_reply(node, ["approve", "reject"], {}))
     assert reply is not None
     assert reply.action == "approve"

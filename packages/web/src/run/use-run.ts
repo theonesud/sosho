@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { getRun, listRuns, openRunEvents } from "../api/client";
 import type { RunEvent, RunSummary } from "../api/schema";
+import { messageOf } from "../message-of";
 import { isMuted } from "../state/storage";
 import {
   type FetchTicket,
@@ -45,7 +46,7 @@ function useRunFetcher(runId: string | null, dispatch: RunDispatch) {
       setError(null);
     } catch (caught) {
       if (!isCurrentTicket(ticket, open.current)) return;
-      setError(caught instanceof Error ? caught.message : String(caught));
+      setError(messageOf(caught));
     }
   }, [runId, dispatch]);
 
@@ -230,7 +231,7 @@ export function useWaiting() {
   return useMemo(() => sortWaiting(runs), [runs]);
 }
 
-export const WAITING_LIMIT = 200;
+const WAITING_LIMIT = 200;
 
 export function compareWaiting(a: RunSummary, b: RunSummary): number {
   if (a.created_at === b.created_at) return 0;
@@ -270,7 +271,7 @@ function ensureContext(): void {
   }
 }
 
-export function unlockAudioOnGesture(): () => void {
+function unlockAudioOnGesture(): () => void {
   const events = ["pointerdown", "keydown"] as const;
   const unlock = () => ensureContext();
   for (const name of events) window.addEventListener(name, unlock, { once: true });
@@ -279,7 +280,7 @@ export function unlockAudioOnGesture(): () => void {
   };
 }
 
-export function playChime(): void {
+function playChime(): void {
   if (isMuted() || context === null || context.state !== "running") return;
   const ctx = context;
   const start = ctx.currentTime;

@@ -14,25 +14,10 @@ import {
   useFetch,
   validateDraft,
 } from "../api/client";
-import type { Catalog } from "../api/schema";
-import {
-  type Issue,
-  isNode,
-  type Node,
-  type WorkflowDraft,
-  type WorkflowSummary,
-} from "../api/schema";
-import type { EditApi, RunApi, TriggerApi } from "../canvas/canvas";
-import {
-  clipboardAllowed,
-  isFormTarget,
-  isTypingTarget,
-  resolveShortcut,
-  type ShortcutContext,
-} from "../canvas/interaction";
-
-import { nodeFromSchema } from "../form/schema-form";
-import { normalizeTrigger, triggerLoadMessage } from "../form/trigger-model";
+import type { Issue, Node, WorkflowDraft, WorkflowSummary } from "../api/schema";
+import type { RunApi, TriggerApi } from "../canvas/canvas";
+import { triggerLoadMessage } from "../form/trigger-model";
+import { messageOf } from "../message-of";
 import { navigate } from "../route";
 import {
   availableActions,
@@ -44,25 +29,17 @@ import {
   pendingFor,
   reconcileSent,
 } from "../run/run-state";
-import type { ReplyFn, RunInputApi } from "../run/run-views";
+import type { ReplyFn } from "../run/run-views";
 import { useRun } from "../run/use-run";
-import type { EditorAction, EditorState } from "../state/editor";
-import { selectedIds } from "../state/editor";
+import type { EditorAction } from "../state/editor";
+import { FIELD_PROBLEM_MESSAGE, isBlockMessage } from "../state/field-problems";
 import {
-  canAddAfter,
-  canLabel,
-  copySelection,
   duplicateId,
   duplicateName,
   MAX_NAME,
   minimalDraft,
   newWorkflowId,
-  parseClipboard,
-  planPaste,
-  readBuffer,
   toDraft,
-  useClipboardBuffer,
-  writeBuffer,
 } from "../state/graph";
 import {
   clearDraft,
@@ -75,6 +52,7 @@ import {
 import type { Notify } from "../ui/note";
 import type { RunBarProps, RunButtonInput, RunButtonProps } from "./hud";
 import { runButtonView } from "./hud";
+import { parseImport } from "./import-file";
 import {
   type Conflict,
   checkedState,
@@ -94,14 +72,21 @@ interface ActionDeps {
   readonly summaries: readonly WorkflowSummary[];
   readonly baseVersion: number;
   readonly openedVersion: number | null;
+  readonly blocked: string | null;
   readonly onSaved: (version: number, saved: WorkflowDraft) => void;
   readonly refresh: () => void;
 }
 
-const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
-
 type SetFlag = (value: boolean) => void;
+
+function useClearRefusal(
+  blocked: string | null,
+  setError: (update: (text: string | null) => string | null) => void,
+) {
+  useEffect(() => {
+    if (blocked === null) setError((text) => (text !== null && isBlockMessage(text) ? null : text));
+  }, [blocked, setError]);
+}
 
 interface Report {
   readonly clear: () => void;
@@ -115,10 +100,8 @@ export interface DuplicateSource {
   readonly version: number;
 }
 
-function useCreateActions(deps: ActionDeps, setBusy: SetFlag, setError: SetError) {
-  const { summaries, refresh } = deps;
-
-  const create = useCallback(
+function useCreate(refresh: () => void, setBusy: SetFlag, setError: SetError) {
+  return useCallback(
     async (id: string, name: string, load: () => Promise<WorkflowDraft>) => {
       setBusy(true);
       setError(null);
@@ -135,6 +118,11 @@ function useCreateActions(deps: ActionDeps, setBusy: SetFlag, setError: SetError
     },
     [refresh, setBusy, setError],
   );
+}
+
+function useCreateActions(deps: ActionDeps, setBusy: SetFlag, setError: SetError) {
+  const { summaries, refresh } = deps;
+  const create = useCreate(refresh, setBusy, setError);
 
   const createNew = useCallback(
     () =>
@@ -150,16 +138,8 @@ function useCreateActions(deps: ActionDeps, setBusy: SetFlag, setError: SetError
       setError(null);
       try {
         const text = await file.text();
-        const parsed = JSON.parse(text) as {
-          readonly name?: string;
-          readonly id?: string;
-          readonly version?: number;
-        };
-        const draft =
-          parsed.id !== undefined && parsed.version !== undefined
-            ? toDraft(parsed as never)
-            : (parsed as WorkflowDraft);
-        const name = (parsed.name ?? "Imported workflow").slice(0, MAX_NAME);
+        const draft = parseImport(text);
+        const name = draft.name.slice(0, MAX_NAME);
         await create(newWorkflowId(Date.now()), name || "Imported workflow", () =>
           Promise.resolve(draft),
         );
@@ -186,11 +166,15 @@ function useCreateActions(deps: ActionDeps, setBusy: SetFlag, setError: SetError
 }
 
 function useSaveActions(deps: ActionDeps, setSaving: SetFlag, setError: SetError, report: Report) {
-  const { workflowId, workflow, baseVersion, onSaved, refresh } = deps;
+  const { workflowId, workflow, baseVersion, blocked, onSaved, refresh } = deps;
 
   const save = useCallback(
     async (name: string): Promise<number | null> => {
       if (workflowId === null) return null;
+      if (blocked !== null) {
+        setError(FIELD_PROBLEM_MESSAGE);
+        return null;
+      }
       setSaving(true);
       setError(null);
       report.clear();
@@ -210,7 +194,7 @@ function useSaveActions(deps: ActionDeps, setSaving: SetFlag, setError: SetError
         setSaving(false);
       }
     },
-    [workflowId, workflow, baseVersion, onSaved, refresh, setSaving, setError, report],
+    [workflowId, workflow, baseVersion, blocked, onSaved, refresh, setSaving, setError, report],
   );
 
   const renameById = useCallback(
@@ -299,6 +283,7 @@ export function useActions(deps: ActionDeps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { refused, conflict, report } = useSaveReport(setError);
+  useClearRefusal(deps.blocked, setError);
   const { createNew, duplicate, importWorkflow } = useCreateActions(deps, setBusy, setError);
   const { save, rename, renameById } = useSaveActions(deps, setSaving, setError, report);
   const { gone, remove } = useDeleteAction(deps);
@@ -323,222 +308,19 @@ export function useActions(deps: ActionDeps) {
   };
 }
 
-export const TRIGGER_SKIPPED = "Trigger skipped: a workflow has one trigger.";
-export const NOTHING_TO_PASTE = "Nothing to paste. The clipboard holds no nodes.";
-
-interface EditingOptions {
-  readonly state: EditorState;
-  readonly dispatch: (action: EditorAction) => void;
-  readonly catalog: Catalog | null;
-  readonly editable: boolean;
-  readonly runInput: RunInputApi;
-  readonly workflowId: string | null;
-  readonly workflows: readonly WorkflowSummary[];
-  readonly notify: Notify;
-  readonly triggers: TriggerApi;
-  readonly clock?: () => number;
-}
-
-function contextOf(editable: boolean, target: EventTarget | null): ShortcutContext {
-  return { editable, typing: isTypingTarget(target), form: isFormTarget(target) };
-}
-
-function countLabel(count: number): string {
-  return count === 1 ? "1 node" : `${count} nodes`;
-}
-
-function useClipboardActions(options: EditingOptions) {
-  const { dispatch, notify } = options;
-  const latest = useRef(options);
-  latest.current = options;
-
-  return useMemo(() => {
-    const copyText = (): string | null => {
-      const { state } = latest.current;
-      return copySelection(state.workflow, selectedIds(state.selection));
-    };
-    const pasteText = (text: string) => {
-      const plan = planPaste(latest.current.state.workflow, text);
-      if (!plan) return notify(NOTHING_TO_PASTE);
-      dispatch({ type: "paste", text });
-      if (plan.skippedTrigger) notify(TRIGGER_SKIPPED);
-    };
-    return {
-      copyText,
-      pasteText,
-      copy: async () => {
-        const text = copyText();
-        if (text === null || !latest.current.editable) return;
-        writeBuffer(text);
-        notify(`Copied ${countLabel(selectedIds(latest.current.state.selection).length)}.`);
-        try {
-          await navigator.clipboard.writeText(text);
-        } catch {
-          return;
-        }
-      },
-      paste: () => {
-        if (!latest.current.editable) return;
-        const text = readBuffer();
-        if (text === null) return notify(NOTHING_TO_PASTE);
-        pasteText(text);
-      },
-      duplicate: () => {
-        const text = copyText();
-        if (text !== null && latest.current.editable) pasteText(text);
-      },
-    };
-  }, [dispatch, notify]);
-}
-
-function useEditingKeys(
-  options: EditingOptions,
-  clipboard: ReturnType<typeof useClipboardActions>,
-) {
-  const { dispatch, notify } = options;
-  const latest = useRef(options);
-  latest.current = options;
-
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      const shortcut = resolveShortcut(event, contextOf(latest.current.editable, event.target));
-      if (shortcut === "undo" || shortcut === "redo") {
-        event.preventDefault();
-        dispatch({ type: shortcut });
-      } else if (shortcut === "escape") {
-        if (!event.defaultPrevented && latest.current.state.selection.kind !== null) {
-          dispatch({ type: "select", selection: { kind: null } });
-        }
-      } else if (shortcut === "delete") {
-        event.preventDefault();
-        dispatch({ type: "deleteSelection" });
-      } else if (shortcut === "selectAll") {
-        event.preventDefault();
-        dispatch({ type: "selectAll" });
-      } else if (shortcut === "duplicate") {
-        event.preventDefault();
-        clipboard.duplicate();
-      }
-    }
-    function onCopy(event: ClipboardEvent) {
-      const { editable } = latest.current;
-      if (!clipboardAllowed(contextOf(editable, event.target))) return;
-      const text = clipboard.copyText();
-      if (text === null) return;
-      writeBuffer(text);
-      if (!event.clipboardData) return;
-      event.clipboardData.setData("text/plain", text);
-      event.preventDefault();
-      notify(`Copied ${countLabel(selectedIds(latest.current.state.selection).length)}.`);
-    }
-    function onPaste(event: ClipboardEvent) {
-      if (!clipboardAllowed(contextOf(latest.current.editable, event.target))) return;
-      const system = event.clipboardData?.getData("text/plain") ?? "";
-      const text = parseClipboard(system) ? system : (readBuffer() ?? system);
-      if (text === "") return;
-      event.preventDefault();
-      clipboard.pasteText(text);
-    }
-    window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("copy", onCopy);
-    window.addEventListener("paste", onPaste);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("copy", onCopy);
-      window.removeEventListener("paste", onPaste);
-    };
-  }, [dispatch, notify, clipboard]);
-}
-
-function withRoleDefaults(node: Node & { kind: "llm" }, catalog: Catalog | null): Node {
-  const defaults = catalog?.role_defaults[node.role];
-  if (!defaults) return node;
-  return {
-    ...node,
-    temperature: defaults.temperature,
-    max_tokens: defaults.max_tokens,
-    timeout_seconds: defaults.timeout_seconds,
-  };
-}
-
-function addAfter(
-  catalog: Catalog | null,
-  dispatch: (action: EditorAction) => void,
-  from: string,
-  kind: string,
-): void {
-  const entry = catalog?.kinds.find((item) => item.kind === kind);
-  if (!entry) return;
-  const node = nodeFromSchema(entry.json_schema, kind, kind);
-  if (!isNode(node)) return;
-  const base = node.kind === "trigger" ? normalizeTrigger(node) : node;
-  const added = base.kind === "llm" ? withRoleDefaults(base, catalog) : base;
-  dispatch({ type: "addNode", node: added, from });
-}
-
-export function useEditing(options: EditingOptions): EditApi {
-  const { state, dispatch, catalog, editable, runInput, workflowId, workflows, triggers } = options;
-  const clock = options.clock ?? Date.now;
-  const clipboard = useClipboardActions(options);
-  useEditingKeys(options, clipboard);
-  const selectedCount = selectedIds(state.selection).length;
-  const nodeCount = state.workflow.nodes.length;
-  const canDelete = state.selection.kind !== null;
-  const canPaste = useClipboardBuffer();
-
-  return useMemo(
-    () => ({
-      editable,
-      catalog,
-      runInput,
-      workflowId,
-      workflows,
-      triggers,
-      canAddAfter: (from, kind) => canAddAfter(state.workflow, from, kind),
-      canLabel: (edge) => canLabel(state.workflow, edge),
-      nodeCount,
-      selectedCount,
-      canDelete,
-      canPaste,
-      copy: clipboard.copy,
-      paste: clipboard.paste,
-      duplicate: clipboard.duplicate,
-      deleteSelected: () => dispatch({ type: "deleteSelection" }),
-      selectAll: () => dispatch({ type: "selectAll" }),
-      updateNode: (id, node) => dispatch({ type: "updateNode", id, node, at: clock() }),
-      deleteNode: (id) => {
-        dispatch({ type: "selectNodes", ids: [id] });
-        dispatch({ type: "deleteSelection" });
-      },
-      addAfter: (from, kind) => addAfter(catalog, dispatch, from, kind),
-      connect: (source, target) => dispatch({ type: "connect", source, target }),
-      patchEdge: (id, patch) => dispatch({ type: "patchEdge", id, patch }),
-    }),
-    [
-      editable,
-      catalog,
-      runInput,
-      workflowId,
-      workflows,
-      triggers,
-      dispatch,
-      clipboard,
-      state.workflow,
-      clock,
-      nodeCount,
-      selectedCount,
-      canDelete,
-      canPaste,
-    ],
-  );
-}
-
 const VALIDATE_DELAY_MS = 400;
 
 function failureIssues(error: unknown): readonly Issue[] {
   if (error instanceof ApiError && error.issues.length > 0) return error.issues;
-  const message = error instanceof Error ? error.message : String(error);
-  return [{ code: "validate_failed", message: `Validation failed: ${message}`, node: null }];
+  const message = messageOf(error);
+  return [
+    {
+      code: "validate_failed",
+      message: `Validation failed: ${message}`,
+      node: null,
+      severity: "error",
+    },
+  ];
 }
 
 export function useValidation(
@@ -581,6 +363,7 @@ interface RunModeOptions {
   readonly workflowId: string | null;
   readonly runId: string | null;
   readonly dirty: boolean;
+  readonly blocked: string | null;
   readonly openedVersion: number | null;
   readonly latest: number | null;
   readonly onEdit: () => void;
@@ -647,38 +430,67 @@ interface StartOptions {
   readonly openedNodes: readonly Node[];
   readonly parsed: ReturnType<typeof parseRunInput>;
   readonly dirty: boolean;
+  readonly blocked: string | null;
   readonly saveCurrent: () => Promise<number | null>;
   readonly refreshRuns: () => void;
   readonly notify: Notify;
   readonly setError: SetText;
 }
 
+interface PreparedRun {
+  readonly version: number;
+  readonly nodes: readonly Node[];
+  readonly savedNow: boolean;
+}
+
+type PrepareOptions = Pick<
+  StartOptions,
+  "latest" | "openedVersion" | "openedNodes" | "dirty" | "saveCurrent"
+> & { readonly workflowId: string };
+
+async function prepareRun(options: PrepareOptions): Promise<PreparedRun | null> {
+  const { workflowId, latest, openedVersion, openedNodes, dirty, saveCurrent } = options;
+  let version = latest;
+  let savedNow = false;
+  if (dirty || version === null) {
+    const saved = await saveCurrent();
+    if (saved === null) return null;
+    version = saved;
+    savedNow = true;
+  }
+  if (version === null) return null;
+  const nodes =
+    version === openedVersion ? openedNodes : (await getVersion(workflowId, version)).nodes;
+  return { version, nodes, savedNow };
+}
+
 function useStartRun(options: StartOptions) {
-  const { workflowId, latest, openedVersion, openedNodes, parsed, dirty, saveCurrent } = options;
+  const { workflowId, latest, openedVersion, parsed, dirty, blocked } = options;
+  const { saveCurrent, openedNodes } = options;
   const { refreshRuns, notify, setError } = options;
   const [starting, setStarting] = useState(false);
   const start = useCallback(async () => {
     if (workflowId === null || !parsed.ok) return;
     if (latest === null && !dirty) return;
+    if (blocked !== null) {
+      setError(FIELD_PROBLEM_MESSAGE);
+      return;
+    }
     setStarting(true);
     setError(null);
     try {
-      let runVersion = latest;
-      let savedNow = false;
-      if (dirty || runVersion === null) {
-        const saved = await saveCurrent();
-        if (saved === null) return;
-        runVersion = saved;
-        savedNow = true;
-      }
-      if (runVersion === null) return;
-      const nodes =
-        runVersion === openedVersion
-          ? openedNodes
-          : (await getVersion(workflowId, runVersion)).nodes;
-      const triggerNode = firstTriggerId(nodes);
+      const prepared = await prepareRun({
+        workflowId,
+        latest,
+        openedVersion,
+        openedNodes,
+        dirty,
+        saveCurrent,
+      });
+      if (prepared === null) return;
+      const triggerNode = firstTriggerId(prepared.nodes);
       const ref = await startRun(workflowId, {
-        version: runVersion,
+        version: prepared.version,
         input: parsed.value,
         ...(triggerNode === null ? {} : { trigger_node: triggerNode }),
       });
@@ -688,7 +500,7 @@ function useStartRun(options: StartOptions) {
       navigate({
         kind: "workflow",
         id: workflowId,
-        version: savedNow ? runVersion : (openedVersion ?? runVersion),
+        version: prepared.savedNow ? prepared.version : (openedVersion ?? prepared.version),
         runId: ref.run_id,
       });
     } catch (caught) {
@@ -706,6 +518,7 @@ function useStartRun(options: StartOptions) {
     notify,
     setError,
     dirty,
+    blocked,
     saveCurrent,
   ]);
   return { starting, start };
@@ -846,8 +659,40 @@ function buildRunBar(
   };
 }
 
+interface RunButtonsOptions {
+  readonly runId: string | null;
+  readonly status: RunButtonInput["status"];
+  readonly latest: number | null;
+  readonly dirty: boolean;
+  readonly parsed: ReturnType<typeof parseRunInput>;
+  readonly starting: boolean;
+  readonly controls: ReturnType<typeof useRunControls>;
+  readonly start: () => Promise<void>;
+  readonly onEdit: () => void;
+}
+
+function buildRunButtons(options: RunButtonsOptions) {
+  const { runId, status, latest, dirty, parsed, starting, controls, start, onEdit } = options;
+  const shared = {
+    status,
+    latest,
+    inputError: parsed.ok ? null : "The run input is not valid JSON.",
+    starting,
+    busy: controls.busy,
+    onRun: () => void start(),
+    onCancel: () => void controls.onCancel(),
+    onEdit,
+  };
+  const runButton = buildRunButton({ ...shared, runMode: runId !== null, dirty });
+  const runAgainButton =
+    runId !== null && isTerminal(status)
+      ? buildRunButton({ ...shared, runMode: false, dirty: false })
+      : null;
+  return { runButton, runAgainButton };
+}
+
 export function useRunMode(options: RunModeOptions) {
-  const { workflowId, runId, dirty, openedVersion, latest, dispatch, notify } = options;
+  const { workflowId, runId, dirty, blocked, openedVersion, latest, dispatch, notify } = options;
   const { refreshRuns, openedNodes, onEdit, saveCurrent } = options;
   const run = useRun(runId);
   const { state, status, setHumanIds } = run;
@@ -857,6 +702,7 @@ export function useRunMode(options: RunModeOptions) {
   const nodes = shown?.nodes;
   const input = useRunInput(workflowId, notify);
   const [error, setError] = useState<string | null>(null);
+  useClearRefusal(blocked, setError);
 
   useEffect(() => setHumanIds(humanIdsOf(nodes ?? [])), [nodes, setHumanIds]);
   useAutoExpand(runId, detail?.pending_human ?? [], dispatch);
@@ -869,6 +715,7 @@ export function useRunMode(options: RunModeOptions) {
     openedNodes,
     parsed,
     dirty,
+    blocked,
     saveCurrent,
     refreshRuns,
     notify,
@@ -882,33 +729,17 @@ export function useRunMode(options: RunModeOptions) {
   const { repliesSent, reply } = useHumanReplies(runId, run);
   const runApi = useRunApi({ runId, run, triggerIds, repliesSent, reply });
 
-  const runButton = buildRunButton({
-    runMode: runId !== null,
+  const { runButton, runAgainButton } = buildRunButtons({
+    runId,
     status,
     latest,
     dirty,
-    inputError: parsed.ok ? null : "The run input is not valid JSON.",
+    parsed,
     starting,
-    busy: controls.busy,
-    onRun: () => void start(),
-    onCancel: () => void controls.onCancel(),
+    controls,
+    start,
     onEdit,
   });
-  const runAgainButton =
-    runId !== null && isTerminal(status)
-      ? buildRunButton({
-          runMode: false,
-          status,
-          latest,
-          dirty: false,
-          inputError: parsed.ok ? null : "The run input is not valid JSON.",
-          starting,
-          busy: controls.busy,
-          onRun: () => void start(),
-          onCancel: () => void controls.onCancel(),
-          onEdit,
-        })
-      : null;
   const runBar = buildRunBar(run, controls);
   return {
     input,

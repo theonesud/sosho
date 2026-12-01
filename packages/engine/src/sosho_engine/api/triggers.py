@@ -16,7 +16,7 @@ from sosho_engine.execution.runflow import has_finished_cycle, scheduled_run
 from sosho_engine.execution.scheduler import RunParams
 from sosho_engine.spec.kinds import CronTrigger, OnStatus, TriggerNode
 from sosho_engine.spec.models import Issue, Workflow
-from sosho_engine.spec.validation import SpecInvalidError, check_cron
+from sosho_engine.spec.validation import SpecInvalidError, check_cron_triggers, check_triggers
 from sosho_engine.store.tables import TriggerRow
 
 SCHEDULE_PREFIX = "wf."
@@ -129,7 +129,7 @@ def bindable(spec: Workflow) -> list[TriggerNode]:
 
 async def bind_issues(spec: Workflow) -> list[Issue]:
     nodes = bindable(spec)
-    issues = [issue for node in nodes if node.mode == "cron" for issue in check_cron(node)]
+    issues = [*check_cron_triggers(spec), *check_triggers(spec)]
     issues.extend(await cycle_issues(spec.id, nodes))
     return issues
 

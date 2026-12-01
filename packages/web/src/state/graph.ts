@@ -58,7 +58,7 @@ export function copySelection(workflow: WorkflowDraft, ids: readonly string[]): 
   return JSON.stringify({ tag: CLIPBOARD_TAG, nodes, edges });
 }
 
-export interface Pasted {
+interface Pasted {
   readonly nodes: readonly Node[];
   readonly edges: readonly Edge[];
 }
@@ -87,7 +87,7 @@ const PLACEHOLDER = /(\{\{\s*)([a-zA-Z0-9_.-]+)(\s*\}\})/g;
 const NODE_REF = /^(nodes\.)([A-Za-z][A-Za-z0-9_-]*)/;
 const BARE_PATH_KEYS: ReadonlySet<string> = new Set(["path", "items"]);
 
-export type RefMap = ReadonlyMap<string, string | null>;
+type RefMap = ReadonlyMap<string, string | null>;
 
 function rewritePath(path: string, refs: RefMap): string | null {
   const match = NODE_REF.exec(path);
@@ -125,7 +125,7 @@ function rewriteObject(value: JsonObject | readonly JsonValue[], refs: RefMap): 
   );
 }
 
-export function rewriteReferences(node: Node, refs: RefMap): Node {
+function rewriteReferences(node: Node, refs: RefMap): Node {
   if (refs.size === 0) return node;
   const json = jsonObject.safeParse(JSON.parse(JSON.stringify(node)));
   if (!json.success) return node;
@@ -161,11 +161,11 @@ export function reid(clip: Pasted, taken: ReadonlySet<string>): Pasted {
   };
 }
 
-export interface PastePlan extends Pasted {
+interface PastePlan extends Pasted {
   readonly skippedTrigger: boolean;
 }
 
-export function hasTrigger(workflow: WorkflowDraft): boolean {
+function hasTrigger(workflow: WorkflowDraft): boolean {
   return workflow.nodes.some((node) => node.kind === "trigger");
 }
 
@@ -223,21 +223,8 @@ export function issuesByNode(issues: readonly Issue[]): ReadonlyMap<string, read
   return grouped;
 }
 
-export function workflowIssues(issues: readonly Issue[]): readonly string[] {
-  return issues.filter((issue) => issue.node === null).map((issue) => issue.message);
-}
-
-export interface SaveState {
-  readonly dirty: boolean;
-  readonly opened: number | null;
-  readonly latest: number | null;
-  readonly saving: boolean;
-}
-
-export const nextVersion = (latest: number | null): number => (latest ?? 0) + 1;
-
-export function canSave({ dirty, opened, latest, saving }: SaveState): boolean {
-  return !saving && (dirty || opened !== latest);
+export function workflowIssues(issues: readonly Issue[]): readonly Issue[] {
+  return issues.filter((issue) => issue.node === null);
 }
 
 export function latestOfList(
@@ -292,18 +279,18 @@ export function useClipboardBuffer(): boolean {
 
 export const edgesOf = (workflow: WorkflowDraft): readonly Edge[] => workflow.edges ?? [];
 
-export const idsOf = (workflow: WorkflowDraft): Set<string> =>
+const idsOf = (workflow: WorkflowDraft): Set<string> =>
   new Set(workflow.nodes.map((node) => node.id));
 
-export interface LinkOptions {
+interface LinkOptions {
   readonly when?: string | null | undefined;
   readonly loop?: boolean | undefined;
 }
 
 const BRANCH_KINDS: ReadonlySet<NodeKind> = new Set(["router", "human"]);
-export const DEFAULT_MAX_ITERATIONS = 3;
+const DEFAULT_MAX_ITERATIONS = 3;
 
-function reaches(edges: readonly Edge[], from: string, to: string): boolean {
+export function reaches(edges: readonly Edge[], from: string, to: string): boolean {
   const seen = new Set<string>();
   const queue = [from];
   for (let current = queue.pop(); current !== undefined; current = queue.pop()) {
@@ -360,14 +347,9 @@ export function canAddAfter(workflow: WorkflowDraft, source: string, kind: NodeK
   return checkLink(workflow, endOf(workflow, source), probe, {});
 }
 
-export function withoutEdge(workflow: WorkflowDraft, edge: Edge): WorkflowDraft {
+function withoutEdge(workflow: WorkflowDraft, edge: Edge): WorkflowDraft {
   const key = edgeKey(edge);
   return { ...workflow, edges: edgesOf(workflow).filter((e) => edgeKey(e) !== key) };
-}
-
-export function canLabel(workflow: WorkflowDraft, edge: Edge): boolean {
-  const options = { when: "label", loop: edge.loop === true };
-  return canLink(withoutEdge(workflow, edge), edge.source, edge.target, options);
 }
 
 export function loopPatch(
@@ -386,7 +368,7 @@ export function loopPatch(
   };
 }
 
-export function normalizeEdge(edge: Edge): Edge {
+function normalizeEdge(edge: Edge): Edge {
   const { when, max_iterations: iterations, on_limit: onLimit, loop, ...rest } = edge;
   const named = when ? { when } : {};
   if (loop !== true) return { ...rest, ...named };
@@ -399,7 +381,7 @@ export function normalizeEdge(edge: Edge): Edge {
   };
 }
 
-export function withEntry(workflow: WorkflowDraft): WorkflowDraft {
+function withEntry(workflow: WorkflowDraft): WorkflowDraft {
   const entry = workflow.nodes.find((node) => node.kind === "trigger")?.id ?? "";
   return entry === workflow.entry ? workflow : { ...workflow, entry };
 }
@@ -484,61 +466,6 @@ export function patchedEdge(
   return canLink(withoutEdge(workflow, edge), merged.source, merged.target, options)
     ? merged
     : null;
-}
-
-function edgeCodes(workflow: WorkflowDraft): string[] {
-  const kinds = new Map(workflow.nodes.map((node) => [node.id, node.kind]));
-  const seen = new Set<string>();
-  const codes: string[] = [];
-  for (const e of edgesOf(workflow)) {
-    const from = kinds.get(e.source);
-    const to = kinds.get(e.target);
-    if (from === undefined || to === undefined) codes.push("dangling_edge");
-    if (to === "trigger") codes.push("trigger_input");
-    if (e.when && from !== undefined && !BRANCH_KINDS.has(from)) codes.push("when_source");
-    if (e.loop === true && (e.max_iterations ?? null) === null) codes.push("loop_unbounded");
-    if (e.loop !== true && (e.max_iterations ?? null) !== null) codes.push("loop_flag");
-    if (seen.has(edgeKey(e))) codes.push("duplicate_edge");
-    seen.add(edgeKey(e));
-  }
-  return codes;
-}
-
-function joinCodes(workflow: WorkflowDraft): string[] {
-  const inputs = new Map<string, number>();
-  for (const e of forwardEdges(workflow)) inputs.set(e.target, (inputs.get(e.target) ?? 0) + 1);
-  return workflow.nodes.flatMap((node) => {
-    const count = inputs.get(node.id) ?? 0;
-    if (node.kind === "join") return count < 2 ? ["join_inputs"] : [];
-    return count > 1 ? ["missing_join"] : [];
-  });
-}
-
-function cycleCodes(workflow: WorkflowDraft): string[] {
-  const forward = forwardEdges(workflow);
-  if (forward.some((e) => reaches(forward, e.target, e.source))) return ["cycle"];
-  const all = edgesOf(workflow);
-  return all.some((e) => e.loop === true && !reaches(forward, e.target, e.source))
-    ? ["loop_not_back"]
-    : [];
-}
-
-function entryCodes(workflow: WorkflowDraft): string[] {
-  const entry = workflow.nodes.find((node) => node.id === workflow.entry);
-  if (entry === undefined) return ["unknown_entry"];
-  return entry.kind === "trigger" ? [] : ["entry_not_trigger"];
-}
-
-export function graphIssues(workflow: WorkflowDraft): readonly string[] {
-  const duplicate = idsOf(workflow).size !== workflow.nodes.length ? ["duplicate_node"] : [];
-  const codes = [
-    ...duplicate,
-    ...entryCodes(workflow),
-    ...edgeCodes(workflow),
-    ...joinCodes(workflow),
-    ...cycleCodes(workflow),
-  ];
-  return [...new Set(codes)].sort();
 }
 
 export function sameValue(a: unknown, b: unknown): boolean {

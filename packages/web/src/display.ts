@@ -12,8 +12,3 @@ export function workflowDisplayName(name: string | null | undefined): string {
   const trimmed = name?.trim();
   return trimmed ? trimmed : "Deleted workflow";
 }
-
-export function nodeNameIn(nodes: readonly Node[], id: string): string {
-  const found = nodes.find((node) => node.id === id);
-  return found === undefined ? "Deleted node" : nodeDisplayName(found);
-}

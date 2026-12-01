@@ -1,5 +1,6 @@
 import { ApiError, isNotFound } from "../api/client";
 import type { Issue, WorkflowDraft } from "../api/schema";
+import { messageOf } from "../message-of";
 import { MAX_NAME } from "../state/graph";
 
 export type IssueState =
@@ -61,7 +62,7 @@ export function saveOutcome(error: unknown): SaveOutcome {
     const message = error.issues.length === 0 ? error.message : null;
     return { kind: "refused", issues: error.issues, message };
   }
-  return { kind: "failed", message: error instanceof Error ? error.message : String(error) };
+  return { kind: "failed", message: messageOf(error) };
 }
 
 export function createRequest(id: string, name: string, draft: WorkflowDraft) {
@@ -78,7 +79,7 @@ export function conflictText(conflict: Conflict): string {
   return `${newer} exists. Your edits are not saved. Reload the latest version to continue. This discards your edits.`;
 }
 
-export interface LoadFailure {
+interface LoadFailure {
   readonly missing: boolean;
   readonly message: string | null;
 }

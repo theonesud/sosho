@@ -12,7 +12,6 @@ import { Input, InputGroup } from "@ui-sdk/react/input";
 import {
   Select,
   SelectContent,
-  SelectItem,
   SelectList,
   SelectTrigger,
   SelectValue,
@@ -30,11 +29,14 @@ import type {
 } from "../api/schema";
 import type { EditApi, TriggerApi } from "../canvas/canvas";
 import { workflowDisplayName } from "../display";
+import { messageOf } from "../message-of";
 import { parseRunInput } from "../run/run-state";
 import { TriggerRunInput } from "../run/run-views";
 import { type Notify, useNote } from "../ui/note";
 import { CopyButton, IconTip } from "../ui/primitives";
-import { Segmented } from "./controls";
+import { Segmented, SingleSelect } from "./controls";
+import { workflowLabel } from "./node-rules";
+import { ProblemScope, useReportProblem } from "./problem-report";
 import {
   browserZone,
   createTypeaheadBuffer,
@@ -64,13 +66,13 @@ import {
   zoneTypeahead,
 } from "./trigger-model";
 
-export interface KindBodyProps {
+interface KindBodyProps {
   readonly node: Node;
   readonly issues: readonly Issue[];
   readonly edit: EditApi;
 }
 
-export interface KindForm {
+interface KindForm {
   readonly Body: ComponentType<KindBodyProps>;
   readonly messages: (node: Node, issues: readonly Issue[]) => readonly string[];
 }
@@ -136,7 +138,7 @@ function FinishedFields({ spec, view, disabled, edit, apply }: ModeFieldsProps) 
         error={view.fields.source_workflow_id}
         onChange={(id) => apply(setTriggerField(spec, "source_workflow_id", id))}
       />
-      <Row label="On status" error={view.fields.on_status}>
+      <Row field="on_status" label="On status" error={view.fields.on_status}>
         <Segmented
           label="On status"
           value={spec.on_status ?? "succeeded"}
@@ -172,7 +174,7 @@ function TriggerForm({ node, issues, edit }: KindBodyProps & { readonly node: Tr
 
   return (
     <div className="form">
-      <Row label="Name" error={view.fields.name}>
+      <Row field="name" label="Name" error={view.fields.name}>
         <Input
           aria-label="Name"
           value={spec.name ?? ""}
@@ -182,7 +184,7 @@ function TriggerForm({ node, issues, edit }: KindBodyProps & { readonly node: Tr
           onValueChange={(next) => apply(renameTrigger(spec, next))}
         />
       </Row>
-      <Row label="Mode" required error={view.fields.mode}>
+      <Row field="mode" label="Mode" required error={view.fields.mode}>
         <Segmented
           label="Mode"
           value={mode}
@@ -201,12 +203,19 @@ function TriggerForm({ node, issues, edit }: KindBodyProps & { readonly node: Tr
   );
 }
 
-export function TriggerBody(props: KindBodyProps) {
-  const { node } = props;
-  return node.kind === "trigger" ? <TriggerForm {...props} node={node} /> : null;
+function TriggerBody(props: KindBodyProps) {
+  const { node, edit } = props;
+  const scope = useMemo(() => ({ nodeId: node.id, sink: edit.problems }), [node.id, edit.problems]);
+  if (node.kind !== "trigger") return null;
+  return (
+    <ProblemScope value={scope}>
+      <TriggerForm {...props} node={node} />
+    </ProblemScope>
+  );
 }
 
 interface RowProps {
+  readonly field: string;
   readonly label: string;
   readonly required?: boolean;
   readonly error: string | undefined;
@@ -214,7 +223,8 @@ interface RowProps {
   readonly children: ReactNode;
 }
 
-export function Row({ label, required, error, hint, children }: RowProps) {
+export function Row({ field, label, required, error, hint, children }: RowProps) {
+  useReportProblem(`trigger.${field}`, error ?? null);
   return (
     <UiField {...(error === undefined ? {} : { invalid: true })}>
       <FieldLabel>
@@ -236,7 +246,7 @@ interface CronProps {
   readonly onChange: (engine: string) => void;
 }
 
-export function CronField({ value, zone, disabled, error, onChange }: CronProps) {
+function CronField({ value, zone, disabled, error, onChange }: CronProps) {
   const [text, setText] = useState(() => cronFromEngine(value).text);
   useEffect(() => {
     setText((current) => (cronToEngine(current) === value ? current : cronFromEngine(value).text));
@@ -250,7 +260,7 @@ export function CronField({ value, zone, disabled, error, onChange }: CronProps)
     </>
   );
   return (
-    <Row label="Cron" required error={error} hint={hint}>
+    <Row field="cron" label="Cron" required error={error} hint={hint}>
       <Input
         aria-label="Cron"
         className="mono"
@@ -319,7 +329,7 @@ interface ZoneProps {
   readonly onChange: (zone: string) => void;
 }
 
-export function ZoneField({ value, disabled, error, onChange }: ZoneProps) {
+function ZoneField({ value, disabled, error, onChange }: ZoneProps) {
   const options = useMemo(zoneOptions, []);
   const buffer = useRef(createTypeaheadBuffer());
   const list = useRef<HTMLElement | null>(null);
@@ -349,7 +359,7 @@ export function ZoneField({ value, disabled, error, onChange }: ZoneProps) {
   }
 
   return (
-    <Row label="Time zone" error={error}>
+    <Row field="cron_timezone" label="Time zone" error={error}>
       <Select
         items={items}
         value={value}
@@ -383,40 +393,25 @@ interface SourceProps {
   readonly onChange: (id: string | null) => void;
 }
 
-export function SourceField({
-  value,
-  workflows,
-  currentId,
-  disabled,
-  error,
-  onChange,
-}: SourceProps) {
+function SourceField({ value, workflows, currentId, disabled, error, onChange }: SourceProps) {
   const others = workflows.filter((entry) => entry.id !== currentId);
-  const nameOf = (id: string) => workflowDisplayName(others.find((entry) => entry.id === id)?.name);
   return (
-    <Row label="Source workflow" required error={error}>
-      <Select
-        value={value}
+    <Row field="source_workflow_id" label="Source workflow" required error={error}>
+      <SingleSelect
+        label="Source workflow"
+        value={value ?? ""}
+        options={others.map((entry) => entry.id)}
+        optional={false}
+        emptyLabel="Choose a workflow"
         disabled={disabled}
-        placeholder="Choose a workflow"
-        onValueChange={(next) => onChange(typeof next === "string" ? next : null)}
-      >
-        <SelectTrigger aria-label="Source workflow">
-          <SelectValue>{value === null ? "Choose a workflow" : nameOf(value)}</SelectValue>
-        </SelectTrigger>
-        <SelectContent>
-          {others.map((entry) => (
-            <SelectItem key={entry.id} value={entry.id}>
-              {entry.name}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+        labelOf={(id) => workflowLabel(id, workflows)}
+        onChange={onChange}
+      />
     </Row>
   );
 }
 
-export function OutputHint({ keys }: { readonly keys: readonly string[] }) {
+function OutputHint({ keys }: { readonly keys: readonly string[] }) {
   const { note, tone, notify } = useNote();
   async function copy(text: string) {
     try {
@@ -524,7 +519,7 @@ interface TokenRowProps {
 function TokenRow({ token, onRegenerate }: TokenRowProps) {
   const [shown, setShown] = useState(false);
   return (
-    <Row label="Token" error={undefined}>
+    <Row field="token" label="Token" error={undefined}>
       <div className="form-inline">
         <InputGroup className="token-group">
           <Input
@@ -560,10 +555,7 @@ function WebhookDetails({ workflowId, hook, refresh }: DetailsProps) {
       refresh();
       setAsking(false);
     } catch (caught) {
-      notify(
-        `Regenerate failed. ${caught instanceof Error ? caught.message : String(caught)}`,
-        "danger",
-      );
+      notify(`Regenerate failed. ${messageOf(caught)}`, "danger");
     } finally {
       setPending(false);
     }
@@ -571,7 +563,7 @@ function WebhookDetails({ workflowId, hook, refresh }: DetailsProps) {
 
   return (
     <>
-      <Row label="Webhook URL" error={undefined}>
+      <Row field="webhook_url" label="Webhook URL" error={undefined}>
         <div className="form-inline">
           <Input aria-label="Webhook URL" className="mono" value={hook.url} readOnly />
           <CopyButton value={hook.url} label="Copy webhook URL" />
@@ -598,13 +590,7 @@ function WebhookDetails({ workflowId, hook, refresh }: DetailsProps) {
   );
 }
 
-export function WebhookField({
-  nodeId,
-  edit,
-}: {
-  readonly nodeId: string;
-  readonly edit: EditApi;
-}) {
+function WebhookField({ nodeId, edit }: { readonly nodeId: string; readonly edit: EditApi }) {
   const { triggers, workflowId } = edit;
   if (triggers.info === null || workflowId === null) return null;
   const hook = triggers.info.webhooks.find((entry) => entry.node_id === nodeId);

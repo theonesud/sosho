@@ -179,6 +179,7 @@ describe("run node outcomes", () => {
               show: null,
               actions: ["approve"],
               wait_seconds: 1,
+              rejected_replies: [],
             },
           ],
         },
@@ -410,6 +411,7 @@ describe("sent human replies", () => {
           show: null,
           actions: ["approve"],
           wait_seconds: 1,
+          rejected_replies: [],
         },
       ],
     },
@@ -430,6 +432,7 @@ describe("sent human replies", () => {
       show: null,
       actions: ["approve" as const],
       wait_seconds: 1,
+      rejected_replies: [],
     });
     const two = detail(
       "waiting",

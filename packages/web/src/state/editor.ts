@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef } from "react";
 import type { Node, Workflow, WorkflowDraft } from "../api/schema";
+import { syncBranches } from "./branches";
+import { type FieldProblems, keepNodes, NO_PROBLEMS, setProblem } from "./field-problems";
 import {
   addNodeTo,
   connectEdge,
@@ -16,9 +18,9 @@ import {
 import { clearDraft, loadDraft, saveDraft } from "./storage";
 
 export const HISTORY_LIMIT = 100;
-export const MERGE_WINDOW_MS = 500;
+const MERGE_WINDOW_MS = 500;
 
-export interface LastEdit {
+interface LastEdit {
   readonly nodeId: string;
   readonly at: number;
 }
@@ -42,6 +44,10 @@ export interface EditorState {
   readonly past: readonly WorkflowDraft[];
   readonly future: readonly WorkflowDraft[];
   readonly lastEdit: LastEdit | null;
+  readonly problems: FieldProblems;
+  readonly loads: number;
+  readonly advanced: readonly string[];
+  readonly autoOpened: readonly string[];
 }
 
 export type EditorAction =
@@ -52,6 +58,14 @@ export type EditorAction =
       readonly baseVersion: number | null;
       readonly draft?: WorkflowDraft;
     }
+  | {
+      readonly type: "fieldProblem";
+      readonly nodeId: string;
+      readonly path: string;
+      readonly message: string | null;
+    }
+  | { readonly type: "advanced"; readonly id: string; readonly open: boolean }
+  | { readonly type: "autoOpened"; readonly id: string }
   | { readonly type: "markSaved"; readonly version: number; readonly saved: WorkflowDraft }
   | {
       readonly type: "addNode";
@@ -90,6 +104,10 @@ export function initialState(): EditorState {
     past: [],
     future: [],
     lastEdit: null,
+    problems: NO_PROBLEMS,
+    loads: 0,
+    advanced: [],
+    autoOpened: [],
   };
 }
 
@@ -118,18 +136,29 @@ function addNode(state: EditorState, node: Node, from?: string, when?: string): 
 }
 
 function updateNode(state: EditorState, id: string, node: Node, at: number): EditorState {
-  const next = renameNode(state.workflow, id, node);
-  if (next === null) return state;
+  const renamed = renameNode(state.workflow, id, node);
+  const old = state.workflow.nodes.find((n) => n.id === id);
+  if (renamed === null || old === undefined) return state;
+  const next = syncBranches(renamed, old, node);
   const ids = selectedIds(state.selection);
   const selection = ids.includes(id)
     ? nodesSelection(ids.map((item) => (item === id ? node.id : item)))
     : undefined;
+  const advanced = state.advanced.map((item) => (item === id ? node.id : item));
+  const autoOpened = state.autoOpened.map((item) => (item === id ? node.id : item));
   const merged = state.lastEdit?.nodeId === id && at - state.lastEdit.at <= MERGE_WINDOW_MS;
   const lastEdit = { nodeId: node.id, at };
   if (merged) {
-    return { ...state, workflow: next, selection: selection ?? state.selection, lastEdit };
+    return {
+      ...state,
+      workflow: next,
+      selection: selection ?? state.selection,
+      advanced,
+      autoOpened,
+      lastEdit,
+    };
   }
-  return { ...commit(state, next, selection), lastEdit };
+  return { ...commit(state, next, selection), advanced, autoOpened, lastEdit };
 }
 
 function deleteSelection(state: EditorState): EditorState {
@@ -203,6 +232,7 @@ function load(state: EditorState, action: Extract<EditorAction, { type: "load" }
     workflow: action.draft ?? baseline,
     baseVersion: action.baseVersion,
     mode: state.mode,
+    loads: state.loads + 1,
   };
 }
 
@@ -218,6 +248,17 @@ function step(state: EditorState, action: EditorAction): EditorState {
       return { ...state, mode: { kind: "run", runId: action.runId }, selection: NO_SELECTION };
     case "exitRun":
       return { ...state, mode: { kind: "edit" } };
+    case "advanced":
+      return { ...state, advanced: withAdvanced(state.advanced, action.id, action.open) };
+    case "autoOpened":
+      return state.autoOpened.includes(action.id)
+        ? state
+        : { ...state, autoOpened: [...state.autoOpened, action.id] };
+    case "fieldProblem":
+      return {
+        ...state,
+        problems: setProblem(state.problems, action.nodeId, action.path, action.message),
+      };
     case "markSaved":
       return {
         ...state,
@@ -254,8 +295,26 @@ function step(state: EditorState, action: EditorAction): EditorState {
   }
 }
 
+function withAdvanced(open: readonly string[], id: string, on: boolean): readonly string[] {
+  const rest = open.filter((item) => item !== id);
+  return on ? [...rest, id] : rest;
+}
+
+function pruned(state: EditorState, next: EditorState): EditorState {
+  if (next.workflow === state.workflow) return next;
+  const live = new Set(next.workflow.nodes.map((n) => n.id));
+  const problems = keepNodes(next.problems, live);
+  const advanced = next.advanced.filter((id) => live.has(id));
+  const autoOpened = next.autoOpened.filter((id) => live.has(id));
+  return problems === next.problems &&
+    advanced.length === next.advanced.length &&
+    autoOpened.length === next.autoOpened.length
+    ? next
+    : { ...next, problems, advanced, autoOpened };
+}
+
 export function reduce(state: EditorState, action: EditorAction): EditorState {
-  const next = step(state, action);
+  const next = pruned(state, step(state, action));
   if (action.type === "updateNode" || next.lastEdit === null) return next;
   return { ...next, lastEdit: null };
 }
@@ -265,7 +324,7 @@ export type Selection =
   | { readonly kind: "edge"; readonly id: string }
   | { readonly kind: null };
 
-export const NO_SELECTION: Selection = { kind: null };
+const NO_SELECTION: Selection = { kind: null };
 
 export function nodesSelection(ids: readonly string[]): Selection {
   return ids.length === 0 ? NO_SELECTION : { kind: "nodes", ids };

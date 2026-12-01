@@ -2,6 +2,7 @@ import type {
   Issue,
   OnStatus,
   QueueName,
+  RetryPolicy,
   TriggerFollower,
   TriggerInfo,
   TriggerNode,
@@ -21,15 +22,11 @@ export interface TriggerSpec {
   readonly source_workflow_id?: string | null | undefined;
   readonly on_status?: OnStatus | undefined;
   readonly queue?: QueueName | null | undefined;
+  readonly retry?: RetryPolicy | undefined;
+  readonly timeout_seconds?: number | null | undefined;
   readonly continue_on_error?: boolean | undefined;
 }
-export type TriggerField =
-  | "name"
-  | "mode"
-  | "cron"
-  | "cron_timezone"
-  | "source_workflow_id"
-  | "on_status";
+type TriggerField = "name" | "mode" | "cron" | "cron_timezone" | "source_workflow_id" | "on_status";
 
 export const TRIGGER_MODES: readonly { readonly value: TriggerMode; readonly label: string }[] = [
   { value: "manual", label: "Manual" },
@@ -58,7 +55,7 @@ const SAMPLES: Readonly<Record<TriggerMode, string>> = {
   workflow_finished: '{"source_run_id": "test", "status": "succeeded", "output": {}}',
 };
 
-export const modeLabel = (mode: TriggerMode): string =>
+const modeLabel = (mode: TriggerMode): string =>
   TRIGGER_MODES.find((entry) => entry.value === mode)?.label ?? mode;
 
 export const defaultName = modeLabel;
@@ -81,18 +78,27 @@ export function isSampleInput(text: string): boolean {
   return trimmed === "" || Object.values(SAMPLES).includes(trimmed);
 }
 
-export function isDefaultName(name: string | null | undefined): boolean {
+function isDefaultName(name: string | null | undefined): boolean {
   const trimmed = name?.trim() ?? "";
   return trimmed === "" || TRIGGER_MODES.some((entry) => entry.label === trimmed);
 }
 
-export function visibleFields(mode: TriggerMode): readonly TriggerField[] {
+function triggerFields(mode: TriggerMode): readonly TriggerField[] {
   return MODE_FIELDS[mode];
+}
+
+function carried(node: TriggerSpec) {
+  return {
+    ...(node.queue !== undefined ? { queue: node.queue } : {}),
+    ...(node.retry !== undefined ? { retry: node.retry } : {}),
+    ...(node.timeout_seconds !== undefined ? { timeout_seconds: node.timeout_seconds } : {}),
+    ...(node.continue_on_error !== undefined ? { continue_on_error: node.continue_on_error } : {}),
+  };
 }
 
 function base(node: TriggerSpec, mode: TriggerMode, name: string | null | undefined): TriggerSpec {
   const named = name ? { name } : {};
-  return { id: node.id, kind: "trigger", ...named, mode };
+  return { id: node.id, kind: "trigger", ...named, ...carried(node), mode };
 }
 
 export function switchMode(node: TriggerSpec, mode: TriggerMode): TriggerSpec {
@@ -117,7 +123,7 @@ export function switchMode(node: TriggerSpec, mode: TriggerMode): TriggerSpec {
 
 export function toTrigger(spec: TriggerSpec): TriggerNode {
   const named = spec.name ? { name: spec.name } : {};
-  const common = { id: spec.id, kind: "trigger" as const, ...named };
+  const common = { id: spec.id, kind: "trigger" as const, ...named, ...carried(spec) };
   switch (triggerMode(spec)) {
     case "cron":
       return {
@@ -149,7 +155,7 @@ export function renameTrigger(node: TriggerSpec, name: string): TriggerSpec {
   return name.trim() === "" ? rest : { ...rest, name };
 }
 
-export type TriggerValue = string | null | undefined;
+type TriggerValue = string | null | undefined;
 
 export function setTriggerField(
   node: TriggerSpec,
@@ -160,7 +166,7 @@ export function setTriggerField(
   return value ? { ...rest, [key]: value } : rest;
 }
 
-export type FieldErrors = Partial<Record<TriggerField, string>>;
+type FieldErrors = Partial<Record<TriggerField, string>>;
 
 export function requiredErrors(node: TriggerSpec): FieldErrors {
   const mode = triggerMode(node);
@@ -198,7 +204,7 @@ function isField(value: string): value is TriggerField {
 }
 
 export function fieldOfIssue(issue: Issue): TriggerField | null {
-  if (issue.field !== undefined && isField(issue.field)) return issue.field;
+  if (issue.field && isField(issue.field)) return issue.field;
   const byCode = CODE_FIELDS[issue.code];
   if (byCode !== undefined) return byCode;
   if (/source_workflow_id/.test(issue.message)) return "source_workflow_id";
@@ -206,18 +212,18 @@ export function fieldOfIssue(issue: Issue): TriggerField | null {
   return null;
 }
 
-export function cleanMessage(message: string): string {
+function cleanMessage(message: string): string {
   const plain = message.replace(/^Value error, /, "");
   return plain.charAt(0).toUpperCase() + plain.slice(1);
 }
 
-export interface TriggerIssueView {
+interface TriggerIssueView {
   readonly fields: FieldErrors;
   readonly general: readonly string[];
 }
 
 export function triggerIssueView(node: TriggerSpec, issues: readonly Issue[]): TriggerIssueView {
-  const visible = visibleFields(triggerMode(node));
+  const visible = triggerFields(triggerMode(node));
   const fields: Record<string, string> = { ...requiredErrors(node) };
   const general: string[] = [];
   for (const issue of issues) {
@@ -260,7 +266,7 @@ export function curlCommand(url: string, token: string): string {
   return `curl -X POST ${url} -H 'X-Sosho-Token: ${token}' -H 'Content-Type: application/json' -d '{"example":"body"}'`;
 }
 
-export interface CronText {
+interface CronText {
   readonly text: string;
   readonly seconds: boolean;
 }
@@ -284,7 +290,7 @@ export function cronToEngine(text: string): string {
   return parts.length === 5 ? `0 ${parts.join(" ")}` : parts.join(" ");
 }
 
-export function cronFieldCount(engineValue: string): number {
+function cronFieldCount(engineValue: string): number {
   return fieldsOf(engineValue).length;
 }
 
@@ -333,7 +339,7 @@ function describeFields(parts: readonly string[]): string | null {
   return clause === null ? null : `At ${pad(hour)}:${pad(minute)} ${clause}`;
 }
 
-export function describeCron(text: string): string | null {
+function describeCron(text: string): string | null {
   const parts = fieldsOf(text);
   return parts.length === 5 ? describeFields(parts) : null;
 }
@@ -371,7 +377,7 @@ export function cronIssueMessage(engineValue: string, message: string): string {
   return five.seconds || engine === "" ? message : message.replace(engine, five.text);
 }
 
-export const TYPEAHEAD_MS = 500;
+const TYPEAHEAD_MS = 500;
 
 const normalize = (text: string): string => text.toLowerCase().replaceAll(" ", "_");
 
@@ -388,7 +394,7 @@ export function matchZone(zones: readonly string[], typed: string): number {
   return zones.findIndex((zone) => segmentStarts(zone).some((tail) => tail.startsWith(query)));
 }
 
-export interface TypeaheadBuffer {
+interface TypeaheadBuffer {
   readonly push: (key: string) => string;
   readonly text: () => string;
   readonly clear: () => void;
@@ -397,14 +403,14 @@ export interface TypeaheadBuffer {
 export const triggerLoadMessage = (error: Error | null): string | null =>
   error === null ? null : `The trigger details did not load: ${error.message}`;
 
-export interface ZoneKey {
+interface ZoneKey {
   readonly key: string;
   readonly ctrlKey: boolean;
   readonly metaKey: boolean;
   readonly altKey: boolean;
 }
 
-export interface ZoneHit {
+interface ZoneHit {
   readonly handled: boolean;
   readonly zone: string | null;
 }
@@ -443,7 +449,7 @@ export function createTypeaheadBuffer(wait: number = TYPEAHEAD_MS): TypeaheadBuf
   };
 }
 
-export type TriggerStatus<T> =
+type TriggerStatus<T> =
   | { readonly kind: "unsaved" }
   | { readonly kind: "saved"; readonly entry: T };
 

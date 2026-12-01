@@ -24,7 +24,7 @@ from sosho_engine.execution.model import RunStatus, Succeeded, engine_status
 from sosho_engine.execution.scheduler import NodeJob
 from sosho_engine.settings import Settings
 from sosho_engine.spec.catalog import JsonDict, link_skills
-from sosho_engine.spec.kinds import AgentNode, HostNode, LlmNode, SkillNode
+from sosho_engine.spec.kinds import AgentNode, HostNode, LlmNode
 from sosho_engine.spec.templating import render_template
 
 MAX_TOOL_CALLS = 200
@@ -373,7 +373,7 @@ def check_skills_allowed(names: list[str], allowed: list[str] | None) -> None:
 def node_skills(node: HostNode) -> list[str]:
     if isinstance(node, LlmNode):
         return []
-    return [node.skill] if isinstance(node, SkillNode) else list(node.skills)
+    return list(node.skills)
 
 
 def node_turns(node: HostNode) -> int:
@@ -401,9 +401,6 @@ def build_argv(settings: Settings, node: HostNode, job: NodeJob) -> list[str]:
         argv += ["--no-tools", "--no-skills", "--no-context-files"]
         system = render_template(node.system, job.data) if node.system else None
         return [*argv, compose_prompt(system, render_template(node.prompt, job.data))]
-    if isinstance(node, SkillNode):
-        note = f"Use the skill {node.skill} for this task."
-        return [*argv, compose_prompt(note, render_template(node.task, job.data))]
     instructions = render_template(node.instructions, job.data) if node.instructions else None
     return [*argv, compose_prompt(instructions, render_template(node.prompt, job.data))]
 
@@ -442,11 +439,8 @@ def build_output(trace: PiTrace, node: HostNode, started: float, workdir: str) -
         "tool_calls": list(trace.tool_calls),
         "duration_ms": int((time.monotonic() - started) * 1000),
         "workdir": workdir,
+        "skills": list(node.skills),
     }
-    if isinstance(node, SkillNode):
-        output["skill"] = node.skill
-    else:
-        output["skills"] = list(node.skills)
     return output
 
 
@@ -503,7 +497,7 @@ async def _run(settings: Settings, node: HostNode, job: NodeJob, limit: int) -> 
 
 async def execute_host(job: NodeJob) -> Succeeded:
     node = job.node
-    if not isinstance(node, (AgentNode, SkillNode, LlmNode)):
+    if not isinstance(node, (AgentNode, LlmNode)):
         raise NodeFailedError(f"node {node.id} is not a host node")
     check_skills_allowed(node_skills(node), job.allowed_skills)
     settings = runtime.current().settings

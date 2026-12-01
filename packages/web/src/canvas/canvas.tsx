@@ -15,15 +15,24 @@ import { isJsonValue, isNodeKind } from "../api/schema";
 import { cssVars } from "../css-vars";
 import { nodeDisplayName } from "../display";
 import { IssueList } from "../form/controls";
+import { templateRefs } from "../form/node-rules";
+import type { ProblemSink } from "../form/problem-report";
 import { NodeForm } from "../form/schema-form";
 import { kindFormOf } from "../form/trigger";
 import { kindMeta } from "../meta";
 import type { NodeStatus } from "../run/run-state";
 import { nodeStatusMeta, type RunInputApi, RunNodeBody, type RunNodeInfo } from "../run/run-views";
+import {
+  HANDLE_GAP,
+  HANDLE_HEIGHT,
+  HANDLE_WIDTH,
+  minNodeHeight,
+  outputNames,
+} from "../state/branches";
 import { type EdgePatch, type Selection, selectedIds, singleNode } from "../state/editor";
 import { Hint, Icon, IconTip, JsonViewer } from "../ui/primitives";
 import { useCamera, useCameraFollow, useZoomControls, ZoomControls } from "./camera";
-import { EdgeGroup } from "./edges";
+import { EdgeGroup, placeEdges } from "./edges";
 import type { Rect } from "./geometry";
 import { HelpBox, useBoxSelect, useCanvasInput, useConnectDrag } from "./interaction";
 import { useCanvasLayout } from "./layout";
@@ -54,15 +63,14 @@ function SelectionBox({ box }: { readonly box: Rect }) {
   );
 }
 
-function hoveredEdge(target: EventTarget | null): string | null {
-  if (!(target instanceof Element)) return null;
-  return target.closest("[data-edge-id]")?.getAttribute("data-edge-id") ?? null;
-}
-
 function useCanvasWiring({ nodes, edges, selection, select, boxTool, edit }: CanvasProps) {
   const frame = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
-  const { layout, placed, version, sizeRef } = useCanvasLayout(nodes, edges);
+  const { layout, version, sizeRef } = useCanvasLayout(nodes, edges);
+  const placed = useMemo(
+    () => placeEdges(edges, layout.rects, new Map(nodes.map((node) => [node.id, node]))),
+    [nodes, edges, layout.rects],
+  );
   const { moveTo, getView, onPointerDown: camera, wasDragged } = useCamera(frame, world);
   const connecting = useConnectDrag({ frame, getView, onConnect: edit.connect });
   const expandedId = singleNode(selection);
@@ -115,7 +123,6 @@ function useCanvasWiring({ nodes, edges, selection, select, boxTool, edit }: Can
 
 export function Canvas(props: CanvasProps) {
   const { nodes, selection, run, invalid, edit, boxTool } = props;
-  const [hovered, setHovered] = useState<string | null>(null);
   const wiring = useCanvasWiring(props);
   const { connecting, layout, zoom } = wiring;
   const selectedEdge = selection.kind === "edge" ? selection.id : null;
@@ -130,17 +137,15 @@ export function Canvas(props: CanvasProps) {
       data-boxing={wiring.box ? "" : undefined}
       onPointerDown={wiring.onPointerDown}
       onClick={wiring.onClick}
-      onPointerOver={(event) => setHovered(hoveredEdge(event.target))}
     >
       <div className="cv-world" ref={wiring.world}>
         <EdgeGroup
           placed={wiring.placed}
           selectedId={selectedEdge}
-          hoveredId={hovered}
           editable={edit.editable}
           preview={connecting.drag}
           statusOf={run?.statusOf}
-          canLabel={edit.canLabel}
+          edgeProblem={edit.edgeProblem}
           onPatch={edit.patchEdge}
         />
         <NodeLayer
@@ -173,10 +178,10 @@ interface NodeLayerProps {
   readonly invalid?: ReadonlyMap<string, readonly Issue[]> | undefined;
   readonly run?: RunApi | undefined;
   readonly sizeRef: (id: string) => (element: HTMLElement | null) => void;
-  readonly onHandleDown: (node: Node) => (event: ReactPointerEvent, onClick: () => void) => void;
+  readonly onHandleDown: (node: Node) => HandleDown;
 }
 
-export function NodeLayer(props: NodeLayerProps) {
+function NodeLayer(props: NodeLayerProps) {
   const { nodes, rects, expandedId, selectedIds, connectTarget, edit, invalid, run } = props;
   const taken = useMemo(() => new Set(nodes.map((node) => node.id)), [nodes]);
   return nodes.map((node) => {
@@ -213,7 +218,7 @@ interface NodeCardProps {
   readonly edit: EditApi;
   readonly taken: ReadonlySet<string>;
   readonly connectTarget: boolean;
-  readonly onHandleDown: (event: ReactPointerEvent, onClick: () => void) => void;
+  readonly onHandleDown: HandleDown;
 }
 
 function nodeJson(node: Node): JsonValue | null {
@@ -249,11 +254,22 @@ function NodeBody({
   taken,
 }: Pick<NodeCardProps, "node" | "issues" | "edit" | "taken">) {
   const form = kindFormOf(node.kind);
-  if (form) return <form.Body node={node} issues={issues ?? []} edit={edit} />;
+  const errors = (issues ?? []).filter((issue) => issue.severity === "error");
+  const warnings = (issues ?? []).filter((issue) => issue.severity === "warning");
+  const notes = <IssueList tone="warning" messages={warnings.map((issue) => issue.message)} />;
+  if (form) {
+    return (
+      <>
+        {notes}
+        <form.Body node={node} issues={errors} edit={edit} />
+      </>
+    );
+  }
   const schema = edit.catalog?.kinds.find((entry) => entry.kind === node.kind)?.json_schema;
   return (
     <>
-      <IssueList messages={(issues ?? []).map((issue) => issue.message)} />
+      {schema ? null : <IssueList messages={errors.map((issue) => issue.message)} />}
+      {notes}
       {schema ? (
         <NodeForm
           node={node}
@@ -262,6 +278,15 @@ function NodeBody({
           taken={taken}
           disabled={!edit.editable}
           workflows={edit.workflows}
+          refs={templateRefs(edit.upstreamOf(node.id), edit.catalog)}
+          issues={errors}
+          sink={edit.problems}
+          advanced={{
+            open: edit.advancedOf(node.id),
+            set: (open) => edit.setAdvanced(node.id, open),
+            autoOpened: edit.autoOpenedOf(node.id),
+            markAutoOpened: () => edit.markAutoOpened(node.id),
+          }}
           onChange={(next) => edit.updateNode(node.id, next)}
         />
       ) : (
@@ -272,10 +297,14 @@ function NodeBody({
 }
 
 function invalidMessages(node: Node, issues: readonly Issue[] | undefined, live: boolean) {
+  const errors = (issues ?? []).filter((issue) => issue.severity === "error");
   const form = kindFormOf(node.kind);
-  if (form && live) return form.messages(node, issues ?? []);
-  return (issues ?? []).map((issue) => issue.message);
+  if (form && live) return form.messages(node, errors);
+  return errors.map((issue) => issue.message);
 }
+
+const warningMessages = (issues: readonly Issue[] | undefined): readonly string[] =>
+  (issues ?? []).filter((issue) => issue.severity === "warning").map((issue) => issue.message);
 
 function NodeActions({ nodeId, edit }: { readonly nodeId: string; readonly edit: EditApi }) {
   return (
@@ -295,16 +324,20 @@ function NodeActions({ nodeId, edit }: { readonly nodeId: string; readonly edit:
 interface NodeHeadProps {
   readonly node: Node;
   readonly messages: readonly string[];
+  readonly warnings: readonly string[];
   readonly expanded: boolean;
   readonly flagged: boolean;
   readonly status: NodeCardProps["status"];
 }
 
-function NodeHead({ node, messages, expanded, flagged, status }: NodeHeadProps) {
+function NodeHead({ node, messages, warnings, expanded, flagged, status }: NodeHeadProps) {
   const kind = kindMeta[node.kind];
   const name = nodeDisplayName(node);
-  const lines = expanded ? [name] : [name, ...messages];
-  const label = lines.map((line) => <div key={line}>{line}</div>);
+  const lines = expanded ? [name] : [name, ...messages, ...warnings];
+  const label = lines.map((line, at) => (
+    // biome-ignore lint/suspicious/noArrayIndexKey: two lines can share the same text
+    <div key={`${at}:${line}`}>{line}</div>
+  ));
   return (
     <Hint
       label={label}
@@ -318,6 +351,15 @@ function NodeHead({ node, messages, expanded, flagged, status }: NodeHeadProps) 
         <span className="cv-flag" role="img" aria-label="Has validation issues">
           <Icon name="warning" size={14} />
         </span>
+      ) : warnings.length > 0 ? (
+        <span
+          className="cv-flag"
+          data-tone="warning"
+          role="img"
+          aria-label="Has validation warnings"
+        >
+          <Icon name="warning" size={14} />
+        </span>
       ) : (
         <StatusSlot status={status} />
       )}
@@ -325,7 +367,7 @@ function NodeHead({ node, messages, expanded, flagged, status }: NodeHeadProps) 
   );
 }
 
-export function NodeCard(props: NodeCardProps) {
+function NodeCard(props: NodeCardProps) {
   const { node, rect, expanded, selected, status, run, sizeRef, issues, edit, connectTarget } =
     props;
   const { onHandleDown } = props;
@@ -343,12 +385,17 @@ export function NodeCard(props: NodeCardProps) {
       data-selected={selected ? "" : undefined}
       data-invalid={invalid && !inline ? "" : undefined}
       data-connect-target={connectTarget ? "" : undefined}
-      style={cssVars({ "--x": `${rect.x}px`, "--y": `${rect.y}px` })}
+      style={cssVars({
+        "--x": `${rect.x}px`,
+        "--y": `${rect.y}px`,
+        "--min-h": `${minNodeHeight(node)}px`,
+      })}
     >
       <div className="cv-node-top">
         <NodeHead
           node={node}
           messages={messages}
+          warnings={status ? [] : warningMessages(issues)}
           expanded={expanded}
           flagged={invalid && !status}
           status={status}
@@ -365,27 +412,45 @@ export function NodeCard(props: NodeCardProps) {
         </div>
       ) : null}
       {edit.editable && edit.catalog ? (
-        <OutputHandle
-          node={nodeDisplayName(node)}
+        <OutputHandles
+          node={node}
           kinds={edit.catalog.kinds}
-          canAdd={(kindName) => isNodeKind(kindName) && edit.canAddAfter(node.id, kindName)}
+          edit={edit}
           onPointerDown={onHandleDown}
-          onAdd={(kindName) => edit.addAfter(node.id, kindName)}
         />
-      ) : null}
+      ) : (
+        <StaticPorts node={node} />
+      )}
     </div>
   );
 }
 
-interface OutputHandleProps {
-  readonly node: string;
-  readonly kinds: readonly KindEntry[];
-  readonly canAdd: (kind: string) => boolean;
-  readonly onPointerDown: (event: ReactPointerEvent, onClick: () => void) => void;
-  readonly onAdd: (kind: string) => void;
+function StaticPorts({ node }: { readonly node: Node }) {
+  const names = outputNames(node);
+  if (names.length === 0) return null;
+  return (
+    <div className="cv-handles" style={{ gap: HANDLE_GAP, width: HANDLE_WIDTH }}>
+      {names.map((name) => (
+        <span key={name} className="cv-handle cv-handle-branch" style={{ height: HANDLE_HEIGHT }}>
+          <span>{name}</span>
+        </span>
+      ))}
+    </div>
+  );
 }
 
-export function OutputHandle({ node, kinds, canAdd, onPointerDown, onAdd }: OutputHandleProps) {
+type HandleDown = (event: ReactPointerEvent, onClick: () => void, when?: string) => void;
+
+interface OutputHandleProps {
+  readonly node: string;
+  readonly branch?: string | undefined;
+  readonly kinds: readonly KindEntry[];
+  readonly canAdd: (kind: string) => boolean;
+  readonly onPointerDown: HandleDown;
+  readonly onAdd: (kind: string, when?: string) => void;
+}
+
+function OutputHandle({ node, branch, kinds, canAdd, onPointerDown, onAdd }: OutputHandleProps) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   return (
@@ -393,26 +458,31 @@ export function OutputHandle({ node, kinds, canAdd, onPointerDown, onAdd }: Outp
       <button
         ref={button}
         type="button"
-        className="cv-handle"
+        className={branch === undefined ? "cv-handle" : "cv-handle cv-handle-branch"}
+        style={branch === undefined ? undefined : { height: HANDLE_HEIGHT }}
         data-no-pan
-        aria-label={`Add a node after ${node}`}
+        aria-label={`Add a node after ${node}${branch === undefined ? "" : ` on ${branch}`}`}
         aria-haspopup="menu"
         aria-expanded={open}
-        onPointerDown={(event) => onPointerDown(event, () => setOpen(true))}
+        onPointerDown={(event) => onPointerDown(event, () => setOpen(true), branch)}
         onKeyDown={(event) => {
           if (event.key !== "Enter" && event.key !== " ") return;
           event.preventDefault();
           setOpen(true);
         }}
       >
-        <Icon name="plus" size={12} />
+        {branch === undefined ? <Icon name="plus" size={12} /> : <span>{branch}</span>}
       </button>
       <Menu open={open} onOpenChange={(next) => setOpen(next)}>
         <MenuContent data-no-pan anchor={button.current} side="right" align="start" sideOffset={8}>
           {kinds
-            .filter((entry) => entry.kind !== "skill" && canAdd(entry.kind))
+            .filter((entry) => canAdd(entry.kind))
             .map((entry) => (
-              <MenuItem key={entry.kind} value={entry.kind} onSelect={() => onAdd(entry.kind)}>
+              <MenuItem
+                key={entry.kind}
+                value={entry.kind}
+                onSelect={() => onAdd(entry.kind, branch)}
+              >
                 <span className="cv-kind-item">
                   {isNodeKind(entry.kind) ? (
                     <Icon name={kindMeta[entry.kind].icon} size={14} />
@@ -424,6 +494,36 @@ export function OutputHandle({ node, kinds, canAdd, onPointerDown, onAdd }: Outp
         </MenuContent>
       </Menu>
     </>
+  );
+}
+
+interface OutputHandlesProps {
+  readonly node: Node;
+  readonly kinds: readonly KindEntry[];
+  readonly edit: Pick<EditApi, "canAddAfter" | "addAfter">;
+  readonly onPointerDown: HandleDown;
+}
+
+export function OutputHandles({ node, kinds, edit, onPointerDown }: OutputHandlesProps) {
+  const names = outputNames(node);
+  const common = {
+    node: nodeDisplayName(node),
+    kinds,
+    canAdd: (kindName: string) => isNodeKind(kindName) && edit.canAddAfter(node.id, kindName),
+    onPointerDown,
+    onAdd: (kindName: string, when?: string) => edit.addAfter(node.id, kindName, when),
+  };
+  if (names.length === 0) return <OutputHandle {...common} />;
+  return (
+    <fieldset
+      className="cv-handles"
+      aria-label="Outputs"
+      style={{ gap: HANDLE_GAP, width: HANDLE_WIDTH }}
+    >
+      {names.map((name) => (
+        <OutputHandle key={name} {...common} branch={name} />
+      ))}
+    </fieldset>
   );
 }
 
@@ -439,7 +539,8 @@ export interface EditApi {
   readonly catalog: Catalog | null;
   readonly runInput: RunInputApi;
   readonly canAddAfter: (source: string, kind: NodeKind) => boolean;
-  readonly canLabel: (edge: Edge) => boolean;
+  readonly edgeProblem: (edge: Edge) => string | null;
+  readonly upstreamOf: (id: string) => readonly Node[];
   readonly workflowId: string | null;
   readonly workflows: readonly WorkflowSummary[];
   readonly nodeCount: number;
@@ -451,10 +552,15 @@ export interface EditApi {
   readonly duplicate: () => void;
   readonly deleteSelected: () => void;
   readonly selectAll: () => void;
+  readonly problems: ProblemSink;
+  readonly advancedOf: (id: string) => boolean;
+  readonly setAdvanced: (id: string, open: boolean) => void;
+  readonly autoOpenedOf: (id: string) => boolean;
+  readonly markAutoOpened: (id: string) => void;
   readonly updateNode: (id: string, node: Node) => void;
   readonly deleteNode: (id: string) => void;
-  readonly addAfter: (from: string, kind: string) => void;
-  readonly connect: (source: string, target: string) => void;
+  readonly addAfter: (from: string, kind: string, when?: string) => void;
+  readonly connect: (source: string, target: string, when?: string) => void;
   readonly patchEdge: (id: string, patch: EdgePatch) => void;
 }
 

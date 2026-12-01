@@ -6,7 +6,7 @@ import type { JsonValue, RunStatus } from "../api/schema";
 import { statusMeta } from "../meta";
 import { useNote } from "./note";
 
-export const iconPaths = {
+const iconPaths = {
   workflow: "M5 4h4v4H5zM15 4h4v4h-4zM10 16h4v4h-4zM7 8v3h10V8M12 11v5",
   editor: "M4 6h6v4H4zM14 14h6v4h-6zM10 8h2a2 2 0 0 1 2 2v4",
   run: "M8 5.5v13l10-6.5z",
@@ -43,7 +43,6 @@ export const iconPaths = {
   bolt: "M13 3L5 13h6l-1 8 8-10h-6z",
   sparkle: "M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z",
   bot: "M6 8h12v10H6zM12 4v4M9 13h.01M15 13h.01",
-  puzzle: "M9 4h6v4a2 2 0 1 1 0 4v4H9v-4a2 2 0 1 0 0-4z",
   wrench: "M14 6a4 4 0 0 0 5 5l-9 9a2 2 0 0 1-3-3l9-9a4 4 0 0 0-2-2",
   branch: "M6 4v8M6 12a3 3 0 1 0 0 6 3 3 0 0 0 0-6M18 4v4a4 4 0 0 1-4 4H9",
   map: "M5 6h4v4H5zM15 6h4v4h-4zM5 14h4v4H5zM15 14h4v4h-4z",
@@ -141,6 +140,7 @@ export function IconTip({
             data-variant="ghost"
             aria-label={label}
             disabled={disabled}
+            focusableWhenDisabled
             {...(pressed === undefined ? {} : { "aria-pressed": pressed })}
             onClick={onClick}
             {...(className ? { className } : {})}
@@ -157,7 +157,7 @@ export function IconTip({
   );
 }
 
-export type CalloutTone = "info" | "success" | "warning" | "danger";
+type CalloutTone = "info" | "success" | "warning" | "danger";
 
 const toneIcon: Readonly<Record<CalloutTone, IconName>> = {
   info: "info",

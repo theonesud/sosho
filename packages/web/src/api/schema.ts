@@ -15,11 +15,10 @@ export const jsonValue: z.ZodType<JsonValue> = z.lazy(() =>
 const jsonRecord: z.ZodType<JsonObject> = z.lazy(() => z.record(z.string(), jsonValue));
 export const jsonObject = jsonRecord;
 
-export const NODE_KINDS = [
+const NODE_KINDS = [
   "trigger",
   "llm",
   "agent",
-  "skill",
   "tool",
   "router",
   "map",
@@ -28,26 +27,18 @@ export const NODE_KINDS = [
   "subworkflow",
   "wait",
 ] as const;
-export const nodeKind = z.enum(NODE_KINDS);
+const nodeKind = z.enum(NODE_KINDS);
 export type NodeKind = z.infer<typeof nodeKind>;
 
-export const runStatuses = [
-  "pending",
-  "running",
-  "waiting",
-  "succeeded",
-  "failed",
-  "cancelled",
-] as const;
+const runStatuses = ["pending", "running", "waiting", "succeeded", "failed", "cancelled"] as const;
 export const runStatus = z.enum(runStatuses);
 export type RunStatus = z.infer<typeof runStatus>;
 
-export const queueName = z.enum(["cloud-io", "host-browser", "host"]);
+const queueName = z.enum(["cloud-io", "host-browser", "host"]);
 export type QueueName = z.infer<typeof queueName>;
 export const humanAction = z.enum(["approve", "reject", "input", "edit"]);
 export type HumanAction = z.infer<typeof humanAction>;
-export const thinkingLevel = z.enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
-export type ThinkingLevel = z.infer<typeof thinkingLevel>;
+const thinkingLevel = z.enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
 export const triggerMode = z.enum(["manual", "cron", "webhook", "workflow_finished"]);
 export type TriggerMode = z.infer<typeof triggerMode>;
 export const onStatus = z.enum(["succeeded", "failed", "any"]);
@@ -57,7 +48,7 @@ const text = z.string();
 const optText = z.string().nullable().optional();
 const num = z.number();
 
-export const retryPolicy = z.strictObject({
+const retryPolicy = z.strictObject({
   max_attempts: num.optional(),
   interval_seconds: num.optional(),
   backoff_rate: num.optional(),
@@ -73,7 +64,7 @@ const nodeBase = {
   continue_on_error: z.boolean().optional(),
 };
 
-export const conditionOp = z.enum([
+const conditionOp = z.enum([
   "eq",
   "ne",
   "gt",
@@ -85,7 +76,6 @@ export const conditionOp = z.enum([
   "truthy",
   "exists",
 ]);
-export type ConditionOp = z.infer<typeof conditionOp>;
 
 export const condition = z.strictObject({
   path: text,
@@ -139,15 +129,6 @@ const agentNode = z.strictObject({
   max_turns: num.optional(),
   thinking: thinkingLevel.nullable().optional(),
 });
-const skillNode = z.strictObject({
-  ...nodeBase,
-  kind: z.literal("skill"),
-  skill: text,
-  task: text,
-  role: text,
-  max_turns: num.optional(),
-  thinking: thinkingLevel.nullable().optional(),
-});
 const toolNode = z.strictObject({
   ...nodeBase,
   kind: z.literal("tool"),
@@ -165,7 +146,7 @@ const mapNode = z.strictObject({
   kind: z.literal("map"),
   items: text,
   workflow_id: text,
-  version: num.optional(),
+  version: num,
   max_items: num.optional(),
 });
 const joinNode = z.strictObject({
@@ -187,17 +168,16 @@ const subworkflowNode = z.strictObject({
   ...nodeBase,
   kind: z.literal("subworkflow"),
   workflow_id: text,
-  version: num.optional(),
+  version: num,
   input: jsonObject.optional(),
 });
-const waitNode = z.strictObject({ ...nodeBase, kind: z.literal("wait"), seconds: num.optional() });
+const waitNode = z.strictObject({ ...nodeBase, kind: z.literal("wait"), seconds: num });
 
 export const node = z
   .discriminatedUnion("kind", [
     triggerNode,
     llmNode,
     agentNode,
-    skillNode,
     toolNode,
     routerNode,
     mapNode,
@@ -229,7 +209,6 @@ export const policy = z.strictObject({
   max_llm_calls: num.optional(),
   max_depth: num.optional(),
 });
-export type Policy = z.infer<typeof policy>;
 
 const draftShape = {
   name: text,
@@ -244,7 +223,7 @@ export type WorkflowDraft = z.infer<typeof workflowDraft>;
 export const workflow = z.strictObject({ ...draftShape, id: text, version: num });
 export type Workflow = z.infer<typeof workflow>;
 
-export const triggerSchedule = z.strictObject({
+const triggerSchedule = z.strictObject({
   node_id: text,
   name: text,
   cron: text,
@@ -254,7 +233,7 @@ export const triggerSchedule = z.strictObject({
 export type TriggerSchedule = z.infer<typeof triggerSchedule>;
 export const triggerWebhook = z.strictObject({ node_id: text, url: text, token: text });
 export type TriggerWebhook = z.infer<typeof triggerWebhook>;
-export const triggerFollower = z.strictObject({
+const triggerFollower = z.strictObject({
   node_id: text,
   source_workflow_id: text,
   on_status: onStatus,
@@ -274,7 +253,7 @@ export const scheduleInfo = z.strictObject({
   status: text,
   context: jsonObject,
 });
-export const workerHealth = z.strictObject({
+const workerHealth = z.strictObject({
   alive: z.boolean(),
   version: text.nullable(),
   version_mismatch: z.boolean(),
@@ -297,21 +276,24 @@ export const kindEntry = z.strictObject({
   title: text,
   description: text,
   json_schema: jsonObject,
+  queue: z.boolean(),
+  retry: z.boolean(),
+  timeout: z.boolean(),
+  outputs: z.array(text).readonly(),
 });
 export type KindEntry = z.infer<typeof kindEntry>;
-export const toolEntry = z.strictObject({
+const toolEntry = z.strictObject({
   name: text,
   description: text,
   side_effect: z.boolean(),
   idempotent: z.boolean(),
   json_schema: jsonObject,
 });
-export const roleDefaults = z.strictObject({
+const roleDefaults = z.strictObject({
   temperature: num.nullable(),
   max_tokens: num.nullable(),
   timeout_seconds: num.nullable(),
 });
-export type RoleDefaults = z.infer<typeof roleDefaults>;
 
 export const catalog = z.strictObject({
   kinds: z.array(kindEntry).readonly(),
@@ -319,6 +301,7 @@ export const catalog = z.strictObject({
   queues: z.record(z.string(), z.record(z.string(), num)),
   skills: z.array(text).readonly(),
   pi_roles: z.array(text).readonly(),
+  direct_roles: z.array(text).readonly(),
   role_defaults: z.record(z.string(), roleDefaults),
 });
 export type Catalog = z.infer<typeof catalog>;
@@ -327,14 +310,14 @@ export const issue = z.strictObject({
   code: text,
   message: text,
   node: text.nullable(),
-  field: text.optional(),
+  severity: z.enum(["error", "warning"]),
+  field: text.nullish(),
 });
 export type Issue = z.infer<typeof issue>;
 export const validateResponse = z.strictObject({
   valid: z.boolean(),
   issues: z.array(issue).readonly(),
 });
-export type ValidateResponse = z.infer<typeof validateResponse>;
 
 export const runSummary = z.strictObject({
   run_id: text,
@@ -361,6 +344,7 @@ export const stepSummary = z.strictObject({
 });
 export type StepSummary = z.infer<typeof stepSummary>;
 
+const rejectedReply = z.strictObject({ reply: jsonValue, reason: text });
 export const pendingHuman = z.strictObject({
   node_id: text,
   run_id: text,
@@ -368,12 +352,13 @@ export const pendingHuman = z.strictObject({
   show: text.nullable(),
   actions: z.array(humanAction).readonly(),
   wait_seconds: num,
+  rejected_replies: z.array(rejectedReply).readonly(),
 });
 export type PendingHuman = z.infer<typeof pendingHuman>;
 
-export const nodeStatus = z.enum(["pending", "running", "done", "skipped"]);
+const nodeStatus = z.enum(["pending", "running", "done", "skipped"]);
 export type NodeStatus = z.infer<typeof nodeStatus>;
-export const nodeProgress = z.strictObject({ status: nodeStatus, attempt: num });
+const nodeProgress = z.strictObject({ status: nodeStatus, attempt: num });
 export const progressSnapshot = z.strictObject({
   status: runStatus,
   nodes: z.record(z.string(), nodeProgress),
@@ -381,7 +366,6 @@ export const progressSnapshot = z.strictObject({
   llm_calls: num,
   waiting: z.record(z.string(), text),
 });
-export type ProgressSnapshot = z.infer<typeof progressSnapshot>;
 
 export const runDetail = z.strictObject({
   summary: runSummary,
@@ -396,12 +380,12 @@ export type RunDetail = z.infer<typeof runDetail>;
 export const runRef = z.strictObject({ run_id: text });
 export type RunRef = z.infer<typeof runRef>;
 
-export const inputRequest = z.strictObject({
+const inputRequest = z.strictObject({
   node_id: text,
   reply: z.strictObject({ action: humanAction, value: jsonValue.optional() }),
 });
 export type InputRequest = z.infer<typeof inputRequest>;
-export const startRequest = z.strictObject({
+const startRequest = z.strictObject({
   version: num.nullable().optional(),
   input: jsonObject.optional(),
   trigger_node: text.nullable().optional(),
@@ -442,5 +426,4 @@ const guard =
 export const isJsonValue = guard(jsonValue);
 export const isJsonObject = guard(jsonObject);
 export const isNode = guard(node);
-export const isEdge = guard(edge);
 export const isNodeKind = guard(nodeKind);

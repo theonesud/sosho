@@ -88,6 +88,10 @@ def test_branch_names_are_checked() -> None:
     assert "when_source" in _issues(plain, [edge("start", "a", "x")])
     router: Spec = {**_router(), "default": "ghost"}
     assert "unknown_default" in _issues([trigger(), router], [edge("start", "r")])
+    empty: Spec = {**_router(), "branches": []}
+    nodes: Nodes = [trigger(), empty, tool("a", "echo")]
+    found = _issues(nodes, [edge("start", "r"), edge("r", "a", "x")])
+    assert {"no_branches", "unknown_branch"} <= set(found)
 
 
 def test_queue_and_timeout_only_fit_work_nodes() -> None:
@@ -143,3 +147,62 @@ def test_check_draft_returns_the_workflow_and_require_raises_with_all_issues() -
 def test_workflow_model_round_trips_through_json() -> None:
     spec = draft_to_workflow(WorkflowDraft.model_validate(draft([trigger()], [])), "wf", 3)
     assert Workflow.model_validate_json(spec.model_dump_json()) == spec
+
+
+def _human(**extra: JsonValue) -> Spec:
+    return {"id": "h", "kind": "human", "prompt": "ok?", **extra}
+
+
+@pytest.mark.parametrize(
+    ("human", "code"),
+    [
+        (_human(actions=[]), "no_actions"),
+        (_human(actions=["approve"], default_action="reject"), "default_action_not_offered"),
+        (_human(default_action="input"), "missing_default_value"),
+        (_human(default_action="edit", default_value=None), "missing_default_value"),
+    ],
+)
+def test_human_node_edits_give_issues_and_do_not_fail_the_parse(human: Spec, code: str) -> None:
+    assert code in _issues([trigger(), human], [edge("start", "h")])
+
+
+def test_valid_human_defaults_give_no_issue() -> None:
+    human = _human(actions=["input"], default_action="input", default_value="x")
+    assert _issues([trigger(), human], [edge("start", "h")]) == set()
+
+
+def test_cron_field_count_and_empty_source_are_issues_not_parse_errors() -> None:
+    cron = trigger(mode="cron", cron="* * * * *")
+    assert "bad_cron" in _issues([cron], [])
+    finished = trigger(mode="workflow_finished", source_workflow_id="")
+    assert "no_source_workflow" in _issues([finished], [])
+
+
+def _agent(**extra: JsonValue) -> Spec:
+    return {"id": "a", "kind": "agent", "role": "main", "prompt": "go", **extra}
+
+
+@pytest.mark.parametrize(
+    ("node", "field"),
+    [
+        (llm("a", ""), "prompt"),
+        (llm("a", "x", role="  "), "role"),
+        (_agent(prompt="\n\t "), "prompt"),
+        (_agent(role=""), "role"),
+        (_human(prompt=" "), "prompt"),
+        (tool("a", ""), "tool"),
+    ],
+)
+def test_empty_required_text_gives_an_issue_with_node_and_field(node: Spec, field: str) -> None:
+    nodes: Nodes = [trigger(), node]
+    spec = _workflow(nodes, [edge("start", str(node["id"]))])
+    found = [i for i in check_workflow(spec).issues if i.code == "empty_field"]
+    assert [(i.node, i.field, i.severity) for i in found] == [(node["id"], field, "error")]
+    with pytest.raises(SpecInvalidError):
+        check_workflow(spec).require()
+
+
+def test_filled_required_text_gives_no_empty_field_issue() -> None:
+    nodes: Nodes = [trigger(), llm("a", "x"), _agent(id="b"), tool("t", "echo")]
+    edges: Nodes = [edge("start", "a"), edge("a", "b"), edge("b", "t")]
+    assert "empty_field" not in _issues(nodes, edges)

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { JsonObject } from "../api/schema";
 import { isJsonObject, workflowDraft } from "../api/schema";
+import { messageOf } from "../message-of";
 
 export const KEY_PREFIX = "sosho.";
 const DRAFT_PREFIX = `${KEY_PREFIX}draft.`;
@@ -19,9 +20,7 @@ export const draftKey = (workflowId: string, baseVersion: number | null): string
 export type KeyValueStore = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
 type Store = KeyValueStore | null;
 
-export type StorageResult =
-  | { readonly ok: true }
-  | { readonly ok: false; readonly message: string };
+type StorageResult = { readonly ok: true } | { readonly ok: false; readonly message: string };
 
 const OK: StorageResult = { ok: true };
 
@@ -30,7 +29,7 @@ const storedDraft = z.strictObject({
   baseVersion: z.number().nullable(),
   workflow: workflowDraft,
 });
-export type StoredDraft = z.infer<typeof storedDraft>;
+type StoredDraft = z.infer<typeof storedDraft>;
 
 export function defaultStorage(): KeyValueStore | null {
   try {
@@ -45,7 +44,7 @@ function attempt(task: () => void): StorageResult {
     task();
     return OK;
   } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
+    const reason = messageOf(error);
     return { ok: false, message: `Browser storage failed: ${reason}.` };
   }
 }

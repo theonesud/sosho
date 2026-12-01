@@ -46,7 +46,15 @@
       "prompt": "Ok?",
       "show": "draft text",
       "actions": ["approve", "edit"],
-      "wait_seconds": 86400.0
+      "wait_seconds": 86400.0,
+      "rejected_replies": [
+        {
+          "reply": {
+            "action": "input"
+          },
+          "reason": "action input is not offered"
+        }
+      ]
     }
   ],
   "steps": [

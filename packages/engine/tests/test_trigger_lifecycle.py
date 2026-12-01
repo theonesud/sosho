@@ -1,7 +1,10 @@
 from engine_support import Api, dig, publish
+from fastapi.testclient import TestClient
 from flows import Spec, draft, edge, tool, trigger, unique
 from pydantic import JsonValue
 from sosho_engine import runtime
+from sosho_engine.api.triggers import reconcile_triggers
+from sosho_engine.spec.models import WorkflowDraft, draft_to_workflow
 
 
 def _cron(expression: str = "0 0 0 1 1 *", zone: str | None = None) -> Spec:
@@ -85,3 +88,36 @@ def test_validate_route_reports_a_bad_cron_text(api: Api) -> None:
     assert response.status == 200
     assert dig(response.body, "valid") is False
     assert dig(response.body, "issues", 0, "code") == "bad_cron"
+
+
+def test_validate_route_reports_empty_lists_with_status_200(api: Api) -> None:
+    human: Spec = {"id": "h", "kind": "human", "prompt": "ok?", "actions": []}
+    router: Spec = {"id": "r", "kind": "router", "branches": []}
+    nodes: list[JsonValue] = [trigger(), human, router]
+    body = api.post("/validate", {"draft": draft(nodes, [edge("start", "h"), edge("start", "r")])})
+    assert body.status == 200
+    issues = dig(body.body, "issues")
+    assert isinstance(issues, list)
+    assert {"no_actions", "no_branches"} <= {str(dig(item, "code")) for item in issues}
+
+
+def test_a_stored_version_without_a_source_workflow_does_not_bind(
+    api: Api, client: TestClient
+) -> None:
+    wid = unique("nosource")
+    store = runtime.current().store
+    bad = draft_to_workflow(
+        WorkflowDraft.model_validate(
+            draft(
+                [trigger(mode="workflow_finished", source_workflow_id=""), tool("a", "echo")],
+                [edge("start", "a")],
+            )
+        ),
+        wid,
+        1,
+    )
+    store.create_workflow(wid, "n", None, bad)
+    assert client.portal is not None
+    client.portal.call(reconcile_triggers)
+    assert store.list_triggers(wid) == []
+    assert api.get(f"/workflows/{wid}/triggers").status == 200

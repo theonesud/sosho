@@ -19,6 +19,7 @@ from sosho_engine.execution.model import (
     RunStarted,
     RunStatus,
 )
+from sosho_engine.execution.nodes import RejectedReply
 from sosho_engine.execution.runs import PendingHuman, RunDetail, RunSummary, StepSummary
 from sosho_engine.host.worker import WorkerHealth
 from sosho_engine.spec.catalog import build_catalog, builtin_tools
@@ -59,7 +60,6 @@ ALL_KINDS_WORKFLOW = {
             "skills": ["alpha"],
             "queue": "host",
         },
-        {"id": "use", "kind": "skill", "skill": "alpha", "task": "Do", "role": "main"},
         {
             "id": "call",
             "kind": "tool",
@@ -142,6 +142,9 @@ PENDING = PendingHuman(
     show="draft text",
     actions=["approve", "edit"],
     wait_seconds=86400.0,
+    rejected_replies=[
+        RejectedReply(reply={"action": "input"}, reason="action input is not offered")
+    ],
 )
 STEP = StepSummary(
     step=4,
@@ -155,6 +158,18 @@ STEP = StepSummary(
 HOOK = WebhookState(node_id="hook", url="http://x/webhooks/a/hook", token=HOOK_KEY)
 
 
+def validate_response_sample() -> ValidateResponse:
+    return ValidateResponse(
+        valid=False,
+        issues=[
+            Issue("cycle", "a cycle needs a loop edge"),
+            Issue("x", "m", "n"),
+            Issue("w", "m", "n", "warning"),
+            Issue("empty_field", "llm field prompt must not be empty", "n", field="prompt"),
+        ],
+    )
+
+
 def response_samples() -> dict[str, BaseModel]:
     workflow = Workflow.model_validate(ALL_KINDS_WORKFLOW)
     events = [
@@ -165,7 +180,7 @@ def response_samples() -> dict[str, BaseModel]:
         RunFinished(attempt=1, seq=2, status=RunStatus.FAILED),
     ]
     samples: dict[str, BaseModel] = {
-        "catalog": build_catalog(builtin_tools(), ["alpha", "beta"], DEFAULT_QUEUES),
+        "catalog": build_catalog(builtin_tools(), ["alpha", "beta"], DEFAULT_QUEUES, ["decision"]),
         "workflow-summary": WorkflowSummary(
             id="all-kinds", name="All kinds", description=None, latest_version=3, created_at=STAMP
         ),
@@ -184,9 +199,7 @@ def response_samples() -> dict[str, BaseModel]:
         "step-summary": STEP,
         "progress-snapshot": PROGRESS,
         "run-ref": RunRef(run_id="run1"),
-        "validate-response": ValidateResponse(
-            valid=False, issues=[Issue("cycle", "a cycle needs a loop edge"), Issue("x", "m", "n")]
-        ),
+        "validate-response": validate_response_sample(),
         "trigger-state": TriggerState(
             version=3,
             schedules=[

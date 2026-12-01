@@ -1,16 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { isNode } from "../api/schema";
 import { sameValue } from "../state/graph";
-import {
-  type Field,
-  fieldsFromSchema,
-  nodeFromSchema,
-  numberBounds,
-  numberEdit,
-  numberIssue,
-  seedValue,
-  setKey,
-} from "./schema-form";
+import { type Field, fieldsFromSchema, numberBounds, numberEdit, setKey } from "./field-model";
+import { numberIssue } from "./field-rules";
+import { nodeFromSchema, seedValue } from "./field-seed";
 
 function only(properties: Record<string, unknown>, required: string[]): Field {
   const fields = fieldsFromSchema({
@@ -67,8 +60,8 @@ describe("W21 an exclusive float bound rejects the boundary value", () => {
   });
 });
 
-describe("W22 a required number starts empty", () => {
-  it("reports the missing value and keeps the node a valid draft node", () => {
+describe("W22 a required number gets a valid first value", () => {
+  it("reports the missing value and seeds the minimum so the node is a valid draft node", () => {
     const field = only({ seconds: { type: "number" } }, ["seconds"]);
     expect(numberIssue(field, undefined)).toBe("Enter a number.");
     const schema = {
@@ -77,7 +70,7 @@ describe("W22 a required number starts empty", () => {
       required: ["id", "kind", "seconds"],
     };
     const node = nodeFromSchema(JSON.parse(JSON.stringify(schema)), "wait", "w");
-    expect(node).toEqual({ id: "w", kind: "wait" });
+    expect(node).toEqual({ id: "w", kind: "wait", seconds: 0 });
     expect(isNode(node)).toBe(true);
   });
 

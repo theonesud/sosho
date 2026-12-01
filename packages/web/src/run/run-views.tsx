@@ -94,7 +94,7 @@ export function RunNodeBody({ node, info }: RunNodeBodyProps) {
 export const nodeStatusMeta = (status: NodeStatus): { label: string; icon: IconName } =>
   status === "skipped" ? { label: "Skipped", icon: "ring" } : statusMeta[status];
 
-export function NodeStatusBadge({ status }: { readonly status: NodeStatus }) {
+function NodeStatusBadge({ status }: { readonly status: NodeStatus }) {
   const meta = nodeStatusMeta(status);
   return (
     <span className="badge" data-status={status}>
@@ -189,7 +189,7 @@ function ValueForm({ choice, text, locked, onText, onSend, onCancel }: ValueForm
   );
 }
 
-export function HumanPanel({ pending, sent, onReply }: HumanPanelProps) {
+function HumanPanel({ pending, sent, onReply }: HumanPanelProps) {
   const [choice, setChoice] = useState<HumanAction | null>(null);
   const [text, setText] = useState(pending.show ?? "");
   const [busy, setBusy] = useState(false);
@@ -214,6 +214,12 @@ export function HumanPanel({ pending, sent, onReply }: HumanPanelProps) {
     <div className="human-panel stack-tight" data-no-pan>
       <p className="human-prompt">{pending.prompt}</p>
       {pending.show ? <pre className="human-show mono">{pending.show}</pre> : null}
+      {pending.rejected_replies.map((item, index) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: replies have no id, and the engine caps the list
+        <p className="muted" data-tone="danger" key={index}>
+          Reply not accepted: {item.reason}. You sent {JSON.stringify(item.reply)}.
+        </p>
+      ))}
       <ActionButtons pending={pending} choice={choice} locked={locked} onPick={pick} />
       {choice !== null ? (
         <ValueForm

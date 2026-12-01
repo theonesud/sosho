@@ -19,18 +19,14 @@ import {
 import {
   bufferHasNodes,
   canAddAfter,
-  canLabel,
   canLink,
-  canSave,
   copySelection,
   duplicateId,
   duplicateName,
-  graphIssues,
   issuesByNode,
   latestOfList,
   loopPatch,
   minimalDraft,
-  nextVersion,
   parseClipboard,
   planPaste,
   readBuffer,
@@ -214,18 +210,22 @@ describe("workflow ops", () => {
 
   it("groups issues by node and picks the latest workflow", () => {
     const grouped = issuesByNode([
-      { code: "a", message: "m1", node: "n" },
-      { code: "b", message: "m2", node: "n" },
-      { code: "c", message: "m3", node: null },
+      { code: "a", message: "m1", node: "n", severity: "error" },
+      { code: "b", message: "m2", node: "n", severity: "error" },
+      { code: "c", message: "m3", node: null, severity: "error" },
     ]);
     expect(grouped.get("n")?.map((issue) => issue.message)).toEqual(["m1", "m2"]);
     expect(grouped.size).toBe(1);
     expect(
       workflowIssues([
-        { code: "a", message: "m1", node: "n" },
-        { code: "c", message: "no entry", node: null },
-      ]),
-    ).toEqual(["no entry"]);
+        { code: "a", message: "m1", node: "n", severity: "error" },
+        { code: "c", message: "no entry", node: null, severity: "error" },
+        { code: "d", message: "slow", node: null, severity: "warning" },
+      ]).map((issue) => [issue.message, issue.severity]),
+    ).toEqual([
+      ["no entry", "error"],
+      ["slow", "warning"],
+    ]);
     expect(
       latestOfList([
         { id: "a", created_at: "2026-01-01" },
@@ -233,16 +233,6 @@ describe("workflow ops", () => {
       ]),
     ).toBe("b");
     expect(latestOfList([])).toBeNull();
-  });
-
-  it("enables Save as vN for edits or for an opened old version", () => {
-    const base = { dirty: false, opened: 3, latest: 3, saving: false };
-    expect(canSave(base)).toBe(false);
-    expect(canSave({ ...base, dirty: true })).toBe(true);
-    expect(canSave({ ...base, opened: 2 })).toBe(true);
-    expect(canSave({ ...base, dirty: true, saving: true })).toBe(false);
-    expect(nextVersion(3)).toBe(4);
-    expect(nextVersion(null)).toBe(1);
   });
 });
 
@@ -599,13 +589,6 @@ describe("graph rules match the engine link cases", () => {
     expect(linkCases).toHaveLength(13);
   });
 
-  it.each(linkCases.map((item) => [item.name, item] as const))(
-    "gives the engine result for %s",
-    (_name, item) => {
-      expect(graphIssues(item.workflow)).toEqual(item.expected_issue_codes);
-    },
-  );
-
   const LINK_CODES = new Set(["trigger_input", "when_source", "missing_join", "cycle"]);
 
   it.each(linkCases.map((item) => [item.name, item] as const))(
@@ -660,8 +643,6 @@ describe("canLink is the one link check", () => {
     };
     expect(canLink(wf, "h", "a", { when: "approve" })).toBe(true);
     expect(canLink(wf, "t", "a", { when: "x" })).toBe(false);
-    expect(canLabel(graph, edge("a", "b"))).toBe(false);
-    expect(canLabel(wf, edge("t", "h"))).toBe(false);
   });
 
   it("offers every kind except trigger after a node", () => {

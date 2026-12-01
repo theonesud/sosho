@@ -58,24 +58,6 @@
       "thinking": null
     },
     {
-      "id": "use",
-      "name": null,
-      "queue": null,
-      "retry": {
-        "max_attempts": 1,
-        "interval_seconds": 1.0,
-        "backoff_rate": 2.0
-      },
-      "timeout_seconds": null,
-      "continue_on_error": false,
-      "kind": "skill",
-      "skill": "alpha",
-      "task": "Do",
-      "role": "main",
-      "max_turns": 20,
-      "thinking": null
-    },
-    {
       "id": "call",
       "name": null,
       "queue": "cloud-io",

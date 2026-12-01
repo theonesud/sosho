@@ -12,7 +12,6 @@ from pydantic import (
     JsonValue,
     Tag,
     field_validator,
-    model_validator,
 )
 
 IDENTIFIER = r"^[A-Za-z][A-Za-z0-9_-]{0,63}$"
@@ -26,7 +25,6 @@ NodeKind = Literal[
     "trigger",
     "llm",
     "agent",
-    "skill",
     "tool",
     "router",
     "map",
@@ -122,17 +120,10 @@ class CronTrigger(TriggerBase):
     cron: str
     cron_timezone: str | None = None
 
-    @field_validator("cron")
-    @classmethod
-    def _check_cron(cls, value: str) -> str:
-        if len(value.split()) != CRON_FIELDS:
-            raise ValueError("a cron trigger needs a cron string with 6 fields")
-        return value
-
 
 class FinishedTrigger(TriggerBase):
     mode: Literal["workflow_finished"] = "workflow_finished"
-    source_workflow_id: str = Field(min_length=1)
+    source_workflow_id: str
     on_status: OnStatus = "succeeded"
 
 
@@ -176,15 +167,6 @@ class AgentNode(NodeBase):
     thinking: ThinkingLevel | None = None
 
 
-class SkillNode(NodeBase):
-    kind: Literal["skill"] = "skill"
-    skill: str = Field(pattern=SKILL_NAME)
-    task: str
-    role: str
-    max_turns: int = Field(default=20, ge=1, le=200)
-    thinking: ThinkingLevel | None = None
-
-
 class ToolNode(NodeBase):
     kind: Literal["tool"] = "tool"
     tool: str
@@ -206,7 +188,7 @@ class Branch(Strict):
 
 class RouterNode(NodeBase):
     kind: Literal["router"] = "router"
-    branches: list[Branch] = Field(min_length=1)
+    branches: list[Branch]
     default: str | None = None
 
 
@@ -226,17 +208,11 @@ class JoinNode(NodeBase):
 class HumanNode(NodeBase):
     kind: Literal["human"] = "human"
     prompt: str
-    actions: list[HumanAction] = Field(default=["approve", "reject"], min_length=1)
+    actions: list[HumanAction] = ["approve", "reject"]
     wait_seconds: float = Field(default=86400.0, gt=0.0, le=MAX_HUMAN_SECONDS)
     default_action: HumanAction = "reject"
     default_value: JsonValue = None
     show: str | None = None
-
-    @model_validator(mode="after")
-    def _check_default(self) -> "HumanNode":
-        if self.default_action not in self.actions:
-            raise ValueError("default_action must be one of actions")
-        return self
 
 
 class SubworkflowNode(NodeBase):
@@ -255,7 +231,6 @@ Node = Annotated[
     TriggerUnion
     | LlmNode
     | AgentNode
-    | SkillNode
     | ToolNode
     | RouterNode
     | MapNode
@@ -304,15 +279,6 @@ KIND_REGISTRY: dict[NodeKind, KindRow] = {
         AgentNode,
         "Agent",
         "Run a pi session on a model role with optional skills. Runs on the host worker.",
-        Placement.HOST,
-        queue=True,
-        retry_allowed=True,
-        timeout_allowed=True,
-    ),
-    "skill": KindRow(
-        SkillNode,
-        "Skill",
-        "Run a pi session that uses one skill. Runs on the host worker.",
         Placement.HOST,
         queue=True,
         retry_allowed=True,
@@ -369,7 +335,7 @@ KIND_INFO: dict[NodeKind, tuple[str, str]] = {
 QUEUE_KINDS = _kinds(lambda row: row.queue)
 RETRY_KINDS = _kinds(lambda row: row.retry_allowed)
 TIMEOUT_KINDS = _kinds(lambda row: row.timeout_allowed)
-HostNode = AgentNode | SkillNode | LlmNode
+HostNode = AgentNode | LlmNode
 
 
 def is_host_node(node: Node, direct_roles: Collection[str]) -> bool:

@@ -71,6 +71,12 @@
 
     & li { display: flex; gap: var(--space-2); align-items: flex-start; }
     & svg { flex: none; margin-top: 0.125rem; color: var(--status-failed); }
+
+    &[data-tone="warning"] {
+      border-color: color-mix(in oklch, var(--status-waiting) 40%, transparent);
+      background: color-mix(in oklch, var(--status-waiting) 10%, transparent);
+      & svg { color: var(--status-waiting); }
+    }
   }
 
   .form-advanced {
@@ -104,6 +110,7 @@
   .cv-node-top > .cv-node-head { flex: 1; min-width: 0; }
   .cv-node-actions { flex: none; display: flex; align-items: center; padding-right: var(--space-2); }
   .cv-flag { display: inline-flex; color: var(--status-failed); }
+  .cv-flag[data-tone="warning"] { color: var(--status-waiting); }
 
   .cv-node[data-connect-target] {
     border-color: var(--accent);
@@ -147,20 +154,59 @@
 
   .cv-edge-label { white-space: nowrap; }
 
-  .cv-edge-label[data-ghost] {
-    border-style: dashed;
-    color: var(--text-3);
-    background: var(--surface-1);
+  .cv-edge-label[data-invalid] {
+    border-color: var(--status-failed);
+    color: var(--status-failed);
   }
 
-  .cv-edge-input {
+  .cv-handles {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
     position: absolute;
-    top: 0;
-    left: 0;
-    translate: -50% -50%;
-    transform: translate(var(--x), var(--y));
-    width: 12rem;
-    z-index: 2;
+    top: 50%;
+    left: 100%;
+    translate: 0 -50%;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+
+  .cv-handle-branch {
+    position: static;
+    translate: none;
+    display: block;
+    width: 100%;
+    padding: 0 var(--space-2);
+    border-left: 0;
+    border-radius: 0 var(--radius-1) var(--radius-1) 0;
+    font-size: var(--text-xs);
+    line-height: calc(var(--handle-h, 24px) - 2px);
+    text-align: left;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: crosshair;
+    opacity: 1;
+  }
+
+  span.cv-handle-branch { cursor: default; color: var(--text-3); }
+
+  .form-unit {
+    color: var(--text-3);
+    font-size: var(--text-xs);
+  }
+
+  .form-with-unit {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .form-template {
+    display: flex;
+    justify-content: flex-end;
   }
 
   .cv-edge-panel {
@@ -225,6 +271,7 @@
     box-shadow: var(--shadow-float);
     font-size: var(--text-xs);
 
+    &[data-tone="warning"] { border-color: color-mix(in oklch, var(--status-waiting) 40%, var(--line-2)); }
     & li { display: flex; gap: var(--space-2); align-items: flex-start; }
     & svg { flex: none; margin-top: 0.125rem; color: var(--status-failed); }
   }

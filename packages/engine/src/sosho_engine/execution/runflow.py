@@ -57,9 +57,10 @@ from sosho_engine.execution.scheduler import (
     sum_calls,
     terminal_outputs,
 )
-from sosho_engine.spec.catalog import JsonDict
+from sosho_engine.spec.catalog import JsonDict, apply_role_defaults
 from sosho_engine.spec.kinds import (
     FinishedTrigger,
+    LlmNode,
     MapNode,
     Node,
     QueueName,
@@ -70,7 +71,7 @@ from sosho_engine.spec.kinds import (
 )
 from sosho_engine.spec.models import Workflow
 from sosho_engine.spec.templating import map_items_path, reachable, render_value, require_path
-from sosho_engine.spec.validation import CheckEnv, check_workflow
+from sosho_engine.spec.validation import CheckEnv, SpecInvalidError, check_workflow
 
 LOG_STREAM = "log"
 PROGRESS_EVENT = "progress"
@@ -281,6 +282,8 @@ def make_jobs(ctx: RunContext, state: RunState, ready: list[str], llm_used: int)
     jobs: list[NodeJob] = []
     for node_id in ready:
         node = nodes[node_id]
+        if isinstance(node, LlmNode):
+            node = apply_role_defaults(node, ctx.plan.direct_roles)
         inputs, dead = join_inputs(state, node_id) if node.kind == "join" else ({}, [])
         jobs.append(
             NodeJob(
@@ -481,15 +484,19 @@ async def _plan_run(run_id: str, workflow_id: str, version: int | None) -> JsonD
     spec = await asyncio.to_thread(store.get_version, workflow_id, version)
     status = await outside_workflow(DBOS.get_workflow_status_async(run_id))
     child_seconds: dict[str, float | None] = {}
+    children: list[Workflow] = []
     for node in spec.nodes:
         if isinstance(node, (MapNode, SubworkflowNode)):
             child = await asyncio.to_thread(store.get_version, node.workflow_id, node.version)
             child_seconds[node.id] = child.policy.max_run_seconds
+            children.append(child)
     plan = RunPlan(
         spec=spec,
         deadline_ms=status.workflow_deadline_epoch_ms if status else None,
         direct_roles=list(current.settings.direct_roles),
         child_seconds=child_seconds,
+        skills=await asyncio.to_thread(store.list_skills),
+        children=children,
     )
     return plan.model_dump(mode="json")
 
@@ -506,7 +513,16 @@ async def read_attempt(run_id: str) -> int:
 def _checked_spec(parsed: RunParams, plan: RunPlan) -> Workflow:
     policy = effective_policy(plan.spec.policy, parsed.inherited)
     limited = plan.spec.model_copy(update={"policy": policy})
-    return check_workflow(limited, CheckEnv(direct_roles=plan.direct_roles)).require()
+    env = CheckEnv(
+        tools=runtime.current().tools.by_name(),
+        skills=plan.skills,
+        direct_roles=plan.direct_roles,
+        children={(child.id, child.version): child for child in plan.children},
+    )
+    try:
+        return check_workflow(limited, env).require()
+    except SpecInvalidError as error:
+        raise NodeFailedError(str(error)) from error
 
 
 async def _begin(params: JsonDict) -> RunContext:

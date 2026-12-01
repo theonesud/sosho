@@ -4,7 +4,7 @@ import { useState } from "react";
 import { MAX_NAME } from "../state/graph";
 import { Icon } from "../ui/primitives";
 
-export type RenameOutcome =
+type RenameOutcome =
   | { readonly kind: "busy" }
   | { readonly kind: "cancel" }
   | { readonly kind: "saved" }

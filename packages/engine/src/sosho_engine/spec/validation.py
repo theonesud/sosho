@@ -4,10 +4,11 @@ from dataclasses import dataclass, field
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from croniter import croniter
-from pydantic import ValidationError
+from pydantic import JsonValue, ValidationError
 
 from sosho_engine.spec.catalog import ToolSpec
 from sosho_engine.spec.kinds import (
+    CRON_FIELDS,
     DEFAULT_DIRECT_ROLES,
     PI_ROLES,
     QUEUE_KINDS,
@@ -23,7 +24,6 @@ from sosho_engine.spec.kinds import (
     QueueName,
     RetryPolicy,
     RouterNode,
-    SkillNode,
     SubworkflowNode,
     ToolNode,
     TriggerNode,
@@ -53,7 +53,13 @@ from sosho_engine.spec.templating import (
 
 def check_cron(node: CronTrigger) -> list[Issue]:
     issues: list[Issue] = []
-    if not croniter.is_valid(node.cron, second_at_beginning=True):
+    if len(node.cron.split()) != CRON_FIELDS:
+        issues.append(
+            Issue(
+                "bad_cron", f"a cron trigger needs a cron string with {CRON_FIELDS} fields", node.id
+            )
+        )
+    elif not croniter.is_valid(node.cron, second_at_beginning=True):
         issues.append(Issue("bad_cron", f"cron string {node.cron} is not valid", node.id))
     if node.cron_timezone:
         try:
@@ -68,6 +74,25 @@ def check_cron(node: CronTrigger) -> list[Issue]:
 def check_cron_triggers(spec: Workflow) -> list[Issue]:
     return [
         issue for node in spec.nodes if isinstance(node, CronTrigger) for issue in check_cron(node)
+    ]
+
+
+def _required_text(node: Node) -> tuple[tuple[str, str], ...]:
+    if isinstance(node, LlmNode | AgentNode):
+        return (("role", node.role), ("prompt", node.prompt))
+    if isinstance(node, HumanNode):
+        return (("prompt", node.prompt),)
+    if isinstance(node, ToolNode):
+        return (("tool", node.tool),)
+    return ()
+
+
+def check_required_text(spec: Workflow) -> list[Issue]:
+    return [
+        Issue("empty_field", f"{node.kind} field {name} must not be empty", node.id, field=name)
+        for node in spec.nodes
+        for name, value in _required_text(node)
+        if not value.strip()
     ]
 
 
@@ -252,6 +277,11 @@ def _check_branches(spec: Workflow) -> list[Issue]:
         elif edge.when not in _branch_names(source):
             issues.append(Issue("unknown_branch", f"branch {edge.when} is not defined", source.id))
     issues.extend(
+        Issue("no_branches", "a router needs at least one branch", node.id)
+        for node in spec.nodes
+        if isinstance(node, RouterNode) and not node.branches
+    )
+    issues.extend(
         Issue("unknown_default", "default must name a branch", node.id)
         for node in spec.nodes
         if isinstance(node, RouterNode) and node.default not in (None, *_branch_names(node))
@@ -333,19 +363,31 @@ def _node_tools(node: Node) -> list[str]:
 
 
 def _node_skills(node: Node) -> list[str]:
-    if isinstance(node, SkillNode):
-        return [node.skill]
     if isinstance(node, AgentNode):
         return list(node.skills)
     return []
 
 
-def _check_roles(spec: Workflow) -> list[Issue]:
-    return [
-        Issue("role_unsupported", f"role {node.role} cannot run a pi session", node.id)
-        for node in spec.nodes
-        if isinstance(node, (AgentNode, SkillNode)) and node.role not in PI_ROLES
-    ]
+def _check_roles(spec: Workflow, direct_roles: Collection[str]) -> list[Issue]:
+    issues: list[Issue] = []
+    for node in spec.nodes:
+        if isinstance(node, AgentNode) and node.role not in PI_ROLES:
+            issues.append(
+                Issue("role_unsupported", f"role {node.role} cannot run a pi session", node.id)
+            )
+        if (
+            isinstance(node, LlmNode)
+            and node.role not in PI_ROLES
+            and node.role not in direct_roles
+        ):
+            issues.append(
+                Issue(
+                    "role_unknown",
+                    f"role {node.role} is not a pi role or a direct role",
+                    node.id,
+                )
+            )
+    return issues
 
 
 def _effective(own: Policy, inherited: Policy | None) -> Policy:
@@ -379,12 +421,45 @@ def check_policy(spec: Workflow, inherited: Policy | None = None) -> list[Issue]
     return issues
 
 
-def _check_triggers(spec: Workflow) -> list[Issue]:
-    return [
-        Issue("finished_self", "a workflow cannot start from its own end", node.id)
-        for node in spec.nodes
-        if isinstance(node, FinishedTrigger) and node.source_workflow_id == spec.id
+def check_triggers(spec: Workflow) -> list[Issue]:
+    finished = [node for node in spec.nodes if isinstance(node, FinishedTrigger)]
+    issues = [
+        Issue("no_source_workflow", "a workflow_finished trigger needs a source workflow", node.id)
+        for node in finished
+        if not node.source_workflow_id
     ]
+    issues.extend(
+        Issue("finished_self", "a workflow cannot start from its own end", node.id)
+        for node in finished
+        if node.source_workflow_id == spec.id
+    )
+    return issues
+
+
+def _check_humans(spec: Workflow) -> list[Issue]:
+    issues: list[Issue] = []
+    for node in spec.nodes:
+        if not isinstance(node, HumanNode):
+            continue
+        if not node.actions:
+            issues.append(Issue("no_actions", "a human node needs at least one action", node.id))
+        elif node.default_action not in node.actions:
+            issues.append(
+                Issue(
+                    "default_action_not_offered",
+                    f"default_action {node.default_action} must be one of actions",
+                    node.id,
+                )
+            )
+        if node.default_action in ("input", "edit") and node.default_value is None:
+            issues.append(
+                Issue(
+                    "missing_default_value",
+                    "default_value must be set when default_action is input or edit",
+                    node.id,
+                )
+            )
+    return issues
 
 
 def _check_refs(spec: Workflow) -> list[Issue]:
@@ -434,11 +509,12 @@ CHECKS: tuple[Check, ...] = (
     _check_branches,
     _check_timeouts,
     check_policy,
-    _check_roles,
     _check_refs,
-    _check_triggers,
+    check_triggers,
+    _check_humans,
     check_cron_triggers,
     check_retry,
+    check_required_text,
     check_loop_exits,
 )
 GRAPH_CHECKS: tuple[Check, ...] = (
@@ -466,14 +542,44 @@ class Checked:
     workflow: Workflow
     issues: tuple[Issue, ...] = field(default=())
 
+    @property
+    def errors(self) -> list[Issue]:
+        return [issue for issue in self.issues if issue.severity == "error"]
+
     def require(self) -> Workflow:
-        if self.issues:
-            raise SpecInvalidError(list(self.issues))
+        if self.errors:
+            raise SpecInvalidError(self.errors)
         return self.workflow
 
 
 def _templated(value: object) -> bool:
     return isinstance(value, str) and PLACEHOLDER.search(value) is not None
+
+
+def _node_id(draft: JsonValue, index: object) -> str | None:
+    nodes = draft.get("nodes") if isinstance(draft, dict) else None
+    if not isinstance(nodes, list) or not isinstance(index, int) or index >= len(nodes):
+        return None
+    node = nodes[index]
+    found = node.get("id") if isinstance(node, dict) else None
+    return found if isinstance(found, str) else None
+
+
+def parse_issues(
+    error: ValidationError, body: JsonValue, prefix: tuple[str, ...] = ()
+) -> list[Issue]:
+    draft = body.get("draft") if isinstance(body, dict) else None
+    issues: list[Issue] = []
+    for item in error.errors():
+        loc = tuple(item["loc"])
+        node = _node_id(draft, loc[1]) if len(loc) > 1 and loc[0] == "nodes" else None
+        path = (*prefix, *loc) if node is None else loc[3:]
+        if node is not None and loc[2:3] == ("trigger",):
+            path = path[1:]
+        where = f"{_location(path)}: " if path else ""
+        field = str(path[0]) if node is not None and path else None
+        issues.append(Issue("invalid_value", f"{where}{item['msg']}", node, field=field))
+    return issues
 
 
 def _location(loc: tuple[int | str, ...]) -> str:
@@ -514,6 +620,15 @@ def _check_tools(spec: Workflow, tools: Mapping[str, ToolSpec]) -> list[Issue]:
                     node.id,
                 )
             )
+        if node.retry.max_attempts > 1 and tool.side_effect:
+            issues.append(
+                Issue(
+                    "retry_side_effect",
+                    f"tool {node.tool} has a side effect, so a retry can repeat it",
+                    node.id,
+                    "warning",
+                )
+            )
     return issues
 
 
@@ -548,6 +663,7 @@ def _check_children(spec: Workflow, children: Mapping[tuple[str, int], Workflow]
 
 def check_workflow(spec: Workflow, env: CheckEnv = NO_ENV) -> Checked:
     issues = [issue for check in CHECKS for issue in check(spec)]
+    issues.extend(_check_roles(spec, env.direct_roles))
     issues.extend(_check_queues(spec, env.direct_roles))
     issues.extend(_check_thinking(spec, env.direct_roles))
     if not any(issue.code in ("dangling_edge", "duplicate_node") for issue in issues):

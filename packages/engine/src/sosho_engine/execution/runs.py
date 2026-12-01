@@ -20,7 +20,13 @@ from sosho_engine.execution.model import (
     engine_status,
     is_after,
 )
-from sosho_engine.execution.nodes import HUMAN_TOPIC, PENDING_EVENT, HumanReply, PendingEvent
+from sosho_engine.execution.nodes import (
+    HUMAN_TOPIC,
+    PENDING_EVENT,
+    HumanReply,
+    PendingEvent,
+    RejectedReply,
+)
 from sosho_engine.execution.runflow import LOG_STREAM, PROGRESS_EVENT, run_workflow
 from sosho_engine.execution.scheduler import RunParams
 from sosho_engine.host.pi import remove_run_workdirs
@@ -57,6 +63,7 @@ class PendingHuman(BaseModel):
     show: str | None
     actions: list[HumanAction]
     wait_seconds: float
+    rejected_replies: list[RejectedReply] = []
 
 
 class RunDetail(BaseModel):
@@ -309,9 +316,10 @@ async def send_input(run_id: str, node_id: str, reply: HumanReply) -> None:
     match = [item for item in detail.pending_human if item.node_id == node_id]
     if not match:
         raise ConflictError(f"node {node_id} of run {run_id} does not wait for input")
-    if reply.action not in match[0].actions:
-        raise ConflictError(f"action {reply.action} is not allowed")
     child = match[0].run_id
+    if reply.action not in match[0].actions:
+        await DBOS.send_async(child, reply.model_dump(mode="json"), HUMAN_TOPIC)
+        raise ConflictError(f"action {reply.action} is not allowed")
     store = runtime.current().store
     if not await asyncio.to_thread(store.claim_reply, child):
         raise ConflictError(f"node {node_id} of run {run_id} has a reply already")

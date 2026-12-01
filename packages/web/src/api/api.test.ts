@@ -209,7 +209,7 @@ describe("api save and create requests", () => {
   });
 
   it("maps an engine issue list on 422 to validation issues", async () => {
-    const issues = [{ code: "cycle", message: "m", node: null }];
+    const issues = [{ code: "cycle", message: "m", node: null, severity: "error" }];
     reply(422, envelope("spec_invalid", "invalid", issues));
     const error = await failure(() => saveVersion("a", draft, 3));
     expect(error.kind).toBe("validation");
@@ -241,9 +241,10 @@ describe("api validation and schema errors", () => {
         code: "string_pattern_mismatch",
         message: "branches.0.name: String should match pattern",
         node: "r",
+        severity: "error",
         field: "branches",
       },
-      { code: "missing", message: "entry: Field required", node: null },
+      { code: "missing", message: "entry: Field required", node: null, severity: "error" },
     ]);
   });
 
@@ -264,7 +265,7 @@ describe("api validation and schema errors", () => {
   it("maps detail entries without a node to a field free issue", () => {
     expect(
       issuesFromDetail([{ code: "invalid", loc: ["body", "draft", "entry"], message: "bad" }], []),
-    ).toEqual([{ code: "invalid", message: "entry: bad", node: null }]);
+    ).toEqual([{ code: "invalid", message: "entry: bad", node: null, severity: "error" }]);
   });
 });
 

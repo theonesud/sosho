@@ -48,18 +48,6 @@ def agent(prompt: str, node_id: str = "n", **extra: JsonValue) -> Spec:
     }
 
 
-def skill(task: str, name: str = "alpha", node_id: str = "n", **extra: JsonValue) -> Spec:
-    return {
-        "id": node_id,
-        "kind": "skill",
-        "skill": name,
-        "task": task,
-        "role": PI_ROLE,
-        "thinking": "off",
-        **extra,
-    }
-
-
 def run_node(api: Api, node: Spec, run_input: dict[str, JsonValue] | None = None) -> JsonValue:
     wid = unique("host")
     publish(api, draft([trigger(), node], [edge("start", "n")]), wid)
@@ -120,18 +108,6 @@ def _check_agent_with_files(detail: JsonValue, worker_env: WorkerEnv) -> None:
     assert str(workdir_in(detail, "ag1")).startswith(str(worker_env.runs.resolve()))
 
 
-def _check_skill_node(detail: JsonValue) -> None:
-    node = collected(detail, "sk")
-    assert dig(node, "skill") == "beta"
-    assert str(dig(node, "text")).strip()
-    workdir = workdir_in(detail, "sk")
-    assert sorted(p.name for p in (workdir / ".agents" / "skills").iterdir()) == ["beta"]
-    assert "Use the skill beta" not in system_sections(workdir)["addendum"]
-    assert user_text(workdir) == (
-        "Instructions:\nUse the skill beta for this task.\n\nTask:\nReply with the single word work"
-    )
-
-
 def _check_llm_node(detail: JsonValue, worker_env: WorkerEnv) -> None:
     output = collected(detail, "lm")
     assert isinstance(output, dict)
@@ -180,7 +156,6 @@ def test_host_nodes_run_on_the_host_worker_while_the_engine_runs_the_run(
     api = live_host_api
     nodes = [
         agent(WRITE_FILE, "ag1"),
-        skill(SAY, "beta", "sk"),
         llm("lm", SAY, role=PI_ROLE, thinking="off", system="Be brief MARKER7"),
         agent(SAY, "ag2", skills=["alpha", "beta"], instructions="Be brief MARKER42"),
     ]
@@ -198,15 +173,14 @@ def test_host_nodes_run_on_the_host_worker_while_the_engine_runs_the_run(
     detail = api.get(f"/runs/{run_id}").body
     rows = {row.workflow_id: row for row in DBOS.list_workflows(workflow_id_prefix=run_id)}
     assert rows[run_id].executor_id == "engine"
-    for node_id in ("ag1", "sk", "lm", "ag2"):
+    for node_id in ("ag1", "lm", "ag2"):
         child = rows[f"{run_id}:{node_id}:1"]
         assert child.queue_name == "host"
         assert child.executor_id == "host-worker"
     _check_agent_with_files(detail, worker_env)
-    _check_skill_node(detail)
     _check_llm_node(detail, worker_env)
     _check_agent_with_skills(detail, worker_env)
-    expected = turns_of(collected(detail, "ag1")) + turns_of(collected(detail, "sk")) + 1
+    expected = turns_of(collected(detail, "ag1")) + 1
     assert dig(detail, "output", "llm_calls") == expected + turns_of(collected(detail, "ag2"))
     assert _fork(api, run_id, "ag2", 2) == 404
     forked = api.post(f"/runs/{run_id}/fork", {"node_id": "ag2", "occurrence": 1})

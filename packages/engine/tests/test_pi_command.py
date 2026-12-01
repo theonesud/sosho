@@ -15,7 +15,7 @@ from sosho_engine.host.pi import (
     workdir_for,
 )
 from sosho_engine.settings import Settings
-from sosho_engine.spec.kinds import AgentNode, LlmNode, SkillNode
+from sosho_engine.spec.kinds import AgentNode, LlmNode
 
 ROOT = Path("/opt/sosho")
 HEAD = ["--raw", "-p", "--no-session", "--mode", "json", "--provider", "litellm"]
@@ -27,7 +27,7 @@ def _settings() -> Settings:
     )
 
 
-def _job(node: AgentNode | SkillNode | LlmNode, data: dict[str, JsonValue]) -> NodeJob:
+def _job(node: AgentNode | LlmNode, data: dict[str, JsonValue]) -> NodeJob:
     return NodeJob(run_id="run-1", node=node, data=data, llm_left=10)
 
 
@@ -61,15 +61,6 @@ def test_the_system_prompt_flags_do_not_depend_on_the_instructions() -> None:
     one = build_argv(_settings(), plain, _job(plain, {"input": {"x": "a"}}))
     two = build_argv(_settings(), rich, _job(rich, {"input": {"x": "a"}}))
     assert one[:-1] == two[:-1]
-
-
-def test_skill_node_argv_names_the_skill_and_renders_the_task() -> None:
-    node = SkillNode.model_validate(
-        {"id": "n", "skill": "beta", "task": "do {{input.x}}", "role": PI_ROLE}
-    )
-    argv = build_argv(_settings(), node, _job(node, {"input": {"x": "it"}}))
-    assert "--append-system-prompt" not in argv
-    assert argv[-1] == "Instructions:\nUse the skill beta for this task.\n\nTask:\ndo it"
 
 
 def test_llm_node_argv_turns_tools_skills_and_context_files_off() -> None:
@@ -126,7 +117,6 @@ def test_output_text_above_the_cap_is_cut_and_marked() -> None:
 def test_unset_thinking_passes_no_thinking_flag() -> None:
     for node in (
         _agent(),
-        SkillNode.model_validate({"id": "n", "skill": "beta", "task": "t", "role": PI_ROLE}),
         LlmNode.model_validate({"id": "n", "role": PI_ROLE, "prompt": "p"}),
     ):
         assert "--thinking" not in build_argv(_settings(), node, _job(node, {"input": {"x": "a"}}))
@@ -139,12 +129,8 @@ def test_agent_thinking_passes_the_level_after_the_model(level: str) -> None:
     assert argv[argv.index("--model") + 2 : argv.index("--model") + 4] == ["--thinking", level]
 
 
-def test_skill_and_llm_nodes_pass_thinking() -> None:
-    skill = SkillNode.model_validate(
-        {"id": "n", "skill": "beta", "task": "t", "role": PI_ROLE, "thinking": "low"}
-    )
+def test_llm_nodes_pass_thinking() -> None:
     llm = LlmNode.model_validate({"id": "n", "role": PI_ROLE, "prompt": "p", "thinking": "off"})
-    assert build_argv(_settings(), skill, _job(skill, {}))[10:12] == ["--thinking", "low"]
     argv = build_argv(_settings(), llm, _job(llm, {}))
     assert argv[argv.index("--thinking") + 1] == "off"
 
@@ -153,9 +139,5 @@ def test_skill_and_llm_nodes_pass_thinking() -> None:
 def test_a_bad_thinking_value_is_rejected(value: JsonValue) -> None:
     with pytest.raises(ValidationError, match="thinking"):
         _agent(thinking=value)
-    with pytest.raises(ValidationError, match="thinking"):
-        SkillNode.model_validate(
-            {"id": "n", "skill": "beta", "task": "t", "role": PI_ROLE, "thinking": value}
-        )
     with pytest.raises(ValidationError, match="thinking"):
         LlmNode.model_validate({"id": "n", "role": PI_ROLE, "prompt": "p", "thinking": value})

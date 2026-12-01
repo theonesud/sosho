@@ -3,14 +3,14 @@ import { Separator } from "@ui-sdk/react/separator";
 import { Toggle } from "@ui-sdk/react/toggle";
 import { Tooltip, TooltipContent, TooltipShortcut, TooltipTrigger } from "@ui-sdk/react/tooltip";
 import { useEffect, useState } from "react";
-import type { RunStatus } from "../api/schema";
+import type { Issue, RunStatus } from "../api/schema";
 import type { EditApi } from "../canvas/canvas";
 import { availableActions, isTerminal, type RunAvailability } from "../run/run-state";
 import type { IconName } from "../ui/primitives";
 import { Hint, Icon, IconTip, Reveal, RunStatusBadge } from "../ui/primitives";
 import { InlineRename } from "./inline-rename";
 
-export interface HudProps {
+interface HudProps {
   readonly name: string;
   readonly version: number | null;
   readonly dirty: boolean;
@@ -22,14 +22,15 @@ export interface HudProps {
   readonly tools: Omit<HudToolsProps, "runMode">;
 }
 
-export function WorkflowIssues({ messages }: { readonly messages: readonly string[] }) {
-  if (messages.length === 0) return null;
+export function WorkflowIssues({ issues }: { readonly issues: readonly Issue[] }) {
+  if (issues.length === 0) return null;
+  const tone = issues.some((issue) => issue.severity === "error") ? "danger" : "warning";
   return (
-    <ul className="hud-issues" aria-label="Workflow issues">
-      {messages.map((message) => (
-        <li key={message}>
+    <ul className="hud-issues" aria-label="Workflow issues" data-tone={tone}>
+      {issues.map((issue) => (
+        <li key={`${issue.code}:${issue.message}`} data-tone={issue.severity}>
           <Icon name="warning" size={14} />
-          <span>{message}</span>
+          <span>{issue.message}</span>
         </li>
       ))}
     </ul>
@@ -43,7 +44,16 @@ export function Hud(props: HudProps) {
       <div className="hud" role="toolbar" aria-label="Workflow">
         <NameField name={props.name} disabled={runMode} onRename={props.onRename} />
         {props.version === null ? null : (
-          <Hint label="Opened version" render={<span className="hud-version" />}>
+          <Hint
+            label="Opened version"
+            render={
+              <span
+                className="hud-version"
+                role="note"
+                aria-label={`Opened version ${props.version}`}
+              />
+            }
+          >
             v{props.version}
           </Hint>
         )}
@@ -68,7 +78,7 @@ interface NameFieldProps {
   readonly onRename: (name: string) => Promise<string | null>;
 }
 
-export function NameField({ name, disabled, onRename }: NameFieldProps) {
+function NameField({ name, disabled, onRename }: NameFieldProps) {
   const [editing, setEditing] = useState(false);
 
   if (editing) {
@@ -88,7 +98,12 @@ export function NameField({ name, disabled, onRename }: NameFieldProps) {
       <Tooltip>
         <TooltipTrigger
           render={
-            <button type="button" className="hud-name-view" disabled={disabled} onClick={open} />
+            <button
+              type="button"
+              className="hud-name-view"
+              aria-disabled={disabled}
+              onClick={disabled ? undefined : open}
+            />
           }
         >
           <span className="hud-name-text">{name}</span>
@@ -104,7 +119,7 @@ export function NameField({ name, disabled, onRename }: NameFieldProps) {
   );
 }
 
-export interface HudToolsProps {
+interface HudToolsProps {
   readonly runMode: boolean;
   readonly canUndo: boolean;
   readonly canRedo: boolean;
@@ -220,7 +235,7 @@ function SelectionGroup({
   );
 }
 
-export function HudTools(props: HudToolsProps) {
+function HudTools(props: HudToolsProps) {
   const { runMode, edit } = props;
   const show = hudVisibility({
     runMode,
@@ -252,7 +267,7 @@ export interface HudState {
   readonly nodeCount: number;
 }
 
-export interface HudVisibility {
+interface HudVisibility {
   readonly undo: boolean;
   readonly redo: boolean;
   readonly copy: boolean;
@@ -304,7 +319,7 @@ const FACE: Readonly<Record<RunButtonKind, { readonly icon: IconName; readonly v
     edit: { icon: "pencil", variant: "secondary" },
   };
 
-export function RunButton({ view, starting, onClick }: RunButtonProps) {
+function RunButton({ view, starting, onClick }: RunButtonProps) {
   const { kind, label, tip, disabled } = view;
   const face = FACE[kind];
   const button = (
@@ -313,6 +328,7 @@ export function RunButton({ view, starting, onClick }: RunButtonProps) {
       data-kind={kind}
       className="run-btn"
       disabled={disabled}
+      focusableWhenDisabled
       onClick={onClick}
     >
       <span key={kind} className="run-btn-face">
@@ -322,17 +338,9 @@ export function RunButton({ view, starting, onClick }: RunButtonProps) {
     </Button>
   );
   if (tip === null) return button;
-  if (!disabled) {
-    return (
-      <Tooltip>
-        <TooltipTrigger render={button} />
-        <TooltipContent side="bottom">{tip}</TooltipContent>
-      </Tooltip>
-    );
-  }
   return (
     <Tooltip>
-      <TooltipTrigger render={<span className="run-btn-wrap" />}>{button}</TooltipTrigger>
+      <TooltipTrigger render={button} />
       <TooltipContent side="bottom">{tip}</TooltipContent>
     </Tooltip>
   );
@@ -381,7 +389,7 @@ function Elapsed({
   );
 }
 
-export function RunBar(props: RunBarProps) {
+function RunBar(props: RunBarProps) {
   const { status, actions, busy } = props;
   return (
     <>
@@ -394,7 +402,7 @@ export function RunBar(props: RunBarProps) {
   );
 }
 
-export type RunButtonKind = "run" | "cancel" | "edit";
+type RunButtonKind = "run" | "cancel" | "edit";
 
 export interface RunButtonInput {
   readonly runMode: boolean;
@@ -406,14 +414,14 @@ export interface RunButtonInput {
   readonly busy: boolean;
 }
 
-export interface RunButtonView {
+interface RunButtonView {
   readonly kind: RunButtonKind;
   readonly label: string;
   readonly tip: string | null;
   readonly disabled: boolean;
 }
 
-export const SAVE_FIRST_TIP = "Save first";
+const SAVE_FIRST_TIP = "Save first";
 
 export function runButtonView(input: RunButtonInput): RunButtonView {
   const { runMode, status, latest, dirty, inputError, starting, busy } = input;

@@ -1,3 +1,4 @@
+import json
 import time
 
 from dbos import DBOS, StepOptions
@@ -16,7 +17,7 @@ from sosho_engine.execution.scheduler import NodeJob
 from sosho_engine.host.pi import attempt_number, execute_host, parse_json_text
 from sosho_engine.runtime import ModelFactory
 from sosho_engine.settings import Settings
-from sosho_engine.spec.catalog import JsonDict
+from sosho_engine.spec.catalog import JsonDict, ToolArgsError
 from sosho_engine.spec.kinds import (
     HumanAction,
     HumanNode,
@@ -57,7 +58,10 @@ async def run_tool(node: ToolNode, job: NodeJob) -> JsonDict:
     rendered = render_value(dict(node.args), job.data)
     if not isinstance(rendered, dict):
         raise NodeFailedError(f"tool {node.tool} args are not an object")
-    return await spec.run(rendered)
+    try:
+        return await spec.run(rendered)
+    except ToolArgsError as error:
+        raise NodeFailedError(f"tool {node.tool} args are not valid: {error}") from error
 
 
 def _llm_settings(node: LlmNode) -> ModelSettings:
@@ -103,6 +107,13 @@ async def execute_inline(job: NodeJob) -> Succeeded:
 
 HUMAN_TOPIC = "human"
 PENDING_EVENT = "pending"
+MAX_REJECTED_REPLIES = 20
+MAX_REJECTED_CHARS = 2000
+
+
+class RejectedReply(BaseModel):
+    reply: JsonValue
+    reason: str
 
 
 class PendingEvent(BaseModel):
@@ -111,6 +122,7 @@ class PendingEvent(BaseModel):
     show: str | None = None
     actions: list[HumanAction]
     wait_seconds: float
+    rejected_replies: list[RejectedReply] = []
 
 
 class HumanReply(BaseModel):
@@ -133,15 +145,34 @@ def _offered(node: HumanNode, job: NodeJob) -> list[HumanAction]:
     return offered
 
 
-def _valid_reply(message: JsonValue, offered: list[HumanAction]) -> HumanReply | None:
+def _reply_problem(message: JsonValue, offered: list[HumanAction]) -> HumanReply | str:
     try:
         reply = HumanReply.model_validate(message)
-    except ValidationError:
-        return None
-    return reply if reply.action in offered else None
+    except ValidationError as error:
+        count = error.error_count()
+        return f"the reply is not valid: {count} error{'' if count == 1 else 's'}"
+    if reply.action not in offered:
+        return f"action {reply.action} is not offered"
+    return reply
 
 
-async def await_reply(node: HumanNode, offered: list[HumanAction]) -> HumanReply | None:
+def _bounded(message: JsonValue) -> JsonValue:
+    text = json.dumps(message, sort_keys=True)
+    return message if len(text) <= MAX_REJECTED_CHARS else {"truncated": text[:MAX_REJECTED_CHARS]}
+
+
+async def _record_rejected(pending: dict[str, JsonValue], message: JsonValue, reason: str) -> None:
+    rejected = pending.get("rejected_replies")
+    entries: list[JsonValue] = list(rejected) if isinstance(rejected, list) else []
+    message = _bounded(message)
+    entries.append({"reply": message, "reason": reason})
+    pending["rejected_replies"] = entries[-MAX_REJECTED_REPLIES:]
+    await DBOS.set_event_async(PENDING_EVENT, pending)
+
+
+async def await_reply(
+    node: HumanNode, offered: list[HumanAction], pending: dict[str, JsonValue]
+) -> HumanReply | None:
     deadline = await DBOS.run_step_async(
         StepOptions(name="human_deadline"), _deadline, node.wait_seconds
     )
@@ -152,9 +183,10 @@ async def await_reply(node: HumanNode, offered: list[HumanAction]) -> HumanReply
         message = await DBOS.recv_async(HUMAN_TOPIC, timeout_seconds=remaining)
         if message is None:
             return None
-        reply = _valid_reply(message, offered)
-        if reply is not None:
+        reply = _reply_problem(message, offered)
+        if isinstance(reply, HumanReply):
             return reply
+        await _record_rejected(pending, message, reply)
 
 
 async def run_human_node(job: NodeJob, node: HumanNode) -> Succeeded:
@@ -168,7 +200,7 @@ async def run_human_node(job: NodeJob, node: HumanNode) -> Succeeded:
         "wait_seconds": node.wait_seconds,
     }
     await DBOS.set_event_async(PENDING_EVENT, pending)
-    answer = await await_reply(node, offered)
+    answer = await await_reply(node, offered, pending)
     timed_out = answer is None
     reply = answer or HumanReply(action=fallback, value=node.default_value)
     await DBOS.set_event_async(PENDING_EVENT, None)

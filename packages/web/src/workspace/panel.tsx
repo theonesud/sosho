@@ -15,6 +15,7 @@ import { ApiError, getVersion, listRuns, listVersions, useFetch } from "../api/c
 import type { RunStatus, RunSummary, VersionSummary, WorkflowSummary } from "../api/schema";
 import { workflowDisplayName } from "../display";
 import { formatTimestamp } from "../format-time";
+import { messageOf } from "../message-of";
 import { navigate } from "../route";
 import { waitingLabel } from "../run/use-run";
 import { defaultStorage, isMuted, type KeyValueStore, PANEL_KEY, setMuted } from "../state/storage";
@@ -115,7 +116,7 @@ export function WorkflowPanel(props: WorkflowPanelProps) {
   );
 }
 
-export interface PanelTabsProps extends WorkflowTreeProps {
+interface PanelTabsProps extends WorkflowTreeProps {
   readonly waitingCount: number;
   readonly runList: RunListModel;
   readonly activeRunId: string | null;
@@ -123,7 +124,7 @@ export interface PanelTabsProps extends WorkflowTreeProps {
   readonly onImport?: (file: File) => void;
 }
 
-export function PanelTabs(props: PanelTabsProps) {
+function PanelTabs(props: PanelTabsProps) {
   const { busy, onNew, onImport, list, runList, waitingCount } = props;
   const fileInput = useRef<HTMLInputElement | null>(null);
   const [tab, setTab] = useState<string | null>("workflows");
@@ -202,7 +203,7 @@ export function PanelTabs(props: PanelTabsProps) {
   );
 }
 
-export function PanelRail({
+function PanelRail({
   waitingCount,
   onExpand,
 }: {
@@ -232,7 +233,7 @@ export function PanelRail({
   );
 }
 
-export interface WorkflowTreeProps extends GroupActions {
+interface WorkflowTreeProps extends GroupActions {
   readonly list: FetchState<readonly WorkflowSummary[]>;
   readonly activeId: string | null;
   readonly openedVersion: number | null;
@@ -252,7 +253,7 @@ function Skeletons() {
   );
 }
 
-export function WorkflowTree(props: WorkflowTreeProps) {
+function WorkflowTree(props: WorkflowTreeProps) {
   const { list, activeId, openedVersion, onRetry } = props;
   const [renaming, setRenaming] = useState<string | null>(null);
   if (list.status === "error" && list.data === null) {
@@ -295,7 +296,7 @@ export function WorkflowTree(props: WorkflowTreeProps) {
   );
 }
 
-export interface GroupActions {
+interface GroupActions {
   readonly busy: boolean;
   readonly onDuplicate: (source: DuplicateSource) => void;
   readonly onRename: (id: string, name: string) => Promise<string | null>;
@@ -443,7 +444,7 @@ function Versions(props: WorkflowGroupProps & { readonly rows: readonly VersionS
   );
 }
 
-export function WorkflowGroup(props: WorkflowGroupProps) {
+function WorkflowGroup(props: WorkflowGroupProps) {
   const { item } = props;
   const versions = useFetch(
     (signal) => listVersions(item.id, signal),
@@ -468,7 +469,7 @@ export function WorkflowGroup(props: WorkflowGroupProps) {
   );
 }
 
-export type RunListModel = ReturnType<typeof useRunList>;
+type RunListModel = ReturnType<typeof useRunList>;
 
 interface RunsTabProps {
   readonly model: RunListModel;
@@ -510,7 +511,7 @@ function Row({ row, current }: { readonly row: RunRow; readonly current: boolean
   );
 }
 
-export function RunsTab({ model, names, activeRunId }: RunsTabProps) {
+function RunsTab({ model, names, activeRunId }: RunsTabProps) {
   const { runs, error, loading } = model;
   if (runs === null && error !== null) {
     return (
@@ -567,7 +568,7 @@ export function RunsTab({ model, names, activeRunId }: RunsTabProps) {
 export const RUN_PAGE = 50;
 export const MAX_RUN_WINDOW = 200;
 
-export interface RunWindow {
+interface RunWindow {
   readonly limit: number;
   readonly settledLimit: number;
   readonly generation: number;
@@ -576,7 +577,7 @@ export interface RunWindow {
   readonly error: string | null;
 }
 
-export type RunWindowAction =
+type RunWindowAction =
   | { readonly type: "grow" }
   | { readonly type: "refetch" }
   | {
@@ -626,9 +627,6 @@ export function runWindowReducer(state: RunWindow, action: RunWindowAction): Run
       return { ...state, limit: state.settledLimit, pending: null, error: action.message };
   }
 }
-
-const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 export function useRunList() {
   const [view, dispatch] = useReducer(runWindowReducer, undefined, initialRunWindow);
@@ -739,10 +737,10 @@ export const ACTIVE_RUN_TEXT =
 
 export function deleteFailure(error: unknown): string {
   if (error instanceof ApiError && error.kind === "conflict") return ACTIVE_RUN_TEXT;
-  return error instanceof Error ? error.message : String(error);
+  return messageOf(error);
 }
 
-export interface RowMenuItem {
+interface RowMenuItem {
   readonly value: string;
   readonly label: string;
   readonly destructive?: boolean;
@@ -755,7 +753,7 @@ interface RowMenuProps {
   readonly onAction: (value: string) => void;
 }
 
-export function RowMenu({ label, items, onAction }: RowMenuProps) {
+function RowMenu({ label, items, onAction }: RowMenuProps) {
   return (
     <Menu onAction={(value) => onAction(value)}>
       <MenuTrigger
@@ -789,7 +787,7 @@ interface DeleteDialogProps {
   readonly onConfirm: () => void;
 }
 
-export function DeleteDialog({ name, error, pending, onCancel, onConfirm }: DeleteDialogProps) {
+function DeleteDialog({ name, error, pending, onCancel, onConfirm }: DeleteDialogProps) {
   return (
     <AlertDialog
       open={name !== null}
@@ -837,7 +835,7 @@ type DeleteState =
   | { readonly kind: "asking"; readonly target: PendingDelete; readonly error: string | null }
   | { readonly kind: "deleting"; readonly target: PendingDelete };
 
-export function useDeleteFlow(onRemove: (id: string, name: string) => Promise<string | null>) {
+function useDeleteFlow(onRemove: (id: string, name: string) => Promise<string | null>) {
   const [state, setState] = useState<DeleteState>({ kind: "closed" });
   const target = state.kind === "closed" ? null : state.target;
   const ask = (id: string, name: string) =>

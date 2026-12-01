@@ -14,7 +14,6 @@ export const kindMeta: Readonly<Record<NodeKind, { label: string; icon: IconName
   trigger: { label: "Trigger", icon: "bolt" },
   llm: { label: "LLM", icon: "sparkle" },
   agent: { label: "Agent", icon: "bot" },
-  skill: { label: "Skill", icon: "puzzle" },
   tool: { label: "Tool", icon: "wrench" },
   router: { label: "Router", icon: "branch" },
   map: { label: "Map", icon: "map" },

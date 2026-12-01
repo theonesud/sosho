@@ -1,13 +1,13 @@
 import json
 import logging
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import get_args
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 from sosho_memory import (
     AgentRole,
     AuditLogEntry,
@@ -30,6 +30,7 @@ from sosho_engine.spec.kinds import (
     SKILL_PATTERN,
     CronTrigger,
     FinishedTrigger,
+    LlmNode,
     QueueLimits,
     QueueName,
     TriggerMode,
@@ -41,6 +42,17 @@ ToolRun = Callable[[JsonDict], Awaitable[JsonDict]]
 
 class UnknownToolError(KeyError):
     pass
+
+
+class ToolArgsError(ValueError):
+    pass
+
+
+def _args_problem(error: ValidationError) -> str:
+    return "; ".join(
+        f"{'.'.join(str(part) for part in item['loc']) or '(args)'}: {item['msg']}"
+        for item in error.errors()
+    )
 
 
 @dataclass(frozen=True)
@@ -69,7 +81,11 @@ class ToolRegistry:
         side_effect: bool = False,
     ) -> None:
         async def call(args: JsonDict) -> JsonDict:
-            return await run(params.model_validate(args))
+            try:
+                checked = params.model_validate(args)
+            except ValidationError as error:
+                raise ToolArgsError(_args_problem(error)) from error
+            return await run(checked)
 
         schema: JsonDict = params.model_json_schema()
         self._tools[name] = ToolSpec(
@@ -463,6 +479,10 @@ class KindEntry(BaseModel):
     title: str
     description: str
     json_schema: JsonDict
+    queue: bool
+    retry: bool
+    timeout: bool
+    outputs: list[str]
 
 
 class ToolEntry(BaseModel):
@@ -488,6 +508,21 @@ def _load_role_defaults() -> dict[str, RoleDefaults]:
 ROLE_DEFAULTS = _load_role_defaults()
 
 
+def apply_role_defaults(node: LlmNode, direct_roles: Collection[str]) -> LlmNode:
+    defaults = ROLE_DEFAULTS.get(node.role)
+    if defaults is None:
+        return node
+    update: dict[str, float | int] = {}
+    if node.timeout_seconds is None and defaults.timeout_seconds is not None:
+        update["timeout_seconds"] = defaults.timeout_seconds
+    if node.role in direct_roles:
+        if node.temperature is None and defaults.temperature is not None:
+            update["temperature"] = defaults.temperature
+        if node.max_tokens is None and defaults.max_tokens is not None:
+            update["max_tokens"] = defaults.max_tokens
+    return node.model_copy(update=update)
+
+
 class Catalog(BaseModel):
     kinds: list[KindEntry]
     tools: list[ToolEntry]
@@ -495,6 +530,30 @@ class Catalog(BaseModel):
     skills: list[str]
     pi_roles: list[str]
     role_defaults: dict[str, RoleDefaults]
+    direct_roles: list[str]
+
+
+KIND_OUTPUTS: dict[str, list[str]] = {
+    "trigger": [],
+    "llm": ["text", "role", "data"],
+    "agent": [
+        "text",
+        "truncated",
+        "role",
+        "usage",
+        "tool_calls",
+        "duration_ms",
+        "workdir",
+        "skills",
+    ],
+    "tool": [],
+    "router": ["branch"],
+    "map": ["results", "count"],
+    "join": ["inputs", "dead"],
+    "human": ["action", "value", "branch", "timed_out"],
+    "subworkflow": ["output", "status"],
+    "wait": ["waited"],
+}
 
 
 def _trigger_schema() -> JsonDict:
@@ -532,6 +591,10 @@ def _kind_entries() -> tuple[KindEntry, ...]:
             title=row.title,
             description=row.description,
             json_schema=_kind_schema(kind, row.model),
+            queue=row.queue,
+            retry=row.retry_allowed,
+            timeout=row.timeout_allowed,
+            outputs=KIND_OUTPUTS[kind],
         )
         for kind, row in KIND_REGISTRY.items()
     )
@@ -541,7 +604,10 @@ KIND_ENTRIES = _kind_entries()
 
 
 def build_catalog(
-    tools: ToolRegistry, skills: list[str], queues: Mapping[QueueName, QueueLimits]
+    tools: ToolRegistry,
+    skills: list[str],
+    queues: Mapping[QueueName, QueueLimits],
+    direct_roles: Collection[str],
 ) -> Catalog:
     entries = [
         ToolEntry(
@@ -560,4 +626,5 @@ def build_catalog(
         skills=skills,
         pi_roles=sorted(PI_ROLES),
         role_defaults=dict(ROLE_DEFAULTS),
+        direct_roles=sorted(direct_roles),
     )

@@ -15,7 +15,7 @@ export interface RunState {
   readonly events: readonly RunEvent[];
 }
 
-export type RunAction =
+type RunAction =
   | { readonly type: "reset" }
   | { readonly type: "clearEvents" }
   | { readonly type: "detail"; readonly detail: RunDetail }
@@ -192,7 +192,7 @@ export function failureOf(state: RunState, nodeId: string): string | null {
 export const pendingFor = (state: RunState, nodeId: string): PendingHuman | null =>
   state.detail?.pending_human.find((item) => item.node_id === nodeId) ?? null;
 
-export type ParsedInput =
+type ParsedInput =
   | { readonly ok: true; readonly value: JsonObject }
   | { readonly ok: false; readonly message: string };
 
@@ -228,7 +228,7 @@ export function reconcileSent(
   return kept.length === sent.size ? sent : new Set(kept);
 }
 
-export interface Expansions {
+interface Expansions {
   readonly ids: readonly string[];
   readonly handled: ReadonlySet<string>;
 }

@@ -24,15 +24,9 @@ import {
   workflowSummary,
 } from "./schema";
 
-export type ApiErrorKind =
-  | "network"
-  | "http"
-  | "not_found"
-  | "validation"
-  | "conflict"
-  | "unexpected";
+type ApiErrorKind = "network" | "http" | "not_found" | "validation" | "conflict" | "unexpected";
 
-export interface ApiErrorInit {
+interface ApiErrorInit {
   readonly kind: ApiErrorKind;
   readonly message: string;
   readonly status?: number;
@@ -85,7 +79,13 @@ function describeDetail(entry: DetailEntry, nodes: NodeIds): Issue {
   const path = node === null ? rest : rest.slice(3);
   const where = path.length > 0 ? `${path.join(".")}: ` : "";
   const field = node !== null && typeof path[0] === "string" ? { field: path[0] } : {};
-  return { code: entry.code, message: `${where}${entry.message}`, node, ...field };
+  return {
+    code: entry.code,
+    message: `${where}${entry.message}`,
+    node,
+    severity: "error",
+    ...field,
+  };
 }
 
 export const issuesFromDetail = (
@@ -279,14 +279,14 @@ export const cancelRun = (runId: string): Promise<RunRef> =>
 export const resumeRun = (runId: string): Promise<RunRef> =>
   request({ method: "POST", path: `/runs/${enc(runId)}/resume`, schema: runRef });
 
-export interface RunEventHandlers {
+interface RunEventHandlers {
   readonly onEvent: (event: RunEvent) => void;
   readonly onEnd: () => void;
   readonly onOpen?: () => void;
   readonly onError?: (reason: "connection" | "malformed") => void;
 }
 
-export interface RunEventStream {
+interface RunEventStream {
   readonly close: () => void;
   readonly lastId: () => string;
 }
@@ -352,7 +352,7 @@ export type FetchState<T> =
   | { readonly status: "success"; readonly data: T; readonly error: null }
   | { readonly status: "error"; readonly data: T | null; readonly error: Error };
 
-export type FetchAction<T> =
+type FetchAction<T> =
   | { readonly type: "reset" }
   | { readonly type: "start"; readonly keepData: boolean }
   | { readonly type: "success"; readonly data: T }
@@ -373,7 +373,7 @@ export function fetchReducer<T>(state: FetchState<T>, action: FetchAction<T>): F
   }
 }
 
-export type Fetcher<T> = (signal: AbortSignal) => Promise<T>;
+type Fetcher<T> = (signal: AbortSignal) => Promise<T>;
 
 const toError = (value: unknown): Error =>
   value instanceof Error ? value : new Error(String(value));

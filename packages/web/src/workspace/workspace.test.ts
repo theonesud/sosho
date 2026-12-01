@@ -334,7 +334,7 @@ const draftOf = (name: string): WorkflowDraft => ({
   nodes: [{ id: "t", kind: "trigger" }],
   entry: "t",
 });
-const issue = (code: string): Issue => ({ code, message: code, node: null });
+const issue = (code: string): Issue => ({ code, message: code, node: null, severity: "error" });
 
 describe("issue freshness", () => {
   const draft = draftOf("a");

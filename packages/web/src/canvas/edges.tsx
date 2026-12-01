@@ -1,51 +1,37 @@
-import { Input } from "@ui-sdk/react/input";
-import { useState } from "react";
-import type { Edge } from "../api/schema";
+import type { Edge, Node } from "../api/schema";
 import { cssVars } from "../css-vars";
 import { NumberControl, Segmented, SwitchControl } from "../form/controls";
 import type { NodeStatus } from "../run/run-state";
+import { edgeLabelled, outputOffset, outputReach } from "../state/branches";
 import type { EdgePatch } from "../state/editor";
 import { edgeKey, loopPatch } from "../state/graph";
 import type { Rect } from "./geometry";
 import type { ConnectDrag } from "./interaction";
 
-export function hasLabel(edge: Edge): boolean {
-  return Boolean(edge.when) || edge.loop === true;
-}
-
 interface EdgeGroupProps {
   readonly placed: readonly PlacedEdge[];
   readonly selectedId: string | null;
-  readonly hoveredId: string | null;
   readonly editable: boolean;
   readonly statusOf?: ((nodeId: string) => NodeStatus | undefined) | undefined;
   readonly preview: ConnectDrag | null;
-  readonly canLabel: (edge: Edge) => boolean;
+  readonly edgeProblem: (edge: Edge) => string | null;
   readonly onPatch: (id: string, patch: EdgePatch) => void;
 }
 
 export function EdgeGroup({
   placed,
   selectedId,
-  hoveredId,
   editable,
   statusOf,
   preview,
-  canLabel,
+  edgeProblem,
   onPatch,
 }: EdgeGroupProps) {
   const selected = placed.find((item) => item.id === selectedId);
   return (
     <>
       <EdgeSvg placed={placed} selectedId={selectedId} preview={preview} statusOf={statusOf} />
-      <EdgeLabels
-        placed={placed}
-        selectedId={selectedId}
-        hoveredId={hoveredId}
-        editable={editable}
-        canLabel={canLabel}
-        onPatch={onPatch}
-      />
+      <EdgeLabels placed={placed} selectedId={selectedId} edgeProblem={edgeProblem} />
       {selected && editable ? (
         <EdgePanel item={selected} disabled={!editable} onPatch={onPatch} />
       ) : null}
@@ -53,17 +39,19 @@ export function EdgeGroup({
   );
 }
 
-export interface PlacedEdge {
+interface PlacedEdge {
   readonly edge: Edge;
   readonly id: string;
   readonly path: string;
   readonly mid: Point;
   readonly above?: boolean;
+  readonly labelled: boolean;
 }
 
 export function placeEdges(
   edges: readonly Edge[],
   rects: ReadonlyMap<string, Rect>,
+  nodes: ReadonlyMap<string, Node> = new Map(),
 ): readonly PlacedEdge[] {
   const bounds = graphBounds(rects.values());
   const placed: PlacedEdge[] = [];
@@ -71,13 +59,30 @@ export function placeEdges(
     const source = rects.get(edge.source);
     const target = rects.get(edge.target);
     if (!source || !target) continue;
-    const [from, to] = edgeEnds(source, target);
+    const sourceNode = nodes.get(edge.source);
+    const offset = sourceNode === undefined ? 0 : outputOffset(sourceNode, edge.when);
+    const reach = sourceNode === undefined ? 0 : outputReach(sourceNode);
+    const [from, to] = edgeEnds(source, target, offset, reach);
+    const labelled = edgeLabelled(edge, sourceNode);
     const id = edgeKey(edge);
     if (edge.loop) {
       const route = loopRoute(from, to, bounds);
-      placed.push({ edge, id, path: route.path, mid: route.mid, above: route.above });
+      placed.push({
+        edge,
+        id,
+        path: route.path,
+        mid: route.mid,
+        above: route.above,
+        labelled,
+      });
     } else {
-      placed.push({ edge, id, path: edgePath(from, to), mid: edgeMidpoint(from, to) });
+      placed.push({
+        edge,
+        id,
+        path: edgePath(from, to),
+        mid: edgeMidpoint(from, to),
+        labelled,
+      });
     }
   }
   return placed;
@@ -90,7 +95,7 @@ interface EdgeSvgProps {
   readonly statusOf?: ((nodeId: string) => NodeStatus | undefined) | undefined;
 }
 
-export function EdgeSvg({ placed, selectedId, preview, statusOf }: EdgeSvgProps) {
+function EdgeSvg({ placed, selectedId, preview, statusOf }: EdgeSvgProps) {
   return (
     <svg className="cv-edges" aria-hidden="true">
       <defs>
@@ -131,15 +136,6 @@ export function EdgeSvg({ placed, selectedId, preview, statusOf }: EdgeSvgProps)
   );
 }
 
-interface EdgeLabelsProps {
-  readonly placed: readonly PlacedEdge[];
-  readonly selectedId: string | null;
-  readonly hoveredId: string | null;
-  readonly editable: boolean;
-  readonly canLabel: (edge: Edge) => boolean;
-  readonly onPatch: (id: string, patch: EdgePatch) => void;
-}
-
 function labelText(edge: Edge): string {
   return edge.when ? edge.when : "loop";
 }
@@ -147,84 +143,41 @@ function labelText(edge: Edge): string {
 interface LabelProps {
   readonly item: PlacedEdge;
   readonly selected: boolean;
-  readonly visible: boolean;
-  readonly editable: boolean;
-  readonly offerable: boolean;
-  readonly onWhen: (when: string) => void;
+  readonly problem: string | null;
 }
 
-function EdgeLabel({ item, selected, visible, editable, offerable, onWhen }: LabelProps) {
+function EdgeLabel({ item, selected, problem }: LabelProps) {
   const { edge, id, mid } = item;
-  const [editing, setEditing] = useState(false);
-  const [text, setText] = useState("");
-  const labelled = hasLabel(edge);
-  const position = cssVars({ "--x": `${mid.x}px`, "--y": `${mid.y}px` });
-
-  function open() {
-    setText(edge.when ?? "");
-    setEditing(true);
-  }
-  function commit() {
-    setEditing(false);
-    if (text.trim() !== (edge.when ?? "")) onWhen(text.trim());
-  }
-
-  if (editing) {
-    return (
-      <Input
-        className="cv-edge-input mono"
-        aria-label="Edge condition"
-        placeholder="Condition"
-        autoFocus
-        spellCheck={false}
-        value={text}
-        style={position}
-        data-edge-id={id}
-        onValueChange={setText}
-        onBlur={commit}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") commit();
-          if (event.key === "Escape") {
-            event.stopPropagation();
-            setEditing(false);
-          }
-        }}
-      />
-    );
-  }
-  if (!labelled && !(editable && visible && offerable)) return null;
+  if (!item.labelled) return null;
   return (
     <button
       type="button"
       className="cv-edge-label"
-      data-ghost={labelled ? undefined : ""}
       data-edge-id={id}
       data-selected={selected ? "" : undefined}
-      style={position}
-      onClick={editable ? open : undefined}
+      data-invalid={problem === null ? undefined : ""}
+      aria-pressed={selected}
+      aria-label={`Edit edge ${labelText(edge)}${problem === null ? "" : `. ${problem}`}`}
+      style={cssVars({ "--x": `${mid.x}px`, "--y": `${mid.y}px` })}
     >
-      {labelled ? labelText(edge) : "+ condition"}
+      {labelText(edge)}
     </button>
   );
 }
 
-export function EdgeLabels({
-  placed,
-  selectedId,
-  hoveredId,
-  editable,
-  canLabel,
-  onPatch,
-}: EdgeLabelsProps) {
+interface EdgeLabelsProps {
+  readonly placed: readonly PlacedEdge[];
+  readonly selectedId: string | null;
+  readonly edgeProblem: (edge: Edge) => string | null;
+}
+
+function EdgeLabels({ placed, selectedId, edgeProblem }: EdgeLabelsProps) {
   return placed.map((item) => (
     <EdgeLabel
       key={item.id}
       item={item}
       selected={item.id === selectedId}
-      visible={item.id === selectedId || item.id === hoveredId}
-      editable={editable}
-      offerable={canLabel(item.edge)}
-      onWhen={(when) => onPatch(item.id, { when: when === "" ? null : when })}
+      problem={edgeProblem(item.edge)}
     />
   ));
 }
@@ -240,7 +193,7 @@ const LIMIT_OPTIONS = [
   { value: "fail", label: "Fail" },
 ] as const;
 
-export function EdgePanel({ item, disabled, onPatch }: EdgePanelProps) {
+function EdgePanel({ item, disabled, onPatch }: EdgePanelProps) {
   const { edge, id, mid } = item;
   const loop = edge.loop === true;
   return (
@@ -297,9 +250,9 @@ export interface Point {
 
 const MIN_CURVE = 40;
 
-export function edgeEnds(source: Rect, target: Rect): readonly [Point, Point] {
+function edgeEnds(source: Rect, target: Rect, offset = 0, reach = 0): readonly [Point, Point] {
   return [
-    { x: source.x + source.width, y: source.y + source.height / 2 },
+    { x: source.x + source.width + reach, y: source.y + source.height / 2 + offset },
     { x: target.x, y: target.y + target.height / 2 },
   ];
 }
@@ -309,17 +262,17 @@ export function edgePath(from: Point, to: Point): string {
   return `M${from.x},${from.y} C${from.x + reach},${from.y} ${to.x - reach},${to.y} ${to.x},${to.y}`;
 }
 
-export function edgeMidpoint(from: Point, to: Point): Point {
+function edgeMidpoint(from: Point, to: Point): Point {
   return { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
 }
 
-export interface LoopRoute {
+interface LoopRoute {
   readonly path: string;
   readonly mid: Point;
   readonly above: boolean;
 }
 
-export interface Bounds {
+interface Bounds {
   readonly top: number;
   readonly bottom: number;
 }

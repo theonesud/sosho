@@ -14,14 +14,13 @@ The engine runs workflows as durable DBOS Transact workflows. A workflow is a ve
 
 ## 2 Node Kinds
 
-Call `GET /nodes` for the JSON schema of each kind. Each node has `id`, `kind`, `name`, `queue`, `retry`, `timeout_seconds`, and `continue_on_error`.
+Call `GET /nodes` for the JSON schema of each kind. Each issue in a response has `code`, `message`, `node`, `severity`, and `field`. `field` is the name of the node field that caused the issue, or null. Each node has `id`, `kind`, `name`, `queue`, `retry`, `timeout_seconds`, and `continue_on_error`.
 
 | Kind | Purpose | Notes |
 | :--- | :--- | :--- |
 | `trigger` | Start a run. | Modes: `manual`, `cron`, `webhook`, `workflow_finished`. |
 | `llm` | Send one prompt to a model role. | Set `json_output` to parse the answer. Set `thinking` for a pi session. A direct role rejects `thinking`. A pi session runs it, except for a role in `SOSHO_ENGINE_DIRECT_ROLES`. See section 4.3. |
 | `agent` | Run a pi session on the host worker. | Fields: `role`, `prompt`, `instructions`, `skills`, `max_turns`, `thinking`. `timeout_seconds` kills the session. |
-| `skill` | Run a pi session that uses one skill. | Fields: `skill`, `task`, `role`, `max_turns`, `thinking`. It runs on the host worker. |
 | `tool` | Call a registered Python tool. | Always a step. |
 | `router` | Choose one branch. | Each branch has a condition on earlier outputs. The condition `value` is a template. |
 | `map` | Run a child workflow for each list item. | Set `max_items`. |
@@ -39,13 +38,25 @@ Rules for a graph:
 - A loop edge has `on_limit`. See section 2.1.
 - A condition path must name a known node that is upstream of the router. The path must start with `input`, `nodes`, or `loop`.
 - A cron trigger needs a valid cron string and a known time zone. The save of the version checks them.
-- Only `llm`, `agent`, `skill`, and `tool` nodes accept `queue` and `timeout_seconds`.
-- A node that runs on the host worker accepts only the queue `host`. These are `agent` nodes, `skill` nodes, and `llm` nodes with a role that is not direct. No other node accepts `host`. The issue is `host_queue`.
+- Only `llm`, `agent`, and `tool` nodes accept `queue` and `timeout_seconds`.
+- A node that runs on the host worker accepts only the queue `host`. These are `agent` nodes and `llm` nodes with a role that is not direct. No other node accepts `host`. The issue is `host_queue`.
 - The queue `local-gpu` does not exist. A node with `queue` set to `local-gpu` is refused with the message `queue local-gpu does not exist`. The save returns status 422.
-- Only `llm`, `agent`, `skill`, `tool`, `router`, and `join` nodes accept `retry`. The other kinds give the issue `retry_kind`.
+- Only `llm`, `agent`, `tool`, `router`, and `join` nodes accept `retry`. The other kinds give the issue `retry_kind`.
 - A `tool` node with `retry` needs a tool registered with `idempotent=True`. Otherwise the save fails with the issue `retry_not_idempotent`. A retry can repeat the effect of a tool that is not idempotent.
-- The `role` of an `agent` node or a `skill` node must be `main`, `subagent`, `subagent-code`, `local-uncensored`, or `cloud-uncensored`. The `decision` role cannot run pi. Its context is 4096 tokens. The issue is `role_unsupported`.
+- The `role` of an `agent` node must be `main`, `subagent`, `subagent-code`, `local-uncensored`, or `cloud-uncensored`. The `decision` role cannot run pi. Its context is 4096 tokens. The issue is `role_unsupported`.
 - Each skill name must be in the skill catalog. The issue is `unknown_skill`. See section 4.1.
+- The `role` of an `llm` node must be a pi role or a direct role. The issue is `role_unknown`.
+- A `tool` node with `retry` and a tool with a side effect gives the issue `retry_side_effect`. Its `severity` is `warning`. It does not block the save. `POST /validate` lists it in `issues`.
+- A router needs at least one branch. The issue is `no_branches`.
+- A required text field must have text that is not blank. Whitespace counts as blank. The issue is `empty_field`. It carries `node` and `field`. The fields are `role` and `prompt` of `llm` and `agent` nodes, `prompt` of `human` nodes, and `tool` of `tool` nodes. The save, `POST /validate`, and the run start report it. It is an issue and not a parse error.
+- A `human` node needs at least one action. The issue is `no_actions`.
+- The `default_action` of a `human` node must be one of its `actions`. The issue is `default_action_not_offered`.
+- A `human` node with `default_action` `input` or `edit` needs a `default_value` that is not null. The issue is `missing_default_value`.
+- A cron string needs 6 fields. Another count gives the issue `bad_cron`.
+- A `workflow_finished` trigger needs a `source_workflow_id` that is not empty. The issue is `no_source_workflow`.
+- These rules give issues and not parse errors. For this reason `POST /validate` returns status 200 when an editor removes the last action or the last branch.
+- `POST /validate` always returns status 200 for a body that is valid JSON. The route parses the draft itself. A parse error, such as `timeout_seconds: 0`, a number out of range, or a bad identifier, gives `valid: false` and the issue `invalid_value`. The issue has `node` (read from the raw draft) and `field` (the first field name inside the node, for example `retry` for `retry.max_attempts`). For a node issue, the message starts with the path inside the node. For a draft-level issue, it starts with the full path from the request body, for example `draft: Field required` or `draft.nodes: Field required`. A draft that is not an object, or a body without a valid `draft`, gives an issue with no `node`. Save still returns 422 for the same drafts. A run of a stored version with issues fails, and the issues are in its `error`.
+- The run start repeats the checks of the save for tools, skills, and child versions.
 
 A template reads earlier outputs with `{{nodes.<id>.<field>}}`. It reads the run input with `{{input.<field>}}`. It reads the execution count with `{{loop.iteration}}`.
 
@@ -55,7 +66,7 @@ A condition `value` is rendered like other fields. A value that is exactly one p
 
 ### 2.1 Loop edges
 
-- A loop edge fires each time its source finishes and `when` matches. Each firing is one pass.
+- A loop edge fires each time its source finishes and `when` matches. Each firing is one pass. A failed node does not take its loop edges.
 - `on_limit` is `exit` by default. The loop edge is not taken after `max_iterations` passes. The run continues on the other edges of the source.
 - A router skips the loop branch at the cap. It chooses another branch that matches, or the default. If none is left, the router fails with `matched no branch`.
 - A human node offers only its other actions at the cap. A reply with the blocked action is refused with status 409.
@@ -71,10 +82,10 @@ Each version carries a policy. The engine checks it when you save the version an
 | :--- | :--- |
 | `allowed_kinds` | Node kinds that the graph can use. |
 | `allowed_tools` | Tools that `tool` nodes can call. |
-| `allowed_skills` | Skills that `agent` and `skill` nodes can use. The issue is `skill_denied`. |
+| `allowed_skills` | Skills that `agent` nodes can use. The issue is `skill_denied`. |
 | `max_steps` | Maximum node executions in one run. |
 | `max_run_seconds` | DBOS workflow timeout for the run. Every start path applies it. |
-| `max_llm_calls` | Budget of model requests. An `agent` or `skill` node counts one request for each pi turn. |
+| `max_llm_calls` | Budget of model requests. An `agent` node counts one request for each pi turn. |
 | `max_depth` | Maximum depth of child runs and chained runs. |
 
 ## 4 Queues
@@ -85,7 +96,7 @@ Each version carries a policy. The engine checks it when you save the version an
 | `host-browser` | 2 |
 | `host` | 4 |
 
-A node with `queue` runs as a child workflow on that queue. An `agent` node, a `skill` node, and an `llm` node with a role that is not direct always run on `host`.
+A node with `queue` runs as a child workflow on that queue. An `agent` node and an `llm` node with a role that is not direct always run on `host`.
 
 The engine does not listen to `host`. Only the host worker listens to it. See section 4.2.
 
@@ -112,7 +123,7 @@ The host worker is a process of the same package. Command: `python -m sosho_engi
 - The working directory is `<runs_dir>/<run_id>/<node_id>`. The default `runs_dir` is `~/.sosho/runs`. The worker deletes and creates the directory again at each step run. A second run of the step after a crash gives the same result.
 - The worker links each needed skill as `<workdir>/.agents/skills/<name>`. The pi flag `--skill` did not load skills in a test. The directory did.
 - The directory keeps `events.jsonl` with every JSON event line and `stderr.log`.
-- The node output is `text`, `role`, `skill` or `skills`, `usage`, `tool_calls`, `duration_ms`, and `workdir`. `text` has at most 20000 characters. `truncated` shows a cut. `tool_calls` has at most 200 entries.
+- The node output is `text`, `role`, `skills`, `usage`, `tool_calls`, `duration_ms`, and `workdir`. `text` has at most 20000 characters. `truncated` shows a cut. `tool_calls` has at most 200 entries.
 - The step fails when pi exits with a code other than 0. It also fails when the last assistant message has `stopReason` `error`. In JSON mode pi exits with 0 in that case. A line that is not JSON is skipped.
 - The worker kills the pi process group at `timeout_seconds`. The default is 900 seconds. It also kills it when the run is cancelled, when the output is above 20 MiB, and when the session needs more than `max_turns` turns.
 - `retry` runs pi again. A failed attempt counts as `max_turns` requests.
@@ -139,6 +150,7 @@ The unit holds no secret. It has `EnvironmentFile=` that points to the repositor
 - The pi flag `--no-tools` was run once on the host. The pi system prompt then shows `(none)` for tools.
 - The optional field `thinking` takes `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`. When it is set, the worker passes `--thinking <level>` to pi. When it is not set, the worker passes no flag. A direct `llm` node with `thinking` fails validation with the code `thinking_direct`.
 - The node output has the same keys on both paths: `text`, `role`, and `data` when `json_output` is set. The pi path gives the full text. The pi path ignores `temperature` and `max_tokens`.
+- At run time an `llm` node takes `timeout_seconds` from `role_defaults` when it leaves it unset. A direct `llm` node also takes `temperature` and `max_tokens` from `role_defaults` when it leaves them unset. Values on the node win.
 - An `llm` node counts one request for each attempt on both paths. A session that needs more than one turn is stopped.
 - The roles in `SOSHO_ENGINE_DIRECT_ROLES` skip pi. The default is `decision`. Its model has 4096 tokens in each slot. An `llm` node with such a role calls LiteLLM in the engine. It needs no queue. It can use the queue `cloud-io`.
 - Embedding calls are direct LiteLLM calls. They do not use pi.
@@ -157,11 +169,11 @@ The unit holds no secret. It has `EnvironmentFile=` that points to the repositor
 Rules for a wave:
 
 - The engine reserves model requests for each node before the wave starts. A wave cannot pass `max_llm_calls`.
-- An `llm` node reserves one request for each allowed attempt. An `agent` node or a `skill` node reserves `max_turns` for each allowed attempt.
+- An `llm` node reserves one request for each allowed attempt. An `agent` node reserves `max_turns` for each allowed attempt.
 - A `map` node or a `subworkflow` node gets an equal share of the rest. A `map` node splits its share between its items.
 - A failed node uses its reserved requests. A retry counts as one request.
 - If a node fails and has no `continue_on_error`, the run fails at once. The engine cancels the other child runs of the run.
-- If a node fails and has `continue_on_error`, its output is `{"error": text}`. Edges without `when` are taken. Edges with `when` are not taken. The run result lists each failure in `failures`.
+- If a node fails and has `continue_on_error`, its output is `{"error": text}`. Edges without `when` and without `loop` are taken. Edges with `when` are not taken. Loop edges are not taken. The run result lists each failure in `failures`.
 - Each wave reads the clock in the `clock` step. The `attempt` field of an event is the DBOS recovery attempt.
 - A failed run also cancels all its child runs that are still active.
 
@@ -197,7 +209,7 @@ Each route needs the header `Authorization: Bearer <SOSHO_ENGINE_API_TOKEN>`. Tw
 | Route | Purpose |
 | :--- | :--- |
 | `GET /health` | Report the state of the engine. |
-| `GET /nodes` | List node kinds, tools, and queues. |
+| `GET /nodes` | List node kinds, tools, and queues. Each entry of `kinds` has `queue`, `retry`, `timeout`, and `outputs`. `queue`, `retry`, and `timeout` tell if the kind accepts that field. `outputs` lists the possible output keys of the kind. A key can be absent in an output. The `llm` key `data` is present only when `json_output` is true. `direct_roles` lists the roles that skip pi. |
 | `GET, POST /workflows` | List or create workflows. A create can carry a first `draft`. The engine then stores the workflow and version 1 in one transaction. |
 | `GET, PATCH, DELETE /workflows/{id}` | Read, rename, or delete one workflow. Delete first removes all runs of the workflow and their child runs. Then it removes the triggers and schedules. If one of these runs is not finished, delete returns 409 and changes nothing. |
 | `GET, POST /workflows/{id}/versions` | List versions or save a new immutable version. The save takes an optional `base_version`. A stale value returns 409 with `current_version`. The save binds the triggers of the new version. A bad cron, a bad time zone, or a cycle returns 422 with `issues`, and the engine stores nothing. |
@@ -275,10 +287,12 @@ The engine sets the cookie `sosho_session` on a page request only when the clien
 
 - DBOS uses its default pickle serializer. The portable JSON serializer fails on pydantic-ai model responses. All workflow arguments and node outputs are JSON values.
 - A direct `llm` node uses pydantic-ai for a model call through LiteLLM.
-- The node `retry` field of an `agent` or a `skill` runs pi again as a DBOS step retry. A failed attempt counts as `max_turns` requests, because the worker cannot read its real usage.
+- The node `retry` field of an `agent` runs pi again as a DBOS step retry. A failed attempt counts as `max_turns` requests, because the worker cannot read its real usage.
 - A pi session can run any tool of the host that pi offers. The `guard` extension blocks secret files. An orphan pi process can stay after a SIGKILL of a foreground worker. The systemd unit kills the control group at stop.
 - A new application version leaves the pending runs of the old version unrecovered. The default version changes with each code change. Restart the worker and the engine together, with `make up`.
 - Saved versions with the old `agent` fields `tools` and `max_requests` are not valid any more.
+- A stored version with a `skill` node loads as an `agent` node with the same skill. A stored `human` node with `default_action` `input` or `edit` and no `default_value` loads with the value `""`. The `allowed_kinds` of the policy changes `skill` to `agent`.
+- A reply with an action that the `human` node does not offer gets status 409. The engine also records it in `rejected_replies` of the pending request, at most 20 entries of 2000 characters each. The node keeps waiting.
 - The worker takes the pi version from the host `pi` binary. If none exists, it uses `npx`, which is slow at the first start.
 - Fork counts only the start of a child run. A node in a loop has one execution for each pass.
 - A run that was cancelled by a timeout has the status `cancelled`.

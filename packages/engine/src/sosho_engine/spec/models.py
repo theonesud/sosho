@@ -10,12 +10,16 @@ from sosho_engine.spec.kinds import (
     Strict,
 )
 
+IssueSeverity = Literal["error", "warning"]
+
 
 @dataclass(frozen=True)
 class Issue:
     code: str
     message: str
     node: str | None = None
+    severity: IssueSeverity = "error"
+    field: str | None = None
 
 
 MAX_LOOP_ITERATIONS = 50

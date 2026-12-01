@@ -10,7 +10,7 @@ The workflow backend is `packages/engine`, module `sosho_engine`. It is a JSON g
 
 Every model call goes through the LiteLLM proxy. Do not add direct provider, llama.cpp, or RustingStrata access. Claude Code is the exception. It calls Anthropic directly. The llama.cpp and `strata` ports have no host port.
 
-`agent`, `skill`, and `llm` nodes run pi sessions on the host worker. Only `llm` nodes whose role is in `SOSHO_ENGINE_DIRECT_ROLES` are plain model calls in the engine. The default value is `decision`. Calls for embeddings stay direct LiteLLM calls.
+`agent` and `llm` nodes run pi sessions on the host worker. Only `llm` nodes whose role is in `SOSHO_ENGINE_DIRECT_ROLES` are plain model calls in the engine. The default value is `decision`. Calls for embeddings stay direct LiteLLM calls.
 
 Work method: Claude Code acts as coordinator only. Sonnet subagents write code. Haiku subagents do other work. See `.claude/CLAUDE.md` item 6. The owner rules are in `AGENTS.md` section 8.
 
@@ -36,7 +36,7 @@ Read `packages/engine/README.md` for the API and the run rules. This section lis
 - A saved version never changes. Each run pins one version.
 - Node kinds:
   - `trigger`, with modes `manual`, `cron`, `webhook`, and `workflow_finished`.
-  - `llm`, `agent`, `skill`, and `tool`.
+  - `llm`, `agent`, and `tool`.
   - `router`, `map`, `join`, `human`, `subworkflow`, and `wait`.
 - Tools: only `echo` and `text_join`. Source: `packages/engine/src/sosho_engine/spec/catalog.py`.
 - Queues and slots:
@@ -46,10 +46,10 @@ Read `packages/engine/README.md` for the API and the run rules. This section lis
   - A node with `queue: local-gpu` is rejected.
   - A non-direct `llm` node runs on `host` with the pi flags `--no-tools --no-skills --no-context-files` and one turn.
   - A direct `llm` node runs with no queue or on `cloud-io`.
-- An `agent` or `skill` node runs `bin/pi-launcher.sh --raw -p --no-session --mode json --provider litellm --model <role>` on the host worker. The worker loads the extensions `guard` and `phoenix` with `-e`.
+- An `agent` node runs `bin/pi-launcher.sh --raw -p --no-session --mode json --provider litellm --model <role>` on the host worker. The worker loads the extensions `guard` and `phoenix` with `-e`.
 - The optional field `thinking` of a pi node sets the pi flag `--thinking`. The values are `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`. An unset field passes no flag. A direct `llm` node with `thinking` fails validation. The issue code is `thinking_direct`.
 - A version has a policy. The fields are `allowed_kinds`, `allowed_tools`, `allowed_skills`, `max_steps`, `max_run_seconds`, `max_llm_calls`, and `max_depth`.
-- The worker gate covers every pi session whose role is in `SOSHO_ENGINE_GPU_ROLES`. This includes `agent`, `skill`, and `llm` nodes. The gate is the only GPU limit. The default value is `local-uncensored`. All chat calls run as pi sessions on the host worker behind this gate.
+- The worker gate covers every pi session whose role is in `SOSHO_ENGINE_GPU_ROLES`. This includes `agent` and `llm` nodes. The gate is the only GPU limit. The default value is `local-uncensored`. All chat calls run as pi sessions on the host worker behind this gate.
 
 ## 4 Open Work
 
@@ -81,12 +81,12 @@ d) Review the 155 tests outside the coverage set:
 
 ### 1 Daily research digest workflow
 
-The owner chose skill nodes with the `dokobot` skill for web search.
+The owner chose `agent` nodes with the `dokobot` skill for web search.
 
 Build the test workflow "daily research digest" on role `local-uncensored`. The workflow must use every node kind and every trigger mode:
 
 - A cron trigger and a webhook trigger.
-- A `map` over topics into a research subworkflow. Its `agent` or `skill` nodes search the web.
+- A `map` over topics into a research subworkflow. Its `agent` nodes search the web.
 - A `router` quality check with a loop that revises weak sections.
 - A `join`.
 - A `human` approval.

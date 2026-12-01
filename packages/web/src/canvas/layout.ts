@@ -1,8 +1,8 @@
 import dagre from "@dagrejs/dagre";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Edge, Node } from "../api/schema";
+import { edgeLabelled, minNodeHeight, outputNames, outputReach } from "../state/branches";
 import { edgeKey } from "../state/graph";
-import { hasLabel, placeEdges } from "./edges";
 import type { Rect, Size } from "./geometry";
 
 const LABEL_SIZE = { width: 72, height: 18 };
@@ -11,6 +11,23 @@ export interface CanvasLayout {
   readonly rects: ReadonlyMap<string, Rect>;
   readonly width: number;
   readonly height: number;
+}
+
+function inBranchOrder(nodes: readonly Node[], edges: readonly Edge[]): readonly Edge[] {
+  const names = new Map(nodes.map((node) => [node.id, outputNames(node)]));
+  const rank = (edge: Edge): number => {
+    const at = edge.when ? (names.get(edge.source)?.indexOf(edge.when) ?? -1) : -1;
+    return at < 0 ? Number.MAX_SAFE_INTEGER : at;
+  };
+  const bySource = new Map<string, { edge: Edge; at: number }[]>();
+  edges.forEach((edge, at) => {
+    const group = bySource.get(edge.source) ?? [];
+    group.push({ edge, at });
+    bySource.set(edge.source, group);
+  });
+  return [...bySource.values()].flatMap((group) =>
+    group.sort((a, b) => rank(b.edge) - rank(a.edge) || a.at - b.at).map((item) => item.edge),
+  );
 }
 
 export function layoutGraph(
@@ -29,11 +46,16 @@ export function layoutGraph(
   graph.setDefaultEdgeLabel(() => ({}));
   const ids = new Set(nodes.map((node) => node.id));
   for (const node of nodes) {
-    graph.setNode(node.id, { ...(sizes.get(node.id) ?? DEFAULT_SIZE) });
+    const size = sizes.get(node.id) ?? DEFAULT_SIZE;
+    graph.setNode(node.id, {
+      width: size.width + outputReach(node),
+      height: Math.max(size.height, minNodeHeight(node)),
+    });
   }
-  for (const edge of edges) {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  for (const edge of inBranchOrder(nodes, edges)) {
     if (!ids.has(edge.source) || !ids.has(edge.target)) continue;
-    const label = hasLabel(edge) ? { ...LABEL_SIZE, labelpos: "c" } : {};
+    const label = edgeLabelled(edge, byId.get(edge.source)) ? { ...LABEL_SIZE, labelpos: "c" } : {};
     const [from, to] = edge.loop ? [edge.target, edge.source] : [edge.source, edge.target];
     graph.setEdge(from, to, label, edgeKey(edge));
   }
@@ -42,10 +64,11 @@ export function layoutGraph(
   const rects = new Map<string, Rect>();
   for (const node of nodes) {
     const placed = graph.node(node.id);
+    const reach = outputReach(node);
     rects.set(node.id, {
       x: placed.x - placed.width / 2,
       y: placed.y - placed.height / 2,
-      width: placed.width,
+      width: placed.width - reach,
       height: placed.height,
     });
   }
@@ -53,9 +76,9 @@ export function layoutGraph(
   return { rects, width: size.width ?? 0, height: size.height ?? 0 };
 }
 
-export type SizeMap = ReadonlyMap<string, Size>;
+type SizeMap = ReadonlyMap<string, Size>;
 
-export const DEFAULT_SIZE: Size = { width: 176, height: 52 };
+const DEFAULT_SIZE: Size = { width: 176, height: 52 };
 
 export function sizesEqual(a: SizeMap, b: SizeMap): boolean {
   if (a.size !== b.size) return false;
@@ -71,13 +94,13 @@ export function pruneSizes(sizes: SizeMap, ids: ReadonlySet<string>): SizeMap {
   return kept.length === sizes.size ? sizes : new Map(kept);
 }
 
-export function roundSize(width: number, height: number): Size {
+function roundSize(width: number, height: number): Size {
   return { width: Math.round(width), height: Math.round(height) };
 }
 
 type RefCallback = (element: HTMLElement | null) => void;
 
-export function useNodeSizes() {
+function useNodeSizes() {
   const [state, setState] = useState<{ sizes: SizeMap; version: number }>({
     sizes: new Map(),
     version: 0,
@@ -142,6 +165,5 @@ export function useCanvasLayout(nodes: readonly Node[], edges: readonly Edge[]) 
   const { sizes, version, sizeRef, prune } = useNodeSizes();
   useEffect(() => prune(new Set(nodes.map((node) => node.id))), [nodes, prune]);
   const layout = useMemo(() => layoutGraph(nodes, edges, sizes), [nodes, edges, sizes]);
-  const placed = useMemo(() => placeEdges(edges, layout.rects), [edges, layout.rects]);
-  return { layout, placed, version, sizeRef };
+  return { layout, version, sizeRef };
 }

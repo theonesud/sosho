@@ -1,8 +1,10 @@
+import json
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from sqlite3 import Connection as SqliteConnection
 
+from pydantic import JsonValue
 from sqlalchemy import (
     Connection,
     Engine,
@@ -74,6 +76,50 @@ def _trigger_rows(conn: Connection, query: Select[TriggerColumns]) -> list[Trigg
         )
         for row in conn.execute(query)
     ]
+
+
+def _upgrade_node(node: JsonValue) -> JsonValue:
+    if not isinstance(node, dict):
+        return node
+    if node.get("kind") == "human":
+        needs_value = node.get("default_action") in ("input", "edit")
+        if needs_value and node.get("default_value") is None:
+            return {**node, "default_value": ""}
+        return node
+    if node.get("kind") != "skill":
+        return node
+    upgraded = {key: value for key, value in node.items() if key not in ("skill", "task")}
+    upgraded["kind"] = "agent"
+    upgraded["skills"] = [node.get("skill")]
+    upgraded["instructions"] = f"Use the skill {node.get('skill')} for this task."
+    upgraded["prompt"] = node.get("task")
+    return upgraded
+
+
+def _upgrade_policy(policy: JsonValue) -> JsonValue:
+    if not isinstance(policy, dict):
+        return policy
+    kinds = policy.get("allowed_kinds")
+    if not isinstance(kinds, list):
+        return policy
+    renamed: list[JsonValue] = ["agent" if kind == "skill" else kind for kind in kinds]
+    unique: list[JsonValue] = []
+    for kind in renamed:
+        if kind not in unique:
+            unique.append(kind)
+    return {**policy, "allowed_kinds": unique}
+
+
+def upgrade_legacy_spec(spec: JsonValue) -> JsonValue:
+    if not isinstance(spec, dict):
+        return spec
+    upgraded = dict(spec)
+    nodes = upgraded.get("nodes")
+    if isinstance(nodes, list):
+        upgraded["nodes"] = [_upgrade_node(node) for node in nodes]
+    if "policy" in upgraded:
+        upgraded["policy"] = _upgrade_policy(upgraded["policy"])
+    return upgraded
 
 
 class Store:
@@ -204,7 +250,7 @@ class Store:
             text = conn.execute(query).scalar()
         if text is None:
             raise NotFoundError(f"workflow {workflow_id} version {version or 'latest'} not found")
-        return Workflow.model_validate_json(text)
+        return Workflow.model_validate(upgrade_legacy_spec(json.loads(text)))
 
     def list_versions(self, workflow_id: str) -> list[VersionSummary]:
         self.get_workflow(workflow_id)

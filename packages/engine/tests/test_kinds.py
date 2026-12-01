@@ -35,9 +35,9 @@ def test_registry_has_one_row_for_each_node_kind() -> None:
 
 
 def test_kind_sets_derive_from_the_registry() -> None:
-    assert {"llm", "agent", "skill", "tool"} == QUEUE_KINDS
+    assert {"llm", "agent", "tool"} == QUEUE_KINDS
     assert TIMEOUT_KINDS == QUEUE_KINDS
-    assert {"llm", "agent", "skill", "tool", "router", "join"} == RETRY_KINDS
+    assert {"llm", "agent", "tool", "router", "join"} == RETRY_KINDS
 
 
 def test_queue_names_and_limits_come_from_one_enum() -> None:
@@ -64,8 +64,8 @@ def test_shared_constants_are_defined_once() -> None:
 
 
 def test_catalog_kind_schemas_are_built_once_at_import() -> None:
-    first = catalog.build_catalog(catalog.builtin_tools(), [], DEFAULT_QUEUES)
-    second = catalog.build_catalog(catalog.builtin_tools(), ["s"], DEFAULT_QUEUES)
+    first = catalog.build_catalog(catalog.builtin_tools(), [], DEFAULT_QUEUES, [])
+    second = catalog.build_catalog(catalog.builtin_tools(), ["s"], DEFAULT_QUEUES, [])
     assert [entry.kind for entry in first.kinds] == list(KIND_REGISTRY)
     assert all(a is b for a, b in zip(first.kinds, second.kinds, strict=True))
     assert first.queues == DEFAULT_QUEUES

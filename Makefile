@@ -154,7 +154,7 @@ fix:
 up:
 	@if [ "$(RELOAD)" = "1" ]; then \
 		export SOSHO_ENGINE_PORT=3001; export SOSHO_WEB_PORT=3000; \
-		$(RUN) $(COMPOSE) up -d; \
+		$(RUN) $(COMPOSE) up -d --wait; \
 		if [ -f "$$HOME/.config/systemd/user/sosho-worker.service" ]; then ./bin/worker-service.sh restart; else ./bin/worker-service.sh install; fi; \
 		if [ "$$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://127.0.0.1:3000/)" != 200 ]; then SOSHO_ENGINE_PORT=3001 SOSHO_WEB_PORT=3000 ./run.sh start; else echo "Web dev server already running: http://127.0.0.1:3000/"; fi; \
 		echo "Sosho UI:    http://127.0.0.1:3000"; \

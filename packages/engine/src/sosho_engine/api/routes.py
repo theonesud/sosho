@@ -4,7 +4,7 @@ import logging
 from collections.abc import AsyncIterator
 from typing import Annotated
 
-from fastapi import APIRouter, Header, Query, Request
+from fastapi import APIRouter, Body, Header, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, JsonValue, TypeAdapter, ValidationError
 
@@ -24,6 +24,7 @@ from sosho_engine.spec.validation import (
     CheckEnv,
     SpecInvalidError,
     check_draft,
+    parse_issues,
 )
 from sosho_engine.store.repository import Store
 from sosho_engine.store.tables import VersionSummary, WorkflowSummary
@@ -87,7 +88,7 @@ class WorkflowPatch(BaseModel):
 
 class ValidateRequest(BaseModel):
     workflow_id: str = "draft"
-    draft: WorkflowDraft
+    draft: JsonValue
 
 
 class ValidateResponse(BaseModel):
@@ -102,7 +103,7 @@ workflows_router = APIRouter()
 async def nodes() -> Catalog:
     active = runtime.current()
     skills = await asyncio.to_thread(active.store.list_skills)
-    return build_catalog(active.tools, skills, active.queues)
+    return build_catalog(active.tools, skills, active.queues, active.settings.direct_roles)
 
 
 @workflows_router.get("/workflows")
@@ -158,11 +159,19 @@ async def delete_workflow(workflow_id: str) -> None:
 
 
 @workflows_router.post("/validate")
-async def validate(body: ValidateRequest) -> ValidateResponse:
+async def validate(raw: Annotated[JsonValue, Body()]) -> ValidateResponse:
+    try:
+        body = ValidateRequest.model_validate(raw)
+    except ValidationError as error:
+        return ValidateResponse(valid=False, issues=parse_issues(error, raw))
+    try:
+        draft = WorkflowDraft.model_validate(body.draft)
+    except ValidationError as error:
+        return ValidateResponse(valid=False, issues=parse_issues(error, raw, ("draft",)))
     version = await next_version(body.workflow_id)
-    checked = await check_saved(body.workflow_id, body.draft, version)
+    checked = await check_saved(body.workflow_id, draft, version)
     issues = list(checked.issues)
-    return ValidateResponse(valid=not issues, issues=issues)
+    return ValidateResponse(valid=not checked.errors, issues=issues)
 
 
 @workflows_router.get("/workflows/{workflow_id}/versions")

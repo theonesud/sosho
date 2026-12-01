@@ -6,9 +6,10 @@ Read when: You edit code in `packages/web`. Also read `packages/web/DESIGN.md` a
 
 ## 1 State and Commands
 
-- Date of this state: 2026-11-28. Branch: `refactor`.
+- Date of this state: 2026-12-01. Branch: `refactor`.
 - Commit `ca6a7aa` holds the initial web application and the engine user interface support. The abbreviation UI means user interface in this guide.
-- The fast checks pass. `make test FAST=1` exits 0 with 240 Vitest tests and 604 pytest tests in the engine.
+- Run `make test FAST=1` to check the web package.
+- Field problems have two sources. The required-field problems of every node come from its schema and the catalog, in `form/node-problems.ts`. They do not depend on an open card. The editor state in `state/field-problems.ts` holds only the problems that a mounted control knows: invalid JSON text, a rejected draft, an id clash, and the trigger form rows. Those clear on unmount, on delete, and on load. `workspace/problem-gate.ts` merges both sources. Save and Run read the merged result. The callout names the blocked nodes and has an "Open node" button. A required string or select that is empty is a problem. A new tool node has no tool, so it shows "Choose a tool." A schema pattern that JavaScript cannot compile is not checked in the browser. The engine checks it.
 - The trigger node is the only node kind that has full per-kind form treatment and owner verification. All other node kinds wait for per-kind forms.
 - Read [docs/workflow-refactor-plan.md](workflow-refactor-plan.md) for the structural condensation and defect repair plan.
 
@@ -31,7 +32,7 @@ Use these commands to run or build the web application:
 - Use icon buttons with tooltips for actions.
 - Do not show internal identifiers to the owner. Show names.
 - Use only test workflows named `ui-test-*` during browser checks. Cancel active runs and delete `ui-test-*` workflows after the check. Never touch the owner's workflows.
-- Do not run workflows with `llm`, `agent`, or `skill` nodes in UI checks. Use `trigger`, `tool` with `echo` or `text_join`, `human`, `router`, and `wait`.
+- Do not run workflows with `llm` or `agent` nodes in UI checks. Use `trigger`, `tool` with `echo` or `text_join`, `human`, `router`, and `wait`.
 
 ## 3 Layout and Behavior Specification
 
@@ -84,7 +85,8 @@ The heads-up display is a floating bar at the top center of the canvas:
 - A "Shortcuts" glass text button at the bottom left opens the keyboard shortcut popover.
 - Errors:
   - A closed node with issues gets a thin red outline and a warning icon.
-  - An open node marks only the field with the error. There is no list of errors at the top of the card.
+  - An open node marks the field with the error. A list at the top of the card holds only the issues that have no field.
+  - The Advanced section opens once for each node when a problem appears in it. The editor state records the node id. It stays closed after the owner closes it, also after the card closes and opens again.
 
 ## 4 Trigger Node Specification
 
@@ -109,6 +111,7 @@ The heads-up display is a floating bar at the top center of the canvas:
 
 - `packages/engine/src/sosho_engine/api/app.py` serves `packages/web/dist` and sets the `sosho_session` cookie for client hosts in `SOSHO_ENGINE_SESSION_CLIENT_HOSTS`. The cookie value is a hash-based message authentication code of `SOSHO_ENGINE_API_TOKEN`.
 - `DELETE /runs/{id}` deletes a finished run. `DELETE /workflows/{id}` deletes a workflow and its runs, or returns 409 if a run is active.
+- `POST /validate` never returns 422 for a draft. Parse errors come back as `invalid_value` issues with `node` and `field`. The form shows them on the field. Save and run still return 422.
 - Triggers are always live. Each save validates and binds the non-manual triggers of the new version. Startup reconciliation in `packages/engine/src/sosho_engine/api/triggers.py` repairs bindings.
 - `GET /workflows/{id}/triggers` returns schedules, webhooks with URL and plain-text token, and followers of the latest version.
 - `POST /workflows/{id}/webhooks/{node_id}/token` rotates a webhook token.

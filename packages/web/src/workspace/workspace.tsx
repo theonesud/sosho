@@ -1,15 +1,17 @@
 import { Button } from "@ui-sdk/react/button";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getCatalog, getVersion, getWorkflow, listWorkflows, useFetch } from "../api/client";
-import type { WorkflowDraft, WorkflowSummary } from "../api/schema";
+import type { Catalog, Issue, WorkflowDraft, WorkflowSummary } from "../api/schema";
 import type { SelectApi, TriggerApi } from "../canvas/canvas";
 import { Canvas } from "../canvas/canvas";
 import { navigate, useRoute } from "../route";
 import { useWaiting, waitingCount } from "../run/use-run";
 import { baseVersionOf, useEditor } from "../state/editor";
+import { isBlockMessage, liveBlockText } from "../state/field-problems";
 import { issuesByNode, latestOfList, workflowIssues } from "../state/graph";
 import { type NoteTone, useNote } from "../ui/note";
 import { Callout, EmptyState } from "../ui/primitives";
+import { useEditing } from "./editing";
 import { Hud, WorkflowIssues } from "./hud";
 import {
   type Conflict,
@@ -20,7 +22,8 @@ import {
   UNCHECKED,
 } from "./issues";
 import { usePanelCollapsed, useRunList, WorkflowPanel } from "./panel";
-import { useActions, useEditing, useRunMode, useTriggerInfo, useValidation } from "./session";
+import { useProblemGate } from "./problem-gate";
+import { useActions, useRunMode, useTriggerInfo, useValidation } from "./session";
 
 const NO_ITEMS: readonly never[] = [];
 
@@ -45,6 +48,12 @@ type Actions = ReturnType<typeof useActions>;
 type WorkflowList = ReturnType<typeof useWorkflowList>;
 type Route = ReturnType<typeof useRoute>;
 type RunMode = ReturnType<typeof useRunMode>;
+
+function useCatalog() {
+  return useFetch(getCatalog, "catalog");
+}
+
+type CatalogFetch = ReturnType<typeof useCatalog>;
 
 function useWorkflowList() {
   return useFetch(listWorkflows, "workflows");
@@ -101,14 +110,15 @@ interface DerivedOptions {
   readonly workflows: readonly WorkflowSummary[];
   readonly notify: (text: string) => void;
   readonly triggers: TriggerApi;
+  readonly catalog: CatalogFetch;
 }
 
 function useDerived(options: DerivedOptions) {
   const { editor, workflowId, loaded, actions, runId, runMode, workflows, notify, triggers } =
     options;
+  const { catalog } = options;
   const { state, dispatch } = editor;
   const editable = loaded && state.mode.kind === "edit";
-  const catalog = useFetch(getCatalog, "catalog");
   const checked = useValidation(workflowId, state.workflow, editable);
   const fingerprint = useMemo(() => fingerprintOf(state.workflow), [state.workflow]);
   const allIssues = shownIssues(checked, actions.refused, workflowId, fingerprint);
@@ -131,7 +141,9 @@ function useDerived(options: DerivedOptions) {
   const empty = runId !== null && display === null;
   const nodes = empty ? NO_ITEMS : (display?.nodes ?? state.workflow.nodes);
   const edges = empty ? NO_ITEMS : (display?.edges ?? state.workflow.edges ?? []);
-  return { issues, general, refusedIssues, edit, nodes, edges };
+  const catalogError = catalog.error?.message ?? null;
+  const retryCatalog = catalog.refetch;
+  return { issues, general, catalogError, retryCatalog, refusedIssues, edit, nodes, edges };
 }
 
 function useRefresh(list: WorkflowList, data: Data): () => void {
@@ -158,6 +170,7 @@ function useLatestVersion(workflowId: string | null, summaryN: number | null) {
 
 interface WorkflowActionsOptions {
   readonly editor: Editor;
+  readonly blocked: string | null;
   readonly workflowId: string | null;
   readonly list: WorkflowList;
   readonly data: Data;
@@ -166,7 +179,7 @@ interface WorkflowActionsOptions {
 }
 
 function useWorkflowActions(options: WorkflowActionsOptions) {
-  const { editor, workflowId, list, data, remember, refresh } = options;
+  const { editor, blocked, workflowId, list, data, remember, refresh } = options;
   const { state, dispatch } = editor;
   const onSaved = useCallback(
     (version: number, saved: WorkflowDraft) => {
@@ -184,6 +197,7 @@ function useWorkflowActions(options: WorkflowActionsOptions) {
     summaries: list.data ?? NO_ITEMS,
     baseVersion: baseVersionOf(state),
     openedVersion: data.openedN,
+    blocked,
     onSaved,
     refresh,
   });
@@ -197,6 +211,7 @@ function useWorkflowActions(options: WorkflowActionsOptions) {
 
 interface WorkspaceRunModeOptions {
   readonly editor: Editor;
+  readonly blocked: string | null;
   readonly workflowId: string | null;
   readonly runId: string | null;
   readonly routeVersion: number | null;
@@ -210,6 +225,7 @@ interface WorkspaceRunModeOptions {
 function useWorkspaceRunMode(options: WorkspaceRunModeOptions) {
   const {
     editor,
+    blocked,
     workflowId,
     runId,
     routeVersion,
@@ -223,6 +239,7 @@ function useWorkspaceRunMode(options: WorkspaceRunModeOptions) {
     workflowId,
     runId,
     dirty: editor.dirty,
+    blocked,
     openedVersion: data.openedN,
     latest,
     onEdit: () =>
@@ -261,24 +278,31 @@ function useSources(route: Route) {
   };
 }
 
-function useWorkspace() {
-  const route = useRoute();
-  const { note, tone, notify } = useNote();
-  const editor = useEditor(notify);
-  const { state } = editor;
-  const sources = useSources(route);
-  const { workflowId, routeVersion, runId, list, data, latest, runList, triggers } = sources;
-  const loaded =
-    workflowId !== null && state.workflowId === workflowId && state.baseVersion === data.openedN;
+function useProblemNode(editor: Editor, catalog: Catalog | null) {
+  const { state, dispatch } = editor;
+  const { blocked, firstNodeId } = useProblemGate(state.workflow, state.problems, catalog);
+  const openProblemNode =
+    firstNodeId === null ? null : () => dispatch({ type: "selectNodes", ids: [firstNodeId] });
+  return { blocked, openProblemNode };
+}
+
+function useActionsWithSync(
+  route: Route,
+  editor: Editor,
+  sources: ReturnType<typeof useSources>,
+  blocked: string | null,
+  loaded: boolean,
+) {
+  const { workflowId, runId, list, data } = sources;
   const { actions, listData } = useWorkflowActions({
     editor,
+    blocked,
     workflowId,
     list,
     data,
     remember: sources.remember,
     refresh: sources.refresh,
   });
-  const { clearIssues } = actions;
   useWorkspaceSync({
     route,
     workflowId,
@@ -287,11 +311,27 @@ function useWorkspace() {
     editor,
     opened: data.opened.data,
     listData,
-    clearIssues,
+    clearIssues: actions.clearIssues,
   });
+  return { actions, listData };
+}
+
+function useWorkspace() {
+  const route = useRoute();
+  const { note, tone, notify } = useNote();
+  const editor = useEditor(notify);
+  const { state } = editor;
+  const sources = useSources(route);
+  const catalog = useCatalog();
+  const { blocked, openProblemNode } = useProblemNode(editor, catalog.data);
+  const { workflowId, routeVersion, runId, data, latest, runList, triggers } = sources;
+  const loaded =
+    workflowId !== null && state.workflowId === workflowId && state.baseVersion === data.openedN;
+  const { actions, listData } = useActionsWithSync(route, editor, sources, blocked, loaded);
   const summaryName = data.summary.data?.id === workflowId ? data.summary.data.name : null;
   const runMode = useWorkspaceRunMode({
     editor,
+    blocked,
     workflowId,
     runId,
     routeVersion,
@@ -311,9 +351,12 @@ function useWorkspace() {
     workflows: listData ?? NO_ITEMS,
     notify,
     triggers,
+    catalog,
   });
   return {
     ...derived,
+    blocked,
+    openProblemNode,
     ...sources,
     note,
     noteTone: tone,
@@ -440,9 +483,12 @@ function WorkspaceMain({ model, boxTool, onBoxTool }: WorkspaceMainProps) {
       <Notices
         loadError={failure.message}
         noVersion={data.summary.data?.id === workflowId && data.summaryN === null}
-        actionError={actions.error ?? model.runMode.runError}
+        actionError={liveBlockText(actions.error ?? model.runMode.runError, model.blocked)}
         issues={model.refusedIssues}
         general={model.general}
+        catalogError={model.catalogError}
+        onRetryCatalog={model.retryCatalog}
+        onOpenNode={model.openProblemNode}
         conflict={actions.conflict}
         onReload={actions.reload}
         note={model.note}
@@ -487,40 +533,52 @@ interface NoticesProps {
   readonly noVersion: boolean;
   readonly actionError: string | null;
   readonly issues: readonly { readonly code: string; readonly message: string }[];
-  readonly general: readonly string[];
+  readonly general: readonly Issue[];
+  readonly catalogError: string | null;
+  readonly onRetryCatalog: () => void;
+  readonly onOpenNode: (() => void) | null;
   readonly conflict: Conflict | null;
   readonly onReload: () => void;
   readonly note: string | null;
   readonly noteTone: NoteTone;
 }
 
-function Notices(props: NoticesProps) {
-  const { loadError, noVersion, actionError, issues, general, conflict, onReload } = props;
-  const { note, noteTone } = props;
-  const text = loadError ?? actionError;
-  if (
-    text === null &&
-    !noVersion &&
-    issues.length === 0 &&
-    general.length === 0 &&
-    note === null &&
-    conflict === null
-  ) {
-    return null;
-  }
+function ActionCallout({ text, onOpenNode }: { text: string; onOpenNode: (() => void) | null }) {
+  const block = isBlockMessage(text);
   return (
-    <div className="hud-notice">
-      <WorkflowIssues messages={general} />
-      {note === null ? null : (
-        <p className="hud-quiet" role="status" data-tone={noteTone}>
-          {note}
-        </p>
-      )}
-      {text !== null && text !== undefined ? (
-        <Callout tone="danger" title="Request failed">
-          {text}
+    <Callout
+      tone="danger"
+      title={block ? "Fix the invalid field" : "Request failed"}
+      action={
+        onOpenNode !== null && block ? (
+          <Button data-variant="secondary" onClick={onOpenNode}>
+            Open node
+          </Button>
+        ) : undefined
+      }
+    >
+      {text}
+    </Callout>
+  );
+}
+
+function StateCallouts(props: NoticesProps) {
+  const { catalogError, onRetryCatalog, conflict, onReload, noVersion, issues } = props;
+  return (
+    <>
+      {catalogError === null ? null : (
+        <Callout
+          tone="danger"
+          title="Node catalog failed to load"
+          action={
+            <Button data-variant="secondary" onClick={onRetryCatalog}>
+              Retry
+            </Button>
+          }
+        >
+          {catalogError}
         </Callout>
-      ) : null}
+      )}
       {conflict === null ? null : (
         <Callout
           tone="warning"
@@ -544,6 +602,37 @@ function Notices(props: NoticesProps) {
           {issues.map((issue) => issue.message).join(" ")}
         </Callout>
       ) : null}
+    </>
+  );
+}
+
+function Notices(props: NoticesProps) {
+  const { loadError, noVersion, actionError, issues, general, conflict } = props;
+  const { catalogError, onOpenNode, note, noteTone } = props;
+  const text = loadError ?? actionError;
+  if (
+    text === null &&
+    !noVersion &&
+    issues.length === 0 &&
+    general.length === 0 &&
+    catalogError === null &&
+    note === null &&
+    conflict === null
+  ) {
+    return null;
+  }
+  return (
+    <div className="hud-notice">
+      <WorkflowIssues issues={general} />
+      {note === null ? null : (
+        <p className="hud-quiet" role="status" data-tone={noteTone}>
+          {note}
+        </p>
+      )}
+      {text !== null && text !== undefined ? (
+        <ActionCallout text={text} onOpenNode={onOpenNode} />
+      ) : null}
+      <StateCallouts {...props} />
     </div>
   );
 }

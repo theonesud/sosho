@@ -1,13 +1,12 @@
 from engine_support import AUTH, TOKEN, Api, dig
 from fastapi.testclient import TestClient
-from flows import Spec, draft, edge, tool, trigger, unique
+from flows import Spec, draft, edge, llm, tool, trigger, unique
 from pydantic import JsonValue
 
 KINDS = {
     "trigger",
     "llm",
     "agent",
-    "skill",
     "tool",
     "router",
     "map",
@@ -109,6 +108,84 @@ def test_validate_route_returns_every_issue(api: Api) -> None:
     assert {"unknown_tool", "unreachable"} <= {str(dig(issue, "code")) for issue in issues}
 
 
+def test_empty_required_text_is_an_issue_on_validate_and_save_not_a_422_parse(api: Api) -> None:
+    wid = _make(api, "blank")
+    nodes: list[JsonValue] = [trigger(), tool("a", "")]
+    spec = draft(nodes, [edge("start", "a")])
+    checked = api.post("/validate", {"draft": spec})
+    assert checked.status == 200
+    assert dig(checked.body, "issues", 0, "code") == "empty_field"
+    assert dig(checked.body, "issues", 0, "field") == "tool"
+    assert dig(checked.body, "issues", 0, "node") == "a"
+    saved = api.post(f"/workflows/{wid}/versions", spec)
+    assert (saved.status, dig(saved.body, "error", "issues", 0, "field")) == (422, "tool")
+
+
+def test_parse_failures_are_issues_on_validate_and_a_422_on_save(api: Api) -> None:
+    wid = _make(api, "parse")
+    cases: list[tuple[str, Spec, str | None, str]] = [
+        (
+            "a",
+            llm("a", "hi", timeout_seconds=0),
+            "timeout_seconds",
+            "timeout_seconds: Input should be greater than 0",
+        ),
+        (
+            "a",
+            llm("a", "hi", retry={"max_attempts": 0}),
+            "retry",
+            "retry.max_attempts: Input should be greater than or equal to 1",
+        ),
+        (
+            "Bad id!",
+            llm("Bad id!", "hi"),
+            "id",
+            "id: String should match pattern '^[A-Za-z][A-Za-z0-9_-]{0,63}$'",
+        ),
+    ]
+    for node_id, node, field, message in cases:
+        spec = draft([trigger(), node], [edge("start", node_id)])
+        checked = api.post("/validate", {"draft": spec})
+        assert checked.status == 200
+        assert dig(checked.body, "valid") is False
+        assert dig(checked.body, "issues", 0, "code") == "invalid_value"
+        assert dig(checked.body, "issues", 0, "severity") == "error"
+        assert dig(checked.body, "issues", 0, "node") == node_id
+        assert dig(checked.body, "issues", 0, "field") == field
+        assert dig(checked.body, "issues", 0, "message") == message
+        assert api.post(f"/workflows/{wid}/versions", spec).status == 422
+
+
+def test_validate_answers_200_for_a_draft_that_is_not_an_object(api: Api) -> None:
+    bodies: list[JsonValue] = [
+        {"draft": 5},
+        {"draft": {"nodes": "x"}},
+        {},
+        [1],
+        {"workflow_id": 3, "draft": {}},
+    ]
+    for body in bodies:
+        checked = api.post("/validate", body)
+        assert checked.status == 200
+        assert dig(checked.body, "valid") is False
+        assert dig(checked.body, "issues", 0, "node") is None
+    messages: dict[str, tuple[JsonValue, str]] = {
+        "missing draft": ({}, "draft: Field required"),
+        "empty draft": ({"draft": {}}, "draft.name: Field required"),
+        "draft is a number": (
+            {"draft": 5},
+            "draft: Input should be a valid dictionary or instance of WorkflowDraft",
+        ),
+        "nodes is text": (
+            {"draft": {"name": "a", "nodes": "x"}},
+            "draft.nodes: Input should be a valid list",
+        ),
+    }
+    for label, (body, expected) in messages.items():
+        found = api.post("/validate", body)
+        assert dig(found.body, "issues", 0, "message") == expected, label
+
+
 def test_invalid_version_is_refused_with_issues(api: Api) -> None:
     wid = _make(api, "inv")
     spec = draft([trigger()], [edge("start", "ghost")])
@@ -158,3 +235,15 @@ def test_cors_allows_configured_origins_only(client: TestClient) -> None:
     other = client.get("/health", headers={"Origin": "https://example.com"})
     assert local.headers["access-control-allow-origin"] == "http://localhost:5173"
     assert "access-control-allow-origin" not in other.headers
+
+
+def test_version_with_only_a_warning_is_saved_and_validates_with_the_warning(api: Api) -> None:
+    retry: Spec = {"max_attempts": 2, "interval_seconds": 0.0, "backoff_rate": 1.0}
+    node: Spec = {**tool("a", "notify", value=1), "retry": retry}
+    spec = draft([trigger(), node], [edge("start", "a")])
+    checked = api.post("/validate", {"draft": spec}).body
+    assert dig(checked, "valid") is True
+    assert dig(checked, "issues", 0, "code") == "retry_side_effect"
+    assert dig(checked, "issues", 0, "severity") == "warning"
+    wid = _make(api, "warn")
+    assert api.post(f"/workflows/{wid}/versions", spec).status == 201

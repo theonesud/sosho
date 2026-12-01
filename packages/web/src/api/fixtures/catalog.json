@@ -126,7 +126,6 @@
             "title": "Cron Timezone"
           },
           "source_workflow_id": {
-            "minLength": 1,
             "title": "Source Workflow Id",
             "type": "string"
           },
@@ -140,7 +139,11 @@
         "required": ["id"],
         "title": "TriggerNode",
         "type": "object"
-      }
+      },
+      "queue": false,
+      "retry": false,
+      "timeout": false,
+      "outputs": []
     },
     {
       "kind": "llm",
@@ -314,7 +317,11 @@
         "required": ["id", "role", "prompt"],
         "title": "LlmNode",
         "type": "object"
-      }
+      },
+      "queue": true,
+      "retry": true,
+      "timeout": true,
+      "outputs": ["text", "role", "data"]
     },
     {
       "kind": "agent",
@@ -472,149 +479,20 @@
         "required": ["id", "role", "prompt"],
         "title": "AgentNode",
         "type": "object"
-      }
-    },
-    {
-      "kind": "skill",
-      "title": "Skill",
-      "description": "Run a pi session that uses one skill. Runs on the host worker.",
-      "json_schema": {
-        "$defs": {
-          "QueueName": {
-            "enum": ["cloud-io", "host-browser", "host"],
-            "title": "QueueName",
-            "type": "string"
-          },
-          "RetryPolicy": {
-            "additionalProperties": false,
-            "properties": {
-              "max_attempts": {
-                "default": 1,
-                "maximum": 10,
-                "minimum": 1,
-                "title": "Max Attempts",
-                "type": "integer"
-              },
-              "interval_seconds": {
-                "default": 1.0,
-                "maximum": 600.0,
-                "minimum": 0.0,
-                "title": "Interval Seconds",
-                "type": "number"
-              },
-              "backoff_rate": {
-                "default": 2.0,
-                "maximum": 10.0,
-                "minimum": 1.0,
-                "title": "Backoff Rate",
-                "type": "number"
-              }
-            },
-            "title": "RetryPolicy",
-            "type": "object"
-          }
-        },
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
-            "title": "Id",
-            "type": "string"
-          },
-          "name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Name"
-          },
-          "queue": {
-            "anyOf": [
-              {
-                "$ref": "#/$defs/QueueName"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "retry": {
-            "$ref": "#/$defs/RetryPolicy",
-            "default": {
-              "max_attempts": 1,
-              "interval_seconds": 1.0,
-              "backoff_rate": 2.0
-            }
-          },
-          "timeout_seconds": {
-            "anyOf": [
-              {
-                "exclusiveMinimum": 0.0,
-                "maximum": 3600.0,
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Timeout Seconds"
-          },
-          "continue_on_error": {
-            "default": false,
-            "title": "Continue On Error",
-            "type": "boolean"
-          },
-          "kind": {
-            "const": "skill",
-            "default": "skill",
-            "title": "Kind",
-            "type": "string"
-          },
-          "skill": {
-            "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
-            "title": "Skill",
-            "type": "string"
-          },
-          "task": {
-            "title": "Task",
-            "type": "string"
-          },
-          "role": {
-            "title": "Role",
-            "type": "string"
-          },
-          "max_turns": {
-            "default": 20,
-            "maximum": 200,
-            "minimum": 1,
-            "title": "Max Turns",
-            "type": "integer"
-          },
-          "thinking": {
-            "anyOf": [
-              {
-                "enum": ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Thinking"
-          }
-        },
-        "required": ["id", "skill", "task", "role"],
-        "title": "SkillNode",
-        "type": "object"
-      }
+      },
+      "queue": true,
+      "retry": true,
+      "timeout": true,
+      "outputs": [
+        "text",
+        "truncated",
+        "role",
+        "usage",
+        "tool_calls",
+        "duration_ms",
+        "workdir",
+        "skills"
+      ]
     },
     {
       "kind": "tool",
@@ -736,7 +614,11 @@
         "required": ["id", "tool"],
         "title": "ToolNode",
         "type": "object"
-      }
+      },
+      "queue": true,
+      "retry": true,
+      "timeout": true,
+      "outputs": []
     },
     {
       "kind": "router",
@@ -895,7 +777,6 @@
             "items": {
               "$ref": "#/$defs/Branch"
             },
-            "minItems": 1,
             "title": "Branches",
             "type": "array"
           },
@@ -915,7 +796,11 @@
         "required": ["id", "branches"],
         "title": "RouterNode",
         "type": "object"
-      }
+      },
+      "queue": false,
+      "retry": true,
+      "timeout": false,
+      "outputs": ["branch"]
     },
     {
       "kind": "map",
@@ -1044,7 +929,11 @@
         "required": ["id", "items", "workflow_id", "version"],
         "title": "MapNode",
         "type": "object"
-      }
+      },
+      "queue": false,
+      "retry": false,
+      "timeout": false,
+      "outputs": ["results", "count"]
     },
     {
       "kind": "join",
@@ -1158,7 +1047,11 @@
         "required": ["id"],
         "title": "JoinNode",
         "type": "object"
-      }
+      },
+      "queue": false,
+      "retry": true,
+      "timeout": false,
+      "outputs": ["inputs", "dead"]
     },
     {
       "kind": "human",
@@ -1274,7 +1167,6 @@
               "enum": ["approve", "reject", "input", "edit"],
               "type": "string"
             },
-            "minItems": 1,
             "title": "Actions",
             "type": "array"
           },
@@ -1311,7 +1203,11 @@
         "required": ["id", "prompt"],
         "title": "HumanNode",
         "type": "object"
-      }
+      },
+      "queue": false,
+      "retry": false,
+      "timeout": false,
+      "outputs": ["action", "value", "branch", "timed_out"]
     },
     {
       "kind": "subworkflow",
@@ -1438,7 +1334,11 @@
         "required": ["id", "workflow_id", "version"],
         "title": "SubworkflowNode",
         "type": "object"
-      }
+      },
+      "queue": false,
+      "retry": false,
+      "timeout": false,
+      "outputs": ["output", "status"]
     },
     {
       "kind": "wait",
@@ -1553,7 +1453,11 @@
         "required": ["id", "seconds"],
         "title": "WaitNode",
         "type": "object"
-      }
+      },
+      "queue": false,
+      "retry": false,
+      "timeout": false,
+      "outputs": ["waited"]
     }
   ],
   "tools": [
@@ -1620,39 +1524,40 @@
   "pi_roles": ["cloud-uncensored", "local-uncensored", "main", "subagent", "subagent-code"],
   "role_defaults": {
     "cloud-uncensored": {
-      "max_tokens": 131072,
       "temperature": null,
+      "max_tokens": 131072,
       "timeout_seconds": null
     },
     "decision": {
-      "max_tokens": 1024,
       "temperature": null,
-      "timeout_seconds": 120
+      "max_tokens": 1024,
+      "timeout_seconds": 120.0
     },
     "embed": {
-      "max_tokens": 2048,
       "temperature": null,
-      "timeout_seconds": 120
+      "max_tokens": 2048,
+      "timeout_seconds": 120.0
     },
     "local-uncensored": {
-      "max_tokens": 8192,
       "temperature": 0.6,
-      "timeout_seconds": 600
+      "max_tokens": 8192,
+      "timeout_seconds": 600.0
     },
     "main": {
-      "max_tokens": 1048576,
       "temperature": null,
+      "max_tokens": 1048576,
       "timeout_seconds": null
     },
     "subagent": {
-      "max_tokens": 16384,
       "temperature": null,
+      "max_tokens": 16384,
       "timeout_seconds": null
     },
     "subagent-code": {
-      "max_tokens": 16384,
       "temperature": null,
+      "max_tokens": 16384,
       "timeout_seconds": null
     }
-  }
+  },
+  "direct_roles": ["decision"]
 }

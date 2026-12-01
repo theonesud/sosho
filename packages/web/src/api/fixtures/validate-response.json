@@ -4,12 +4,30 @@
     {
       "code": "cycle",
       "message": "a cycle needs a loop edge",
-      "node": null
+      "node": null,
+      "severity": "error",
+      "field": null
     },
     {
       "code": "x",
       "message": "m",
-      "node": "n"
+      "node": "n",
+      "severity": "error",
+      "field": null
+    },
+    {
+      "code": "w",
+      "message": "m",
+      "node": "n",
+      "severity": "warning",
+      "field": null
+    },
+    {
+      "code": "empty_field",
+      "message": "llm field prompt must not be empty",
+      "node": "n",
+      "severity": "error",
+      "field": "prompt"
     }
   ]
 }
