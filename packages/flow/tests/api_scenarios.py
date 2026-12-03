@@ -24,6 +24,11 @@ from human_scenarios import (
     reject_stops_the_run_and_marks_unstarted_nodes_not_run,
     reply_continues_the_run_and_a_rerun_asks_again,
 )
+from human_stop_scenarios import (
+    lost_send_is_repaired_once,
+    reject_cancels_the_other_pending_request,
+    same_reply_again_repairs_a_claimed_request,
+)
 from pydantic import TypeAdapter
 from sosho_flow import NodeRunRecord, RunRecord, ScheduleMethod, WebhookMethod, ticker
 from sosho_flow import service as flow_service
@@ -208,6 +213,9 @@ SCENARIOS: dict[str, Callable[[TestClient], None]] = {
     "human_reply": reply_continues_the_run_and_a_rerun_asks_again,
     "human_reject": reject_stops_the_run_and_marks_unstarted_nodes_not_run,
     "human_refused": reject_is_refused_when_not_allowed,
+    "human_cancel": reject_cancels_the_other_pending_request,
+    "human_repair": lost_send_is_repaired_once,
+    "human_repair_again": same_reply_again_repairs_a_claimed_request,
     "code_parse": parse_does_not_save,
     "code_library": save_versions_list_read_and_catalog,
     "code_nodes": nodes_use_exact_versions_and_braces_make_no_inputs,

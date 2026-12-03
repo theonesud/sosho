@@ -277,6 +277,30 @@ class FlowStore:
         with self._engine.begin() as conn:
             return conn.execute(query).rowcount == 1
 
+    def cancel_requests(self, run_id: str, answered_at: datetime) -> list[HumanRequest]:
+        cancelled: list[HumanRequest] = []
+        for request in self.pending_requests(run_id):
+            query = (
+                update(HUMAN_REQUESTS)
+                .where(HUMAN_REQUESTS.c.id == request.id, HUMAN_REQUESTS.c.status == "pending")
+                .values(status="cancelled", answered_at=answered_at)
+            )
+            with self._engine.begin() as conn:
+                if conn.execute(query).rowcount == 1:
+                    cancelled.append(request.model_copy(update={"status": "cancelled"}))
+        return cancelled
+
+    def unfinished_answers(self, run_id: str | None = None) -> list[HumanRequest]:
+        finished = select(NODE_RUNS.c.id).where(NODE_RUNS.c.id == HUMAN_REQUESTS.c.id)
+        query = select(HUMAN_REQUESTS).where(
+            HUMAN_REQUESTS.c.status != "pending", ~finished.exists()
+        )
+        if run_id is not None:
+            query = query.where(HUMAN_REQUESTS.c.run_id == run_id)
+        query = query.order_by(HUMAN_REQUESTS.c.created_at, HUMAN_REQUESTS.c.id)
+        with self._engine.connect() as conn:
+            return [_request(row) for row in conn.execute(query).mappings()]
+
     def reopen_request(self, request_id: str) -> None:
         query = (
             update(HUMAN_REQUESTS)

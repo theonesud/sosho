@@ -18,6 +18,9 @@ SCENARIOS = [
     "human_reply",
     "human_reject",
     "human_refused",
+    "human_cancel",
+    "human_repair",
+    "human_repair_again",
 ]
 
 

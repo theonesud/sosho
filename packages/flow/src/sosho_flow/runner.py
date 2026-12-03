@@ -5,11 +5,11 @@ from pydantic import BaseModel, JsonValue, TypeAdapter
 
 from sosho_flow import runtime
 from sosho_flow.errors import NotInWorkflowError
-from sosho_flow.human import human_node
+from sosho_flow.human import deliver, human_node
 from sosho_flow.model import EndNode, HumanNode, Node, StartNode, Workflow
 from sosho_flow.node_run import execute_node, node_run_id, utc_now
 from sosho_flow.queues import queue_for, start_on
-from sosho_flow.records import NodeRunRecord, RunRecord, RunSummary
+from sosho_flow.records import HumanRequest, NodeRunRecord, RunRecord, RunSummary
 from sosho_flow.schedule import bind_inputs, blocked_nodes, ready_nodes
 
 NODE = TypeAdapter[Node](Node)
@@ -75,6 +75,17 @@ async def _finish_body(run_id: str, summary: dict[str, JsonValue]) -> None:
     await asyncio.to_thread(runtime.current().finish_run, run_id, parsed, utc_now())
 
 
+async def _cancel_body(run_id: str) -> list[dict[str, JsonValue]]:
+    found = await asyncio.to_thread(runtime.current().cancel_requests, run_id, utc_now())
+    return [r.model_dump(mode="json") for r in found]
+
+
+async def _cancel_waiting(run_id: str, round_no: int) -> None:
+    raw = await DBOS.run_step_async(_step(f"cancel:{round_no}"), _cancel_body, run_id)
+    for item in raw:
+        await deliver(HumanRequest.model_validate(item))
+
+
 def _step(name: str) -> StepOptions:
     return StepOptions(name=name)
 
@@ -137,6 +148,7 @@ async def _drive(run_id: str, job: RunPayload) -> dict[str, NodeRunRecord]:
     produced: dict[str, dict[str, JsonValue]] = {}
     running: set[str] = set()
     stopper: str | None = None
+    rounds = 0
     while True:
         blocked = blocked_nodes(workflow, statuses)
         if stopper is not None and not running:
@@ -156,6 +168,9 @@ async def _drive(run_id: str, job: RunPayload) -> dict[str, NodeRunRecord]:
             if blocked:
                 continue
             return records
+        if stopper is not None:
+            rounds += 1
+            await _cancel_waiting(run_id, rounds)
         record = await _next_record()
         running.discard(record.node_id)
         records[record.node_id] = record

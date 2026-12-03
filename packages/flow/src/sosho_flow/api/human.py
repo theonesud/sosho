@@ -1,12 +1,11 @@
 import asyncio
 
-from dbos import DBOS
 from fastapi import APIRouter
 from pydantic import BaseModel, JsonValue
 
 from sosho_flow import service
 from sosho_flow.errors import ConflictError, NotFoundError, ReplyInvalidError
-from sosho_flow.human import HUMAN_TOPIC, Reply
+from sosho_flow.human import Reply, deliver, reply_of
 from sosho_flow.node_run import utc_now
 from sosho_flow.records import HumanRequest
 from sosho_flow.value_types import NamedType, ObjectType
@@ -33,6 +32,15 @@ def _problems(request: HumanRequest, values: dict[str, JsonValue]) -> list[str]:
     return check_value(ObjectType(fields=fields), values, "value")
 
 
+async def _refuse_answered(request: HumanRequest, wanted: Reply) -> None:
+    if request.status != "pending" and reply_of(request) == wanted:
+        store = service.current().store
+        open_ones = await asyncio.to_thread(store.unfinished_answers, request.run_id)
+        if any(r.id == request.id for r in open_ones):
+            await deliver(request)
+    raise ConflictError(f"Request {request.id} is already answered.")
+
+
 async def _answer(request: HumanRequest, status: str, reply: Reply) -> HumanRequest:
     store = service.current().store
     claimed = await asyncio.to_thread(
@@ -41,7 +49,7 @@ async def _answer(request: HumanRequest, status: str, reply: Reply) -> HumanRequ
     if not claimed:
         raise ConflictError(f"Request {request.id} is already answered.")
     try:
-        await DBOS.send_async(request.workflow_id, reply.model_dump(mode="json"), HUMAN_TOPIC)
+        await deliver(request.model_copy(update={"status": status, "values": reply.values}))
     except Exception:
         await asyncio.to_thread(store.reopen_request, request.id)
         raise
@@ -69,19 +77,20 @@ async def get_request(request_id: str) -> HumanRequest:
 @router.post("/human/requests/{request_id}/reply")
 async def reply(request_id: str, body: ReplyBody) -> HumanRequest:
     request = await _get(request_id)
+    wanted = Reply(action="reply", values=body.values)
     if request.status != "pending":
-        raise ConflictError(f"Request {request_id} is already answered.")
+        await _refuse_answered(request, wanted)
     problems = _problems(request, body.values)
     if problems:
         raise ReplyInvalidError(problems)
-    return await _answer(request, "replied", Reply(action="reply", values=body.values))
+    return await _answer(request, "replied", wanted)
 
 
 @router.post("/human/requests/{request_id}/reject")
 async def reject(request_id: str) -> HumanRequest:
     request = await _get(request_id)
     if request.status != "pending":
-        raise ConflictError(f"Request {request_id} is already answered.")
+        await _refuse_answered(request, Reply(action="reject"))
     if not request.allow_reject:
         raise ConflictError(f"Request {request_id} does not allow reject.")
     return await _answer(request, "rejected", Reply(action="reject"))

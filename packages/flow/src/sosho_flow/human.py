@@ -17,10 +17,11 @@ from sosho_flow.render import render_text
 HUMAN_TOPIC = "human_reply"
 RECV_SECONDS = 86_400.0
 REJECTED = "Rejected by person"
+CANCELLED = "Run stopped by person"
 
 
 class Reply(BaseModel):
-    action: Literal["reply", "reject"]
+    action: Literal["reply", "reject", "cancel"]
     values: dict[str, JsonValue] = {}
 
 
@@ -78,7 +79,9 @@ async def _close_body(
     outputs: dict[str, JsonValue] = {}
     if error is None and reply is not None:
         answer = Reply.model_validate(reply)
-        if answer.action == "reject":
+        if answer.action == "cancel":
+            status, error = "not_run", CANCELLED
+        elif answer.action == "reject":
             status, error = "stopped", REJECTED
         else:
             outputs, bad = fit_outputs(node.outputs, answer.values)
@@ -100,6 +103,34 @@ async def _close_body(
     )
     await asyncio.to_thread(runtime.current().save_node_run, record)
     return record.model_dump(mode="json")
+
+
+ACTIONS: dict[str, Literal["reply", "reject", "cancel"]] = {
+    "replied": "reply",
+    "rejected": "reject",
+    "cancelled": "cancel",
+}
+
+
+def reply_of(request: HumanRequest) -> Reply:
+    return Reply(action=ACTIONS[request.status], values=request.values)
+
+
+async def deliver(request: HumanRequest) -> None:
+    await DBOS.send_async(
+        request.workflow_id,
+        reply_of(request).model_dump(mode="json"),
+        HUMAN_TOPIC,
+        idempotency_key=request.id,
+    )
+
+
+async def repair_replies(run_id: str | None = None) -> int:
+    store = runtime.current()
+    found = await asyncio.to_thread(store.unfinished_answers, run_id)
+    for request in found:
+        await deliver(request)
+    return len(found)
 
 
 async def _next_reply() -> dict[str, JsonValue]:

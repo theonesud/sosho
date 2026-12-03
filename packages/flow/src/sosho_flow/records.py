@@ -71,7 +71,7 @@ class EventRecord(Record):
     finished_at: datetime | None = None
 
 
-RequestStatus = Literal["pending", "replied", "rejected"]
+RequestStatus = Literal["pending", "replied", "rejected", "cancelled"]
 
 
 class RequestField(Record):
