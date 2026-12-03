@@ -74,7 +74,7 @@ def _step(name: str) -> StepOptions:
 
 
 DONE_TOPIC = "node_done"
-WAIT_SECONDS = 86_400.0
+RECV_SECONDS = 86_400.0
 
 
 class NodePayload(BaseModel):
@@ -114,9 +114,9 @@ async def _launch(
 
 
 async def _next_record() -> NodeRunRecord:
-    raw = await DBOS.recv_async(DONE_TOPIC, timeout_seconds=WAIT_SECONDS)
-    if raw is None:
-        raise TimeoutError("A node did not finish in time.")
+    raw = None
+    while raw is None:
+        raw = await DBOS.recv_async(DONE_TOPIC, timeout_seconds=RECV_SECONDS)
     return NodeRunRecord.model_validate(raw)
 
 
