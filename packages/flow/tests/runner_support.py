@@ -6,6 +6,8 @@ from pathlib import Path
 from dbos import DBOS, DBOSConfig
 from pydantic import JsonValue
 from sosho_flow import (
+    AgentNode,
+    AgentSettings,
     Derived,
     EndNode,
     EndSettings,
@@ -27,6 +29,8 @@ from sosho_flow import (
     derive_ports,
     install_store,
 )
+from sosho_flow.config import HOST_QUEUE
+from sosho_flow.lifecycle import register_host_queue
 
 TEXT = TextType()
 NUMBER = NumberType()
@@ -143,7 +147,9 @@ def optional_start_workflow() -> Workflow:
 
 
 @asynccontextmanager
-async def flow_runtime(folder: Path, url: str | None = None) -> AsyncGenerator[FlowStore]:
+async def flow_runtime(
+    folder: Path, url: str | None = None, listen_host: bool = False
+) -> AsyncGenerator[FlowStore]:
     url = url or f"sqlite:///{folder / 'flow.sqlite'}"
     store = FlowStore(url)
     store.create_tables()
@@ -157,9 +163,22 @@ async def flow_runtime(folder: Path, url: str | None = None) -> AsyncGenerator[F
     }
     DBOS.destroy()
     DBOS(config=config)
+    if listen_host:
+        DBOS.listen_queues([HOST_QUEUE])
     await asyncio.to_thread(DBOS.launch)
+    await register_host_queue(4)
     try:
         yield store
     finally:
         await asyncio.to_thread(DBOS.destroy)
         store.close()
+
+
+def agent_workflow() -> Workflow:
+    nodes = [
+        start_node(Port(name="topic", type=TEXT)),
+        AgentNode(id="writer", settings=AgentSettings(role="main", user_prompt="About {topic}")),
+        end_node(NamedType(name="answer", type=TEXT)),
+    ]
+    wires = [wire("start", "topic", "writer", "topic"), wire("writer", "answer", "end", "answer")]
+    return build("agent", nodes, wires)

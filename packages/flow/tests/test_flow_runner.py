@@ -26,7 +26,9 @@ def _run_scenario(name: str, folder: Path, env: dict[str, str] | None = None) ->
     assert done.returncode == 0, done.stderr[-3000:]
 
 
-@pytest.mark.parametrize("scenario", ["run_and_rerun", "failure", "parallel", "optional_start"])
+@pytest.mark.parametrize(
+    "scenario", ["run_and_rerun", "failure", "parallel", "optional_start", "agent_queue"]
+)
 def test_runner_scenarios_pass_in_a_separate_process(scenario: str, tmp_path: Path) -> None:
     _run_scenario(scenario, tmp_path)
 

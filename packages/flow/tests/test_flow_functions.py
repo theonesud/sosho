@@ -101,11 +101,11 @@ def test_node_value_checks_name_the_node_and_port(monkeypatch: pytest.MonkeyPatc
     assert "result" in wrong_output.error
 
 
-def test_agent_node_is_not_supported_yet() -> None:
+def test_agent_node_fails_clearly_outside_the_host_worker() -> None:
     node = AgentNode(id="ask", settings=AgentSettings(role="decision"))
     record = asyncio.run(execute_node("r", node, {}, 1))
     assert record.status == "failed"
-    assert record.error == "Node ask: not supported yet"
+    assert record.error == "Node ask: Agent nodes run only in the flow host worker."
 
 
 def test_start_run_refuses_problems_and_bad_inputs() -> None:

@@ -3,9 +3,11 @@ import os
 import sys
 from pathlib import Path
 
+from dbos import DBOS, WorkflowHandleAsync
 from pydantic import JsonValue
 from runner_support import (
     RESOLVER,
+    agent_workflow,
     failing_workflow,
     flow_runtime,
     main_workflow,
@@ -19,11 +21,15 @@ from sosho_flow import (
     NodeRunRecord,
     Refusal,
     RunDetail,
+    node_context,
     read_run,
     rerun_node,
     start_run,
     wait_run,
 )
+from sosho_flow.config import HOST_QUEUE
+from sosho_flow.node_run import node_run_id
+from sosho_flow.records import Usage
 
 RUN_INPUTS: dict[str, JsonValue] = {"person": {"name": "Ada", "age": 36}, "topic": "tea"}
 
@@ -150,7 +156,41 @@ async def optional_start(tmp_path: Path) -> None:
         assert (detail.run.status, detail.run.failed_node) == ("failed", "pack")
 
 
+class FakeAgent:
+    async def run(self, node: Node, inputs: dict[str, JsonValue]) -> dict[str, JsonValue]:
+        context = node_context.current()
+        assert context is not None
+        assert context.node_id == node.id
+        context.usage = Usage(input_tokens=3, output_tokens=4, total_tokens=7, cost=0.5)
+        return {"answer": f"about {inputs['topic']}"}
+
+
+async def agent_queue(tmp_path: Path) -> None:
+    async with flow_runtime(tmp_path, listen_host=True):
+        EXECUTORS["agent"] = FakeAgent()
+        run_id = await start_run(agent_workflow(), 1, {"topic": "tea"}, RESOLVER)
+        assert isinstance(run_id, str)
+        detail = await wait_run(run_id)
+        assert (detail.run.status, detail.run.outputs) == ("done", {"answer": "about tea"})
+        nodes = {r.node_id: r for r in detail.node_runs}
+        assert nodes["writer"].usage == Usage(
+            input_tokens=3, output_tokens=4, total_tokens=7, cost=0.5
+        )
+        assert nodes["start"].usage is None
+        queues: dict[str, str | None] = {}
+        for node_id in ("start", "writer", "end"):
+            handle: WorkflowHandleAsync[dict[str, JsonValue]] = await DBOS.retrieve_workflow_async(
+                node_run_id(run_id, node_id, 1)
+            )
+            queues[node_id] = (await handle.get_status()).queue_name
+        assert queues == {"start": None, "writer": HOST_QUEUE, "end": None}
+        again = await rerun_node(agent_workflow(), run_id, "writer", RESOLVER)
+        assert isinstance(again, NodeRunRecord)
+        assert (again.attempt, again.error, again.outputs) == (2, None, {"answer": "about tea"})
+
+
 SCENARIOS = {
+    "agent_queue": agent_queue,
     "run_and_rerun": run_and_rerun,
     "failure": failure,
     "parallel": parallel,

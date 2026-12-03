@@ -89,7 +89,64 @@ Open items:
 
 - No route deletes a workflow or a run. The live test leaves its workflow in the database.
 - The body limit uses the declared content length only.
-- A schedule with a seconds field that is not zero never matches, because the tick has a granularity of one minute.
+- Fixed in `00712e1`: a schedule accepts only five fields.
 - The hooks need a token for each hook before a public use.
-- The tool catalog needs a reliable source.
+- Closed in step 4: the host worker publishes the tool catalog.
 - A run record appears a short time after the start. The start route waits up to 5 seconds for it.
+
+## Step 4: Agent Executor and Host Worker
+
+Commits: see the list at the end of this section.
+
+The Agent node now runs. The API process never runs pi. Each Agent node child workflow goes to the queue `flow_host`. The host worker listens on that queue.
+
+Agent executor:
+
+- The system prompt and the user prompt use `render_text`. An empty user prompt fails the node.
+- Role `decision`: the worker posts to `{LITELLM_BASE_URL}/chat/completions` with `httpx`. The body has `response_format` with `json_schema`, `strict: true`, and a schema built by `to_json_schema` from the output fields. The node needs output fields.
+- Every other role: the worker starts a pi session in raw mode, as the engine does. The arguments are `--provider litellm --model <role>`, `--skill` for each selected skill, `--tools` for the selected tools, and `--system-prompt`. With no tools, the argument is `--no-tools`. If the node has skills, the executor adds the `read` tool, because pi loads a skill with `read`.
+- With output fields, the extension `.pi/extensions/flow` adds `response_format` to the provider payload in the hook `before_provider_request`. The schema comes from the variable `SOSHO_FLOW_RESPONSE_FORMAT`.
+- The extension skips a request that declares tools. A forced schema would block a tool call. A node with tools and output fields has no forced schema. This is an open item.
+- With no output fields, the output `answer` is the final text. With output fields, the executor parses the final text as JSON. It accepts one code fence. The run-time output check validates the result.
+- The pi version is the latest. The launcher starts the latest pi with `npx`.
+
+Work folder:
+
+- All nodes of one run share `~/.sosho/runs/flow/<run id>`. This is the pi working directory. The engine uses `~/.sosho/runs`.
+- The event log and the error log of each node are in `~/.sosho/runs/flow/logs/<run id>/<node>-<attempt>`.
+- The worker does not delete a run folder. This is an open item.
+
+Live progress and usage:
+
+- The new event kinds are `agent_step` and `agent_text`. They use the shape of the node status events, with the status `running`.
+- `agent_step` has `outputs.line`. There is one line for each tool call, such as `tool: bash ls`. A read of a `SKILL.md` file shows as `skill: <name>`.
+- `agent_text` has `outputs.text`, the text of the current model message. The worker writes at most one each second.
+- The node run has a new field `usage`: `input_tokens`, `output_tokens`, `total_tokens`, and `cost`. pi gives the cost. LiteLLM gives it in the header `x-litellm-response-cost`. The cost is `null` when no source reports it. The models in `models.yaml` have a price of zero, so a local pi run reports zero.
+- The table `flow_node_runs` has a new column `usage`. `create_tables` adds the column to an existing table. A new table `flow_catalog` holds the tool list.
+
+Placement:
+
+- `bin/flow-worker-service.sh` installs the unit `sosho-flow-worker.service`. It mirrors `bin/worker-service.sh`. `make setup`, `make up`, `make down`, and `make logs` use it.
+- The command is `python -m sosho_flow worker`. The executor id is `flow-worker`. The worker finds Postgres with the variables `SOSHO_PG_*`, as the engine worker does.
+- Role concurrency comes from `concurrency` in `models.yaml`. The worker holds one semaphore for each role. `local-uncensored` has the limit 1. The queue has the limit 8 in the API and in the worker.
+- The engine worker and the flow worker do not share a GPU gate. The `strata` server runs one request at a time.
+- A rerun of an Agent node also goes to the queue.
+- The API and the worker must run the same source. The application version is a hash of the package source. After a source change, run `docker compose -p sosho up -d --build flow-api` and `bin/flow-worker-service.sh restart`.
+
+Tool catalog:
+
+- At start, the worker runs pi once. The extension writes `pi.getAllTools()` to a file in the hook `session_start` and stops pi before any model call.
+- The worker saves the result in `flow_catalog`. `GET /catalog/tools` reads it. The list has 33 tools with pi 1.8.0, extension tools included.
+- The catalog is empty until the worker publishes it.
+
+Tests:
+
+- Fast tests cover prompts, the schema, the extension payload, the parsers, the event record, the queue routing, the role gate, and the direct call with a mock transport.
+- The `integration` tests use the real pi and local roles. They cover a `decision` Agent with a `choice` field, a `local-uncensored` Agent with an object and a number, a free-text Agent, and a run through the live `flow-api` and the host worker.
+
+Open items:
+
+- A node with tools and output fields has no forced schema.
+- The container mode of the pi launcher is not used. The worker uses raw mode, as the engine does.
+- A run folder stays after the run.
+- No route cancels an Agent node that is in progress. A timeout of 900 seconds applies.

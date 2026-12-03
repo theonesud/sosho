@@ -16,6 +16,7 @@ from dbos import DBOS
 from fastapi.testclient import TestClient
 from pydantic import TypeAdapter
 from sosho_flow import NodeRunRecord, RunRecord, ScheduleMethod, WebhookMethod, ticker
+from sosho_flow import service as flow_service
 from sosho_flow.api.runs import RunRef
 from sosho_flow.api.workflows import SaveResponse
 from sosho_flow.catalog import LibraryItem, Prompt, Role, Skill
@@ -91,7 +92,13 @@ def catalog_lists_library_roles_skills_prompts_and_tools(client: TestClient) -> 
     }
     assert set(prompts) == {"coder", "researcher", "summarizer"}
     assert all("{" not in text and text for text in prompts.values())
+    assert roles["local-uncensored"].concurrency == 1
     assert client.get("/catalog/tools").json() == []
+    stored = '[{"name": "bash", "description": "Run a command."}]'
+    flow_service.current().store.save_catalog("tools", stored, datetime.now(UTC))
+    assert client.get("/catalog/tools").json() == [
+        {"name": "bash", "description": "Run a command."}
+    ]
     assert client.get("/catalog/tools", headers={"Authorization": "x"}).status_code == 401
 
 
