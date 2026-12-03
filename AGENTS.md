@@ -72,6 +72,13 @@ CAUTION: Destructive and outward-facing actions are hard to undo.
 - Do not write more than 100 lines in one tool call. Write large tool output to a file. Read that file in parts.
 - Write a comment only if it is necessary. Pin each dependency to its newest stable exact version. Follow `docs/standards/code.md` sections 7 and 11. Exception: always use the latest version of pi and pi extensions.
 
+4.6 Do work with more than one step one step at a time:
+
+- Finish, verify, and commit each step before you start the next step.
+- Before each commit, run `make test FAST=1`. It must exit 0.
+- If a subagent did the step, evaluate the result yourself. Do not trust the subagent report.
+- To evaluate, read the diff, compare it with the plan item by item, and run the checks again.
+
 ## 5 Verification
 
 5.1 After a change, run only the tests that cover the change. Run `make test` only at intervals, for example before you report a finished batch of work. The pre-push hook runs `make test-fast`.
