@@ -29,7 +29,7 @@ SHFMT := $(RUN) shfmt -i 2 -ci
 .DEFAULT_GOAL := _usage
 _usage:
 	@echo "Sosho targets: setup, test (FAST=1, COV=1), fix, up, down, logs, memory-init, memory-preload, memory-audit, memory-rollback, memory-health."
-	@echo "make setup: install mise, the pinned tools, dependencies, the host worker, and generate model config from models.yaml."
+	@echo "make setup: install mise, the pinned tools, dependencies, the host workers, and generate model config from models.yaml."
 	@echo "make test: run every non-mutating check and test. Vale prints warnings only."
 	@echo "  Integration tests skip a service that does not answer. Run make up first."
 	@echo "  LIVE_STRICT=1 fails on a missing service. Tests call only local models."
@@ -86,9 +86,10 @@ setup:
 	if [ -n "$$changed" ]; then echo "Changed files:$$changed. Open a new shell to load them."; \
 	else echo "No shell rc file changed."; fi
 	@if [ -f pnpm-workspace.yaml ] && grep -q '^  - ' pnpm-workspace.yaml; then PATH="$(NODE_BIN):$$PATH" $(RUN) pnpm install; fi
-	@$(RUN) uv sync --package sosho-engine
+	@$(RUN) uv sync --package sosho-engine --package sosho-flow
 	@$(RUN) uv run python bin/generate-model-config.py
 	@./bin/worker-service.sh install
+	@./bin/flow-worker-service.sh install
 
 COVFLAG := $(if $(COV),--cov)
 PYTEST_SELECT := $(if $(FAST),-m "not integration",)
@@ -156,12 +157,14 @@ up:
 		export SOSHO_ENGINE_PORT=3001; export SOSHO_WEB_PORT=3000; \
 		$(RUN) $(COMPOSE) up -d --wait; \
 		if [ -f "$$HOME/.config/systemd/user/sosho-worker.service" ]; then ./bin/worker-service.sh restart; else ./bin/worker-service.sh install; fi; \
+		if [ -f "$$HOME/.config/systemd/user/sosho-flow-worker.service" ]; then ./bin/flow-worker-service.sh restart; else ./bin/flow-worker-service.sh install; fi; \
 		if [ "$$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://127.0.0.1:3000/)" != 200 ]; then SOSHO_ENGINE_PORT=3001 SOSHO_WEB_PORT=3000 ./run.sh start; else echo "Web dev server already running: http://127.0.0.1:3000/"; fi; \
 		echo "Sosho UI:    http://127.0.0.1:3000"; \
 	else \
 		if [ "$$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://127.0.0.1:3000/health)" != 200 ]; then SOSHO_WEB_PORT=3000 ./run.sh stop || true; fi; \
 		$(RUN) $(COMPOSE) up -d; \
 		if [ -f "$$HOME/.config/systemd/user/sosho-worker.service" ]; then ./bin/worker-service.sh restart; else ./bin/worker-service.sh install; fi; \
+		if [ -f "$$HOME/.config/systemd/user/sosho-flow-worker.service" ]; then ./bin/flow-worker-service.sh restart; else ./bin/flow-worker-service.sh install; fi; \
 		echo "Sosho UI:    http://127.0.0.1:$(or $(SOSHO_ENGINE_PORT),3000)"; \
 	fi
 	@echo "Phoenix:     http://127.0.0.1:6006"
@@ -169,11 +172,13 @@ up:
 
 down:
 	@./bin/worker-service.sh stop
+	@./bin/flow-worker-service.sh stop
 	$(RUN) $(COMPOSE) --profile music down
 
 logs:
 	@trap 'kill 0' INT TERM EXIT; \
 	if [ -f "$$HOME/.config/systemd/user/sosho-worker.service" ]; then ./bin/worker-service.sh logs & fi; \
+	if [ -f "$$HOME/.config/systemd/user/sosho-flow-worker.service" ]; then ./bin/flow-worker-service.sh logs & fi; \
 	$(RUN) $(COMPOSE) --profile music logs -f $(S); \
 	wait
 
