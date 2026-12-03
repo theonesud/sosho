@@ -1,0 +1,70 @@
+import asyncio
+import logging
+from datetime import datetime
+
+from dbos import DBOS, StepOptions
+from pydantic import BaseModel, JsonValue, TypeAdapter
+
+from sosho_flow import service
+from sosho_flow.checks import resolver_for
+from sosho_flow.model import Workflow
+from sosho_flow.records import Refusal
+from sosho_flow.runs import start_run
+from sosho_flow.triggers import due_schedules, minute_of, schedule_run_id
+
+logger = logging.getLogger(__name__)
+SCHEDULE_NAME = "flow_schedule_tick"
+
+
+class DueRun(BaseModel):
+    run_id: str
+    version: int
+    workflow: Workflow
+    values: dict[str, JsonValue]
+
+
+DUE_RUNS = TypeAdapter(list[DueRun])
+
+
+def _find_due(minute: datetime) -> list[DueRun]:
+    latest = service.current().workflows.latest_versions()
+    return [
+        DueRun(
+            run_id=schedule_run_id(record.workflow_id, record.version, minute),
+            version=record.version,
+            workflow=record.workflow,
+            values=method.values,
+        )
+        for record, method in due_schedules(latest, minute)
+    ]
+
+
+async def find_due(minute_text: str) -> list[dict[str, JsonValue]]:
+    due = await asyncio.to_thread(_find_due, datetime.fromisoformat(minute_text))
+    return [item.model_dump(mode="json") for item in due]
+
+
+async def launch_due(due: list[dict[str, JsonValue]]) -> list[str]:
+    started: list[str] = []
+    for item in DUE_RUNS.validate_python(due):
+        resolver = await resolver_for(item.workflow)
+        result = await start_run(item.workflow, item.version, item.values, resolver, item.run_id)
+        if isinstance(result, Refusal):
+            logger.warning(
+                "schedule skipped workflow=%s reason=%s", item.workflow.id, result.reason
+            )
+        else:
+            started.append(result)
+    return started
+
+
+async def start_due(minute: datetime) -> list[str]:
+    return await launch_due(await find_due(minute_of(minute).isoformat()))
+
+
+@DBOS.workflow(name=SCHEDULE_NAME)
+async def schedule_tick(scheduled_time: datetime, context: object) -> None:
+    del context
+    minute = minute_of(scheduled_time).isoformat()
+    due = await DBOS.run_step_async(StepOptions(name="find_due"), find_due, minute)
+    await launch_due(due)

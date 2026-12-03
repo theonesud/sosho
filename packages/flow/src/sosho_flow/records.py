@@ -8,6 +8,8 @@ from sosho_flow.problems import Problem
 
 RunStatus = Literal["running", "done", "failed"]
 NodeStatus = Literal["done", "failed", "not_run"]
+EventKind = Literal["run_status", "node_status"]
+EventStatus = Literal["running", "done", "failed", "not_run"]
 
 
 class Record(BaseModel):
@@ -45,6 +47,19 @@ class RunSummary(Record):
     outputs: dict[str, JsonValue] = Field(default_factory=dict[str, JsonValue])
     error: str | None = None
     failed_node: str | None = None
+
+
+class EventRecord(Record):
+    seq: int
+    run_id: str
+    node_id: str | None = None
+    attempt: int | None = None
+    kind: EventKind
+    status: EventStatus
+    outputs: dict[str, JsonValue] = Field(default_factory=dict[str, JsonValue])
+    error: str | None = None
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
 
 
 class RunDetail(Record):

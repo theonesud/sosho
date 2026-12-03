@@ -16,6 +16,7 @@ from sosho_flow.model import (
 )
 from sosho_flow.problems import Problem, ProblemCode
 from sosho_flow.records import (
+    EventRecord,
     InputProblem,
     NodeRunRecord,
     Refusal,
@@ -69,6 +70,7 @@ __all__ = [
     "Derived",
     "EndNode",
     "EndSettings",
+    "EventRecord",
     "Executor",
     "FlowStore",
     "FunctionNode",

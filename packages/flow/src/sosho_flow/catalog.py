@@ -1,0 +1,131 @@
+from pathlib import Path
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
+
+from sosho_flow.functions import LIBRARY, ConvertSettings, MakeListSettings
+from sosho_flow.settings import Port
+
+SETTINGS_MODELS: dict[str, type[BaseModel]] = {
+    "make_list": MakeListSettings,
+    "convert_type": ConvertSettings,
+}
+EXAMPLES: dict[str, dict[str, JsonValue]] = {
+    "make_list": {"item_type": {"kind": "text"}, "count": 2},
+    "convert_type": {"source": "number", "target": "text"},
+}
+DESCRIPTIONS = {
+    "make_list": "Make one list from a fixed number of input values of one type.",
+    "convert_type": "Convert one value to text or to a number.",
+}
+
+
+class LibraryItem(BaseModel):
+    id: str
+    description: str
+    settings_schema: dict[str, JsonValue]
+    example_settings: dict[str, JsonValue]
+    example_inputs: list[Port]
+    example_outputs: list[Port]
+
+
+class Role(BaseModel):
+    name: str
+    description: str
+    backend: str
+    context_window: int | None
+    reasoning: bool
+    direct: bool
+
+
+class Skill(BaseModel):
+    name: str
+    description: str
+
+
+class Prompt(BaseModel):
+    name: str
+    text: str
+
+
+class ToolInfo(BaseModel):
+    name: str
+    description: str
+
+
+DIRECT_ROLES = {"decision", "embed"}
+
+
+def library_items() -> list[LibraryItem]:
+    items: list[LibraryItem] = []
+    for item_id, item in LIBRARY.items():
+        example = EXAMPLES[item_id]
+        signature = item.signature(example)
+        items.append(
+            LibraryItem(
+                id=item_id,
+                description=DESCRIPTIONS[item_id],
+                settings_schema=SETTINGS_MODELS[item_id].model_json_schema(),
+                example_settings=example,
+                example_inputs=signature.inputs,
+                example_outputs=signature.outputs,
+            )
+        )
+    return items
+
+
+class _RoleEntry(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    description: str = ""
+    backend: str = ""
+    context_window: int | None = None
+    reasoning: bool = False
+
+
+class _ModelsFile(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    roles: dict[str, _RoleEntry]
+
+
+def read_roles(models_file: Path) -> list[Role]:
+    parsed = _ModelsFile.model_validate(yaml.safe_load(models_file.read_text(encoding="utf-8")))
+    return [
+        Role(name=name, direct=name in DIRECT_ROLES, **entry.model_dump())
+        for name, entry in parsed.roles.items()
+    ]
+
+
+class _SkillHead(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    name: str
+    description: str = Field(default="")
+
+
+def _skill(path: Path) -> Skill | None:
+    parts = path.read_text(encoding="utf-8").split("---", 2)
+    if len(parts) < 3 or parts[0].strip():
+        return None
+    try:
+        head = _SkillHead.model_validate(yaml.safe_load(parts[1]))
+    except (ValidationError, yaml.YAMLError):
+        return None
+    return Skill(name=head.name, description=" ".join(head.description.split()))
+
+
+def read_skills(skills_dir: Path) -> list[Skill]:
+    found = (_skill(path) for path in sorted(skills_dir.glob("*/SKILL.md")))
+    return [skill for skill in found if skill is not None]
+
+
+def read_prompts(prompts_dir: Path) -> list[Prompt]:
+    return [
+        Prompt(name=path.stem, text=path.read_text(encoding="utf-8").strip())
+        for path in sorted(prompts_dir.glob("*.md"))
+    ]
+
+
+def read_tools() -> list[ToolInfo]:
+    return []

@@ -1,0 +1,135 @@
+import asyncio
+from datetime import UTC, datetime
+
+from fastapi import APIRouter
+from pydantic import BaseModel, Field, JsonValue
+
+from sosho_flow import service
+from sosho_flow.api.errors import ProblemsError
+from sosho_flow.check import parse_workflow
+from sosho_flow.checks import Checked, DerivedPorts, check_draft
+from sosho_flow.errors import NotFoundError
+from sosho_flow.model import Workflow
+from sosho_flow.problems import Problem
+from sosho_flow.value_types import IDENTIFIER
+from sosho_flow.workflow_store import (
+    VersionConflictError,
+    VersionRecord,
+    WorkflowSummary,
+)
+
+router = APIRouter()
+
+
+class WorkflowCreate(BaseModel):
+    id: str = Field(pattern=IDENTIFIER, max_length=64)
+    name: str = Field(min_length=1, max_length=200)
+    description: str = ""
+
+
+class SaveRequest(BaseModel):
+    workflow: JsonValue
+    base_version: int | None = Field(default=None, ge=0)
+
+
+class CheckRequest(BaseModel):
+    workflow: JsonValue
+
+
+class SaveResponse(BaseModel):
+    workflow_id: str
+    version: int
+    created_at: datetime
+    problems: list[Problem]
+    derived: dict[str, DerivedPorts]
+
+
+def _with_id(raw: JsonValue, workflow_id: str | None) -> JsonValue:
+    if workflow_id is not None and isinstance(raw, dict):
+        return {**raw, "id": workflow_id}
+    return raw
+
+
+def _parsed(raw: JsonValue, workflow_id: str | None = None) -> Workflow | list[Problem]:
+    return parse_workflow(_with_id(raw, workflow_id))
+
+
+async def _summary(workflow_id: str) -> WorkflowSummary:
+    found = await asyncio.to_thread(service.current().workflows.get, workflow_id)
+    if found is None:
+        raise NotFoundError(f"Workflow {workflow_id} was not found.")
+    return found
+
+
+@router.get("/workflows")
+async def list_workflows() -> list[WorkflowSummary]:
+    return await asyncio.to_thread(service.current().workflows.list_all)
+
+
+@router.post("/workflows", status_code=201)
+async def create_workflow(body: WorkflowCreate) -> WorkflowSummary:
+    now = datetime.now(UTC)
+    store = service.current().workflows
+    await asyncio.to_thread(store.create, body.id, body.name, body.description, now)
+    return await _summary(body.id)
+
+
+@router.get("/workflows/{workflow_id}")
+async def get_workflow(workflow_id: str) -> WorkflowSummary:
+    return await _summary(workflow_id)
+
+
+@router.get("/workflows/{workflow_id}/versions")
+async def list_versions(workflow_id: str) -> list[int]:
+    await _summary(workflow_id)
+    return await asyncio.to_thread(service.current().workflows.list_versions, workflow_id)
+
+
+async def read_version(workflow_id: str, version: int) -> VersionRecord:
+    record = await asyncio.to_thread(service.current().workflows.get_version, workflow_id, version)
+    if record is None:
+        raise NotFoundError(f"Workflow {workflow_id} has no version {version}.")
+    return record
+
+
+@router.get("/workflows/{workflow_id}/latest")
+async def get_latest(workflow_id: str) -> VersionRecord:
+    summary = await _summary(workflow_id)
+    if summary.latest_version is None:
+        raise NotFoundError(f"Workflow {workflow_id} has no version yet.")
+    return await read_version(workflow_id, summary.latest_version)
+
+
+@router.get("/workflows/{workflow_id}/versions/{version}")
+async def get_version(workflow_id: str, version: int) -> VersionRecord:
+    return await read_version(workflow_id, version)
+
+
+@router.post("/workflows/{workflow_id}/versions", status_code=201)
+async def add_version(workflow_id: str, body: SaveRequest) -> SaveResponse:
+    summary = await _summary(workflow_id)
+    current = summary.latest_version or 0
+    base = current if body.base_version is None else body.base_version
+    if base != current:
+        raise VersionConflictError(workflow_id, current)
+    parsed = _parsed(body.workflow, workflow_id)
+    if isinstance(parsed, list):
+        raise ProblemsError("The workflow JSON is not valid.", parsed)
+    checked = await check_draft(parsed)
+    store = service.current().workflows
+    saved = await asyncio.to_thread(store.add_version, workflow_id, base, parsed, datetime.now(UTC))
+    return SaveResponse(
+        workflow_id=workflow_id,
+        version=saved.version,
+        created_at=saved.created_at,
+        problems=checked.problems,
+        derived=checked.derived,
+    )
+
+
+@router.post("/check")
+async def check(body: CheckRequest) -> Checked:
+    parsed = _parsed(body.workflow)
+    if isinstance(parsed, list):
+        return Checked(problems=parsed, derived={})
+    return await check_draft(parsed)

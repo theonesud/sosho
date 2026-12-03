@@ -1,23 +1,14 @@
 import json
-from datetime import UTC, datetime
+from datetime import datetime
 from sqlite3 import Connection as SqliteConnection
 
 from pydantic import JsonValue
 from sqlalchemy import (
-    Column,
-    DateTime,
-    Dialect,
+    Connection,
     Engine,
-    ForeignKey,
-    Index,
-    Integer,
-    MetaData,
-    String,
-    Table,
-    Text,
-    TypeDecorator,
     create_engine,
     delete,
+    desc,
     event,
     insert,
     select,
@@ -26,49 +17,16 @@ from sqlalchemy import (
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.pool import ConnectionPoolEntry
 
-from sosho_flow.records import NodeRunRecord, RunDetail, RunRecord, RunSummary
-
-
-class UtcDateTime(TypeDecorator[datetime]):
-    impl = DateTime(timezone=True)
-    cache_ok = True
-
-    def process_result_value(self, value: datetime | None, dialect: Dialect) -> datetime | None:
-        if value is None or value.tzinfo is not None:
-            return value
-        return value.replace(tzinfo=UTC)
-
-
-METADATA = MetaData()
-RUNS = Table(
-    "flow_runs",
-    METADATA,
-    Column("id", String(64), primary_key=True),
-    Column("workflow_id", String(64), nullable=False),
-    Column("version", Integer, nullable=False),
-    Column("status", String(16), nullable=False),
-    Column("inputs", Text, nullable=False),
-    Column("outputs", Text, nullable=False),
-    Column("error", Text),
-    Column("failed_node", String(200)),
-    Column("started_at", UtcDateTime, nullable=False),
-    Column("finished_at", UtcDateTime),
+from sosho_flow.records import (
+    EventKind,
+    EventRecord,
+    EventStatus,
+    NodeRunRecord,
+    RunDetail,
+    RunRecord,
+    RunSummary,
 )
-NODE_RUNS = Table(
-    "flow_node_runs",
-    METADATA,
-    Column("id", String(300), primary_key=True),
-    Column("run_id", String(64), ForeignKey("flow_runs.id", ondelete="CASCADE"), nullable=False),
-    Column("node_id", String(200), nullable=False),
-    Column("attempt", Integer, nullable=False),
-    Column("status", String(16), nullable=False),
-    Column("inputs", Text, nullable=False),
-    Column("outputs", Text, nullable=False),
-    Column("error", Text),
-    Column("started_at", UtcDateTime, nullable=False),
-    Column("finished_at", UtcDateTime, nullable=False),
-    Index("flow_node_runs_by_run", "run_id"),
-)
+from sosho_flow.tables import EVENTS, METADATA, NODE_RUNS, RUNS
 
 
 def _enable_foreign_keys(dbapi_connection: object, record: ConnectionPoolEntry) -> None:
@@ -77,24 +35,43 @@ def _enable_foreign_keys(dbapi_connection: object, record: ConnectionPoolEntry) 
         dbapi_connection.execute("PRAGMA foreign_keys=ON")
 
 
-def _dump(values: dict[str, JsonValue]) -> str:
+def dump_json(values: dict[str, JsonValue]) -> str:
     return json.dumps(values, sort_keys=True)
 
 
-def _load(text: str) -> dict[str, JsonValue]:
+def load_json(text: str) -> dict[str, JsonValue]:
     loaded: dict[str, JsonValue] = json.loads(text)
     return loaded
 
 
 def _run(row: RowMapping) -> RunRecord:
     return RunRecord.model_validate(
-        {**row, "inputs": _load(row["inputs"]), "outputs": _load(row["outputs"])}
+        {**row, "inputs": load_json(row["inputs"]), "outputs": load_json(row["outputs"])}
     )
 
 
 def _node_run(row: RowMapping) -> NodeRunRecord:
     return NodeRunRecord.model_validate(
-        {**row, "inputs": _load(row["inputs"]), "outputs": _load(row["outputs"])}
+        {**row, "inputs": load_json(row["inputs"]), "outputs": load_json(row["outputs"])}
+    )
+
+
+def _event(row: RowMapping) -> EventRecord:
+    return EventRecord.model_validate({**row, "outputs": load_json(row["outputs"])})
+
+
+def _add_event(
+    conn: Connection,
+    event_record: EventRecord,
+) -> None:
+    values = event_record.model_dump(exclude={"seq"})
+    values["outputs"] = dump_json(event_record.outputs)
+    conn.execute(insert(EVENTS).values(**values))
+
+
+def _event_of(run_id: str, kind: EventKind, status: EventStatus, **more: object) -> EventRecord:
+    return EventRecord.model_validate(
+        {"seq": 0, "run_id": run_id, "kind": kind, "status": status, **more}
     )
 
 
@@ -103,6 +80,10 @@ class FlowStore:
         sqlalchemy_url = url.replace("postgresql://", "postgresql+psycopg://", 1)
         self._engine: Engine = create_engine(sqlalchemy_url, pool_pre_ping=True)
         event.listen(self._engine, "connect", _enable_foreign_keys)
+
+    @property
+    def engine(self) -> Engine:
+        return self._engine
 
     def create_tables(self) -> None:
         METADATA.create_all(self._engine)
@@ -113,31 +94,68 @@ class FlowStore:
     def begin_run(self, record: RunRecord) -> None:
         values = {
             **record.model_dump(),
-            "inputs": _dump(record.inputs),
-            "outputs": _dump(record.outputs),
+            "inputs": dump_json(record.inputs),
+            "outputs": dump_json(record.outputs),
         }
         with self._engine.begin() as conn:
             conn.execute(delete(RUNS).where(RUNS.c.id == record.id))
             conn.execute(insert(RUNS).values(**values))
+            started = record.started_at
+            _add_event(conn, _event_of(record.id, "run_status", "running", started_at=started))
 
     def finish_run(self, run_id: str, summary: RunSummary, finished_at: datetime) -> None:
         values = {
             **summary.model_dump(),
-            "outputs": _dump(summary.outputs),
+            "outputs": dump_json(summary.outputs),
             "finished_at": finished_at,
         }
+        done = _event_of(
+            run_id,
+            "run_status",
+            summary.status,
+            outputs=summary.outputs,
+            error=summary.error,
+            finished_at=finished_at,
+        )
         with self._engine.begin() as conn:
             conn.execute(update(RUNS).where(RUNS.c.id == run_id).values(**values))
+            _add_event(conn, done)
+
+    def mark_node_running(
+        self, run_id: str, node_id: str, attempt: int, started_at: datetime
+    ) -> None:
+        running = _event_of(
+            run_id,
+            "node_status",
+            "running",
+            node_id=node_id,
+            attempt=attempt,
+            started_at=started_at,
+        )
+        with self._engine.begin() as conn:
+            _add_event(conn, running)
 
     def save_node_run(self, record: NodeRunRecord) -> None:
         values = {
             **record.model_dump(),
-            "inputs": _dump(record.inputs),
-            "outputs": _dump(record.outputs),
+            "inputs": dump_json(record.inputs),
+            "outputs": dump_json(record.outputs),
         }
+        done = _event_of(
+            record.run_id,
+            "node_status",
+            record.status,
+            node_id=record.node_id,
+            attempt=record.attempt,
+            outputs=record.outputs,
+            error=record.error,
+            started_at=record.started_at,
+            finished_at=record.finished_at,
+        )
         with self._engine.begin() as conn:
             conn.execute(delete(NODE_RUNS).where(NODE_RUNS.c.id == record.id))
             conn.execute(insert(NODE_RUNS).values(**values))
+            _add_event(conn, done)
 
     def read_run(self, run_id: str) -> RunDetail | None:
         with self._engine.connect() as conn:
@@ -152,3 +170,28 @@ class FlowStore:
             return RunDetail(
                 run=_run(row), node_runs=[_node_run(r) for r in conn.execute(query).mappings()]
             )
+
+    def list_runs(self, workflow_id: str, limit: int, offset: int) -> list[RunRecord]:
+        query = (
+            select(RUNS)
+            .where(RUNS.c.workflow_id == workflow_id)
+            .order_by(desc(RUNS.c.started_at), RUNS.c.id)
+            .limit(limit)
+            .offset(offset)
+        )
+        with self._engine.connect() as conn:
+            return [_run(row) for row in conn.execute(query).mappings()]
+
+    def events_after(self, run_id: str, after: int, limit: int = 500) -> list[EventRecord]:
+        query = (
+            select(EVENTS)
+            .where(EVENTS.c.run_id == run_id, EVENTS.c.seq > after)
+            .order_by(EVENTS.c.seq)
+            .limit(limit)
+        )
+        with self._engine.connect() as conn:
+            return [_event(row) for row in conn.execute(query).mappings()]
+
+    def run_status(self, run_id: str) -> str | None:
+        with self._engine.connect() as conn:
+            return conn.execute(select(RUNS.c.status).where(RUNS.c.id == run_id)).scalar()

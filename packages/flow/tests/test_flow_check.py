@@ -17,6 +17,7 @@ from sosho_flow import (
     ProblemCode,
     ScheduleMethod,
     StartNode,
+    WebhookMethod,
     Wire,
     Workflow,
     WorkflowNode,
@@ -122,6 +123,13 @@ def _duplicate(w: Workflow, _r: InMemoryResolver) -> None:
     w.nodes.append(w.nodes[2].model_copy(deep=True))
 
 
+TAKEN_HOOKS = {"incoming": "other"}
+
+
+def _hook_conflict(w: Workflow, _r: InMemoryResolver) -> None:
+    _node(w, "start", StartNode).settings.method = WebhookMethod(path="incoming")
+
+
 CASES: list[tuple[ProblemCode, Mutate, str | None]] = [
     ("settings_invalid", _bad_default, "start"),
     ("settings_invalid", _bad_schedule, "start"),
@@ -142,6 +150,7 @@ CASES: list[tuple[ProblemCode, Mutate, str | None]] = [
     ("workflow_cycle", _indirect_workflow, "m"),
     ("decision_needs_outputs", _decision, "writer"),
     ("duplicate_node", _duplicate, "up"),
+    ("webhook_conflict", _hook_conflict, "start"),
 ]
 
 
@@ -154,9 +163,9 @@ def test_check_reports_each_problem_code(
     code: ProblemCode, mutate: Mutate, node: str | None
 ) -> None:
     workflow, resolver = make_workflow(), make_resolver()
-    assert check_workflow(workflow, resolver) == []
+    assert check_workflow(workflow, resolver, TAKEN_HOOKS) == []
     mutate(workflow, resolver)
-    found = [p for p in check_workflow(workflow, resolver) if p.code == code]
+    found = [p for p in check_workflow(workflow, resolver, TAKEN_HOOKS) if p.code == code]
     assert found
     assert all(p.message for p in found)
     if node is not None:

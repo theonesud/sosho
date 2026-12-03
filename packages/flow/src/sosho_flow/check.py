@@ -1,4 +1,5 @@
 from collections import Counter
+from collections.abc import Mapping
 
 from pydantic import JsonValue, TypeAdapter, ValidationError
 
@@ -11,9 +12,10 @@ from sosho_flow.check_wires import (
     wired_and_fixed_problems,
 )
 from sosho_flow.derive import Derived
-from sosho_flow.model import Workflow, WorkflowNode
+from sosho_flow.model import StartNode, Workflow, WorkflowNode
 from sosho_flow.problems import Problem
 from sosho_flow.resolver import Resolver, WorkflowRef
+from sosho_flow.settings import WebhookMethod
 
 
 def _contains(workflow_id: str, start: WorkflowRef, resolver: Resolver) -> bool:
@@ -50,8 +52,22 @@ def _structure_problems(workflow: Workflow, resolver: Resolver) -> list[Problem]
     return found
 
 
-def check_workflow(workflow: Workflow, resolver: Resolver) -> list[Problem]:
+def _hook_problems(workflow: Workflow, taken: Mapping[str, str]) -> list[Problem]:
+    found: list[Problem] = []
+    for node in workflow.nodes:
+        if isinstance(node, StartNode) and isinstance(node.settings.method, WebhookMethod):
+            owner = taken.get(node.settings.method.path)
+            if owner is not None:
+                msg = f"The webhook path {node.settings.method.path} belongs to workflow {owner}."
+                found.append(Problem("webhook_conflict", msg, node=node.id))
+    return found
+
+
+def check_workflow(
+    workflow: Workflow, resolver: Resolver, taken_hooks: Mapping[str, str] | None = None
+) -> list[Problem]:
     found = _structure_problems(workflow, resolver)
+    found += _hook_problems(workflow, taken_hooks or {})
     derived: dict[str, Derived] = {}
     for node in workflow.nodes:
         node_found, info = check_node(node, resolver)

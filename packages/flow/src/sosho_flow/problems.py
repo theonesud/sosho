@@ -20,6 +20,7 @@ ProblemCode = Literal[
     "workflow_cycle",
     "decision_needs_outputs",
     "duplicate_node",
+    "webhook_conflict",
 ]
 
 

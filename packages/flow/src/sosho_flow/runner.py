@@ -29,7 +29,11 @@ class RerunPayload(BaseModel):
 async def _node_body(
     run_id: str, node: dict[str, JsonValue], values: dict[str, JsonValue], attempt: int
 ) -> dict[str, JsonValue]:
-    record = await execute_node(run_id, NODE.validate_python(node), values, attempt)
+    parsed = NODE.validate_python(node)
+    await asyncio.to_thread(
+        runtime.current().mark_node_running, run_id, parsed.id, attempt, utc_now()
+    )
+    record = await execute_node(run_id, parsed, values, attempt)
     await asyncio.to_thread(runtime.current().save_node_run, record)
     return record.model_dump(mode="json")
 
