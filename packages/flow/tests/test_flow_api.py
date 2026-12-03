@@ -15,6 +15,9 @@ SCENARIOS = [
     "code_parse",
     "code_library",
     "code_nodes",
+    "human_reply",
+    "human_reject",
+    "human_refused",
 ]
 
 
