@@ -48,6 +48,11 @@ def _bad_schedule(w: Workflow, _r: InMemoryResolver) -> None:
     start.settings.method = ScheduleMethod(cron="every day")
 
 
+def _six_field_schedule(w: Workflow, _r: InMemoryResolver) -> None:
+    start = _node(w, "start", StartNode)
+    start.settings.method = ScheduleMethod(cron="0 30 4 * * *", values={"topic": "dawn"})
+
+
 def _unknown_function(w: Workflow, _r: InMemoryResolver) -> None:
     _node(w, "up", FunctionNode).settings.item = "nope"
 
@@ -133,6 +138,7 @@ def _hook_conflict(w: Workflow, _r: InMemoryResolver) -> None:
 CASES: list[tuple[ProblemCode, Mutate, str | None]] = [
     ("settings_invalid", _bad_default, "start"),
     ("settings_invalid", _bad_schedule, "start"),
+    ("settings_invalid", _six_field_schedule, "start"),
     ("unknown_function", _unknown_function, "up"),
     ("unknown_workflow", _unknown_workflow, "sub"),
     ("ports_out_of_date", _stale_ports, "writer"),

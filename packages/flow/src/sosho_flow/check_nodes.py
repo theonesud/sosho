@@ -5,7 +5,7 @@ from sosho_flow.resolver import Resolver
 from sosho_flow.settings import Port, ScheduleMethod
 from sosho_flow.values import check_value
 
-CRON_FIELD_COUNTS = (5, 6)
+CRON_FIELD_COUNT = 5
 
 
 def _bad(node: Node, message: str, port: str | None = None) -> Problem:
@@ -19,8 +19,8 @@ def _start_problems(node: StartNode) -> list[Problem]:
             found += [_bad(node, m, port.name) for m in check_value(port.type, port.default)]
     method = node.settings.method
     if isinstance(method, ScheduleMethod):
-        if len(method.cron.split()) not in CRON_FIELD_COUNTS:
-            found.append(_bad(node, "The schedule needs a cron text with 5 or 6 fields."))
+        if len(method.cron.split()) != CRON_FIELD_COUNT:
+            found.append(_bad(node, "The schedule needs a cron text with 5 fields."))
         for port in node.settings.inputs:
             if port.name in method.values:
                 found += [
