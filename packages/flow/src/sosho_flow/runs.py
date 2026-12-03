@@ -69,6 +69,8 @@ async def rerun_node(
     node = next((n for n in workflow.nodes if n.id == node_id), None)
     if detail is None or node is None:
         return Refusal(f"Run {run_id} or node {node_id} was not found.")
+    if detail.run.status == "running":
+        return Refusal(f"Run {run_id} is still running. Wait until it finishes.")
     last = _latest(detail, node_id)
     if last is None:
         return Refusal(f"Node {node_id} has no stored input values in run {run_id}.")

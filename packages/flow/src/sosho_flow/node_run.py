@@ -6,7 +6,7 @@ from pydantic import JsonValue
 from sosho_flow.errors import NodeError
 from sosho_flow.executors import EXECUTORS
 from sosho_flow.fit import fit_inputs, fit_outputs, input_ports
-from sosho_flow.model import Node
+from sosho_flow.model import Node, StartNode
 from sosho_flow.records import InputProblem, NodeRunRecord, NodeStatus
 
 
@@ -32,7 +32,10 @@ async def _outputs(
         return {}, f"Node {node.id}: {error}"
     except Exception as error:
         return {}, f"Node {node.id}: {type(error).__name__}: {error}"
-    outputs, problems = fit_outputs(node.outputs, produced)
+    expected = node.outputs
+    if isinstance(node, StartNode):
+        expected = [port for port in expected if port.name in produced]
+    outputs, problems = fit_outputs(expected, produced)
     if problems:
         return {}, _message(node, "output", problems)
     return outputs, None

@@ -113,9 +113,38 @@ def failing_workflow() -> Workflow:
     return build("failing", nodes, wires)
 
 
+def parallel_workflow() -> Workflow:
+    nodes = [
+        start_node(Port(name="num", type=NUMBER)),
+        convert("slow", "number", "text"),
+        convert("fast", "number", "text"),
+        convert("goer", "text", "number"),
+        end_node(NamedType(name="s", type=TEXT), NamedType(name="g", type=NUMBER)),
+    ]
+    wires = [
+        wire("start", "num", "slow", "value"),
+        wire("start", "num", "fast", "value"),
+        wire("fast", "result", "goer", "value"),
+        wire("slow", "result", "end", "s"),
+        wire("goer", "result", "end", "g"),
+    ]
+    return build("parallel", nodes, wires)
+
+
+def optional_start_workflow() -> Workflow:
+    item: dict[str, JsonValue] = {"item_type": {"kind": "text"}, "count": 2}
+    nodes = [
+        start_node(Port(name="word", type=TEXT), Port(name="note", type=TEXT, required=False)),
+        function("pack", "make_list", item),
+        end_node(),
+    ]
+    wires = [wire("start", "word", "pack", "item1"), wire("start", "note", "pack", "item2")]
+    return build("optional", nodes, wires)
+
+
 @asynccontextmanager
-async def flow_runtime(folder: Path) -> AsyncGenerator[FlowStore]:
-    url = f"sqlite:///{folder / 'flow.sqlite'}"
+async def flow_runtime(folder: Path, url: str | None = None) -> AsyncGenerator[FlowStore]:
+    url = url or f"sqlite:///{folder / 'flow.sqlite'}"
     store = FlowStore(url)
     store.create_tables()
     install_store(store)

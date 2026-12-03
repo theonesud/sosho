@@ -1,4 +1,5 @@
 import asyncio
+import os
 import sys
 from pathlib import Path
 
@@ -8,6 +9,8 @@ from runner_support import (
     failing_workflow,
     flow_runtime,
     main_workflow,
+    optional_start_workflow,
+    parallel_workflow,
 )
 from sosho_flow import (
     EXECUTORS,
@@ -38,6 +41,20 @@ class Rendezvous:
         return await self.inner.run(node, inputs)
 
 
+class Gate:
+    def __init__(self, inner: Executor) -> None:
+        self.inner = inner
+        self.opened = asyncio.Event()
+
+    async def run(self, node: Node, inputs: dict[str, JsonValue]) -> dict[str, JsonValue]:
+        if node.id == "slow":
+            await asyncio.wait_for(self.opened.wait(), timeout=10)
+        produced = await self.inner.run(node, inputs)
+        if node.id == "goer":
+            self.opened.set()
+        return produced
+
+
 def _by_node(detail: RunDetail) -> dict[str, list[NodeRunRecord]]:
     found: dict[str, list[NodeRunRecord]] = {}
     for record in detail.node_runs:
@@ -47,7 +64,7 @@ def _by_node(detail: RunDetail) -> dict[str, list[NodeRunRecord]]:
 
 async def run_and_rerun(tmp_path: Path) -> None:
     workflow = main_workflow()
-    async with flow_runtime(tmp_path):
+    async with flow_runtime(tmp_path, os.environ.get("FLOW_TEST_DB_URL")):
         EXECUTORS["function"] = Rendezvous(EXECUTORS["function"], {"pack", "conv"})
         run_id = await start_run(workflow, 3, RUN_INPUTS, RESOLVER)
         assert isinstance(run_id, str)
@@ -104,7 +121,41 @@ async def failure(tmp_path: Path) -> None:
         assert "bad" in skipped.error
 
 
-SCENARIOS = {"run_and_rerun": run_and_rerun, "failure": failure}
+async def parallel(tmp_path: Path) -> None:
+    workflow = parallel_workflow()
+    async with flow_runtime(tmp_path):
+        gate = Gate(EXECUTORS["function"])
+        EXECUTORS["function"] = gate
+        run_id = await start_run(workflow, 1, {"num": 7}, RESOLVER)
+        assert isinstance(run_id, str)
+        await asyncio.wait_for(gate.opened.wait(), timeout=10)
+        refused = await rerun_node(workflow, run_id, "fast", RESOLVER)
+        assert isinstance(refused, Refusal)
+        assert "still running" in refused.reason
+        detail = await wait_run(run_id)
+        assert (detail.run.status, detail.run.outputs) == ("done", {"s": "7", "g": 7})
+        assert {r.node_id: r.status for r in detail.node_runs}["goer"] == "done"
+
+
+async def optional_start(tmp_path: Path) -> None:
+    async with flow_runtime(tmp_path):
+        run_id = await start_run(optional_start_workflow(), 1, {"word": "tea"}, RESOLVER)
+        assert isinstance(run_id, str)
+        detail = await wait_run(run_id)
+        nodes = {r.node_id: r for r in detail.node_runs}
+        assert (nodes["start"].status, nodes["start"].outputs) == ("done", {"word": "tea"})
+        assert nodes["pack"].status == "failed"
+        assert nodes["pack"].error is not None
+        assert "item2: no value" in nodes["pack"].error
+        assert (detail.run.status, detail.run.failed_node) == ("failed", "pack")
+
+
+SCENARIOS = {
+    "run_and_rerun": run_and_rerun,
+    "failure": failure,
+    "parallel": parallel,
+    "optional_start": optional_start,
+}
 
 
 if __name__ == "__main__":

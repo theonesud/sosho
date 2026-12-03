@@ -1,6 +1,6 @@
 import asyncio
 
-from dbos import DBOS, StepOptions
+from dbos import DBOS, SetWorkflowID, StepOptions
 from pydantic import BaseModel, JsonValue, TypeAdapter
 
 from sosho_flow import runtime
@@ -73,22 +73,51 @@ def _step(name: str) -> StepOptions:
     return StepOptions(name=name)
 
 
-async def _wave(
+DONE_TOPIC = "node_done"
+WAIT_SECONDS = 86_400.0
+
+
+class NodePayload(BaseModel):
+    parent_id: str
+    run_id: str
+    node: Node
+    values: dict[str, JsonValue]
+    attempt: int
+
+
+@DBOS.workflow(name="flow_node")
+async def node_workflow(payload: dict[str, JsonValue]) -> None:
+    job = NodePayload.model_validate(payload)
+    record = await DBOS.run_step_async(
+        _step(f"node:{job.node.id}"),
+        _node_body,
+        job.run_id,
+        job.node.model_dump(mode="json"),
+        job.values,
+        job.attempt,
+    )
+    await DBOS.send_async(job.parent_id, record, topic=DONE_TOPIC)
+
+
+async def _launch(
     run_id: str,
     job: RunPayload,
-    ready: list[Node],
+    node: Node,
     produced: dict[str, dict[str, JsonValue]],
-) -> list[NodeRunRecord]:
-    tasks: list[asyncio.Task[dict[str, JsonValue]]] = []
-    for node in ready:
-        values = (
-            job.inputs if isinstance(node, StartNode) else bind_inputs(job.workflow, node, produced)
-        )
-        step = DBOS.run_step_async(
-            _step(f"node:{node.id}"), _node_body, run_id, node.model_dump(mode="json"), values, 1
-        )
-        tasks.append(asyncio.create_task(step))
-    return [NodeRunRecord.model_validate(raw) for raw in await asyncio.gather(*tasks)]
+) -> None:
+    values = (
+        job.inputs if isinstance(node, StartNode) else bind_inputs(job.workflow, node, produced)
+    )
+    payload = NodePayload(parent_id=run_id, run_id=run_id, node=node, values=values, attempt=1)
+    with SetWorkflowID(node_run_id(run_id, node.id, 1)):
+        await DBOS.start_workflow_async(node_workflow, payload.model_dump(mode="json"))
+
+
+async def _next_record() -> NodeRunRecord:
+    raw = await DBOS.recv_async(DONE_TOPIC, timeout_seconds=WAIT_SECONDS)
+    if raw is None:
+        raise TimeoutError("A node did not finish in time.")
+    return NodeRunRecord.model_validate(raw)
 
 
 async def _drive(run_id: str, job: RunPayload) -> dict[str, NodeRunRecord]:
@@ -96,6 +125,7 @@ async def _drive(run_id: str, job: RunPayload) -> dict[str, NodeRunRecord]:
     records: dict[str, NodeRunRecord] = {}
     statuses: dict[str, str] = {}
     produced: dict[str, dict[str, JsonValue]] = {}
+    running: set[str] = set()
     while True:
         blocked = blocked_nodes(workflow, statuses)
         for node_id, cause in blocked:
@@ -104,14 +134,20 @@ async def _drive(run_id: str, job: RunPayload) -> dict[str, NodeRunRecord]:
             )
             records[node_id] = NodeRunRecord.model_validate(raw)
             statuses[node_id] = "not_run"
-        ready = ready_nodes(workflow, statuses)
-        if not blocked and not ready:
+        for node in ready_nodes(workflow, statuses):
+            if node.id not in running:
+                running.add(node.id)
+                await _launch(run_id, job, node, produced)
+        if not running:
+            if blocked:
+                continue
             return records
-        for record in await _wave(run_id, job, ready, produced):
-            records[record.node_id] = record
-            statuses[record.node_id] = record.status
-            if record.status == "done":
-                produced[record.node_id] = record.outputs
+        record = await _next_record()
+        running.discard(record.node_id)
+        records[record.node_id] = record
+        statuses[record.node_id] = record.status
+        if record.status == "done":
+            produced[record.node_id] = record.outputs
 
 
 def _summary(job: RunPayload, records: dict[str, NodeRunRecord]) -> RunSummary:
