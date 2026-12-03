@@ -33,6 +33,7 @@ class Settings(BaseSettings):
     host: str = LOOPBACK_HOST
     port: int = 3100
     max_body_bytes: int = 1_048_576
+    host_queue_concurrency: int = Field(default=8, ge=1)
     allowed_origins: list[str] | None = None
     models_file: Path = REPO_ROOT / "models.yaml"
     skills_dir: Path = REPO_ROOT / ".agents" / "skills"

@@ -8,12 +8,19 @@ from sosho_flow.problems import Problem
 
 RunStatus = Literal["running", "done", "failed"]
 NodeStatus = Literal["done", "failed", "not_run"]
-EventKind = Literal["run_status", "node_status"]
+EventKind = Literal["run_status", "node_status", "agent_step", "agent_text"]
 EventStatus = Literal["running", "done", "failed", "not_run"]
 
 
 class Record(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+
+class Usage(Record):
+    input_tokens: int = Field(default=0, ge=0)
+    output_tokens: int = Field(default=0, ge=0)
+    total_tokens: int = Field(default=0, ge=0)
+    cost: float | None = None
 
 
 class NodeRunRecord(Record):
@@ -25,6 +32,7 @@ class NodeRunRecord(Record):
     inputs: dict[str, JsonValue] = Field(default_factory=dict[str, JsonValue])
     outputs: dict[str, JsonValue] = Field(default_factory=dict[str, JsonValue])
     error: str | None = None
+    usage: Usage | None = None
     started_at: datetime
     finished_at: datetime
 

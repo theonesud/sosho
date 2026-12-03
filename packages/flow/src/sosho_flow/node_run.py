@@ -3,10 +3,12 @@ from datetime import UTC, datetime
 
 from pydantic import JsonValue
 
+from sosho_flow import node_context
 from sosho_flow.errors import NodeError
 from sosho_flow.executors import EXECUTORS
 from sosho_flow.fit import fit_inputs, fit_outputs, input_ports
 from sosho_flow.model import Node, StartNode
+from sosho_flow.node_context import NodeContext
 from sosho_flow.records import InputProblem, NodeRunRecord, NodeStatus
 
 
@@ -52,8 +54,13 @@ async def execute_node(
     inputs, bad = fit_inputs(input_ports(node), values)
     error: str | None = _message(node, "input", bad) if bad else None
     outputs: dict[str, JsonValue] = {}
+    context = NodeContext(run_id, node.id, attempt, started)
     if error is None:
-        outputs, error = await _outputs(node, inputs)
+        token = node_context.install(context)
+        try:
+            outputs, error = await _outputs(node, inputs)
+        finally:
+            node_context.reset(token)
     status: NodeStatus = "failed" if error else "done"
     return NodeRunRecord(
         id=node_run_id(run_id, node.id, attempt),
@@ -64,6 +71,7 @@ async def execute_node(
         inputs=values if bad else inputs,
         outputs=outputs,
         error=error,
+        usage=context.usage,
         started_at=started,
         finished_at=clock(),
     )

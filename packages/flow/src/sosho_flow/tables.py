@@ -53,6 +53,7 @@ NODE_RUNS = Table(
     Column("error", Text),
     Column("started_at", UtcDateTime, nullable=False),
     Column("finished_at", UtcDateTime, nullable=False),
+    Column("usage", Text),
     Index("flow_node_runs_by_run", "run_id"),
 )
 
@@ -86,4 +87,11 @@ EVENTS = Table(
     Column("started_at", UtcDateTime),
     Column("finished_at", UtcDateTime),
     Index("flow_events_by_run", "run_id", "seq"),
+)
+CATALOG = Table(
+    "flow_catalog",
+    METADATA,
+    Column("name", String(64), primary_key=True),
+    Column("value", Text, nullable=False),
+    Column("updated_at", UtcDateTime, nullable=False),
 )

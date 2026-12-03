@@ -8,11 +8,18 @@ from sqlalchemy.engine import make_url
 
 from sosho_flow import runtime, service, ticker
 from sosho_flow.config import HOST_QUEUE, Settings
+from sosho_flow.host_settings import HostSettings
 from sosho_flow.service import Service
 
 APP_NAME = "sosho-flow"
 LISTEN_QUEUES: list[str] = []
 EVERY_MINUTE = "0 * * * * *"
+
+
+async def register_host_queue(concurrency: int) -> None:
+    await DBOS.register_queue_async(
+        HOST_QUEUE, worker_concurrency=concurrency, global_concurrency=concurrency
+    )
 
 
 def ensure_database(url: str) -> None:
@@ -26,7 +33,7 @@ def ensure_database(url: str) -> None:
             conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(parsed.database)))
 
 
-def dbos_config(settings: Settings) -> DBOSConfig:
+def dbos_config(settings: Settings | HostSettings) -> DBOSConfig:
     return {
         "name": APP_NAME,
         "system_database_url": settings.db_url,
@@ -60,7 +67,7 @@ async def launch(active: Service) -> None:
         DBOS(config=dbos_config(active.settings))
         DBOS.listen_queues(LISTEN_QUEUES)
         await asyncio.to_thread(DBOS.launch)
-        await DBOS.register_queue_async(HOST_QUEUE)
+        await register_host_queue(active.settings.host_queue_concurrency)
         await _register_schedule()
         stack.pop_all()
 

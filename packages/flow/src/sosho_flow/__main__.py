@@ -6,8 +6,9 @@ import uvicorn
 from sosho_flow import service
 from sosho_flow.api.app import create_app
 from sosho_flow.config import Settings
+from sosho_flow.worker import main as run_worker
 
-USAGE = "usage: python -m sosho_flow [serve]"
+USAGE = "usage: python -m sosho_flow [serve|worker]"
 
 
 def serve() -> None:
@@ -26,6 +27,9 @@ def serve() -> None:
 
 def main(argv: list[str]) -> int:
     command = argv[0] if argv else "serve"
+    if command == "worker":
+        run_worker()
+        return 0
     if command != "serve":
         sys.stderr.write(USAGE + "\n")
         return 2

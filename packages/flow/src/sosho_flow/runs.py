@@ -8,6 +8,7 @@ from sosho_flow import runtime
 from sosho_flow.check import check_workflow
 from sosho_flow.fit import fit_inputs, input_ports
 from sosho_flow.model import StartNode, Workflow
+from sosho_flow.queues import queue_for, start_on
 from sosho_flow.records import NodeRunRecord, Refusal, RunDetail
 from sosho_flow.resolver import Resolver
 from sosho_flow.runner import RerunPayload, RunPayload, rerun_workflow, run_workflow
@@ -80,5 +81,5 @@ async def rerun_node(
     attempt = max(r.attempt for r in detail.node_runs if r.node_id == node_id) + 1
     payload = RerunPayload(run_id=run_id, node=node, inputs=fitted, attempt=attempt)
     with SetWorkflowID(f"{run_id}:{node_id}:rerun:{attempt}"):
-        handle = await DBOS.start_workflow_async(rerun_workflow, payload.model_dump(mode="json"))
+        handle = await start_on(rerun_workflow, payload.model_dump(mode="json"), queue_for(node))
     return NodeRunRecord.model_validate(await handle.get_result())

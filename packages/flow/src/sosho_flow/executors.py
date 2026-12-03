@@ -2,6 +2,7 @@ from typing import Protocol
 
 from pydantic import JsonValue
 
+from sosho_flow.agent_executor import AgentExecutor
 from sosho_flow.errors import NodeError
 from sosho_flow.functions import LIBRARY
 from sosho_flow.model import FunctionNode, Node, NodeType
@@ -48,7 +49,7 @@ EXECUTORS: dict[NodeType, Executor] = {
     "start": StartExecutor(),
     "end": EndExecutor(),
     "function": FunctionExecutor(),
-    "agent": UnsupportedExecutor(),
+    "agent": AgentExecutor(),
     "human": UnsupportedExecutor(),
     "workflow": UnsupportedExecutor(),
 }

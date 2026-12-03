@@ -30,4 +30,5 @@ async def prompts() -> list[Prompt]:
 
 @router.get("/tools")
 async def tools() -> list[ToolInfo]:
-    return catalog.read_tools()
+    text = await asyncio.to_thread(service.current().store.read_catalog, catalog.TOOLS_ENTRY)
+    return catalog.parse_tools(text)

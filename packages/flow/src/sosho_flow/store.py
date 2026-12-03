@@ -11,7 +11,9 @@ from sqlalchemy import (
     desc,
     event,
     insert,
+    inspect,
     select,
+    text,
     update,
 )
 from sqlalchemy.engine import RowMapping
@@ -25,8 +27,9 @@ from sosho_flow.records import (
     RunDetail,
     RunRecord,
     RunSummary,
+    Usage,
 )
-from sosho_flow.tables import EVENTS, METADATA, NODE_RUNS, RUNS
+from sosho_flow.tables import CATALOG, EVENTS, METADATA, NODE_RUNS, RUNS
 
 
 def _enable_foreign_keys(dbapi_connection: object, record: ConnectionPoolEntry) -> None:
@@ -51,8 +54,14 @@ def _run(row: RowMapping) -> RunRecord:
 
 
 def _node_run(row: RowMapping) -> NodeRunRecord:
+    usage = Usage.model_validate_json(row["usage"]) if row["usage"] else None
     return NodeRunRecord.model_validate(
-        {**row, "inputs": load_json(row["inputs"]), "outputs": load_json(row["outputs"])}
+        {
+            **row,
+            "inputs": load_json(row["inputs"]),
+            "outputs": load_json(row["outputs"]),
+            "usage": usage,
+        }
     )
 
 
@@ -87,6 +96,10 @@ class FlowStore:
 
     def create_tables(self) -> None:
         METADATA.create_all(self._engine)
+        columns = {column["name"] for column in inspect(self._engine).get_columns(NODE_RUNS.name)}
+        if "usage" not in columns:
+            with self._engine.begin() as conn:
+                conn.execute(text(f"ALTER TABLE {NODE_RUNS.name} ADD COLUMN usage TEXT"))
 
     def close(self) -> None:
         self._engine.dispose()
@@ -135,11 +148,25 @@ class FlowStore:
         with self._engine.begin() as conn:
             _add_event(conn, running)
 
+    def add_progress(self, progress: EventRecord) -> None:
+        with self._engine.begin() as conn:
+            _add_event(conn, progress)
+
+    def save_catalog(self, name: str, value: str, updated_at: datetime) -> None:
+        with self._engine.begin() as conn:
+            conn.execute(delete(CATALOG).where(CATALOG.c.name == name))
+            conn.execute(insert(CATALOG).values(name=name, value=value, updated_at=updated_at))
+
+    def read_catalog(self, name: str) -> str | None:
+        with self._engine.connect() as conn:
+            return conn.execute(select(CATALOG.c.value).where(CATALOG.c.name == name)).scalar()
+
     def save_node_run(self, record: NodeRunRecord) -> None:
         values = {
             **record.model_dump(),
             "inputs": dump_json(record.inputs),
             "outputs": dump_json(record.outputs),
+            "usage": record.usage.model_dump_json() if record.usage else None,
         }
         done = _event_of(
             record.run_id,

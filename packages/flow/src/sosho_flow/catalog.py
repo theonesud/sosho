@@ -1,7 +1,7 @@
 from pathlib import Path
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, ValidationError
 
 from sosho_flow.functions import LIBRARY, ConvertSettings, MakeListSettings
 from sosho_flow.settings import Port
@@ -35,6 +35,7 @@ class Role(BaseModel):
     backend: str
     context_window: int | None
     reasoning: bool
+    concurrency: int
     direct: bool
 
 
@@ -81,6 +82,7 @@ class _RoleEntry(BaseModel):
     backend: str = ""
     context_window: int | None = None
     reasoning: bool = False
+    concurrency: int = 1
 
 
 class _ModelsFile(BaseModel):
@@ -127,5 +129,9 @@ def read_prompts(prompts_dir: Path) -> list[Prompt]:
     ]
 
 
-def read_tools() -> list[ToolInfo]:
-    return []
+TOOLS_ENTRY = "tools"
+TOOLS = TypeAdapter(list[ToolInfo])
+
+
+def parse_tools(text: str | None) -> list[ToolInfo]:
+    return TOOLS.validate_json(text) if text else []

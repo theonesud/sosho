@@ -7,6 +7,7 @@ from sosho_flow import runtime
 from sosho_flow.errors import NotInWorkflowError
 from sosho_flow.model import EndNode, Node, StartNode, Workflow
 from sosho_flow.node_run import execute_node, node_run_id, utc_now
+from sosho_flow.queues import queue_for, start_on
 from sosho_flow.records import NodeRunRecord, RunRecord, RunSummary
 from sosho_flow.schedule import bind_inputs, blocked_nodes, ready_nodes
 
@@ -114,7 +115,7 @@ async def _launch(
     )
     payload = NodePayload(parent_id=run_id, run_id=run_id, node=node, values=values, attempt=1)
     with SetWorkflowID(node_run_id(run_id, node.id, 1)):
-        await DBOS.start_workflow_async(node_workflow, payload.model_dump(mode="json"))
+        await start_on(node_workflow, payload.model_dump(mode="json"), queue_for(node))
 
 
 async def _next_record() -> NodeRunRecord:
