@@ -105,6 +105,7 @@ CAUTION: Destructive and outward-facing actions are hard to undo.
 | You write or change a test | [docs/standards/testing.md](docs/standards/testing.md) |
 | You commit | [docs/standards/git.md](docs/standards/git.md) |
 | You edit code in `packages/engine` | [packages/engine/README.md](packages/engine/README.md) |
+| You edit code in `packages/flow` or `packages/flow-web` | [docs/node-design.md](docs/node-design.md) |
 | You edit code in `packages/web` | [docs/web.md](docs/web.md), and `packages/web/node_modules/@ui-sdk/react/docs/llms.txt` |
 | You edit `packages/memory-graph` or memory bridge code | [docs/memory.md](docs/memory.md) |
 
