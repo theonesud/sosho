@@ -225,3 +225,13 @@ Open items:
 - New `integration` tests: code that sleeps past a 2 second timeout fails with "The code ran longer than 2 seconds." and leaves no container. Code reads a file from the run folder and writes a new file that the host finds. A run through the API and worker writes a file in the run folder.
 - After a source change, rebuild `flow-api` and restart the worker. If the application versions differ, runs wait and never start.
 - Open item removed: the container now has a per-run folder.
+
+## Step 5 service fixes
+
+- Cause A: DBOS starts the scheduler in every process that uses the same application name. A tick goes to the internal queue, and any process of the same version can take it. The worker took ticks and failed with `ServiceNotInstalledError`. This was checked in the DBOS 3.7.0 source, `_scheduler.py` and `_queue.py`.
+- Fix A: `flow_schedule_tick` now uses the queue `flow_ticks`. Only `flow-api` listens to it. `ticker.register_schedule` is the only place that makes the schedule. The worker no longer imports `ticker`. `launch` and `shutdown` moved to `api/launch.py`.
+- Cause B: The application version was a hash of the package source. Two processes with different source never took each other's queued workflows.
+- Fix B: `package_version` reads the `sosho-flow` package version. Both processes use it. Change the version in `packages/flow/pyproject.toml` when the workflow code changes. A source change alone no longer changes the application version.
+- At start, the worker reads `/health` from `SOSHO_FLOW_API_URL`. The default is `http://127.0.0.1:3100`. If the versions differ, it logs an error with both versions.
+- Fast tests are in `tests/test_flow_versions.py`.
+- Live check: after the worker restart, the journal showed no error. A schedule due in the next minute started exactly one run through the live API.
