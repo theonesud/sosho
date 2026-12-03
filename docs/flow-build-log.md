@@ -146,7 +146,24 @@ Tests:
 
 Open items:
 
-- A node with tools and output fields has no forced schema.
 - The container mode of the pi launcher is not used. The worker uses raw mode, as the engine does.
 - A run folder stays after the run.
-- No route cancels an Agent node that is in progress. A timeout of 900 seconds applies.
+- No route cancels an Agent node that is in progress.
+
+## Step 4 evaluation fixes
+
+Fixes:
+
+- A node with tools or skills and with output fields now runs two pi turns in one session. Skills add the `read` tool.
+- Turn 1 uses the tools, with `--session-dir <log folder>/session`. The extension adds no `response_format`.
+- Turn 2 uses `--continue` with the same session folder and `--no-tools`. The extension forces `response_format` from the output fields. The prompt asks for the result as JSON.
+- A node without tools keeps one turn with the forced schema. The usage and the event log cover both turns.
+- The pi timeout of 900 seconds is removed, with the setting `pi_timeout_seconds`. A pi session runs until it exits. The design scope excludes timeouts.
+- The direct `decision` call keeps its HTTP client timeout of 120 seconds. It matches the timeout in `docker/litellm.yaml`.
+- The start-up run of the worker that dumps the tool catalog now passes `--provider litellm --model decision`. The extension stops pi at `session_start`, before any model call. It never names a cloud role.
+- Tests: a fast test checks the arguments and the extension flags of both turns. An `integration` test runs a `local-uncensored` Agent that reads a file with the `read` tool and returns object fields.
+
+Records:
+
+- An earlier call that used the cloud role `main` is "not verified". The LiteLLM logs show no request lines.
+- Commit `3e6e0d3` mixes test files into a docs commit. A commit-msg hook failure caused it. The history is not rewritten.
