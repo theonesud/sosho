@@ -1,17 +1,20 @@
 import asyncio
 import json
+import os
 import uuid
+from dataclasses import dataclass
+from pathlib import Path
 
 from pydantic import BaseModel, JsonValue, ValidationError
 
 from sosho_flow.errors import NodeError
 
-CODE_TIMEOUT_SECONDS = 60.0
-CODE_MEMORY = "512m"
-CODE_CPUS = "1"
-CODE_PIDS = "64"
+CODE_TIMEOUT_SECONDS = 1800.0
+CODE_MEMORY = "4g"
+CODE_CPUS = "4"
+CODE_PIDS = "256"
+CODE_WORKDIR = "/work"
 CODE_TMPFS = "/tmp:rw,noexec,nosuid,size=64m"  # noqa: S108
-CODE_USER = "10002:10002"
 MAX_ERROR_CHARS = 1000
 
 
@@ -21,7 +24,19 @@ class CodeReply(BaseModel):
     error: str = ""
 
 
-def docker_argv(image: str, name: str) -> list[str]:
+@dataclass(frozen=True)
+class Sandbox:
+    image: str
+    folder: Path
+    seconds: float = CODE_TIMEOUT_SECONDS
+    name: str | None = None
+
+
+def code_user() -> str:
+    return f"{os.getuid()}:{os.getgid()}"
+
+
+def docker_argv(image: str, name: str, folder: Path) -> list[str]:
     return [
         "docker",
         "run",
@@ -41,7 +56,13 @@ def docker_argv(image: str, name: str) -> list[str]:
         "--security-opt",
         "no-new-privileges",
         "--user",
-        CODE_USER,
+        code_user(),
+        "--volume",
+        f"{folder}:{CODE_WORKDIR}:rw",
+        "--workdir",
+        CODE_WORKDIR,
+        "--env",
+        "HOME=/tmp",
         "--pids-limit",
         CODE_PIDS,
         "--memory",
@@ -62,7 +83,8 @@ def _last_line(raw: bytes) -> str:
 async def _kill(name: str) -> None:
     killer = await asyncio.create_subprocess_exec(
         "docker",
-        "kill",
+        "rm",
+        "--force",
         name,
         stdout=asyncio.subprocess.DEVNULL,
         stderr=asyncio.subprocess.DEVNULL,
@@ -84,13 +106,13 @@ def _reply(out: bytes, err: bytes, code: int | None) -> JsonValue:
 
 
 async def run_in_container(
-    image: str, source: str, function: str, inputs: dict[str, JsonValue]
+    box: Sandbox, source: str, function: str, inputs: dict[str, JsonValue]
 ) -> JsonValue:
-    name = f"flow-code-{uuid.uuid4().hex}"
+    name = box.name or f"flow-code-{uuid.uuid4().hex}"
     request = json.dumps({"code": source, "function": function, "inputs": inputs}).encode()
     try:
         proc = await asyncio.create_subprocess_exec(
-            *docker_argv(image, name),
+            *docker_argv(box.image, name, box.folder),
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
@@ -98,12 +120,12 @@ async def run_in_container(
     except FileNotFoundError as error:
         raise NodeError("Docker is not available on the worker host.") from error
     try:
-        out, err = await asyncio.wait_for(proc.communicate(request), CODE_TIMEOUT_SECONDS)
+        out, err = await asyncio.wait_for(proc.communicate(request), box.seconds)
     except TimeoutError as error:
         await _kill(name)
         proc.kill()
         await proc.wait()
-        raise NodeError(f"The code ran longer than {int(CODE_TIMEOUT_SECONDS)} seconds.") from error
+        raise NodeError(f"The code ran longer than {box.seconds:g} seconds.") from error
     except asyncio.CancelledError:
         await _kill(name)
         proc.kill()

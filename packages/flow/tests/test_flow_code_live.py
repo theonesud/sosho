@@ -1,5 +1,7 @@
+import asyncio
 import os
 import shutil
+import subprocess
 import uuid
 from collections.abc import Iterator
 
@@ -9,6 +11,10 @@ from api_support import dump, parse_events
 from code_support import code_workflow
 from pydantic import JsonValue
 from sosho_flow import RunDetail
+from sosho_flow.agent_executor import run_folder
+from sosho_flow.code_sandbox import Sandbox, run_in_container
+from sosho_flow.errors import NodeError
+from sosho_flow.host_settings import HostSettings
 
 from tests.conftest import container_env, require_service
 
@@ -120,3 +126,62 @@ def test_python_exception_becomes_a_node_failure_with_the_last_traceback_line(
     node = next(n for n in detail.node_runs if n.node_id == "code")
     assert node.status == "failed"
     assert node.error == detail.run.error
+
+
+def test_code_writes_a_file_that_the_host_finds_in_the_run_folder(live: httpx.Client) -> None:
+    code = (
+        "def save(text: str) -> str:\n"
+        "    open('made.txt', 'w').write(text)\n"
+        "    return open('/work/made.txt').read()\n"
+    )
+    detail = run_code(live, code, {"text": "from code"})
+    assert detail.run.status == "done", detail.run.error
+    assert detail.run.outputs == {"result": "from code"}
+    folder = run_folder(HostSettings().runs_dir, detail.run.id)
+    assert (folder / "made.txt").read_text() == "from code"
+
+
+def test_code_reads_and_writes_files_in_the_run_folder() -> None:
+    settings = HostSettings()
+    folder = run_folder(settings.runs_dir, f"test-{uuid.uuid4().hex}")
+    folder.mkdir(parents=True)
+    try:
+        (folder / "in.csv").write_text("x\n1\n2\n")
+        code = (
+            "import pandas as pd\n"
+            "def total() -> int:\n"
+            "    frame = pd.read_csv('in.csv')\n"
+            "    frame.to_csv('out.csv', index=False)\n"
+            "    return int(frame['x'].sum())\n"
+        )
+        result = asyncio.run(
+            run_in_container(Sandbox(settings.code_image, folder), code, "total", {})
+        )
+        assert result == 3
+        assert (folder / "out.csv").read_text() == "x\n1\n2\n"
+    finally:
+        shutil.rmtree(folder)
+
+
+def test_code_that_sleeps_past_the_timeout_fails_cleanly_and_the_container_is_removed() -> None:
+    settings = HostSettings()
+    name = f"flow-code-test-{uuid.uuid4().hex}"
+    folder = run_folder(settings.runs_dir, f"test-{uuid.uuid4().hex}")
+    folder.mkdir(parents=True)
+    code = "import time\ndef nap() -> int:\n    time.sleep(60)\n    return 1\n"
+    try:
+        with pytest.raises(NodeError, match=r"The code ran longer than 2 seconds\."):
+            asyncio.run(
+                run_in_container(
+                    Sandbox(settings.code_image, folder, seconds=2, name=name), code, "nap", {}
+                )
+            )
+    finally:
+        shutil.rmtree(folder)
+    listed = subprocess.run(  # noqa: S603
+        ["/usr/bin/docker", "ps", "--all", "--quiet", "--filter", f"name={name}"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert listed.stdout.strip() == ""

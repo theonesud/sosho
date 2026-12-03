@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -50,7 +51,8 @@ def test_runner_refuses_a_result_that_is_not_json() -> None:
 
 
 def test_docker_argv_is_exact() -> None:
-    argv = docker_argv("sosho-flow-code:latest", "flow-code-1")
+    folder = Path("/runs/flow/r1")
+    argv = docker_argv("sosho-flow-code:latest", "flow-code-1", folder)
     assert argv == [
         "docker",
         "run",
@@ -70,20 +72,26 @@ def test_docker_argv_is_exact() -> None:
         "--security-opt",
         "no-new-privileges",
         "--user",
-        "10002:10002",
+        f"{os.getuid()}:{os.getgid()}",
+        "--volume",
+        f"{folder}:/work:rw",
+        "--workdir",
+        "/work",
+        "--env",
+        "HOME=/tmp",
         "--pids-limit",
-        "64",
+        "256",
         "--memory",
-        "512m",
+        "4g",
         "--memory-swap",
-        "512m",
+        "4g",
         "--cpus",
-        "1",
+        "4",
         "sosho-flow-code:latest",
     ]
-    assert "--volume" not in argv
+    assert argv.count("--volume") == 1
     assert "--mount" not in argv
-    assert CODE_TIMEOUT_SECONDS == 60.0
+    assert CODE_TIMEOUT_SECONDS == 1800.0
 
 
 def code_node(item: str, settings: dict[str, object]) -> FunctionNode:
