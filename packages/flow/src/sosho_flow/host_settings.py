@@ -4,7 +4,7 @@ from urllib.parse import quote
 from pydantic import AliasChoices, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from sosho_flow.config import LOOPBACK_HOST, REPO_ROOT, source_version
+from sosho_flow.config import LOOPBACK_HOST, REPO_ROOT, package_version
 
 HOST_EXECUTOR = "flow-worker"
 DATABASE = "sosho_flow"
@@ -16,8 +16,9 @@ class HostSettings(BaseSettings):
     )
 
     db_url: str = "sqlite:///.pi/run/flow/flow.sqlite"
-    app_version: str = Field(default_factory=source_version, min_length=1)
+    app_version: str = Field(default_factory=package_version, min_length=1)
     executor_id: str = HOST_EXECUTOR
+    api_url: str = f"http://{LOOPBACK_HOST}:3100"
     repo_root: Path = REPO_ROOT
     models_file: Path = REPO_ROOT / "models.yaml"
     skills_dir: Path = REPO_ROOT / ".agents" / "skills"

@@ -7,10 +7,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from sosho_flow import lifecycle
 from sosho_flow.api import catalog, hooks, library, runs, workflows
 from sosho_flow.api.auth import AUTH
 from sosho_flow.api.errors import envelope, install_error_handlers
+from sosho_flow.api.launch import launch, shutdown
 from sosho_flow.service import Service
 
 
@@ -53,11 +53,11 @@ def create_app(active: Service) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         del app
-        await lifecycle.launch(active)
+        await launch(active)
         try:
             yield
         finally:
-            await lifecycle.shutdown(active)
+            await shutdown(active)
 
     app = FastAPI(title="Sosho flow", lifespan=lifespan)
     app.add_middleware(BodyLimitMiddleware, max_bytes=active.settings.max_body_bytes)

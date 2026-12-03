@@ -1,4 +1,4 @@
-import hashlib
+from importlib.metadata import version
 from pathlib import Path
 
 from pydantic import Field, SecretStr
@@ -11,14 +11,11 @@ LOOPBACK_NAMES = (LOOPBACK_HOST, "localhost", "[::1]")
 WEB_DEV_PORT = 5173
 FLOW_EXECUTOR = "flow-api"
 HOST_QUEUE = "flow_host"
+TICK_QUEUE = "flow_ticks"
 
 
-def source_version() -> str:
-    digest = hashlib.sha256()
-    for path in sorted(PACKAGE_DIR.rglob("*.py")):
-        digest.update(path.relative_to(PACKAGE_DIR).as_posix().encode())
-        digest.update(path.read_bytes())
-    return digest.hexdigest()[:16]
+def package_version() -> str:
+    return version("sosho-flow")
 
 
 class Settings(BaseSettings):
@@ -28,7 +25,7 @@ class Settings(BaseSettings):
 
     db_url: str = "sqlite:///.pi/run/flow/flow.sqlite"
     api_token: SecretStr = Field(default=SecretStr(""), min_length=16, validate_default=True)
-    app_version: str = Field(default_factory=source_version, min_length=1)
+    app_version: str = Field(default_factory=package_version, min_length=1)
     executor_id: str = FLOW_EXECUTOR
     host: str = LOOPBACK_HOST
     port: int = 3100

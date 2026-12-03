@@ -7,6 +7,7 @@ from pydantic import BaseModel, JsonValue, TypeAdapter
 
 from sosho_flow import service
 from sosho_flow.checks import resolver_for
+from sosho_flow.config import TICK_QUEUE
 from sosho_flow.model import Workflow
 from sosho_flow.records import Refusal
 from sosho_flow.runs import start_run
@@ -14,6 +15,7 @@ from sosho_flow.triggers import due_schedules, minute_of, schedule_run_id
 
 logger = logging.getLogger(__name__)
 SCHEDULE_NAME = "flow_schedule_tick"
+EVERY_MINUTE = "0 * * * * *"
 
 
 class DueRun(BaseModel):
@@ -68,3 +70,15 @@ async def schedule_tick(scheduled_time: datetime, context: object) -> None:
     minute = minute_of(scheduled_time).isoformat()
     due = await DBOS.run_step_async(StepOptions(name="find_due"), find_due, minute)
     await launch_due(due)
+
+
+async def register_schedule() -> None:
+    if await DBOS.get_schedule_async(SCHEDULE_NAME):
+        await DBOS.delete_schedule_async(SCHEDULE_NAME)
+    await DBOS.register_queue_async(TICK_QUEUE, worker_concurrency=1)
+    await DBOS.create_schedule_async(
+        schedule_name=SCHEDULE_NAME,
+        workflow_fn=schedule_tick,
+        schedule=EVERY_MINUTE,
+        queue_name=TICK_QUEUE,
+    )
