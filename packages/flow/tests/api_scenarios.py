@@ -27,6 +27,7 @@ from human_scenarios import (
 from human_stop_scenarios import (
     lost_send_is_repaired_once,
     reject_cancels_the_other_pending_request,
+    request_that_opens_after_a_stop_is_not_opened,
     same_reply_again_repairs_a_claimed_request,
 )
 from pydantic import TypeAdapter
@@ -214,6 +215,7 @@ SCENARIOS: dict[str, Callable[[TestClient], None]] = {
     "human_reject": reject_stops_the_run_and_marks_unstarted_nodes_not_run,
     "human_refused": reject_is_refused_when_not_allowed,
     "human_cancel": reject_cancels_the_other_pending_request,
+    "human_late": request_that_opens_after_a_stop_is_not_opened,
     "human_repair": lost_send_is_repaired_once,
     "human_repair_again": same_reply_again_repairs_a_claimed_request,
     "code_parse": parse_does_not_save,

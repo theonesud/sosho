@@ -13,6 +13,7 @@ from sqlalchemy import (
     Table,
     Text,
     TypeDecorator,
+    false,
 )
 
 
@@ -40,6 +41,7 @@ RUNS = Table(
     Column("failed_node", String(200)),
     Column("started_at", UtcDateTime, nullable=False),
     Column("finished_at", UtcDateTime),
+    Column("stopping", Boolean, nullable=False, server_default=false()),
 )
 NODE_RUNS = Table(
     "flow_node_runs",

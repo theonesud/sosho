@@ -306,5 +306,16 @@ Tests:
 
 Open items:
 
-- A Human node that opens its request after the last cancel of a stop is not cancelled. The window is small. It is not built.
 - A test run leaves workflows and runs in the live database.
+
+## Step 6 late request fix
+
+Package version 0.1.3. A Human node that opens its request after a stop starts is now cancelled.
+
+- The table `flow_runs` has the new column `stopping`. The run driver sets it in the step `stop_mark`, before the first cancel.
+- The step `human_open` checks `is_stopping` before it opens a request. A run is stopping when its status is `running` and `stopping` is set.
+- If the run is stopping, the node ends at once as `not_run` with "Run stopped by person". The step opens no request.
+- The step checks again after it saves the request. If a stop started in between, it claims the request as `cancelled`. A cancel that won the claim sends the reply instead. No request stays pending.
+- A rerun in a finished run is not affected, because the run status is not `running`.
+- A run with a cancelled node now ends as `stopped`, not `done`. The summary counts a `not_run` node with the cancel message as a stop.
+- Fast test: the scenario `human_late` marks a waiting run as stopping, replies to the first request, and checks the second node.

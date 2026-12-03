@@ -103,3 +103,49 @@ def same_reply_again_repairs_a_claimed_request(client: TestClient) -> None:
     assert client.post(f"/human/requests/{asks['b'].id}/reply", json=reply_b).status_code == 200
     detail = wait_finished(client, run_id)
     assert (detail.run.status, detail.run.outputs) == ("done", {"x": "a!", "y": "b?"})
+
+
+def gated_ask(workflow_id: str) -> Workflow:
+    def ask(node_id: str) -> HumanNode:
+        settings = HumanSettings(
+            message="Check {topic}",
+            fields=[HumanField(name="edit", type=TEXT, prefill="topic")],
+            allow_reject=True,
+        )
+        return HumanNode(id=node_id, settings=settings)
+
+    nodes = [
+        start_node(Port(name="topic", type=TEXT)),
+        ask("gate"),
+        ask("late"),
+        end_node(NamedType(name="x", type=TEXT)),
+    ]
+    wires = [
+        wire("start", "topic", "gate", "topic"),
+        wire("gate", "edit", "late", "topic"),
+        wire("late", "edit", "end", "x"),
+    ]
+    return build(workflow_id, nodes, wires)
+
+
+def request_that_opens_after_a_stop_is_not_opened(client: TestClient) -> None:
+    assert create_and_save(client, gated_ask("human_g")).status_code == 201
+    inputs: Json = {"topic": "tea"}
+    started = client.post("/workflows/human_g/runs", json={"inputs": inputs})
+    run_id = RunRef.model_validate(started.json()).run_id
+    (gate,) = wait_pending(client, run_id)
+    store = flow_service.current().store
+    store.mark_stopping(run_id)
+    assert store.is_stopping(run_id)
+    reply: Json = {"values": {"edit": "go"}}
+    assert client.post(f"/human/requests/{gate.id}/reply", json=reply).status_code == 200
+    detail = wait_finished(client, run_id)
+    assert (detail.run.status, detail.run.error) == ("stopped", "stopped by person")
+    found = {r.node_id: r for r in detail.node_runs}
+    assert (found["late"].status, found["late"].error) == ("not_run", "Run stopped by person")
+    assert found["end"].status == "not_run"
+    assert store.read_request(f"{run_id}:late:1") is None
+    assert client.get("/human/requests").json() == []
+    assert not store.is_stopping(run_id)
+    events = read_events(client, run_id)
+    assert [e.status for e in events if e.node_id == "late"] == ["not_run"]

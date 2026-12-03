@@ -5,7 +5,7 @@ from pydantic import BaseModel, JsonValue, TypeAdapter
 
 from sosho_flow import runtime
 from sosho_flow.errors import NotInWorkflowError
-from sosho_flow.human import deliver, human_node
+from sosho_flow.human import CANCELLED, deliver, human_node
 from sosho_flow.model import EndNode, HumanNode, Node, StartNode, Workflow
 from sosho_flow.node_run import execute_node, node_run_id, utc_now
 from sosho_flow.queues import queue_for, start_on
@@ -78,6 +78,10 @@ async def _finish_body(run_id: str, summary: dict[str, JsonValue]) -> None:
 async def _cancel_body(run_id: str) -> list[dict[str, JsonValue]]:
     found = await asyncio.to_thread(runtime.current().cancel_requests, run_id, utc_now())
     return [r.model_dump(mode="json") for r in found]
+
+
+async def _stop_body(run_id: str) -> None:
+    await asyncio.to_thread(runtime.current().mark_stopping, run_id)
 
 
 async def _cancel_waiting(run_id: str, round_no: int) -> None:
@@ -177,13 +181,18 @@ async def _drive(run_id: str, job: RunPayload) -> dict[str, NodeRunRecord]:
         statuses[record.node_id] = record.status
         if record.status == "stopped" and stopper is None:
             stopper = record.node_id
+            await DBOS.run_step_async(_step("stop_mark"), _stop_body, run_id)
         if record.status == "done":
             produced[record.node_id] = record.outputs
 
 
+def _is_stop(record: NodeRunRecord) -> bool:
+    return record.status == "stopped" or (record.status == "not_run" and record.error == CANCELLED)
+
+
 def _summary(job: RunPayload, records: dict[str, NodeRunRecord]) -> RunSummary:
     nodes = job.workflow.nodes
-    if any(r.status == "stopped" for r in records.values()):
+    if any(_is_stop(r) for r in records.values()):
         return RunSummary(status="stopped", error=STOPPED)
     failed = [r for n in nodes if (r := records.get(n.id)) and r.status == "failed"]
     if failed:

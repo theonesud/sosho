@@ -57,12 +57,31 @@ async def _open_body(
     inputs, bad = fit_inputs(input_ports(node), values)
     if bad:
         error = problem_text(node, "input", bad)
-        return {"error": error, "inputs": values, "started_at": started.isoformat()}
+        return {
+            "error": error,
+            "inputs": values,
+            "started_at": started.isoformat(),
+            "stopped": False,
+        }
+    store = runtime.current()
+    opened: dict[str, JsonValue] = {
+        "error": None,
+        "inputs": inputs,
+        "started_at": started.isoformat(),
+        "stopped": False,
+    }
+    if await asyncio.to_thread(store.is_stopping, run_id):
+        return {**opened, "stopped": True}
     request = build_request(
         node, NodeContext(run_id, node.id, attempt, started), workflow_id, inputs
     )
-    await asyncio.to_thread(runtime.current().open_request, request)
-    return {"error": None, "inputs": inputs, "started_at": started.isoformat()}
+    await asyncio.to_thread(store.open_request, request)
+    if await asyncio.to_thread(store.is_stopping, run_id):
+        claimed = await asyncio.to_thread(
+            store.answer_request, request.id, "cancelled", {}, utc_now()
+        )
+        opened["stopped"] = claimed
+    return opened
 
 
 async def _close_body(
@@ -77,7 +96,9 @@ async def _close_body(
     started = datetime.fromisoformat(str(opened["started_at"]))
     status: NodeStatus = "failed"
     outputs: dict[str, JsonValue] = {}
-    if error is None and reply is not None:
+    if error is None and opened.get("stopped") is True:
+        status, error = "not_run", CANCELLED
+    elif error is None and reply is not None:
         answer = Reply.model_validate(reply)
         if answer.action == "cancel":
             status, error = "not_run", CANCELLED
@@ -156,7 +177,8 @@ async def human_node(
         attempt,
         workflow_id,
     )
-    reply = await _next_reply() if opened["error"] is None else None
+    waits = opened["error"] is None and opened["stopped"] is False
+    reply = await _next_reply() if waits else None
     return await DBOS.run_step_async(
         StepOptions(name=f"human_close:{node.id}"),
         _close_body,

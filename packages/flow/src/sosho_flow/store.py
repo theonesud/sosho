@@ -32,6 +32,11 @@ from sosho_flow.records import (
 )
 from sosho_flow.tables import CATALOG, EVENTS, HUMAN_REQUESTS, METADATA, NODE_RUNS, RUNS
 
+ADDED_COLUMNS = [
+    (NODE_RUNS.name, "usage", "TEXT"),
+    (RUNS.name, "stopping", "BOOLEAN NOT NULL DEFAULT FALSE"),
+]
+
 
 def _enable_foreign_keys(dbapi_connection: object, record: ConnectionPoolEntry) -> None:
     del record
@@ -49,8 +54,9 @@ def load_json(text: str) -> dict[str, JsonValue]:
 
 
 def _run(row: RowMapping) -> RunRecord:
+    values = {k: v for k, v in row.items() if k != "stopping"}
     return RunRecord.model_validate(
-        {**row, "inputs": load_json(row["inputs"]), "outputs": load_json(row["outputs"])}
+        {**values, "inputs": load_json(row["inputs"]), "outputs": load_json(row["outputs"])}
     )
 
 
@@ -104,10 +110,11 @@ class FlowStore:
 
     def create_tables(self) -> None:
         METADATA.create_all(self._engine)
-        columns = {column["name"] for column in inspect(self._engine).get_columns(NODE_RUNS.name)}
-        if "usage" not in columns:
-            with self._engine.begin() as conn:
-                conn.execute(text(f"ALTER TABLE {NODE_RUNS.name} ADD COLUMN usage TEXT"))
+        for table, name, ddl in ADDED_COLUMNS:
+            columns = {column["name"] for column in inspect(self._engine).get_columns(table)}
+            if name not in columns:
+                with self._engine.begin() as conn:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
 
     def close(self) -> None:
         self._engine.dispose()
@@ -226,6 +233,16 @@ class FlowStore:
         )
         with self._engine.connect() as conn:
             return [_event(row) for row in conn.execute(query).mappings()]
+
+    def mark_stopping(self, run_id: str) -> None:
+        with self._engine.begin() as conn:
+            conn.execute(update(RUNS).where(RUNS.c.id == run_id).values(stopping=True))
+
+    def is_stopping(self, run_id: str) -> bool:
+        query = select(RUNS.c.status, RUNS.c.stopping).where(RUNS.c.id == run_id)
+        with self._engine.connect() as conn:
+            row = conn.execute(query).first()
+        return row is not None and row[0] == "running" and bool(row[1])
 
     def run_status(self, run_id: str) -> str | None:
         with self._engine.connect() as conn:
