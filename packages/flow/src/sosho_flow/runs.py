@@ -1,0 +1,82 @@
+import asyncio
+from uuid import uuid4
+
+from dbos import DBOS, SetWorkflowID, WorkflowHandleAsync
+from pydantic import JsonValue
+
+from sosho_flow import runtime
+from sosho_flow.check import check_workflow
+from sosho_flow.fit import fit_inputs, input_ports
+from sosho_flow.model import StartNode, Workflow
+from sosho_flow.records import NodeRunRecord, Refusal, RunDetail
+from sosho_flow.resolver import Resolver
+from sosho_flow.runner import RerunPayload, RunPayload, rerun_workflow, run_workflow
+
+
+def _checked(workflow: Workflow, resolver: Resolver) -> Refusal | None:
+    problems = check_workflow(workflow, resolver)
+    if problems:
+        return Refusal("The workflow has problems. Fix them first.", problems=problems)
+    return None
+
+
+async def start_run(
+    workflow: Workflow,
+    version: int,
+    inputs: dict[str, JsonValue],
+    resolver: Resolver,
+    run_id: str | None = None,
+) -> str | Refusal:
+    refusal = _checked(workflow, resolver)
+    if refusal is not None:
+        return refusal
+    start = next(node for node in workflow.nodes if isinstance(node, StartNode))
+    fitted, bad = fit_inputs(input_ports(start), inputs)
+    if bad:
+        return Refusal("The run inputs do not fit the Start inputs.", inputs=bad)
+    chosen = run_id or uuid4().hex
+    payload = RunPayload(workflow=workflow, version=version, inputs=fitted)
+    with SetWorkflowID(chosen):
+        await DBOS.start_workflow_async(run_workflow, payload.model_dump(mode="json"))
+    return chosen
+
+
+async def read_run(run_id: str) -> RunDetail | None:
+    return await asyncio.to_thread(runtime.current().read_run, run_id)
+
+
+async def wait_run(run_id: str) -> RunDetail:
+    handle: WorkflowHandleAsync[dict[str, JsonValue]] = await DBOS.retrieve_workflow_async(run_id)
+    await handle.get_result()
+    detail = await read_run(run_id)
+    if detail is None:
+        raise LookupError(f"Run {run_id} has no record.")
+    return detail
+
+
+def _latest(detail: RunDetail, node_id: str) -> NodeRunRecord | None:
+    runs = [r for r in detail.node_runs if r.node_id == node_id and r.status != "not_run"]
+    return max(runs, key=lambda r: r.attempt, default=None)
+
+
+async def rerun_node(
+    workflow: Workflow, run_id: str, node_id: str, resolver: Resolver
+) -> NodeRunRecord | Refusal:
+    refusal = _checked(workflow, resolver)
+    if refusal is not None:
+        return refusal
+    detail = await read_run(run_id)
+    node = next((n for n in workflow.nodes if n.id == node_id), None)
+    if detail is None or node is None:
+        return Refusal(f"Run {run_id} or node {node_id} was not found.")
+    last = _latest(detail, node_id)
+    if last is None:
+        return Refusal(f"Node {node_id} has no stored input values in run {run_id}.")
+    fitted, bad = fit_inputs(input_ports(node), last.inputs)
+    if bad:
+        return Refusal(f"The stored values do not fit the inputs of node {node_id}.", inputs=bad)
+    attempt = max(r.attempt for r in detail.node_runs if r.node_id == node_id) + 1
+    payload = RerunPayload(run_id=run_id, node=node, inputs=fitted, attempt=attempt)
+    with SetWorkflowID(f"{run_id}:{node_id}:rerun:{attempt}"):
+        handle = await DBOS.start_workflow_async(rerun_workflow, payload.model_dump(mode="json"))
+    return NodeRunRecord.model_validate(await handle.get_result())
