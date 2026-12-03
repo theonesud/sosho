@@ -43,6 +43,12 @@ class FunctionExecutor:
         return await item.run(settings, inputs)
 
 
+class HumanExecutor:
+    async def run(self, node: Node, inputs: dict[str, JsonValue]) -> dict[str, JsonValue]:
+        del node, inputs
+        raise NodeError("A Human node runs only in the flow-api run workflow.")
+
+
 class UnsupportedExecutor:
     async def run(self, node: Node, inputs: dict[str, JsonValue]) -> dict[str, JsonValue]:
         del node, inputs
@@ -54,6 +60,6 @@ EXECUTORS: dict[NodeType, Executor] = {
     "end": EndExecutor(),
     "function": FunctionExecutor(),
     "agent": AgentExecutor(),
-    "human": UnsupportedExecutor(),
+    "human": HumanExecutor(),
     "workflow": UnsupportedExecutor(),
 }

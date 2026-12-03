@@ -20,7 +20,7 @@ def node_run_id(run_id: str, node_id: str, attempt: int) -> str:
     return f"{run_id}:{node_id}:{attempt}"
 
 
-def _message(node: Node, kind: str, problems: list[InputProblem]) -> str:
+def problem_text(node: Node, kind: str, problems: list[InputProblem]) -> str:
     details = "; ".join(p.message for p in problems)
     return f"Node {node.id}: {kind} value is wrong. {details}"
 
@@ -39,7 +39,7 @@ async def _outputs(
         expected = [port for port in expected if port.name in produced]
     outputs, problems = fit_outputs(expected, produced)
     if problems:
-        return {}, _message(node, "output", problems)
+        return {}, problem_text(node, "output", problems)
     return outputs, None
 
 
@@ -52,7 +52,7 @@ async def execute_node(
 ) -> NodeRunRecord:
     started = clock()
     inputs, bad = fit_inputs(input_ports(node), values)
-    error: str | None = _message(node, "input", bad) if bad else None
+    error: str | None = problem_text(node, "input", bad) if bad else None
     outputs: dict[str, JsonValue] = {}
     context = NodeContext(run_id, node.id, attempt, started)
     if error is None:

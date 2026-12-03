@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 
 from sqlalchemy import (
+    Boolean,
     Column,
     DateTime,
     Dialect,
@@ -104,4 +105,21 @@ LIBRARY_CODE = Table(
     Column("description", Text, nullable=False),
     Column("code", Text, nullable=False),
     Column("created_at", UtcDateTime, nullable=False),
+)
+HUMAN_REQUESTS = Table(
+    "flow_human_requests",
+    METADATA,
+    Column("id", String(300), primary_key=True),
+    Column("workflow_id", String(300), nullable=False),
+    Column("run_id", String(64), nullable=False),
+    Column("node_id", String(200), nullable=False),
+    Column("attempt", Integer, nullable=False),
+    Column("message", Text, nullable=False),
+    Column("fields", Text, nullable=False),
+    Column("allow_reject", Boolean, nullable=False),
+    Column("status", String(16), nullable=False),
+    Column("answer", Text, nullable=False),
+    Column("created_at", UtcDateTime, nullable=False),
+    Column("answered_at", UtcDateTime),
+    Index("flow_human_requests_by_run", "run_id", "status"),
 )

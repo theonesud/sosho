@@ -23,13 +23,14 @@ from sosho_flow.records import (
     EventKind,
     EventRecord,
     EventStatus,
+    HumanRequest,
     NodeRunRecord,
     RunDetail,
     RunRecord,
     RunSummary,
     Usage,
 )
-from sosho_flow.tables import CATALOG, EVENTS, METADATA, NODE_RUNS, RUNS
+from sosho_flow.tables import CATALOG, EVENTS, HUMAN_REQUESTS, METADATA, NODE_RUNS, RUNS
 
 
 def _enable_foreign_keys(dbapi_connection: object, record: ConnectionPoolEntry) -> None:
@@ -67,6 +68,13 @@ def _node_run(row: RowMapping) -> NodeRunRecord:
 
 def _event(row: RowMapping) -> EventRecord:
     return EventRecord.model_validate({**row, "outputs": load_json(row["outputs"])})
+
+
+def _request(row: RowMapping) -> HumanRequest:
+    values = {k: v for k, v in row.items() if k not in ("fields", "answer")}
+    return HumanRequest.model_validate(
+        {**values, "fields": json.loads(row["fields"]), "values": load_json(row["answer"])}
+    )
 
 
 def _add_event(
@@ -222,3 +230,58 @@ class FlowStore:
     def run_status(self, run_id: str) -> str | None:
         with self._engine.connect() as conn:
             return conn.execute(select(RUNS.c.status).where(RUNS.c.id == run_id)).scalar()
+
+    def open_request(self, request: HumanRequest) -> None:
+        values = {
+            **request.model_dump(mode="json", exclude={"fields", "values"}),
+            "created_at": request.created_at,
+            "answered_at": None,
+            "fields": json.dumps([f.model_dump(mode="json") for f in request.fields]),
+            "answer": dump_json(request.values),
+        }
+        waiting = _event_of(
+            request.run_id,
+            "node_status",
+            "waiting",
+            node_id=request.node_id,
+            attempt=request.attempt,
+            started_at=request.created_at,
+        )
+        with self._engine.begin() as conn:
+            conn.execute(delete(HUMAN_REQUESTS).where(HUMAN_REQUESTS.c.id == request.id))
+            conn.execute(insert(HUMAN_REQUESTS).values(**values))
+            _add_event(conn, waiting)
+
+    def read_request(self, request_id: str) -> HumanRequest | None:
+        query = select(HUMAN_REQUESTS).where(HUMAN_REQUESTS.c.id == request_id)
+        with self._engine.connect() as conn:
+            row = conn.execute(query).mappings().first()
+        return None if row is None else _request(row)
+
+    def pending_requests(self, run_id: str | None = None) -> list[HumanRequest]:
+        query = select(HUMAN_REQUESTS).where(HUMAN_REQUESTS.c.status == "pending")
+        if run_id is not None:
+            query = query.where(HUMAN_REQUESTS.c.run_id == run_id)
+        query = query.order_by(HUMAN_REQUESTS.c.created_at, HUMAN_REQUESTS.c.id)
+        with self._engine.connect() as conn:
+            return [_request(row) for row in conn.execute(query).mappings()]
+
+    def answer_request(
+        self, request_id: str, status: str, values: dict[str, JsonValue], answered_at: datetime
+    ) -> bool:
+        query = (
+            update(HUMAN_REQUESTS)
+            .where(HUMAN_REQUESTS.c.id == request_id, HUMAN_REQUESTS.c.status == "pending")
+            .values(status=status, answer=dump_json(values), answered_at=answered_at)
+        )
+        with self._engine.begin() as conn:
+            return conn.execute(query).rowcount == 1
+
+    def reopen_request(self, request_id: str) -> None:
+        query = (
+            update(HUMAN_REQUESTS)
+            .where(HUMAN_REQUESTS.c.id == request_id)
+            .values(status="pending", answer=dump_json({}), answered_at=None)
+        )
+        with self._engine.begin() as conn:
+            conn.execute(query)

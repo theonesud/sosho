@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from sosho_flow.api import catalog, hooks, library, runs, workflows
+from sosho_flow.api import catalog, hooks, human, library, runs, workflows
 from sosho_flow.api.auth import AUTH
 from sosho_flow.api.errors import envelope, install_error_handlers
 from sosho_flow.api.launch import launch, shutdown
@@ -73,6 +73,13 @@ def create_app(active: Service) -> FastAPI:
     async def health() -> Health:
         return Health(status="ok", app_version=active.settings.app_version)
 
-    for router in (workflows.router, catalog.router, library.router, runs.router, hooks.router):
+    for router in (
+        workflows.router,
+        catalog.router,
+        library.router,
+        runs.router,
+        human.router,
+        hooks.router,
+    ):
         app.include_router(router, dependencies=AUTH)
     return app

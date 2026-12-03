@@ -5,7 +5,8 @@ from pydantic import BaseModel, JsonValue, TypeAdapter
 
 from sosho_flow import runtime
 from sosho_flow.errors import NotInWorkflowError
-from sosho_flow.model import EndNode, Node, StartNode, Workflow
+from sosho_flow.human import human_node
+from sosho_flow.model import EndNode, HumanNode, Node, StartNode, Workflow
 from sosho_flow.node_run import execute_node, node_run_id, utc_now
 from sosho_flow.queues import queue_for, start_on
 from sosho_flow.records import NodeRunRecord, RunRecord, RunSummary
@@ -80,6 +81,7 @@ def _step(name: str) -> StepOptions:
 
 DONE_TOPIC = "node_done"
 RECV_SECONDS = 86_400.0
+STOPPED = "stopped by person"
 
 
 class NodePayload(BaseModel):
@@ -93,14 +95,17 @@ class NodePayload(BaseModel):
 @DBOS.workflow(name="flow_node")
 async def node_workflow(payload: dict[str, JsonValue]) -> None:
     job = NodePayload.model_validate(payload)
-    record = await DBOS.run_step_async(
-        _step(f"node:{job.node.id}"),
-        _node_body,
-        job.run_id,
-        job.node.model_dump(mode="json"),
-        job.values,
-        job.attempt,
-    )
+    if isinstance(job.node, HumanNode):
+        record = await human_node(job.run_id, job.node, job.values, job.attempt)
+    else:
+        record = await DBOS.run_step_async(
+            _step(f"node:{job.node.id}"),
+            _node_body,
+            job.run_id,
+            job.node.model_dump(mode="json"),
+            job.values,
+            job.attempt,
+        )
     await DBOS.send_async(job.parent_id, record, topic=DONE_TOPIC)
 
 
@@ -131,18 +136,22 @@ async def _drive(run_id: str, job: RunPayload) -> dict[str, NodeRunRecord]:
     statuses: dict[str, str] = {}
     produced: dict[str, dict[str, JsonValue]] = {}
     running: set[str] = set()
+    stopper: str | None = None
     while True:
         blocked = blocked_nodes(workflow, statuses)
+        if stopper is not None and not running:
+            blocked = [(n.id, stopper) for n in workflow.nodes if n.id not in statuses]
         for node_id, cause in blocked:
             raw = await DBOS.run_step_async(
                 _step(f"skip:{node_id}"), _skip_body, run_id, node_id, cause
             )
             records[node_id] = NodeRunRecord.model_validate(raw)
             statuses[node_id] = "not_run"
-        for node in ready_nodes(workflow, statuses):
-            if node.id not in running:
-                running.add(node.id)
-                await _launch(run_id, job, node, produced)
+        if stopper is None:
+            for node in ready_nodes(workflow, statuses):
+                if node.id not in running:
+                    running.add(node.id)
+                    await _launch(run_id, job, node, produced)
         if not running:
             if blocked:
                 continue
@@ -151,12 +160,16 @@ async def _drive(run_id: str, job: RunPayload) -> dict[str, NodeRunRecord]:
         running.discard(record.node_id)
         records[record.node_id] = record
         statuses[record.node_id] = record.status
+        if record.status == "stopped" and stopper is None:
+            stopper = record.node_id
         if record.status == "done":
             produced[record.node_id] = record.outputs
 
 
 def _summary(job: RunPayload, records: dict[str, NodeRunRecord]) -> RunSummary:
     nodes = job.workflow.nodes
+    if any(r.status == "stopped" for r in records.values()):
+        return RunSummary(status="stopped", error=STOPPED)
     failed = [r for n in nodes if (r := records.get(n.id)) and r.status == "failed"]
     if failed:
         return RunSummary(status="failed", error=failed[0].error, failed_node=failed[0].node_id)
@@ -191,6 +204,8 @@ async def run_workflow(payload: dict[str, JsonValue]) -> dict[str, JsonValue]:
 @DBOS.workflow(name="flow_rerun")
 async def rerun_workflow(payload: dict[str, JsonValue]) -> dict[str, JsonValue]:
     job = RerunPayload.model_validate(payload)
+    if isinstance(job.node, HumanNode):
+        return await human_node(job.run_id, job.node, job.inputs, job.attempt)
     return await DBOS.run_step_async(
         _step(f"node:{job.node.id}"),
         _node_body,

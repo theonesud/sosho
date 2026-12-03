@@ -51,7 +51,11 @@ def blocked_nodes(workflow: Workflow, statuses: Mapping[str, str]) -> list[tuple
         if node.id in statuses:
             continue
         cause = next(
-            (s for s in _sources(workflow, node.id) if statuses.get(s) in ("failed", "not_run")),
+            (
+                s
+                for s in _sources(workflow, node.id)
+                if statuses.get(s) in ("failed", "not_run", "stopped")
+            ),
             None,
         )
         if cause is not None:

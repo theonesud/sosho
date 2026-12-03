@@ -5,11 +5,12 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from sosho_flow.problems import Problem
+from sosho_flow.value_types import ValueType
 
-RunStatus = Literal["running", "done", "failed"]
-NodeStatus = Literal["done", "failed", "not_run"]
+RunStatus = Literal["running", "done", "failed", "stopped"]
+NodeStatus = Literal["done", "failed", "not_run", "stopped"]
 EventKind = Literal["run_status", "node_status", "agent_step", "agent_text"]
-EventStatus = Literal["running", "done", "failed", "not_run"]
+EventStatus = Literal["waiting", "running", "done", "failed", "not_run", "stopped"]
 
 
 class Record(BaseModel):
@@ -68,6 +69,30 @@ class EventRecord(Record):
     error: str | None = None
     started_at: datetime | None = None
     finished_at: datetime | None = None
+
+
+RequestStatus = Literal["pending", "replied", "rejected"]
+
+
+class RequestField(Record):
+    name: str
+    type: ValueType
+    value: JsonValue | None = None
+
+
+class HumanRequest(Record):
+    id: str
+    workflow_id: str
+    run_id: str
+    node_id: str
+    attempt: int = Field(ge=1)
+    message: str
+    fields: list[RequestField] = Field(default_factory=list[RequestField])
+    allow_reject: bool = False
+    status: RequestStatus = "pending"
+    values: dict[str, JsonValue] = Field(default_factory=dict[str, JsonValue])
+    created_at: datetime
+    answered_at: datetime | None = None
 
 
 class RunDetail(Record):
