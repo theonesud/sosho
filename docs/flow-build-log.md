@@ -167,3 +167,49 @@ Records:
 
 - An earlier call that used the cloud role `main` is "not verified". The LiteLLM logs show no request lines.
 - Commit `3e6e0d3` mixes test files into a docs commit. A commit-msg hook failure caused it. The history is not rewritten.
+
+## Step 5 custom Python code
+
+Custom code is a library item. The parser never runs the code. Only the host worker runs it, in a locked container.
+
+Parser (`code_parse.py`):
+
+- `parse_code` reads the source with `ast`. It returns the function name, the inputs, the outputs, and a list of problems.
+- The code needs exactly one public top-level function. Private helpers, imports, and `TypedDict` classes are allowed. A public class that is not a `TypedDict` is refused.
+- Type map: `str` is text. `int` and `float` are number. `bool` is yes/no. `Literal["a", "b"]` is choice. `list[T]` is list. A `TypedDict` class is object. Nesting is allowed.
+- Each parameter is an input. A parameter default must be a literal. It makes the input optional with that default. The default `None` is refused.
+- The parser refuses a missing type hint, `*args`, `**kwargs`, a positional-only parameter, an async function, a missing return hint, and an unsupported type. It lists every problem.
+- A `TypedDict` return gives one output for each field. Any other return gives the output `result`.
+
+Storage and API:
+
+- The table `flow_library` holds immutable versions. The key is the item id and the version. `create_tables` creates it.
+- A node uses the item `code:<id>` with the setting `version`. It uses the item `code:inline` with the setting `code` for "Use only in this workflow".
+- The code setting is not a template setting. Braces in code never create inputs.
+- Endpoints: `POST /library/code/parse`, `POST /library/code`, `GET /library/code`, `GET /library/code/{id}`, `GET /library/code/{id}/versions`, and `GET /library/code/{id}/versions/{version}`.
+- A save with problems returns status 422 and the code `code_invalid`. A parse never saves.
+- `GET /catalog/library` lists the latest version of each saved item. The inline item is not listed.
+- The check reads the exact version from `flow_library`. A missing version is a `settings_invalid` problem.
+
+Execution:
+
+- `queue_for` sends each Function node with a `code:` item to the queue `flow_host`. The API process never runs the code. A code node outside the worker fails with "Code nodes run only in the flow host worker."
+- The image `sosho-flow-code:latest` comes from `docker/Dockerfile.flow-code`. It uses `python:3.13.18-slim-trixie`, `numpy` 2.5.5, `pandas` 3.1.2, `requests` 2.34.2, and `beautifulsoup4` 4.15.0. The user is 10002.
+- `docker/flow_code_runner.py` reads the code, the function name, and the inputs as JSON on stdin. It writes one JSON reply on stdout. It discards the output that the user code prints.
+- `docker_argv` sets `--network none`, `--read-only`, a tmpfs `/tmp`, `--cap-drop ALL`, `--security-opt no-new-privileges`, `--user 10002:10002`, `--pids-limit 64`, `--memory 512m` with the same swap limit, and `--cpus 1`. It mounts no path. The constant `CODE_TIMEOUT_SECONDS` is 60.
+- On timeout or cancel, the worker runs `docker kill` for the named container.
+- A Python exception becomes the node error with the last traceback line. Example: `Node code: ValueError: bad value 7`. The run-time output check then validates the result.
+- `make flow-code-image` builds the image with `docker compose build flow-code`. `make setup` runs it. The compose service `flow-code` has the profile `tools`, so `make up` does not start it.
+- The setting `SOSHO_FLOW_CODE_IMAGE` changes the image name.
+
+Tests:
+
+- Fast tests: the parser (every mapping and every refusal), the API parse, save, version, list, and catalog, the check with braces and with a missing version, the runner script, the routing, and the exact `docker run` argv.
+- `integration` tests with Docker and no model: a library item with `numpy` and `pandas` through the live `flow-api` and the worker, a `TypedDict` output, a blocked network with a clean node error, and an exception as a node failure.
+
+Open items:
+
+- No route deletes or edits a library item. A new save adds a version.
+- The node does not show "update available" for a newer code version. The UI has not started this.
+- The container has no per-run folder. Code cannot share files with other nodes.
+- A test run leaves library items and workflows in the live database.
