@@ -14,6 +14,7 @@ ProblemCode = Literal[
     "cycle",
     "missing_input",
     "bad_fixed_value",
+    "wired_and_fixed",
     "start_count",
     "end_count",
     "workflow_cycle",

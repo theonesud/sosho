@@ -87,6 +87,10 @@ def _bad_fixed(w: Workflow, _r: InMemoryResolver) -> None:
     _node(w, "writer", AgentNode).fixed = {"topic": 5, "nothing": "x"}
 
 
+def _wired_and_fixed(w: Workflow, _r: InMemoryResolver) -> None:
+    _node(w, "writer", AgentNode).fixed = {"topic": "x"}
+
+
 def _no_start(w: Workflow, _r: InMemoryResolver) -> None:
     w.nodes = [n for n in w.nodes if n.id != "start"]
 
@@ -131,6 +135,7 @@ CASES: list[tuple[ProblemCode, Mutate, str | None]] = [
     ("cycle", _cycle, "up"),
     ("missing_input", _missing_input, "writer"),
     ("bad_fixed_value", _bad_fixed, "writer"),
+    ("wired_and_fixed", _wired_and_fixed, "writer"),
     ("start_count", _no_start, None),
     ("end_count", _two_ends, None),
     ("workflow_cycle", _self_workflow, "s"),
@@ -179,6 +184,15 @@ def test_placeholders_create_one_text_input_each_and_follow_fixed_text() -> None
     other = derive_ports(writer, make_resolver())
     assert isinstance(other, Derived)
     assert [p.name for p in other.inputs] == ["persona", "n"]
+
+
+def test_function_template_settings_create_inputs_but_code_does_not() -> None:
+    workflow, resolver = make_workflow(), make_resolver()
+    up = _node(workflow, "up", FunctionNode)
+    up.settings.settings = {"template": "Shout {who}", "code": 'f"{x}"', "n": 3}
+    derived = derive_ports(up, resolver)
+    assert isinstance(derived, Derived)
+    assert [p.name for p in derived.inputs] == ["text", "who"]
 
 
 def test_human_node_ports_workflow_node_ports_and_conflicts() -> None:

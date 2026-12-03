@@ -8,6 +8,7 @@ from sosho_flow.check_wires import (
     missing_input_problems,
     multiple_wire_problems,
     wire_problems,
+    wired_and_fixed_problems,
 )
 from sosho_flow.derive import Derived
 from sosho_flow.model import Workflow, WorkflowNode
@@ -62,6 +63,7 @@ def check_workflow(workflow: Workflow, resolver: Resolver) -> list[Problem]:
         *wire_problems(workflow, derived),
         *multiple_wire_problems(workflow),
         *missing_input_problems(workflow, derived),
+        *wired_and_fixed_problems(workflow),
         *cycle_problems(workflow),
     ]
 

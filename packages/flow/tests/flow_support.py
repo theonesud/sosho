@@ -26,7 +26,9 @@ RESULT = ObjectType(
 
 def make_resolver() -> InMemoryResolver:
     signature = FunctionSignature(
-        inputs=[Port(name="text", type=TEXT)], outputs=[Port(name="result", type=TEXT)]
+        inputs=[Port(name="text", type=TEXT)],
+        outputs=[Port(name="result", type=TEXT)],
+        template_settings=["template"],
     )
     return InMemoryResolver(functions={"upper": signature})
 

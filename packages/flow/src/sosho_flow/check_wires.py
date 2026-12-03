@@ -67,6 +67,17 @@ def missing_input_problems(workflow: Workflow, derived: dict[str, Derived]) -> l
     return found
 
 
+def wired_and_fixed_problems(workflow: Workflow) -> list[Problem]:
+    wired = {(w.to_node, w.to_port) for w in workflow.wires}
+    msg = "This input has a wire and a fixed value. Remove one."
+    return [
+        Problem("wired_and_fixed", msg, node=node.id, port=name)
+        for node in workflow.nodes
+        for name in node.fixed
+        if (node.id, name) in wired
+    ]
+
+
 def cycle_problems(workflow: Workflow) -> list[Problem]:
     ids = {node.id for node in workflow.nodes}
     edges: dict[str, set[str]] = {i: set() for i in ids}
