@@ -47,3 +47,13 @@ reason = "The script has no help flag. This line is the only place that lists th
 path = "run.sh"
 text = "# Never print the token."
 reason = "A debug echo in load_token would leak the API token into the terminal and logs."
+
+[[comment]]
+path = "docker/litellm.yaml"
+text = "# Generated from models.yaml. Edit models.yaml, then run the model config generator."
+reason = "A reader would edit this generated file by hand, and the next generator run would erase the edit."
+
+[[comment]]
+path = "docker/llama-models.ini"
+text = "# Generated from models.yaml. Edit models.yaml, then run the model config generator."
+reason = "A reader would edit this generated file by hand, and the next generator run would erase the edit."

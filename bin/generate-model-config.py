@@ -1,6 +1,4 @@
 #!/usr/bin/env python3
-"""Generate model configuration files from config/models.yaml."""
-
 from __future__ import annotations
 
 import argparse
@@ -71,7 +69,6 @@ def generate_llama_ini(source: dict[str, Any], path: Path) -> None:
             if text and not text.endswith("\n\n"):
                 text = text.rstrip() + "\n\n"
             text += block
-    # Normalize: ensure single blank line between sections, keep trailing newline.
     text = re.sub(r"\n{3,}", "\n\n", text).rstrip() + "\n"
     path.write_text(text, encoding="utf-8")
 
@@ -179,7 +176,6 @@ def generate_pi_roles(source: dict[str, Any], path: Path) -> None:
         role["concurrency"] = cfg["concurrency"]
         role["description"] = cfg["description"]
         roles[name] = role
-    # Keep known roles in declared order, preserve unknown roles at end.
     ordered: dict[str, Any] = {}
     for name in PI_ROLE_ORDER:
         if name in roles:
@@ -319,6 +315,14 @@ def update_compose(source: dict[str, Any], path: Path) -> None:
         + command_block
         + service_block[command_match.end() :]
     )
+    new_service_block, image_count = re.subn(
+        r"(?m)^    image: .*$",
+        f"    image: {source['strata']['image_tag']}",
+        new_service_block,
+        count=1,
+    )
+    if image_count != 1:
+        raise ValueError("strata image not found in compose.yaml")
     text = text.replace(service_block, new_service_block, 1)
     text = re.sub(
         r'STRATA_CPU_PF_ROWS: ".*?"',
@@ -352,8 +356,6 @@ def main() -> int:
     }
 
     if args.check:
-        # Generate into temp files and compare.
-
         for path, generator in targets.items():
             with tempfile.NamedTemporaryFile(dir=ROOT, suffix=path.suffix, delete=False) as tmp:
                 tmp_path = Path(tmp.name)

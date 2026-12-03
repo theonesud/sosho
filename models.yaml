@@ -1,6 +1,3 @@
-# Central source of truth for model params. Edit this file, then run
-# `make setup` or `uv run python bin/generate-model-config.py`.
-# `make test` checks that generated files match this source.
 version: 1
 
 strata:
