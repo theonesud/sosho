@@ -235,3 +235,49 @@ Open items:
 - At start, the worker reads `/health` from `SOSHO_FLOW_API_URL`. The default is `http://127.0.0.1:3100`. If the versions differ, it logs an error with both versions.
 - Fast tests are in `tests/test_flow_versions.py`.
 - Live check: after the worker restart, the journal showed no error. A schedule due in the next minute started exactly one run through the live API.
+
+## Step 6 Human node
+
+The Human node runs in the `flow-api` process. It has no queue. The package version is now 0.1.1, because the workflow code changed.
+
+Executor (`human.py`):
+
+- The node runs as three parts inside the child workflow `flow_node`. A DBOS receive call works only in a workflow, not in a step. So the node does not use the one-step path of other nodes.
+- Step `human_open` checks the inputs. It fills `{name}` in the message with `render_text`. It sets the start value of each field from its prefill input. It saves a pending request and writes a node status event with the status `waiting`.
+- The workflow then waits with `DBOS.recv_async` on the topic `human_reply`. The loop is the same as `runner._next_record`. The wait has no time limit.
+- Step `human_close` builds the node record. A reply sets the outputs to the field values. The run-time output check `fit_outputs` validates them. A wrong value gives a failed node.
+- A rerun of a Human node uses the same code through `flow_rerun`. It opens a new request with the next attempt number. The rerun route returns the new request, not a node record. It does not wait for the person.
+
+Storage:
+
+- The table `flow_human_requests` holds each request. The key is `run_id:node_id:attempt`. It also holds the workflow id of the node, the message, the fields with types and start values, `allow_reject`, the status, the answer, and the times.
+- The request status is `pending`, `replied`, or `rejected`. A single update that needs the status `pending` claims the request. This makes a double answer return 409 without a race.
+- If the send to DBOS fails after the claim, the request returns to `pending`.
+
+Endpoints:
+
+- `GET /human/requests` lists the pending requests of all runs.
+- `GET /runs/{run_id}/human/requests` lists the pending requests of one run. An unknown run gives 404.
+- `GET /human/requests/{id}` returns one request with any status.
+- `POST /human/requests/{id}/reply` takes `{"values": {...}}`. The check uses `check_value` with an object type of the fields. A wrong, missing, or unknown value gives 422 with the code `reply_invalid` and a list of problems. The node keeps waiting.
+- `POST /human/requests/{id}/reject` gives 409 if `allow_reject` is false.
+- A reply or reject on an answered request gives 409.
+
+Reject:
+
+- The rejected node records the status `stopped` and the error "Rejected by person". The choice is `stopped`, not `failed`, because the person stopped the run on purpose. No node failed.
+- New statuses: the node status `stopped`, the run status `stopped`, the event status `stopped`, and the event status `waiting`.
+- The run driver sets a stop flag. It starts no new node. Running nodes finish, and their records are saved. Then each node that did not start becomes `not_run`, with the message that names the rejected node.
+- The run summary has the status `stopped` and the error "stopped by person". The failed node field stays empty. The events show `waiting`, `stopped`, the `not_run` nodes, and a last run event `stopped`. `read_run` shows the same records.
+- A node status `stopped` blocks its downstream nodes, as `failed` does.
+
+Tests:
+
+- Fast tests in `tests/human_scenarios.py` run through `tests/test_flow_api.py`, with SQLite and the test client. They check the message and the prefill, a reply that continues the run with outputs wired downstream, an invalid reply with 422 that keeps waiting, a reject that makes the unstarted nodes `not_run`, a reject that is not allowed, a double reply, a reply after a reject, the `waiting` event, and a rerun that opens a new request.
+- The `integration` test `tests/test_flow_human_live.py` runs Start, Human, End, with a reply, on the live `flow-api`.
+
+Open items:
+
+- Another Human node that waits during a stop stays pending until a person answers it. The design says running nodes finish. A cancel of waiting requests is not built.
+- A crash between the claim and the send leaves a claimed request with no reply sent. The window is small. A repair path is not built.
+- A test run leaves workflows and runs in the live database.
