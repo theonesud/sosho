@@ -23,7 +23,6 @@ class HostSettings(BaseSettings):
     skills_dir: Path = REPO_ROOT / ".agents" / "skills"
     runs_dir: Path = Field(default_factory=lambda: Path.home() / ".sosho" / "runs")
     pi_command: str | None = None
-    pi_timeout_seconds: float = Field(default=900.0, gt=0.0)
     pi_line_cap_bytes: int = Field(default=20_971_520, ge=1024)
     pi_extensions: list[str] = ["guard", "phoenix", "flow"]
     direct_timeout_seconds: float = Field(default=120.0, gt=0.0)

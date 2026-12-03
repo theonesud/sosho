@@ -21,8 +21,10 @@ from sosho_flow import (
     ObjectType,
     Port,
     TextType,
+    host_runtime,
     install_store,
 )
+from sosho_flow.agent_executor import run_folder
 from sosho_flow.agent_gate import RoleGate, role_limits
 from sosho_flow.config import REPO_ROOT
 from sosho_flow.host_runtime import HostRuntime
@@ -100,6 +102,34 @@ def test_local_agent_returns_an_object_and_a_number_and_streams_text(host: FlowS
     assert record.usage.output_tokens > 0
     kinds = {e.kind for e in host.events_after("live-run", 0)}
     assert "agent_text" in kinds
+
+
+def test_local_agent_reads_a_file_with_a_tool_then_returns_forced_object_fields(
+    host: FlowStore,
+) -> None:
+    del host
+    folder = run_folder(host_runtime.current().settings.runs_dir, "live-run")
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "note.txt").write_text("The code word is pelican. The count is 7.\n")
+    fields = [
+        NamedType(name="word", type=TEXT),
+        NamedType(
+            name="info", type=ObjectType(fields=[NamedType(name="count", type=NumberType())])
+        ),
+    ]
+    node = agent(
+        "local-uncensored",
+        fields,
+        tools=["read"],
+        user_prompt="Use the read tool on the file note.txt. Then report its code word and count.",
+    )
+    ports = [Port(name=f.name, type=f.type) for f in fields]
+    record = _run(_with_ports(node, [], ports), {})
+    assert record.status == "done", record.error
+    assert str(record.outputs["word"]).lower() == "pelican"
+    info = record.outputs["info"]
+    assert isinstance(info, dict)
+    assert info["count"] == 7
 
 
 def test_local_agent_without_output_fields_returns_the_answer_text(host: FlowStore) -> None:

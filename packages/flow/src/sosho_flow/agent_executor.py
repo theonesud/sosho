@@ -8,7 +8,17 @@ from pydantic import JsonValue
 
 from sosho_flow import host_runtime, node_context, runtime
 from sosho_flow.agent_direct import DirectRequest, call_litellm
-from sosho_flow.agent_pi import PiRun, build_argv, build_env, run_pi, skill_paths
+from sosho_flow.agent_pi import (
+    FINAL_PROMPT,
+    SESSION_FOLDER,
+    PiRun,
+    Session,
+    build_argv,
+    build_env,
+    needs_final_turn,
+    run_pi,
+    skill_paths,
+)
 from sosho_flow.agent_stream import AgentEvent, PiStream
 from sosho_flow.agent_text import parse_outputs, render_prompts, response_format
 from sosho_flow.errors import NodeError
@@ -57,6 +67,18 @@ async def record_events(context: NodeContext, events: list[AgentEvent]) -> None:
         await asyncio.to_thread(store.add_progress, progress)
 
 
+async def _pi_turn(run: PiRun, parser: PiStream, context: NodeContext) -> None:
+    async def emit(events: list[AgentEvent]) -> None:
+        await record_events(context, events)
+
+    await run_pi(run, parser, emit)
+    await emit(parser.finish())
+    if not parser.ended:
+        raise NodeError("pi ended without an agent_end event.")
+    if parser.stop_reason == "error":
+        raise NodeError(f"pi model error: {parser.error_message or 'unknown'}")
+
+
 async def _run_pi_node(
     host: HostRuntime, node: AgentNode, context: NodeContext, system: str, user: str
 ) -> str:
@@ -66,28 +88,33 @@ async def _run_pi_node(
     format_json = (
         response_format(node.settings.output_fields) if node.settings.output_fields else None
     )
-    run = PiRun(
-        argv=build_argv(settings, node, system, user, skill_paths(settings, node)),
-        env=build_env(settings, node, format_json),
-        cwd=folder,
-        log_dir=log_folder(settings.runs_dir, context.run_id, context.node_id, context.attempt),
-        timeout_seconds=settings.pi_timeout_seconds,
-        line_cap_bytes=settings.pi_line_cap_bytes,
-    )
+    log_dir = log_folder(settings.runs_dir, context.run_id, context.node_id, context.attempt)
+    skill_paths(settings, node)
+    two_turns = needs_final_turn(node)
+    session_folder = log_dir / SESSION_FOLDER
+
+    def session_for(final: bool) -> Session | None:
+        return Session(session_folder, final) if two_turns else None
+
+    def turn(final: bool) -> PiRun:
+        text = FINAL_PROMPT if final else user
+        use_format = format_json if final or not two_turns else None
+        return PiRun(
+            argv=build_argv(settings, node, system, text, session_for(final)),
+            env=build_env(settings, node, use_format),
+            cwd=folder,
+            log_dir=log_dir,
+            line_cap_bytes=settings.pi_line_cap_bytes,
+        )
+
     parser = PiStream(clock=time.monotonic, interval=settings.text_interval_seconds)
-
-    async def emit(events: list[AgentEvent]) -> None:
-        await record_events(context, events)
-
     try:
-        await run_pi(run, parser, emit)
-        await emit(parser.finish())
+        await _pi_turn(turn(False), parser, context)
+        if two_turns:
+            parser.ended = False
+            await _pi_turn(turn(True), parser, context)
     finally:
         context.usage = parser.usage()
-    if not parser.ended:
-        raise NodeError("pi ended without an agent_end event.")
-    if parser.stop_reason == "error":
-        raise NodeError(f"pi model error: {parser.error_message or 'unknown'}")
     return parser.final_text or ""
 
 

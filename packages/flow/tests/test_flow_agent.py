@@ -16,9 +16,19 @@ from sosho_flow.agent_direct import DirectRequest, read_completion, request_body
 from sosho_flow.agent_direct import call_litellm as call_direct
 from sosho_flow.agent_executor import log_folder, record_events, run_folder
 from sosho_flow.agent_gate import RoleGate, role_limits
-from sosho_flow.agent_pi import FORMAT_ENV, build_argv, build_env, selected_tools, skill_paths
+from sosho_flow.agent_pi import (
+    FINAL_PROMPT,
+    FORMAT_ENV,
+    Session,
+    build_argv,
+    build_env,
+    needs_final_turn,
+    selected_tools,
+    skill_paths,
+)
 from sosho_flow.agent_stream import PiStream, step_line
 from sosho_flow.agent_text import parse_outputs, render_prompts, response_format
+from sosho_flow.agent_tools import dump_argv
 from sosho_flow.catalog import parse_tools
 from sosho_flow.config import HOST_QUEUE, REPO_ROOT
 from sosho_flow.errors import NodeError
@@ -207,7 +217,7 @@ def test_pi_argv_selects_role_skills_tools_prompts_and_extensions(tmp_path: Path
     settings = settings_for(tmp_path)
     node = agent("local-uncensored", FIELDS, skills=["web-research"], tools=["bash"])
     assert selected_tools(node) == ["bash", "read"]
-    argv = build_argv(settings, node, "Be brief.", "Say hi", skill_paths(settings, node))
+    argv = build_argv(settings, node, "Be brief.", "Say hi")
     assert argv[0].endswith("bin/pi-launcher.sh")
     assert argv[1:9] == [
         "--raw",
@@ -226,11 +236,59 @@ def test_pi_argv_selects_role_skills_tools_prompts_and_extensions(tmp_path: Path
     assert argv[-2:] == ["--", "Say hi"]
     assert sum(1 for a in argv if a == "-e") == 3
     assert "--no-skills" in argv
-    bare = build_argv(settings, agent("main", []), "", "Hi", [])
+    bare = build_argv(settings, agent("main", []), "", "Hi")
     assert "--no-tools" in bare
     assert "--system-prompt" not in bare
     with pytest.raises(NodeError, match="Skill ghost was not found"):
         skill_paths(settings, agent("main", [], skills=["ghost"]))
+
+
+def test_tool_and_skill_nodes_with_fields_run_a_free_turn_then_a_forced_final_turn(
+    tmp_path: Path,
+) -> None:
+    skill = write_skill(tmp_path, "web-research")
+    settings = settings_for(tmp_path)
+    session = tmp_path / "session"
+    expected = response_format(FIELDS)
+    with_tools = agent("local-uncensored", FIELDS, tools=["read"])
+    with_skill = agent("local-uncensored", FIELDS, skills=["web-research"])
+    plain = agent("local-uncensored", FIELDS)
+    assert [needs_final_turn(n) for n in (with_tools, with_skill, plain)] == [True, True, False]
+    assert not needs_final_turn(agent("local-uncensored", [], tools=["read"]))
+    for node in (with_tools, with_skill):
+        first = build_argv(settings, node, "Sys", "Do it", Session(session))
+        last = build_argv(settings, node, "Sys", FINAL_PROMPT, Session(session, True))
+        assert "--no-session" not in first
+        assert first[first.index("--session-dir") + 1] == str(session)
+        assert "--continue" not in first
+        assert "--no-tools" not in first
+        assert first[-2:] == ["--", "Do it"]
+        assert "--continue" in last
+        assert last[last.index("--session-dir") + 1] == str(session)
+        assert "--no-tools" in last
+        assert "--tools" not in last
+        assert "--skill" not in last
+        assert last[-2:] == ["--", FINAL_PROMPT]
+        assert FORMAT_ENV not in build_env(settings, node, None)
+        final_env = build_env(settings, node, expected)
+        assert json.loads(final_env[FORMAT_ENV]) == expected
+        payload = json.dumps({"model": "m", "messages": []})
+        found = json.loads(_node_output("before_provider_request", payload, final_env))
+        assert found["response_format"] == expected
+    assert str(skill) in build_argv(settings, with_skill, "", "Hi", Session(session))
+    one_turn = build_argv(settings, plain, "", "Hi")
+    assert "--no-session" in one_turn
+    assert "--continue" not in one_turn
+
+
+def test_tool_catalog_start_up_run_names_the_local_decision_role_and_no_tools_file(
+    tmp_path: Path,
+) -> None:
+    argv = dump_argv(settings_for(tmp_path))
+    assert argv[argv.index("--provider") + 1] == "litellm"
+    assert argv[argv.index("--model") + 1] == "decision"
+    assert "main" not in argv
+    assert argv[-2:] == ["--", "list tools"]
 
 
 def test_work_folder_is_one_folder_for_each_run_and_stays_inside_the_runs_folder(

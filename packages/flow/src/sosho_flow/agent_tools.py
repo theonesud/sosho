@@ -13,11 +13,13 @@ from sosho_flow.catalog import TOOLS, TOOLS_ENTRY, ToolInfo
 from sosho_flow.host_settings import HostSettings
 
 DUMP_SECONDS = 180.0
+DUMP_ROLE = "decision"
 DESCRIPTION_CHARS = 200
 
 
 def dump_argv(settings: HostSettings) -> list[str]:
     argv = [settings.pi_path(), "--raw", "-p", "--no-session", "--mode", "json"]
+    argv += ["--provider", "litellm", "--model", DUMP_ROLE]
     argv += ["--no-context-files", "--no-prompt-templates", "--no-skills"]
     for extension in settings.extension_paths():
         argv += ["-e", str(extension)]

@@ -36,6 +36,11 @@ KILL_WAIT_SECONDS = 5.0
 DRAIN_GRACE_SECONDS = 1.0
 STDERR_TAIL_BYTES = 2000
 READ_TOOL = "read"
+SESSION_FOLDER = "session"
+FINAL_PROMPT = (
+    "Give the final result now. Reply with only a JSON object in the required schema. "
+    "Use the facts from this conversation."
+)
 ACTIVE: set["asyncio.subprocess.Process"] = set()
 EmitEvents = Callable[[list[AgentEvent]], Awaitable[None]]
 
@@ -59,6 +64,10 @@ def selected_tools(node: AgentNode) -> list[str]:
     return tools
 
 
+def needs_final_turn(node: AgentNode) -> bool:
+    return bool(node.settings.output_fields) and bool(selected_tools(node))
+
+
 def skill_paths(settings: HostSettings, node: AgentNode) -> list[Path]:
     paths = [settings.skills_dir / name for name in node.settings.skills]
     for name, path in zip(node.settings.skills, paths, strict=True):
@@ -67,17 +76,35 @@ def skill_paths(settings: HostSettings, node: AgentNode) -> list[Path]:
     return paths
 
 
+@dataclass(frozen=True)
+class Session:
+    folder: Path
+    final: bool = False
+
+
 def build_argv(
-    settings: HostSettings, node: AgentNode, system: str, user: str, skills: list[Path]
+    settings: HostSettings,
+    node: AgentNode,
+    system: str,
+    user: str,
+    session: Session | None = None,
 ) -> list[str]:
-    argv = [settings.pi_path(), "--raw", "-p", "--no-session", "--mode", "json"]
-    argv += ["--provider", "litellm", "--model", node.settings.role]
+    argv = [settings.pi_path(), "--raw", "-p"]
+    final = session is not None and session.final
+    if session is None:
+        argv.append("--no-session")
+    else:
+        argv += ["--session-dir", str(session.folder)]
+        if final:
+            argv.append("--continue")
+    argv += ["--mode", "json", "--provider", "litellm", "--model", node.settings.role]
     argv += ["--no-context-files", "--no-prompt-templates", "--no-skills"]
     for extension in settings.extension_paths():
         argv += ["-e", str(extension)]
-    for path in skills:
-        argv += ["--skill", str(path)]
-    tools = selected_tools(node)
+    tools = [] if final else selected_tools(node)
+    if not final:
+        for path in skill_paths(settings, node):
+            argv += ["--skill", str(path)]
     argv += ["--tools", ",".join(tools)] if tools else ["--no-tools"]
     if system:
         argv += ["--system-prompt", system]
@@ -110,14 +137,13 @@ class PiRun:
     env: dict[str, str]
     cwd: Path
     log_dir: Path
-    timeout_seconds: float
     line_cap_bytes: int
 
 
 async def _read(
     stream: asyncio.StreamReader, run: PiRun, parser: PiStream, emit: EmitEvents
 ) -> None:
-    log = await asyncio.to_thread((run.log_dir / "events.jsonl").open, "wb")
+    log = await asyncio.to_thread((run.log_dir / "events.jsonl").open, "ab")
     try:
         while True:
             try:
@@ -134,12 +160,8 @@ async def _read(
         await asyncio.to_thread(log.close)
 
 
-async def _supervise(reader: "asyncio.Task[None]", exited: "asyncio.Task[int]", run: PiRun) -> None:
-    done, _ = await asyncio.wait(
-        {reader, exited}, timeout=run.timeout_seconds, return_when=asyncio.FIRST_COMPLETED
-    )
-    if not done:
-        raise NodeError(f"pi ran longer than {run.timeout_seconds} seconds.")
+async def _supervise(reader: "asyncio.Task[None]", exited: "asyncio.Task[int]") -> None:
+    done, _ = await asyncio.wait({reader, exited}, return_when=asyncio.FIRST_COMPLETED)
     if reader in done:
         reader.result()
         return
@@ -166,7 +188,7 @@ def stderr_tail(path: Path) -> str:
 async def run_pi(run: PiRun, parser: PiStream, emit: EmitEvents) -> None:
     await asyncio.to_thread(run.log_dir.mkdir, parents=True, exist_ok=True)
     stderr_path = run.log_dir / "stderr.log"
-    errors = await asyncio.to_thread(stderr_path.open, "wb")
+    errors = await asyncio.to_thread(stderr_path.open, "ab")
     try:
         proc = await asyncio.create_subprocess_exec(
             *run.argv,
@@ -197,7 +219,7 @@ async def _drive(
             raise NodeError("pi has no output stream.")
         reader = asyncio.create_task(_read(proc.stdout, run, parser, emit))
         exited = asyncio.create_task(proc.wait())
-        await _supervise(reader, exited, run)
+        await _supervise(reader, exited)
         await asyncio.wait_for(proc.wait(), KILL_WAIT_SECONDS)
     except TimeoutError as error:
         raise NodeError("pi did not exit after its output ended.") from error
