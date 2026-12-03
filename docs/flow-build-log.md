@@ -281,3 +281,30 @@ Open items:
 - Another Human node that waits during a stop stays pending until a person answers it. The design says running nodes finish. A cancel of waiting requests is not built.
 - A crash between the claim and the send leaves a claimed request with no reply sent. The window is small. A repair path is not built.
 - A test run leaves workflows and runs in the live database.
+
+## Step 6 evaluation fixes
+
+Package version 0.1.2. Two review findings are fixed.
+
+Stop leaves other Human nodes waiting:
+
+- The bug reproduced. A test with two parallel Human nodes and a reject on one of them left the other request pending. The run did not finish. The run driver waited on the other node.
+- The driver now cancels every other pending request of the run when a stop starts. The store sets the status `cancelled`. The workflow then sends a cancel reply on the topic `human_reply`. The wait of that node ends.
+- A cancelled node records the status `not_run` and the error "Run stopped by person". The choice is `not_run`, because the person did not answer it and it did not run to an end.
+- The run reaches `stopped` at once. A reply or reject on a cancelled request gives 409. Running Agent and code nodes finish as before.
+
+Lost reply after the claim:
+
+- The send now uses the DBOS idempotency key. The key is the request id. A second send of the same reply does not add a second message.
+- The claim already stores the reply values in the `answer` column. The status gives the action.
+- `repair_replies` sends again the stored reply of each answered request whose node run record does not exist. `flow-api` runs it at start.
+- A reply or reject on a request that has the same answer also sends it again. The call still gives 409.
+
+Tests:
+
+- New fast scenarios in `tests/human_stop_scenarios.py`: reject cancels the other request, a claim without a send is repaired once, and a repeated same reply repairs a claim.
+
+Open items:
+
+- A Human node that opens its request after the last cancel of a stop is not cancelled. The window is small. It is not built.
+- A test run leaves workflows and runs in the live database.
