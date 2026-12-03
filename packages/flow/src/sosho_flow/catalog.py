@@ -3,7 +3,10 @@ from pathlib import Path
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, ValidationError
 
+from sosho_flow.code_items import VersionSettings, library_item
+from sosho_flow.code_parse import parse_code
 from sosho_flow.functions import LIBRARY, ConvertSettings, MakeListSettings
+from sosho_flow.library_store import CodeRecord
 from sosho_flow.settings import Port
 
 SETTINGS_MODELS: dict[str, type[BaseModel]] = {
@@ -70,6 +73,23 @@ def library_items() -> list[LibraryItem]:
                 example_settings=example,
                 example_inputs=signature.inputs,
                 example_outputs=signature.outputs,
+            )
+        )
+    return items
+
+
+def custom_items(records: list[CodeRecord]) -> list[LibraryItem]:
+    items: list[LibraryItem] = []
+    for record in records:
+        parsed = parse_code(record.code)
+        items.append(
+            LibraryItem(
+                id=library_item(record.item_id),
+                description=record.description or record.name,
+                settings_schema=VersionSettings.model_json_schema(),
+                example_settings={"version": record.version},
+                example_inputs=parsed.inputs,
+                example_outputs=parsed.outputs,
             )
         )
     return items

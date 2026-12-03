@@ -12,6 +12,11 @@ from api_support import (
     save,
     wait_finished,
 )
+from code_scenarios import (
+    nodes_use_exact_versions_and_braces_make_no_inputs,
+    parse_does_not_save,
+    save_versions_list_read_and_catalog,
+)
 from dbos import DBOS
 from fastapi.testclient import TestClient
 from pydantic import TypeAdapter
@@ -195,6 +200,9 @@ def schedule_starts_a_due_run_once(client: TestClient) -> None:
 
 
 SCENARIOS: dict[str, Callable[[TestClient], None]] = {
+    "code_parse": parse_does_not_save,
+    "code_library": save_versions_list_read_and_catalog,
+    "code_nodes": nodes_use_exact_versions_and_braces_make_no_inputs,
     "save": save_conflict_problems_and_check,
     "catalog": catalog_lists_library_roles_skills_prompts_and_tools,
     "run": run_streams_events_refuses_bad_input_and_reruns_a_node,

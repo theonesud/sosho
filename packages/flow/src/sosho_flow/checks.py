@@ -25,6 +25,7 @@ class Checked(BaseModel):
 
 def _resolver(workflow: Workflow) -> Resolver:
     store = service.current().workflows
+    store_library = service.current().library
     known = InMemoryResolver()
     pending = [workflow]
     seen: set[tuple[str, int]] = set()
@@ -39,7 +40,7 @@ def _resolver(workflow: Workflow) -> Resolver:
             if record is not None:
                 known.workflows[ref] = workflow_signature(record.workflow)
                 pending.append(record.workflow)
-    return LibraryResolver(known)
+    return LibraryResolver(known, store_library.code)
 
 
 async def resolver_for(workflow: Workflow) -> Resolver:

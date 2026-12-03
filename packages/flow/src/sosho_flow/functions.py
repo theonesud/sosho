@@ -3,6 +3,7 @@ from typing import Literal, Protocol, Self
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError, model_validator
 
+from sosho_flow.code_items import CodeLookup, code_signature, is_code_item
 from sosho_flow.errors import NodeError
 from sosho_flow.render import value_text
 from sosho_flow.resolver import FunctionSignature, Resolver, WorkflowSignature
@@ -102,11 +103,19 @@ def _to_number(value: JsonValue) -> float | int:
 LIBRARY: dict[str, FunctionItem] = {"make_list": MakeList(), "convert_type": ConvertType()}
 
 
+def _no_code(item_id: str, version: int) -> str | None:
+    del item_id, version
+    return None
+
+
 class LibraryResolver:
-    def __init__(self, fallback: Resolver | None = None) -> None:
+    def __init__(self, fallback: Resolver | None = None, code: CodeLookup = _no_code) -> None:
         self._fallback = fallback
+        self._code = code
 
     def function(self, item_id: str, settings: dict[str, JsonValue]) -> FunctionSignature | None:
+        if is_code_item(item_id):
+            return code_signature(item_id, settings, self._code)
         item = LIBRARY.get(item_id)
         if item is not None:
             return item.signature(settings)

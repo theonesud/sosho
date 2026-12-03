@@ -6,7 +6,16 @@ from pathlib import Path
 import pytest
 
 WORKER = Path(__file__).parent / "api_worker.py"
-SCENARIOS = ["save", "catalog", "run", "webhook", "schedule"]
+SCENARIOS = [
+    "save",
+    "catalog",
+    "run",
+    "webhook",
+    "schedule",
+    "code_parse",
+    "code_library",
+    "code_nodes",
+]
 
 
 @pytest.mark.parametrize("scenario", SCENARIOS)

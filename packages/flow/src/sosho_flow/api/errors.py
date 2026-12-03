@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 from pydantic import JsonValue, TypeAdapter
 from starlette.exceptions import HTTPException as HttpError
 
-from sosho_flow.errors import BadRequestError, ConflictError, NotFoundError
+from sosho_flow.errors import BadRequestError, CodeInvalidError, ConflictError, NotFoundError
 from sosho_flow.problems import Problem
 from sosho_flow.records import InputProblem, Refusal
 from sosho_flow.workflow_store import VersionConflictError, WorkflowExistsError
@@ -80,6 +80,13 @@ async def _problems(request: Request, error: Exception) -> JSONResponse:
     return JSONResponse(body, status_code=422)
 
 
+async def _code_invalid(request: Request, error: Exception) -> JSONResponse:
+    del request
+    found = error.problems if isinstance(error, CodeInvalidError) else []
+    body = envelope("code_invalid", str(error), problems=list[JsonValue](found))
+    return JSONResponse(body, status_code=422)
+
+
 async def _request_invalid(request: Request, error: Exception) -> JSONResponse:
     del request
     found: Sequence[Mapping[str, object]] = (
@@ -122,6 +129,7 @@ def install_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(VersionConflictError, _version_conflict)
     app.add_exception_handler(RefusedError, _refused)
     app.add_exception_handler(ProblemsError, _problems)
+    app.add_exception_handler(CodeInvalidError, _code_invalid)
     app.add_exception_handler(RequestValidationError, _request_invalid)
     app.add_exception_handler(HttpError, _http_error)
     app.add_exception_handler(Exception, _internal)

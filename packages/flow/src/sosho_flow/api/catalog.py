@@ -10,7 +10,8 @@ router = APIRouter(prefix="/catalog")
 
 @router.get("/library")
 async def library() -> list[LibraryItem]:
-    return catalog.library_items()
+    latest = await asyncio.to_thread(service.current().library.latest_all)
+    return [*catalog.library_items(), *catalog.custom_items(latest)]
 
 
 @router.get("/roles")

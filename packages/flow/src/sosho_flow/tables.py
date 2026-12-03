@@ -95,3 +95,13 @@ CATALOG = Table(
     Column("value", Text, nullable=False),
     Column("updated_at", UtcDateTime, nullable=False),
 )
+LIBRARY_CODE = Table(
+    "flow_library",
+    METADATA,
+    Column("item_id", String(64), primary_key=True),
+    Column("version", Integer, primary_key=True),
+    Column("name", String(200), nullable=False),
+    Column("description", Text, nullable=False),
+    Column("code", Text, nullable=False),
+    Column("created_at", UtcDateTime, nullable=False),
+)
