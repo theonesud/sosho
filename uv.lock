@@ -6,6 +6,7 @@ requires-python = "==3.13.*"
 members = [
     "sosho",
     "sosho-engine",
+    "sosho-flow",
     "sosho-memory",
 ]
 
@@ -1723,6 +1724,7 @@ dev = [
     { name = "pyyaml" },
     { name = "ruff" },
     { name = "sosho-engine" },
+    { name = "sosho-flow" },
     { name = "sosho-memory" },
     { name = "tree-sitter-language-pack" },
     { name = "types-networkx" },
@@ -1739,6 +1741,7 @@ dev = [
     { name = "pyyaml", specifier = "==6.0.4" },
     { name = "ruff", specifier = "==0.17.6" },
     { name = "sosho-engine", editable = "packages/engine" },
+    { name = "sosho-flow", editable = "packages/flow" },
     { name = "sosho-memory", editable = "packages/memory-graph" },
     { name = "tree-sitter-language-pack", specifier = "==1.9.1" },
     { name = "types-networkx", specifier = "==3.6.1.20261126" },
@@ -1776,6 +1779,17 @@ requires-dist = [
     { name = "sqlalchemy", specifier = "==2.1.9" },
     { name = "uvicorn", specifier = "==0.54.0" },
 ]
+
+[[package]]
+name = "sosho-flow"
+version = "0.1.0"
+source = { editable = "packages/flow" }
+dependencies = [
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "pydantic", specifier = "==2.14.4" }]
 
 [[package]]
 name = "sosho-memory"

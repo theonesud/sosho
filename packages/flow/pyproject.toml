@@ -1,0 +1,13 @@
+[project]
+name = "sosho-flow"
+version = "0.1.0"
+description = "Sosho workflow core: typed values, nodes, wires, and the save-time check."
+requires-python = ">=3.13,<3.14"
+dependencies = ["pydantic==2.14.4"]
+
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/sosho_flow"]

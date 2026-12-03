@@ -57,3 +57,8 @@ reason = "A reader would edit this generated file by hand, and the next generato
 path = "docker/llama-models.ini"
 text = "# Generated from models.yaml. Edit models.yaml, then run the model config generator."
 reason = "A reader would edit this generated file by hand, and the next generator run would erase the edit."
+
+[[comment]]
+path = "packages/flow/src/sosho_flow/model.py"
+text = '"""An output port name may be a path such as `result.title`, for one object field."""'
+reason = "The wire format uses a dotted path for an object field. The field names do not show this."
