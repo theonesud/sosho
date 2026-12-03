@@ -60,6 +60,8 @@ Status: approved design, not built.
 
 3.8 An input without a wire uses its default value. Or it uses a fixed value typed in the node.
 
+3.9 An input cannot have both a wire and a fixed value. The check reports this as a problem.
+
 ## 4 Rules for All Nodes
 
 4.1 A setting sets how a node works. The setting is fixed at edit time.
