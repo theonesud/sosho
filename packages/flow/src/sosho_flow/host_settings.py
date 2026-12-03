@@ -27,6 +27,7 @@ class HostSettings(BaseSettings):
     pi_extensions: list[str] = ["guard", "phoenix", "flow"]
     direct_timeout_seconds: float = Field(default=120.0, gt=0.0)
     host_queue_concurrency: int = Field(default=8, ge=1)
+    code_image: str = "sosho-flow-code:latest"
     text_interval_seconds: float = Field(default=1.0, ge=0.0)
     litellm_base_url: str = f"http://{LOOPBACK_HOST}:4000/v1"
     litellm_api_key: SecretStr | None = Field(

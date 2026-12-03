@@ -4,15 +4,20 @@ from typing import Any
 from dbos import DBOS, WorkflowHandleAsync
 from pydantic import JsonValue
 
+from sosho_flow.code_items import is_code_item
 from sosho_flow.config import HOST_QUEUE
 from sosho_flow.errors import NodeError
-from sosho_flow.model import AgentNode, Node
+from sosho_flow.model import AgentNode, FunctionNode, Node
 
 Payload = dict[str, JsonValue]
 
 
 def queue_for(node: Node) -> str | None:
-    return HOST_QUEUE if isinstance(node, AgentNode) else None
+    if isinstance(node, AgentNode):
+        return HOST_QUEUE
+    if isinstance(node, FunctionNode) and is_code_item(node.settings.item):
+        return HOST_QUEUE
+    return None
 
 
 async def start_on[T](

@@ -291,6 +291,15 @@ services:
       retries: 10
       start_period: 20s
 
+  flow-code:
+    profiles: [tools]
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.flow-code
+    image: sosho-flow-code:latest
+    pull_policy: build
+    networks: [sosho-net]
+
   yue2-model-download:
     profiles: [music]
     image: python:3.13.18-slim-trixie

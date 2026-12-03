@@ -1,4 +1,4 @@
-.PHONY: setup test fix up down logs memory-init memory-preload memory-audit memory-rollback memory-health
+.PHONY: setup flow-code-image test fix up down logs memory-init memory-preload memory-audit memory-rollback memory-health
 
 MISE := $(shell command -v mise 2>/dev/null || echo $(HOME)/.local/bin/mise)
 
@@ -28,8 +28,9 @@ SHFMT := $(RUN) shfmt -i 2 -ci
 
 .DEFAULT_GOAL := _usage
 _usage:
-	@echo "Sosho targets: setup, test (FAST=1, COV=1), fix, up, down, logs, memory-init, memory-preload, memory-audit, memory-rollback, memory-health."
+	@echo "Sosho targets: setup, flow-code-image, test (FAST=1, COV=1), fix, up, down, logs, memory-init, memory-preload, memory-audit, memory-rollback, memory-health."
 	@echo "make setup: install mise, the pinned tools, dependencies, the host workers, and generate model config from models.yaml."
+	@echo "make flow-code-image: build the locked image that runs custom Python code."
 	@echo "make test: run every non-mutating check and test. Vale prints warnings only."
 	@echo "  Integration tests skip a service that does not answer. Run make up first."
 	@echo "  LIVE_STRICT=1 fails on a missing service. Tests call only local models."
@@ -90,6 +91,10 @@ setup:
 	@$(RUN) uv run python bin/generate-model-config.py
 	@./bin/worker-service.sh install
 	@./bin/flow-worker-service.sh install
+	@$(MAKE) --no-print-directory flow-code-image
+
+flow-code-image:
+	$(RUN) $(COMPOSE) build flow-code
 
 COVFLAG := $(if $(COV),--cov)
 PYTEST_SELECT := $(if $(FAST),-m "not integration",)
