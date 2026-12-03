@@ -64,7 +64,7 @@ services:
     build:
       context: .
       dockerfile: docker/Dockerfile.strata
-    image: sosho-strata:c33b153
+    image: sosho-strata:db324c5
     pull_policy: build
     container_name: strata
     restart: unless-stopped

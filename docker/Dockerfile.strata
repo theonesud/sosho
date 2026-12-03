@@ -1,6 +1,6 @@
 FROM rust:1.100.0-slim-bookworm AS build
 ARG STRATA_REPO=https://github.com/theonesud/RustingStrata.git
-ARG STRATA_SHA=c33b153a08bbc53ababf578eecb33ed6a0fec33e
+ARG STRATA_SHA=db324c51b8546a68d7ef972d799e9bb31c68dc98
 # hadolint ignore=DL3020
 ADD ${STRATA_REPO}?ref=${STRATA_SHA} /src
 WORKDIR /src
