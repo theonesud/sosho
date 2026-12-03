@@ -196,8 +196,8 @@ Execution:
 - `queue_for` sends each Function node with a `code:` item to the queue `flow_host`. The API process never runs the code. A code node outside the worker fails with "Code nodes run only in the flow host worker."
 - The image `sosho-flow-code:latest` comes from `docker/Dockerfile.flow-code`. It uses `python:3.13.18-slim-trixie`, `numpy` 2.5.5, `pandas` 3.1.2, `requests` 2.34.2, and `beautifulsoup4` 4.15.0. The user is 10002.
 - `docker/flow_code_runner.py` reads the code, the function name, and the inputs as JSON on stdin. It writes one JSON reply on stdout. It discards the output that the user code prints.
-- `docker_argv` sets `--network none`, `--read-only`, a tmpfs `/tmp`, `--cap-drop ALL`, `--security-opt no-new-privileges`, `--user 10002:10002`, `--pids-limit 64`, `--memory 512m` with the same swap limit, and `--cpus 1`. It mounts no path. The constant `CODE_TIMEOUT_SECONDS` is 60.
-- On timeout or cancel, the worker runs `docker kill` for the named container.
+- `docker_argv` sets `--network none`, `--read-only`, a tmpfs `/tmp`, `--cap-drop ALL`, `--security-opt no-new-privileges`, the host user and group, `--pids-limit 256`, `--memory 4g` with the same swap limit, and `--cpus 4`. It mounts only the run folder at `/work`. The constant `CODE_TIMEOUT_SECONDS` is 1800. See the step 5 evaluation fixes.
+- On timeout or cancel, the worker runs `docker rm --force` for the named container.
 - A Python exception becomes the node error with the last traceback line. Example: `Node code: ValueError: bad value 7`. The run-time output check then validates the result.
 - `make flow-code-image` builds the image with `docker compose build flow-code`. `make setup` runs it. The compose service `flow-code` has the profile `tools`, so `make up` does not start it.
 - The setting `SOSHO_FLOW_CODE_IMAGE` changes the image name.
@@ -211,5 +211,17 @@ Open items:
 
 - No route deletes or edits a library item. A new save adds a version.
 - The node does not show "update available" for a newer code version. The UI has not started this.
-- The container has no per-run folder. Code cannot share files with other nodes.
 - A test run leaves library items and workflows in the live database.
+
+## Step 5 evaluation fixes
+
+- The code node shares the run folder with the Agent node. `code_exec.py` calls `run_folder` from `agent_executor.py` and creates the folder if it is missing.
+- `docker_argv` mounts only that folder, read-write, at `/work`. `/work` is the working directory. The container sets `HOME=/tmp`.
+- The container runs as the uid and gid of the worker user. Files that code writes belong to that user on the host. The old fixed user 10002 is no longer used.
+- All other limits stay: `--network none`, `--read-only`, `--cap-drop ALL`, and `--security-opt no-new-privileges`. No other path is mounted. `docker.sock` and the repository are not mounted.
+- New limits: memory `4g` with the same swap limit, `--cpus 4`, `--pids-limit 256`, and `CODE_TIMEOUT_SECONDS` 1800. Each limit is a named constant.
+- `run_in_container` takes a `Sandbox` value with the image, the folder, the timeout, and an optional container name. Tests set a 2 second timeout and a known name.
+- Defect found by the new test: `docker kill` returned before the `--rm` removal finished. The timeout path now runs `docker rm --force`, which removes the container before it returns.
+- New `integration` tests: code that sleeps past a 2 second timeout fails with "The code ran longer than 2 seconds." and leaves no container. Code reads a file from the run folder and writes a new file that the host finds. A run through the API and worker writes a file in the run folder.
+- After a source change, rebuild `flow-api` and restart the worker. If the application versions differ, runs wait and never start.
+- Open item removed: the container now has a per-run folder.
