@@ -1,0 +1,128 @@
+import type { HumanField, NodeOf } from "../../api/schema";
+import { cleanName, sameType, TEXT } from "../../model/value-type";
+import { Field, SelectField, SwitchField, TextField } from "../../ui/controls";
+import { Icon, IconTip } from "../../ui/icons";
+import { TypeEditor } from "../../ui/type-editor";
+import { Section } from "./sections";
+
+type Props = {
+  readonly node: NodeOf<"human">;
+  readonly onChange: (node: NodeOf<"human">) => void;
+};
+
+const NO_PREFILL = "__none__";
+
+function freshName(fields: readonly HumanField[]): string {
+  const taken = new Set(fields.map((field) => field.name));
+  let at = 1;
+  while (taken.has(`answer${at}`)) at += 1;
+  return `answer${at}`;
+}
+
+function FieldRow({
+  field,
+  at,
+  node,
+  onChange,
+  onRemove,
+}: {
+  readonly field: HumanField;
+  readonly at: number;
+  readonly node: NodeOf<"human">;
+  readonly onChange: (field: HumanField) => void;
+  readonly onRemove: () => void;
+}) {
+  const label = `Form field ${at + 1}`;
+  const reusable = node.inputs.filter(
+    (port) => port.name !== field.prefill && sameType(port.type, field.type),
+  );
+  const options = [
+    { value: NO_PREFILL, label: "No prefill" },
+    { value: field.name, label: `New input ${field.name}` },
+    ...reusable.map((port) => ({ value: port.name, label: `Input ${port.name}` })),
+  ];
+  return (
+    <div className="named-row">
+      <div className="value-row">
+        <div className="value-row-field">
+          <TextField
+            label={`${label} name`}
+            value={field.name}
+            onChange={(name) => onChange({ ...field, name: cleanName(name) })}
+          />
+        </div>
+        <IconTip icon="x" label={`Remove ${label}`} onClick={onRemove} />
+      </div>
+      <TypeEditor
+        type={field.type}
+        label={label}
+        onChange={(type) => onChange({ ...field, type, prefill: null })}
+      />
+      <Field label="Prefill">
+        <SelectField
+          label={`${label} prefill`}
+          value={field.prefill ?? NO_PREFILL}
+          options={options}
+          onChange={(next) => onChange({ ...field, prefill: next === NO_PREFILL ? null : next })}
+        />
+      </Field>
+    </div>
+  );
+}
+
+export function HumanPanel({ node, onChange }: Props) {
+  const { settings } = node;
+  const setFields = (fields: readonly HumanField[]) =>
+    onChange({ ...node, settings: { ...settings, fields: [...fields] } });
+  return (
+    <>
+      <Section title="Message">
+        <TextField
+          label="Message"
+          value={settings.message}
+          multiline
+          onChange={(message) => onChange({ ...node, settings: { ...settings, message } })}
+        />
+        <p className="muted">Each {"{name}"} makes an input.</p>
+      </Section>
+      <Section title="Form fields">
+        {settings.fields.map((field, at) => (
+          <FieldRow
+            // biome-ignore lint/suspicious/noArrayIndexKey: names are edited in place
+            key={at}
+            field={field}
+            at={at}
+            node={node}
+            onChange={(next) => setFields(settings.fields.map((f, i) => (i === at ? next : f)))}
+            onRemove={() => setFields(settings.fields.filter((_, i) => i !== at))}
+          />
+        ))}
+        <button
+          type="button"
+          className="add-row"
+          onClick={() =>
+            setFields([
+              ...settings.fields,
+              { name: freshName(settings.fields), type: TEXT, prefill: null },
+            ])
+          }
+        >
+          <Icon name="plus" size={14} />
+          <span>Add form field</span>
+        </button>
+      </Section>
+      <Section title="Reject">
+        <div className="switch-row">
+          <SwitchField
+            label="Allow reject"
+            checked={settings.allow_reject}
+            onChange={(allow_reject) =>
+              onChange({ ...node, settings: { ...settings, allow_reject } })
+            }
+          />
+          <span>Allow reject</span>
+        </div>
+      </Section>
+    </>
+  );
+}

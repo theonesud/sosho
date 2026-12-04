@@ -1,0 +1,161 @@
+import { useCallback, useMemo, useRef, useState } from "react";
+import { api } from "../api/client";
+import type { FlowNode, LibraryItem, NodeType } from "../api/schema";
+import { layoutGraph } from "../layout/layout";
+import { newNode, nodeLabel } from "../state/workflow-ops";
+import { Callout } from "../ui/callout";
+import { Canvas } from "./canvas";
+import { type Catalog, CatalogContext } from "./catalog";
+import { NodePanel } from "./panel/panel";
+import { Toolbar } from "./toolbar";
+import { type Loaded, useEditor, useLoaded } from "./use-editor";
+
+interface Props {
+  readonly workflowId: string;
+  readonly onBack: () => void;
+}
+
+function nodeId(): string {
+  return `n${crypto.randomUUID().slice(0, 8)}`;
+}
+
+function Ready({
+  workflowId,
+  data,
+  onBack,
+}: Props & { readonly data: Extract<Loaded, { kind: "ready" }> }) {
+  const [library, setLibrary] = useState<readonly LibraryItem[]>(data.catalog.library);
+  const refreshLibrary = useCallback(async () => setLibrary(await api.library()), []);
+  const catalog = useMemo<Catalog>(
+    () => ({ ...data.catalog, library, refreshLibrary }),
+    [data.catalog, library, refreshLibrary],
+  );
+  const editor = useEditor(data.workflow, data.version, library);
+  const { state, dispatch, marks } = editor;
+  const layout = useMemo(
+    () => layoutGraph(state.workflow, state.open),
+    [state.workflow, state.open],
+  );
+  const dirty = editor.dirty;
+  const { selection } = state;
+  const selected: FlowNode | undefined =
+    selection.kind === "node"
+      ? state.workflow.nodes.find((node) => node.id === selection.id)
+      : undefined;
+  const lastSelected = useRef<FlowNode | undefined>(undefined);
+  if (selected) lastSelected.current = selected;
+  const shown = selected ?? lastSelected.current;
+  const [savedNote, setSavedNote] = useState(false);
+  const labelOf = useCallback(
+    (id: string) => {
+      const found = state.workflow.nodes.find((node) => node.id === id);
+      return found ? nodeLabel(found) : "a removed node";
+    },
+    [state.workflow.nodes],
+  );
+
+  const add = (type: NodeType) => {
+    const defaults = {
+      role: catalog.roles[0]?.name ?? "",
+      functionItem: library[0]?.id ?? "",
+      functionSettings: library[0]?.example_settings ?? {},
+    };
+    dispatch({ type: "add-node", node: newNode(type, state.workflow, nodeId(), defaults) });
+  };
+
+  const problemCount = state.problems.length;
+  return (
+    <CatalogContext.Provider value={catalog}>
+      <div className="editor">
+        <Toolbar
+          name={data.name}
+          dirty={dirty}
+          status={state.status}
+          onBack={onBack}
+          onAdd={add}
+          onSave={() => void editor.save().then(() => setSavedNote(true))}
+        />
+        <Canvas
+          workflow={state.workflow}
+          layout={layout}
+          marks={marks}
+          selection={state.selection}
+          updates={state.updates}
+          dispatch={dispatch}
+        />
+        <div className="panel-slot" data-open={selected ? "" : undefined} inert={!selected}>
+          {shown ? (
+            <NodePanel
+              key={shown.id}
+              node={shown}
+              workflowId={workflowId}
+              wires={state.workflow.wires}
+              labelOf={labelOf}
+              basedOn={state.basedOn[shown.id]}
+              update={state.updates[shown.id]}
+              onChange={(next) => dispatch({ type: "patch", nodeId: shown.id, change: () => next })}
+              onBasedOn={(name) => dispatch({ type: "based-on", nodeId: shown.id, name })}
+              onSignature={editor.signatures.rememberFunction}
+              onDelete={() => dispatch({ type: "delete-selection" })}
+              onClose={() => dispatch({ type: "select", selection: { kind: "none" } })}
+            />
+          ) : null}
+        </div>
+        <div className="notices" role="status">
+          {state.status.kind === "conflict" ? (
+            <Callout
+              tone="danger"
+              title="This workflow changed elsewhere."
+              action={
+                <button
+                  type="button"
+                  className="link-button"
+                  onClick={() => window.location.reload()}
+                >
+                  Reload
+                </button>
+              }
+            >
+              Reload to continue. Your unsaved edits are lost.
+            </Callout>
+          ) : null}
+          {state.status.kind === "failed" ? (
+            <Callout tone="danger" title="Not saved.">
+              {state.status.message}
+            </Callout>
+          ) : null}
+          {marks.workflow.map((message) => (
+            <Callout key={message} tone="warning" title="Workflow problem">
+              {message}
+            </Callout>
+          ))}
+          {savedNote && !dirty && state.status.kind === "idle" ? (
+            <Callout
+              tone={problemCount > 0 ? "warning" : "success"}
+              title={`Saved version ${state.baseVersion}.`}
+            >
+              {problemCount > 0
+                ? `${problemCount} problem${problemCount === 1 ? "" : "s"}. Hover the red marks.`
+                : "No problems."}
+            </Callout>
+          ) : null}
+        </div>
+      </div>
+    </CatalogContext.Provider>
+  );
+}
+
+export function EditorPage({ workflowId, onBack }: Props) {
+  const loaded = useLoaded(workflowId);
+  if (loaded.kind === "loading") return <p className="page-note">Loading</p>;
+  if (loaded.kind === "failed") {
+    return (
+      <div className="page-note">
+        <Callout tone="danger" title="The workflow did not load.">
+          {loaded.message}
+        </Callout>
+      </div>
+    );
+  }
+  return <Ready key={workflowId} workflowId={workflowId} data={loaded} onBack={onBack} />;
+}
