@@ -2,6 +2,10 @@ import re
 import shutil
 import subprocess
 from dataclasses import dataclass
+from pathlib import Path
+
+from sosho_flow.host_settings import HostSettings
+from sosho_flow.run_folder import inside
 
 DATABASE = "sosho_flow"
 SERVICE_LABEL = "label=com.docker.compose.service=postgres"
@@ -16,11 +20,13 @@ WORKFLOW_PREFIXES = (
     "pw_",
     "pw9_",
     "pw10_",
+    "pw13_",
     "schedchk_",
     "e2e_",
 )
 LIBRARY_PREFIXES = ("avg_",)
 SAFE_ID = re.compile(r"^[A-Za-z0-9_]+$")
+SAFE_RUN_ID = re.compile(r"^[0-9a-f]{32}$")
 SELECT_WORKFLOWS = "select id from flow_workflows"
 SELECT_LIBRARY = "select distinct item_id from flow_library"
 
@@ -75,6 +81,27 @@ def _delete(table: str, where: str) -> str:
     return f"delete from {table} where {where};"  # noqa: S608
 
 
+def doomed_runs_sql(workflows: list[str]) -> str:
+    return (
+        "with recursive r(id) as ("  # noqa: S608
+        f" select id from flow_runs where workflow_id in ({_literals(workflows) or "''"})"
+        " union select c.id from flow_runs c join r on c.parent_run_id = r.id)"
+        " select id from r;"
+    )
+
+
+def remove_run_folders(runs_dir: Path, run_ids: list[str]) -> int:
+    removed = 0
+    for run_id in run_ids:
+        if not SAFE_RUN_ID.match(run_id):
+            continue
+        for folder in (inside(runs_dir, run_id), inside(runs_dir, "logs", run_id)):
+            if folder.is_dir() and not folder.is_symlink():
+                shutil.rmtree(folder)
+                removed += 1
+    return removed
+
+
 def delete_script(workflows: list[str], library: list[str]) -> str:
     workflow_list = _literals(workflows) or "''"
     library_list = _literals(library) or "''"
@@ -123,5 +150,8 @@ def forget_new_test_rows(before: Snapshot) -> int:
     container = _container()
     if container is None:
         return 0
-    _query(container, "", stdin=delete_script(workflows, library))
+    run_ids = _query(container, doomed_runs_sql(workflows)) if workflows else []
+    done = _query(container, "", stdin=delete_script(workflows, library))
+    if done is not None and run_ids:
+        remove_run_folders(HostSettings().runs_dir, run_ids)
     return len(workflows) + len(library)
