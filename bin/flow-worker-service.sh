@@ -54,7 +54,30 @@ load_secrets() {
   done <"$SECRETS_FILE"
 }
 
+host_tool_dirs() {
+  local tool path dirs="" dir candidate
+  for tool in dokobot node pi; do
+    path="$("${SHELL:-/bin/bash}" -lic "command -v $tool" 2>/dev/null | tail -n 1 || true)"
+    if [ -z "$path" ] || [ ! -x "$path" ]; then
+      path=""
+      for candidate in "${NVM_DIR:-$HOME/.nvm}"/versions/node/*/bin/"$tool"; do
+        [ -x "$candidate" ] && path="$candidate"
+      done
+    fi
+    [ -n "$path" ] && [ -x "$path" ] || continue
+    dir="$(dirname "$path")"
+    case ":$dirs:" in
+      *":$dir:"*) ;;
+      *) dirs="${dirs:+$dirs:}$dir" ;;
+    esac
+  done
+  printf '%s' "$dirs"
+}
+
 write_unit() {
+  local tool_dirs unit_path
+  tool_dirs="$(host_tool_dirs)"
+  unit_path="${tool_dirs:+$tool_dirs:}$PATH"
   mkdir -p "$UNIT_DIR"
   cat >"$UNIT_PATH" <<EOF
 [Unit]
@@ -66,7 +89,7 @@ WorkingDirectory=$ROOT
 EnvironmentFile=-$SECRETS_FILE
 Environment=SOSHO_ROOT=$ROOT
 Environment=PYTHONUNBUFFERED=1
-Environment=PATH=$PATH
+Environment=PATH=$unit_path
 ExecStart=$PYTHON -m sosho_flow worker
 Restart=on-failure
 RestartSec=5

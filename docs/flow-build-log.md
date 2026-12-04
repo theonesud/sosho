@@ -628,6 +628,7 @@ Tests:
 - Fast: `test_flow_capabilities.py` (signatures, schemas, URL forms, path safety, queue routing, a write and read in a temporary run folder) and `test_flow_capability_errors.py` (the error mapping with fakes of the script calls, the HTTP transport, the `gh` choice, and a fake `dokobot` that runs the real `x-harvest.sh`).
 - Integration: `test_flow_capabilities_live.py` runs one workflow on the live `flow-api` and the host worker with YouTube, GitHub, embed, `write_file` and `read_file`. A second workflow checks the error of a path with `..`.
 - X was tried once by hand with `dokobot` on the PATH. Result: "No local bridge running." The X item is not verified against a real session. The service PATH of `sosho-flow-worker.service` has no `dokobot`, because it is in `~/.nvm/versions/node/v24.15.0/bin`. The X item fails with "X needs your logged-in Chrome session. The dokobot command is not on the PATH." until the owner adds that folder to the PATH of the unit.
+- Fix: `bin/flow-worker-service.sh` now resolves the folders of `dokobot`, `node` and `pi` with `command -v` in a login shell (with a scan of the nvm folders as a fallback) and puts them in the unit PATH.
 - The video `jNQXAC9IJBo` gave `VideoUnavailable`. The integration test uses `dQw4w9WgXcQ`.
 
 Deploy: the version is 0.4.0. `flow-api` was rebuilt and the worker was restarted. `/health` shows `0.4.0`. The worker journal shows `app_version=0.4.0`.
