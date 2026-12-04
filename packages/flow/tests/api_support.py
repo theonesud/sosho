@@ -11,6 +11,7 @@ from sosho_flow import (
     EventRecord,
     InputProblem,
     NamedType,
+    NodeRunRecord,
     Port,
     Problem,
     RunDetail,
@@ -117,6 +118,16 @@ def wait_finished(client: TestClient, run_id: str) -> RunDetail:
             return detail
         time.sleep(0.02)
     raise AssertionError(f"Run {run_id} did not finish.")
+
+
+def wait_attempt_done(client: TestClient, run_id: str, node_id: str, attempt: int) -> NodeRunRecord:
+    for _ in range(500):
+        detail = RunDetail.model_validate(client.get(f"/runs/{run_id}").json())
+        for record in detail.history:
+            if (record.node_id, record.attempt) == (node_id, attempt):
+                return record
+        time.sleep(0.02)
+    raise AssertionError(f"Node {node_id} attempt {attempt} did not finish.")
 
 
 def parse_events(text: str) -> list[EventRecord]:

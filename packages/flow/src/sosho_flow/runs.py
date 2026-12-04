@@ -6,15 +6,17 @@ from pydantic import JsonValue
 
 from sosho_flow import runtime
 from sosho_flow.check import check_workflow
+from sosho_flow.errors import ConflictError
 from sosho_flow.fit import fit_inputs, input_ports
 from sosho_flow.model import HumanNode, StartNode, Workflow
 from sosho_flow.node_run import node_run_id
 from sosho_flow.queues import queue_for, start_on
-from sosho_flow.records import HumanRequest, NodeRunRecord, Refusal, RunDetail
+from sosho_flow.records import HumanRequest, NodeRunRecord, Refusal, RerunStarted, RunDetail
 from sosho_flow.resolver import Resolver
 from sosho_flow.run_payload import RunPayload
 from sosho_flow.runner import RerunPayload, rerun_workflow, run_workflow
 
+ACTIVE_STATUSES = ["PENDING", "ENQUEUED"]
 REQUEST_WAIT_ATTEMPTS = 250
 REQUEST_WAIT_SECONDS = 0.02
 
@@ -61,7 +63,7 @@ async def wait_run(run_id: str) -> RunDetail:
 
 
 def _latest(detail: RunDetail, node_id: str) -> NodeRunRecord | None:
-    runs = [r for r in detail.node_runs if r.node_id == node_id and r.status != "not_run"]
+    runs = [r for r in detail.history if r.node_id == node_id and r.status != "not_run"]
     return max(runs, key=lambda r: r.attempt, default=None)
 
 
@@ -76,7 +78,7 @@ async def _await_request(request_id: str) -> HumanRequest | Refusal:
 
 async def rerun_node(
     workflow: Workflow, run_id: str, node_id: str, resolver: Resolver
-) -> NodeRunRecord | HumanRequest | Refusal:
+) -> RerunStarted | HumanRequest | Refusal:
     refusal = _checked(workflow, resolver)
     if refusal is not None:
         return refusal
@@ -86,21 +88,36 @@ async def rerun_node(
         return Refusal(f"Run {run_id} or node {node_id} was not found.")
     if detail.run.status == "running":
         return Refusal(f"Run {run_id} is still running. Wait until it finishes.")
+    if await active_reruns(run_id, node_id):
+        raise ConflictError(f"Node {node_id} of run {run_id} already has a rerun in progress.")
     last = _latest(detail, node_id)
     if last is None:
         return Refusal(f"Node {node_id} has no stored input values in run {run_id}.")
     fitted, bad = fit_inputs(input_ports(node), last.inputs)
     if bad:
         return Refusal(f"The stored values do not fit the inputs of node {node_id}.", inputs=bad)
-    attempt = max(r.attempt for r in detail.node_runs if r.node_id == node_id) + 1
+    attempt = max(r.attempt for r in detail.history if r.node_id == node_id) + 1
     payload = RerunPayload(run_id=run_id, node=node, inputs=fitted, attempt=attempt)
     return await _start_rerun(payload)
 
 
-async def _start_rerun(payload: RerunPayload) -> NodeRunRecord | HumanRequest | Refusal:
+async def _start_rerun(payload: RerunPayload) -> RerunStarted | HumanRequest | Refusal:
     node, run_id, attempt = payload.node, payload.run_id, payload.attempt
     with SetWorkflowID(f"{run_id}:{node.id}:rerun:{attempt}"):
-        handle = await start_on(rerun_workflow, payload.model_dump(mode="json"), queue_for(node))
+        await start_on(rerun_workflow, payload.model_dump(mode="json"), queue_for(node))
     if isinstance(node, HumanNode):
         return await _await_request(node_run_id(run_id, node.id, attempt))
-    return NodeRunRecord.model_validate(await handle.get_result())
+    return RerunStarted(node_run_id=node_run_id(run_id, node.id, attempt), attempt=attempt)
+
+
+async def active_reruns(run_id: str, node_id: str | None = None) -> bool:
+    prefix = f"{run_id}:{node_id}:rerun:" if node_id else f"{run_id}:"
+    found = await DBOS.list_workflows_async(
+        workflow_id_prefix=prefix,
+        name="flow_rerun",
+        status=ACTIVE_STATUSES,
+        load_input=False,
+        load_output=False,
+        limit=1,
+    )
+    return len(found) > 0

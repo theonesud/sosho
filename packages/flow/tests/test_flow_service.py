@@ -75,7 +75,7 @@ def test_live_service_saves_runs_streams_and_reruns_on_postgres(live: httpx.Clie
 
     again = live.post(f"/runs/{run_id}/nodes/pack/rerun")
     assert again.status_code == 202
-    assert (again.json()["attempt"], again.json()["outputs"]) == (2, {"list": ["tea"]})
+    assert (again.json()["attempt"], again.json()["status"]) == (2, "running")
     later = _events(live, run_id, last.seq)
     assert [(e.attempt, e.status) for e in later] == [(2, "running"), (2, "done")]
     assert [r["id"] for r in live.get(f"/workflows/{workflow_id}/runs").json()] == [run_id]

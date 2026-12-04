@@ -102,6 +102,13 @@ class HumanRequest(Record):
 class RunDetail(Record):
     run: RunRecord
     node_runs: list[NodeRunRecord]
+    history: list[NodeRunRecord] = Field(default_factory=list[NodeRunRecord])
+
+
+class RerunStarted(Record):
+    node_run_id: str
+    attempt: int = Field(ge=1)
+    status: Literal["running"] = "running"
 
 
 @dataclass(frozen=True)

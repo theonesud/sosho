@@ -11,7 +11,7 @@ from sosho_flow.api.events import event_frames, parse_last_event_id
 from sosho_flow.api.workflows import read_version
 from sosho_flow.checks import resolver_for
 from sosho_flow.errors import NotFoundError
-from sosho_flow.records import HumanRequest, NodeRunRecord, Refusal, RunDetail, RunRecord
+from sosho_flow.records import HumanRequest, Refusal, RerunStarted, RunDetail, RunRecord
 from sosho_flow.runs import read_run, rerun_node, start_run
 from sosho_flow.workflow_store import VersionRecord
 
@@ -86,7 +86,7 @@ async def get_run(run_id: str) -> RunDetail:
 
 
 @router.post("/runs/{run_id}/nodes/{node_id}/rerun", status_code=202)
-async def rerun(run_id: str, node_id: str) -> NodeRunRecord | HumanRequest:
+async def rerun(run_id: str, node_id: str) -> RerunStarted | HumanRequest:
     detail = await _detail(run_id)
     record = await read_version(detail.run.workflow_id, detail.run.version)
     resolver = await resolver_for(record.workflow)

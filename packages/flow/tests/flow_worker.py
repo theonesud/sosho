@@ -20,6 +20,7 @@ from sosho_flow import (
     Node,
     NodeRunRecord,
     Refusal,
+    RerunStarted,
     RunDetail,
     node_context,
     read_run,
@@ -68,6 +69,17 @@ def _by_node(detail: RunDetail) -> dict[str, list[NodeRunRecord]]:
     return found
 
 
+async def wait_attempt(run_id: str, node_id: str, attempt: int) -> NodeRunRecord:
+    for _ in range(500):
+        detail = await read_run(run_id)
+        found = [r for r in (detail.history if detail else []) if r.node_id == node_id]
+        match = [r for r in found if r.attempt == attempt]
+        if match:
+            return match[0]
+        await asyncio.sleep(0.02)
+    raise AssertionError(f"Node {node_id} attempt {attempt} did not finish.")
+
+
 async def run_and_rerun(tmp_path: Path) -> None:
     workflow = main_workflow()
     async with flow_runtime(tmp_path, os.environ.get("FLOW_TEST_DB_URL")):
@@ -91,9 +103,12 @@ async def run_and_rerun(tmp_path: Path) -> None:
         assert await read_run(run_id) == detail
 
         again = await rerun_node(workflow, run_id, "conv", RESOLVER)
-        assert isinstance(again, NodeRunRecord)
-        assert (again.attempt, again.status, again.outputs) == (2, "done", {"result": "36"})
-        assert [r.attempt for r in _by_node((await read_run(run_id)) or detail)["conv"]] == [1, 2]
+        assert again == RerunStarted(node_run_id=f"{run_id}:conv:2", attempt=2)
+        second = await wait_attempt(run_id, "conv", 2)
+        assert (second.attempt, second.status, second.outputs) == (2, "done", {"result": "36"})
+        after = (await read_run(run_id)) or detail
+        assert [r.attempt for r in after.history if r.node_id == "conv"] == [1, 2]
+        assert [r.attempt for r in after.node_runs if r.node_id == "conv"] == [2]
 
         refused = await rerun_node(main_workflow(narrow=True), run_id, "pack", RESOLVER)
         assert isinstance(refused, Refusal)
@@ -185,8 +200,9 @@ async def agent_queue(tmp_path: Path) -> None:
             queues[node_id] = (await handle.get_status()).queue_name
         assert queues == {"start": None, "writer": HOST_QUEUE, "end": None}
         again = await rerun_node(agent_workflow(), run_id, "writer", RESOLVER)
-        assert isinstance(again, NodeRunRecord)
-        assert (again.attempt, again.error, again.outputs) == (2, None, {"answer": "about tea"})
+        assert again == RerunStarted(node_run_id=f"{run_id}:writer:2", attempt=2)
+        second = await wait_attempt(run_id, "writer", 2)
+        assert (second.attempt, second.error, second.outputs) == (2, None, {"answer": "about tea"})
 
 
 SCENARIOS = {

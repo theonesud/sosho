@@ -7,6 +7,7 @@ from api_support import (
     list_workflow,
     read_events,
     save,
+    wait_attempt_done,
     wait_finished,
 )
 from fastapi.testclient import TestClient
@@ -22,6 +23,7 @@ from sosho_flow import (
     NodeRunRecord,
     NumberType,
     Port,
+    RerunStarted,
     RunRecord,
     TextType,
     WorkflowNode,
@@ -137,7 +139,8 @@ def nested_runs_wire_outputs_stream_events_list_and_rerun(client: TestClient) ->
 
     again = client.post(f"/runs/{run_id}/nodes/sub/rerun")
     assert again.status_code == 202, again.text
-    second = NodeRunRecord.model_validate(again.json())
+    assert RerunStarted.model_validate(again.json()).attempt == 2
+    second = wait_attempt_done(client, run_id, "sub", 2)
     assert (second.attempt, second.status, second.outputs) == (2, "done", {"items": ["tea"]})
     assert second.sub_run_id not in (None, sub.sub_run_id)
     assert wait_finished(client, str(second.sub_run_id)).run.parent_node_id == "sub"

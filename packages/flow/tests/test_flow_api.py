@@ -10,6 +10,7 @@ SCENARIOS = [
     "save",
     "catalog",
     "run",
+    "rerun_async",
     "webhook",
     "schedule",
     "code_parse",

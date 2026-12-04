@@ -220,9 +220,14 @@ class FlowStore:
                 .where(NODE_RUNS.c.run_id == run_id)
                 .order_by(NODE_RUNS.c.started_at, NODE_RUNS.c.attempt, NODE_RUNS.c.node_id)
             )
-            return RunDetail(
-                run=_run(row), node_runs=[_node_run(r) for r in conn.execute(query).mappings()]
-            )
+            history = [_node_run(r) for r in conn.execute(query).mappings()]
+            newest: dict[str, NodeRunRecord] = {}
+            for record in history:
+                known = newest.get(record.node_id)
+                if known is None or record.attempt >= known.attempt:
+                    newest[record.node_id] = record
+            kept = [r for r in history if newest[r.node_id] is r]
+            return RunDetail(run=_run(row), node_runs=kept, history=history)
 
     def list_runs(
         self, workflow_id: str, limit: int, offset: int, include_sub_runs: bool = False

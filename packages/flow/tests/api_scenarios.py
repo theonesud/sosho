@@ -10,6 +10,7 @@ from api_support import (
     read_events,
     run_in_app,
     save,
+    wait_attempt_done,
     wait_finished,
 )
 from code_scenarios import (
@@ -31,7 +32,8 @@ from human_stop_scenarios import (
     same_reply_again_repairs_a_claimed_request,
 )
 from pydantic import TypeAdapter
-from sosho_flow import NodeRunRecord, RunRecord, ScheduleMethod, WebhookMethod, ticker
+from rerun_scenarios import rerun_returns_at_once_streams_events_and_refuses_a_second
+from sosho_flow import RerunStarted, RunRecord, ScheduleMethod, WebhookMethod, ticker
 from sosho_flow import service as flow_service
 from sosho_flow.api.runs import RunRef
 from sosho_flow.api.workflows import SaveResponse
@@ -155,8 +157,9 @@ def run_streams_events_refuses_bad_input_and_reruns_a_node(client: TestClient) -
 
     again = client.post(f"/runs/{run_id}/nodes/pack/rerun")
     assert again.status_code == 202
-    record = NodeRunRecord.model_validate(again.json())
-    assert (record.attempt, record.outputs) == (2, {"list": ["tea"]})
+    started_again = RerunStarted.model_validate(again.json())
+    assert started_again == RerunStarted(node_run_id=f"{run_id}:pack:2", attempt=2)
+    wait_attempt_done(client, run_id, "pack", 2)
     later = read_events(client, run_id, replay[-1].seq)
     assert [(e.node_id, e.attempt, e.status) for e in later] == [
         ("pack", 2, "running"),
@@ -233,6 +236,7 @@ SCENARIOS: dict[str, Callable[[TestClient], None]] = {
     "code_nodes": nodes_use_exact_versions_and_braces_make_no_inputs,
     "save": save_conflict_problems_and_check,
     "catalog": catalog_lists_library_roles_skills_prompts_and_tools,
+    "rerun_async": rerun_returns_at_once_streams_events_and_refuses_a_second,
     "run": run_streams_events_refuses_bad_input_and_reruns_a_node,
     "webhook": webhook_starts_a_run_and_a_second_workflow_cannot_take_the_path,
     "schedule": schedule_starts_a_due_run_once,
