@@ -38,6 +38,12 @@ from sosho_flow.api.workflows import SaveResponse
 from sosho_flow.catalog import LibraryItem, Prompt, Role, Skill
 from sosho_flow.checks import Checked
 from sosho_flow.workflow_store import VersionRecord, WorkflowSummary
+from sub_scenarios import (
+    failures_name_the_inner_node_and_a_bad_sub_workflow_never_starts,
+    nested_runs_wire_outputs_stream_events_list_and_rerun,
+    reject_inside_stops_the_parent_and_cancels_other_sub_runs,
+    update_available_is_reported_by_save_and_check,
+)
 
 MINUTE = datetime(2026, 12, 4, 4, 30, tzinfo=UTC)
 LIBRARY = TypeAdapter(list[LibraryItem])
@@ -216,6 +222,10 @@ SCENARIOS: dict[str, Callable[[TestClient], None]] = {
     "human_refused": reject_is_refused_when_not_allowed,
     "human_cancel": reject_cancels_the_other_pending_request,
     "human_late": request_that_opens_after_a_stop_is_not_opened,
+    "sub_nested": nested_runs_wire_outputs_stream_events_list_and_rerun,
+    "sub_failure": failures_name_the_inner_node_and_a_bad_sub_workflow_never_starts,
+    "sub_reject": reject_inside_stops_the_parent_and_cancels_other_sub_runs,
+    "sub_update": update_available_is_reported_by_save_and_check,
     "human_repair": lost_send_is_repaired_once,
     "human_repair_again": same_reply_again_repairs_a_claimed_request,
     "code_parse": parse_does_not_save,

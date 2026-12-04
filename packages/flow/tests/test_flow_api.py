@@ -20,6 +20,10 @@ SCENARIOS = [
     "human_refused",
     "human_cancel",
     "human_late",
+    "sub_nested",
+    "sub_failure",
+    "sub_reject",
+    "sub_update",
     "human_repair",
     "human_repair_again",
 ]
