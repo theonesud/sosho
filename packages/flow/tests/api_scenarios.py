@@ -103,7 +103,16 @@ def catalog_lists_library_roles_skills_prompts_and_tools(client: TestClient) -> 
     library = {
         item.id: item for item in LIBRARY.validate_python(client.get("/catalog/library").json())
     }
-    assert set(library) == {"make_list", "convert_type"}
+    assert set(library) == {
+        "make_list",
+        "convert_type",
+        "youtube_transcript",
+        "github_repo_info",
+        "x_posts_fetch",
+        "embed",
+        "write_file",
+        "read_file",
+    }
     assert library["make_list"].settings_schema["required"] == ["item_type", "count"]
     assert [p.name for p in library["make_list"].example_outputs] == ["list"]
     roles = {r.name: r for r in ROLES.validate_python(client.get("/catalog/roles").json())}

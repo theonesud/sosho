@@ -1,6 +1,6 @@
 [project]
 name = "sosho-flow"
-version = "0.3.3"
+version = "0.4.0"
 description = "Sosho workflow core: typed values, nodes, wires, the save-time check, and the dataflow runner."
 requires-python = ">=3.13,<3.14"
 dependencies = [
@@ -14,6 +14,7 @@ dependencies = [
   "pyyaml==6.0.4",
   "sqlalchemy==2.1.9",
   "uvicorn==0.54.0",
+  "youtube-transcript-api==1.2.6",
 ]
 
 [build-system]

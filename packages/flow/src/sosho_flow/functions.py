@@ -1,10 +1,12 @@
 import math
-from typing import Literal, Protocol, Self
+from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError, model_validator
 
+from sosho_flow.capabilities import CAPABILITIES
 from sosho_flow.code_items import CodeLookup, code_signature, is_code_item
 from sosho_flow.errors import NodeError
+from sosho_flow.function_item import FunctionItem, problems_of
 from sosho_flow.render import value_text
 from sosho_flow.resolver import FunctionSignature, Resolver, WorkflowSignature
 from sosho_flow.settings import Port
@@ -18,14 +20,6 @@ KIND_TYPES: dict[str, ValueType] = {
     "yes_no": YesNoType(),
 }
 CONVERSIONS = {("text", "number"), ("number", "text"), ("yes_no", "text")}
-
-
-class FunctionItem(Protocol):
-    def signature(self, settings: dict[str, JsonValue]) -> FunctionSignature: ...
-
-    async def run(
-        self, settings: dict[str, JsonValue], inputs: dict[str, JsonValue]
-    ) -> dict[str, JsonValue]: ...
 
 
 class MakeListSettings(BaseModel):
@@ -48,16 +42,12 @@ class ConvertSettings(BaseModel):
         return self
 
 
-def _problems(error: ValidationError) -> list[str]:
-    return [f"{'.'.join(map(str, e['loc']))}: {e['msg']}".lstrip(": ") for e in error.errors()]
-
-
 class MakeList:
     def signature(self, settings: dict[str, JsonValue]) -> FunctionSignature:
         try:
             parsed = MakeListSettings.model_validate(settings)
         except ValidationError as error:
-            return FunctionSignature([], [], problems=_problems(error))
+            return FunctionSignature([], [], problems=problems_of(error))
         inputs = [Port(name=f"item{i}", type=parsed.item_type) for i in range(1, parsed.count + 1)]
         return FunctionSignature(inputs, [Port(name="list", type=ListType(item=parsed.item_type))])
 
@@ -73,7 +63,7 @@ class ConvertType:
         try:
             parsed = ConvertSettings.model_validate(settings)
         except ValidationError as error:
-            return FunctionSignature([], [], problems=_problems(error))
+            return FunctionSignature([], [], problems=problems_of(error))
         return FunctionSignature(
             [Port(name="value", type=KIND_TYPES[parsed.source])],
             [Port(name="result", type=KIND_TYPES[parsed.target])],
@@ -100,7 +90,11 @@ def _to_number(value: JsonValue) -> float | int:
     return int(number) if text.lstrip("+-").isdigit() else number
 
 
-LIBRARY: dict[str, FunctionItem] = {"make_list": MakeList(), "convert_type": ConvertType()}
+LIBRARY: dict[str, FunctionItem] = {
+    "make_list": MakeList(),
+    "convert_type": ConvertType(),
+    **{item_id: found.item for item_id, found in CAPABILITIES.items()},
+}
 
 
 def _no_code(item_id: str, version: int) -> str | None:
