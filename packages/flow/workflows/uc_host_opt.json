@@ -1,0 +1,168 @@
+{
+  "id": "uc_host_opt",
+  "name": "Host Optimization",
+  "description": "Optimize host machine. A person approves the changes before they run.",
+  "nodes": [
+    {
+      "id": "start",
+      "title": "Start",
+      "inputs": [],
+      "outputs": [],
+      "fixed": {},
+      "type": "start",
+      "settings": {
+        "inputs": [],
+        "method": {
+          "kind": "manual"
+        }
+      }
+    },
+    {
+      "id": "diag",
+      "title": "Diagnose",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "answer",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "fixed": {},
+      "type": "agent",
+      "settings": {
+        "role": "subagent",
+        "system_prompt": "",
+        "prompt_base": null,
+        "user_prompt": "Diagnose host.",
+        "skills": ["sys-admin"],
+        "tools": [],
+        "output_fields": []
+      }
+    },
+    {
+      "id": "confirm",
+      "title": "Apply changes?",
+      "inputs": [
+        {
+          "name": "diagnosis",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "approved_changes",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "fixed": {},
+      "type": "human",
+      "settings": {
+        "message": "Apply changes?\n\n{diagnosis}",
+        "fields": [
+          {
+            "name": "approved_changes",
+            "type": {
+              "kind": "text"
+            },
+            "prefill": "diagnosis"
+          }
+        ],
+        "allow_reject": true
+      }
+    },
+    {
+      "id": "apply",
+      "title": "Apply",
+      "inputs": [
+        {
+          "name": "approved_changes",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "answer",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "fixed": {},
+      "type": "agent",
+      "settings": {
+        "role": "subagent",
+        "system_prompt": "",
+        "prompt_base": null,
+        "user_prompt": "Apply approved changes.\n\n{approved_changes}",
+        "skills": ["sys-admin"],
+        "tools": [],
+        "output_fields": []
+      }
+    },
+    {
+      "id": "end",
+      "title": "End",
+      "inputs": [
+        {
+          "name": "result",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "outputs": [],
+      "fixed": {},
+      "type": "end",
+      "settings": {
+        "outputs": [
+          {
+            "name": "result",
+            "type": {
+              "kind": "text"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "wires": [
+    {
+      "from_node": "diag",
+      "from_port": "answer",
+      "to_node": "confirm",
+      "to_port": "diagnosis"
+    },
+    {
+      "from_node": "confirm",
+      "from_port": "approved_changes",
+      "to_node": "apply",
+      "to_port": "approved_changes"
+    },
+    {
+      "from_node": "apply",
+      "from_port": "answer",
+      "to_node": "end",
+      "to_port": "result"
+    }
+  ]
+}

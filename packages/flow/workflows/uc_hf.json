@@ -1,0 +1,115 @@
+{
+  "id": "uc_hf",
+  "name": "Hugging Face Task",
+  "description": "Download or manage models.",
+  "nodes": [
+    {
+      "id": "start",
+      "title": "Start",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "task",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "fixed": {},
+      "type": "start",
+      "settings": {
+        "inputs": [
+          {
+            "name": "task",
+            "type": {
+              "kind": "text"
+            },
+            "required": true,
+            "default": null
+          }
+        ],
+        "method": {
+          "kind": "manual"
+        }
+      }
+    },
+    {
+      "id": "hf",
+      "title": "Hugging Face",
+      "inputs": [
+        {
+          "name": "task",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "answer",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "fixed": {},
+      "type": "agent",
+      "settings": {
+        "role": "subagent",
+        "system_prompt": "",
+        "prompt_base": null,
+        "user_prompt": "Run hf task: {task}.",
+        "skills": ["hf-cli"],
+        "tools": [],
+        "output_fields": []
+      }
+    },
+    {
+      "id": "end",
+      "title": "End",
+      "inputs": [
+        {
+          "name": "result",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "outputs": [],
+      "fixed": {},
+      "type": "end",
+      "settings": {
+        "outputs": [
+          {
+            "name": "result",
+            "type": {
+              "kind": "text"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "wires": [
+    {
+      "from_node": "start",
+      "from_port": "task",
+      "to_node": "hf",
+      "to_port": "task"
+    },
+    {
+      "from_node": "hf",
+      "from_port": "answer",
+      "to_node": "end",
+      "to_port": "result"
+    }
+  ]
+}

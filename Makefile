@@ -1,4 +1,4 @@
-.PHONY: setup flow-code-image test fix up down logs memory-init memory-preload memory-audit memory-rollback memory-health
+.PHONY: setup flow-code-image flow-seed test fix up down logs memory-init memory-preload memory-audit memory-rollback memory-health
 
 MISE := $(shell command -v mise 2>/dev/null || echo $(HOME)/.local/bin/mise)
 
@@ -95,6 +95,9 @@ setup:
 
 flow-code-image:
 	$(RUN) $(COMPOSE) build flow-code
+
+flow-seed:
+	@./bin/flow-seed.sh
 
 COVFLAG := $(if $(COV),--cov)
 PYTEST_SELECT := $(if $(FAST),-m "not integration",)

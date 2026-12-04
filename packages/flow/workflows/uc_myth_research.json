@@ -1,0 +1,170 @@
+{
+  "id": "uc_myth_research",
+  "name": "Myth and Conspiracy Research",
+  "description": "Investigate a claim and report truth.",
+  "nodes": [
+    {
+      "id": "start",
+      "title": "Start",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "claim",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "fixed": {},
+      "type": "start",
+      "settings": {
+        "inputs": [
+          {
+            "name": "claim",
+            "type": {
+              "kind": "text"
+            },
+            "required": true,
+            "default": null
+          }
+        ],
+        "method": {
+          "kind": "manual"
+        }
+      }
+    },
+    {
+      "id": "investigate",
+      "title": "Investigate",
+      "inputs": [
+        {
+          "name": "claim",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "answer",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "fixed": {},
+      "type": "agent",
+      "settings": {
+        "role": "local-uncensored",
+        "system_prompt": "",
+        "prompt_base": null,
+        "user_prompt": "Investigate {claim}.",
+        "skills": ["dokobot"],
+        "tools": [],
+        "output_fields": []
+      }
+    },
+    {
+      "id": "report",
+      "title": "Report",
+      "inputs": [
+        {
+          "name": "claim",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        },
+        {
+          "name": "findings",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "answer",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "fixed": {},
+      "type": "agent",
+      "settings": {
+        "role": "main",
+        "system_prompt": "",
+        "prompt_base": null,
+        "user_prompt": "Write a balanced report on {claim}.\n\n{findings}",
+        "skills": [],
+        "tools": [],
+        "output_fields": []
+      }
+    },
+    {
+      "id": "end",
+      "title": "End",
+      "inputs": [
+        {
+          "name": "report",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "outputs": [],
+      "fixed": {},
+      "type": "end",
+      "settings": {
+        "outputs": [
+          {
+            "name": "report",
+            "type": {
+              "kind": "text"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "wires": [
+    {
+      "from_node": "start",
+      "from_port": "claim",
+      "to_node": "investigate",
+      "to_port": "claim"
+    },
+    {
+      "from_node": "start",
+      "from_port": "claim",
+      "to_node": "report",
+      "to_port": "claim"
+    },
+    {
+      "from_node": "investigate",
+      "from_port": "answer",
+      "to_node": "report",
+      "to_port": "findings"
+    },
+    {
+      "from_node": "report",
+      "from_port": "answer",
+      "to_node": "end",
+      "to_port": "report"
+    }
+  ]
+}

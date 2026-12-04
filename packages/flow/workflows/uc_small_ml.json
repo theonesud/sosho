@@ -1,0 +1,160 @@
+{
+  "id": "uc_small_ml",
+  "name": "Small ML Model",
+  "description": "Train a small model. A person reviews the metrics.",
+  "nodes": [
+    {
+      "id": "start",
+      "title": "Start",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "data_path",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "fixed": {},
+      "type": "start",
+      "settings": {
+        "inputs": [
+          {
+            "name": "data_path",
+            "type": {
+              "kind": "text"
+            },
+            "required": true,
+            "default": null
+          }
+        ],
+        "method": {
+          "kind": "manual"
+        }
+      }
+    },
+    {
+      "id": "train",
+      "title": "Train",
+      "inputs": [
+        {
+          "name": "data_path",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "answer",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "fixed": {},
+      "type": "agent",
+      "settings": {
+        "role": "subagent",
+        "system_prompt": "",
+        "prompt_base": null,
+        "user_prompt": "Train a model on {data_path}.",
+        "skills": ["data-lab"],
+        "tools": [],
+        "output_fields": []
+      }
+    },
+    {
+      "id": "review",
+      "title": "Review metrics",
+      "inputs": [
+        {
+          "name": "metrics",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "approved_metrics",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "fixed": {},
+      "type": "human",
+      "settings": {
+        "message": "Review metrics.",
+        "fields": [
+          {
+            "name": "approved_metrics",
+            "type": {
+              "kind": "text"
+            },
+            "prefill": "metrics"
+          }
+        ],
+        "allow_reject": true
+      }
+    },
+    {
+      "id": "end",
+      "title": "End",
+      "inputs": [
+        {
+          "name": "result",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "outputs": [],
+      "fixed": {},
+      "type": "end",
+      "settings": {
+        "outputs": [
+          {
+            "name": "result",
+            "type": {
+              "kind": "text"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "wires": [
+    {
+      "from_node": "start",
+      "from_port": "data_path",
+      "to_node": "train",
+      "to_port": "data_path"
+    },
+    {
+      "from_node": "train",
+      "from_port": "answer",
+      "to_node": "review",
+      "to_port": "metrics"
+    },
+    {
+      "from_node": "review",
+      "from_port": "approved_metrics",
+      "to_node": "end",
+      "to_port": "result"
+    }
+  ]
+}
