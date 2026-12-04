@@ -119,7 +119,7 @@ export function useCamera(
       setTween(false);
       setView(fitView(layout, size));
     } else if (!moved.current) {
-      setTween(true);
+      setTween(false);
       setView(fitView(layout, size));
     }
   }, [frame, layout, panelOpen]);

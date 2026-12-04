@@ -7,6 +7,7 @@ import {
   useState,
 } from "react";
 import type { NodeUpdate, Workflow } from "../api/schema";
+import { DROP_RADIUS, type DropTarget, dotNear, dropTarget } from "../layout/drop";
 import {
   dotPoint,
   type GraphLayout,
@@ -58,7 +59,7 @@ function isTyping(target: EventTarget | null): boolean {
   return target.closest("input, textarea, select, [contenteditable='true']") !== null;
 }
 
-function inputUnder(clientX: number, clientY: number): { node: string; port: string } | null {
+function inputUnder(clientX: number, clientY: number): DropTarget | null {
   const element = document.elementFromPoint(clientX, clientY);
   const dot = element?.closest("[data-dot='in']");
   if (!(dot instanceof HTMLElement) || dot.closest("[data-readonly]")) return null;
@@ -182,6 +183,8 @@ export function Canvas(props: Props) {
   const [drag, setDrag] = useState<Drag | null>(null);
   const viewRef = useRef(camera.view);
   viewRef.current = camera.view;
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -198,6 +201,8 @@ export function Canvas(props: Props) {
     () => (nodeId: string, path: string, event: ReactPointerEvent) => {
       if (event.button !== 0 || view) return;
       event.stopPropagation();
+      event.preventDefault();
+      window.getSelection()?.removeAllRanges();
       const box = frame.current;
       if (!box) return;
       const place = (clientX: number, clientY: number) =>
@@ -205,11 +210,19 @@ export function Canvas(props: Props) {
       setDrag({ node: nodeId, path, at: place(event.clientX, event.clientY) });
       const move = (next: PointerEvent) =>
         setDrag({ node: nodeId, path, at: place(next.clientX, next.clientY) });
-      const end = (next: PointerEvent) => {
+      const stop = () => {
         window.removeEventListener("pointermove", move);
         window.removeEventListener("pointerup", end);
+        window.removeEventListener("pointercancel", cancel);
         setDrag(null);
-        const target = inputUnder(next.clientX, next.clientY);
+      };
+      const cancel = () => stop();
+      const end = (next: PointerEvent) => {
+        stop();
+        const at = place(next.clientX, next.clientY);
+        const target =
+          dropTarget(layoutRef.current, at, DROP_RADIUS / viewRef.current.k) ??
+          inputUnder(next.clientX, next.clientY);
         if (target) {
           dispatch({
             type: "wire",
@@ -224,6 +237,7 @@ export function Canvas(props: Props) {
       };
       window.addEventListener("pointermove", move);
       window.addEventListener("pointerup", end);
+      window.addEventListener("pointercancel", cancel);
     },
     [dispatch, view],
   );
@@ -236,6 +250,19 @@ export function Canvas(props: Props) {
       className="canvas"
       ref={frame}
       data-dragging={drag ? "" : undefined}
+      onPointerDownCapture={(event) => {
+        const box = frame.current;
+        if (!box || view || event.button !== 0) return;
+        const k = viewRef.current.k;
+        const at = toWorld(
+          viewRef.current,
+          box.getBoundingClientRect(),
+          event.clientX,
+          event.clientY,
+        );
+        const source = dotNear(layoutRef.current, "out", at, DROP_RADIUS / k);
+        if (source) startWire(source.node, source.port, event);
+      }}
       onPointerDown={(event) => {
         if (
           event.target instanceof Element &&

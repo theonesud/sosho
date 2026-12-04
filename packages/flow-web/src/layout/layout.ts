@@ -389,9 +389,24 @@ export function wireEnds(layout: GraphLayout, wire: Wire, prefix = ""): WireEnds
   };
 }
 
+function wireReach(from: Point, to: Point): number {
+  return Math.max(48, Math.abs(to.x - from.x) / 2);
+}
+
 export function wirePath(from: Point, to: Point): string {
-  const reach = Math.max(48, Math.abs(to.x - from.x) / 2);
+  const reach = wireReach(from, to);
   return `M ${from.x} ${from.y} C ${from.x + reach} ${from.y}, ${to.x - reach} ${to.y}, ${to.x} ${to.y}`;
+}
+
+export function wirePoint(from: Point, to: Point, t: number): Point {
+  const reach = wireReach(from, to);
+  const u = 1 - t;
+  const blend = (a: number, b: number, c: number, d: number) =>
+    u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * c + t * t * t * d;
+  return {
+    x: blend(from.x, from.x + reach, to.x - reach, to.x),
+    y: blend(from.y, from.y, to.y, to.y),
+  };
 }
 
 export function wiredKeys(layout: GraphLayout): ReadonlySet<string> {

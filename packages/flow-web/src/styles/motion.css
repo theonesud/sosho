@@ -323,7 +323,6 @@
 @layer motion {
   .node {
     transition:
-      transform var(--duration-tween) var(--ease-in-out),
       height var(--duration-tween) var(--ease-in-out),
       border-color var(--duration-fast) var(--ease-out),
       outline-color var(--duration-fast) var(--ease-out);
