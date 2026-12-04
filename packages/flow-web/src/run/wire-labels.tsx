@@ -1,10 +1,14 @@
+import { Fragment, useEffect } from "react";
 import type { JsonValue } from "../api/json";
 import type { Wire } from "../api/schema";
 import { type GraphLayout, wireEnds } from "../layout/layout";
 import { wireKey } from "../state/workflow-ops";
 import { IconTip, Tip } from "../ui/icons";
+import { placeLabels } from "./label-layout";
 import type { RunData } from "./run-state";
 import { tooltipText, valueText, wireLabel, wireValue } from "./values";
+
+const PIN_GAP = 12;
 
 interface Props {
   readonly wires: readonly Wire[];
@@ -15,44 +19,93 @@ interface Props {
   readonly onPin: (id: string | null) => void;
 }
 
-export function WireLabels({ wires, layout, run, pinned, labelOf, onPin }: Props) {
-  return wires.map((wire) => {
-    const id = wireKey(wire);
+interface Placed {
+  readonly wire: Wire;
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+  readonly value: JsonValue;
+  readonly text: string;
+  readonly bottom: number;
+}
+
+function placedLabels(
+  wires: readonly Wire[],
+  layout: GraphLayout,
+  run: RunData | undefined,
+): readonly Placed[] {
+  const raw: Placed[] = [];
+  for (const wire of wires) {
     const ends = wireEnds(layout, wire);
     const value = wireValue(wire, run);
-    if (!ends || value === undefined) return null;
-    const mid = { x: (ends.from.x + ends.to.x) / 2, y: (ends.from.y + ends.to.y) / 2 };
+    if (!ends || value === undefined) continue;
+    const rects = [layout.nodes.get(wire.from_node)?.rect, layout.nodes.get(wire.to_node)?.rect];
+    const bottom = Math.max(...rects.map((rect) => (rect ? rect.y + rect.height : 0)));
+    raw.push({
+      wire,
+      id: wireKey(wire),
+      x: (ends.from.x + ends.to.x) / 2,
+      y: (ends.from.y + ends.to.y) / 2,
+      value,
+      text: wireLabel(value),
+      bottom,
+    });
+  }
+  const ys = placeLabels(
+    raw.map((item) => ({ id: item.id, x: item.x, y: item.y, text: item.text })),
+  );
+  return raw.map((item) => ({ ...item, y: ys.get(item.id) ?? item.y }));
+}
+
+export function WireLabels({ wires, layout, run, pinned, labelOf, onPin }: Props) {
+  return placedLabels(wires, layout, run).map(({ wire, id, x, y, value, text, bottom }) => {
     const isPinned = pinned === id;
-    return (
-      <div
-        className="wire-badges wire-label"
-        key={id}
-        style={{ left: mid.x, top: mid.y }}
-        data-no-pan=""
-        data-pinned={isPinned ? "" : undefined}
+    const full = tooltipText(value);
+    const chip = (
+      <button
+        type="button"
+        className="wire-chip"
+        aria-label={`Value on wire from ${labelOf(wire.from_node)} ${wire.from_port}`}
+        aria-pressed={isPinned}
+        onClick={(event) => {
+          event.stopPropagation();
+          onPin(isPinned ? null : id);
+        }}
       >
-        <Tip
-          side="top"
-          name={`Value from ${labelOf(wire.from_node)}`}
-          label={<pre className="tip-value">{tooltipText(value)}</pre>}
+        {text}
+      </button>
+    );
+    return (
+      <Fragment key={id}>
+        <div
+          className="wire-badges wire-label"
+          style={{ left: x, top: y }}
+          data-no-pan=""
+          data-pinned={isPinned ? "" : undefined}
         >
-          <button
-            type="button"
-            className="wire-chip"
-            aria-label={`Value on wire from ${labelOf(wire.from_node)} ${wire.from_port}`}
-            aria-pressed={isPinned}
-            onClick={(event) => {
-              event.stopPropagation();
-              onPin(isPinned ? null : id);
-            }}
-          >
-            {wireLabel(value)}
-          </button>
-        </Tip>
+          {full === text ? (
+            chip
+          ) : (
+            <Tip
+              side="top"
+              name={`Value from ${labelOf(wire.from_node)}`}
+              label={<pre className="tip-value">{full}</pre>}
+            >
+              {chip}
+            </Tip>
+          )}
+        </div>
         {isPinned ? (
-          <PinnedValue wire={wire} value={value} labelOf={labelOf} onClose={() => onPin(null)} />
+          <PinnedValue
+            wire={wire}
+            value={value}
+            labelOf={labelOf}
+            x={x}
+            top={bottom + PIN_GAP}
+            onClose={() => onPin(null)}
+          />
         ) : null}
-      </div>
+      </Fragment>
     );
   });
 }
@@ -61,20 +114,36 @@ function PinnedValue({
   wire,
   value,
   labelOf,
+  x,
+  top,
   onClose,
 }: {
   readonly wire: Wire;
   readonly value: JsonValue;
   readonly labelOf: (nodeId: string) => string;
+  readonly x: number;
+  readonly top: number;
   readonly onClose: () => void;
 }) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
   return (
-    <section className="pinned float" aria-label="Pinned wire value" data-no-pan="">
+    <section
+      className="pinned"
+      aria-label="Pinned wire value"
+      data-no-pan=""
+      style={{ left: x, top }}
+    >
       <header>
         <span className="pinned-title">
           {labelOf(wire.from_node)} {wire.from_port} to {labelOf(wire.to_node)} {wire.to_port}
         </span>
-        <IconTip icon="x" label="Unpin value" side="top" onClick={onClose} />
+        <IconTip icon="x" label="Close value" side="top" onClick={onClose} />
       </header>
       <pre className="pinned-value">{valueText(value)}</pre>
     </section>

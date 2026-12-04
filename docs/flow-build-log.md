@@ -496,7 +496,25 @@ Evaluation against the design:
 Open items:
 
 - The frame of a Workflow node is step 10. The data (`subRuns`, nested run records) is kept.
-- The `HumanRequest.workflow_id` of the backend holds the request id, not the workflow id. The UI ignores it and reads the workflow from the run.
 - A request inside a sub-run opens the root run and selects no inner node.
-- Wire labels can overlap when two wires are close.
 - The test runs leave `pw9_*` workflows and runs in the live database.
+
+## Step 9 evaluation fixes
+
+Backend:
+
+- `HumanRequest.workflow_id` now holds the workflow of the run, also in a sub-run. The new field `dbos_id` holds the DBOS workflow that receives the reply. `deliver` sends to `dbos_id`. A rerun has a DBOS id that differs from the request id, so the two fields stay apart.
+- `create_tables` adds the column `dbos_id` to old databases. It copies the old `workflow_id` into `dbos_id` and reads the workflow from the run. The package version is 0.3.2. The API was rebuilt and `sosho-flow-worker.service` was restarted. `/health` shows `0.3.2`.
+- The FAST scenarios `human_reply` and `sub_reject` assert `workflow_id` and `dbos_id` for a top-level run and for a sub-run.
+- The pending indicator uses `workflow_id` again to open the run.
+
+Run view:
+
+- Design 9.3 is verified. `packages/flow-web/e2e/run-view.ts` serves a synthetic run through `page.route`. The event stream comes from a local server with slow events: node running, four `agent_step` events, growing `agent_text`, then done. The screenshots `/tmp/flow-web/step9-fix-live-*.png` show the step lines and the live text in the node. It found no bug. The check is not in `make test`. The script needs `bin/flow-web.sh` and `playwright-core` with Google Chrome.
+- The pinned value card is opaque, sits above the nodes, and opens under the lower of the two nodes of the wire. It does not cover the port labels of these nodes. It closes with Escape and with the close button.
+- The script checks that no preview covers a port label. The Start layout had no overlap in the synthetic run.
+- The tooltip shows only when the full value differs from the label. The same short value does not show twice.
+- Wire labels that collide stack vertically. `run/label-layout.ts` has a unit test.
+- Screenshots: `/tmp/flow-web/step9-fix-labels.png`, `step9-fix-tooltip.png` and `step9-fix-pinned.png`.
+
+Open items that remain: the frame of a Workflow node (step 10), a request inside a sub-run that selects no inner node, and the `pw9_*` test data in the live database.

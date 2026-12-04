@@ -106,6 +106,7 @@
   }
 
   .wire-label { z-index: 2; }
+  .wire-label:hover, .wire-label[data-pinned] { z-index: 3; }
   .wire-chip {
     max-width: 8rem;
     padding: 1px var(--space-2);
@@ -116,18 +117,21 @@
     font: inherit;
     font-size: var(--text-xs);
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     cursor: pointer;
     &:hover, &[aria-pressed="true"] { border-color: var(--accent); color: var(--text-1); }
   }
   .tip-value { margin: 0; max-height: 14rem; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
   .pinned {
     position: absolute;
-    top: calc(100% + var(--space-2));
-    left: 50%;
+    z-index: 5;
     translate: -50% 0;
     width: 20rem;
     background: var(--surface-2);
-    backdrop-filter: none;
+    border: 1px solid var(--line-2);
+    border-radius: var(--radius-2);
+    box-shadow: var(--shadow-float);
     padding: var(--space-2);
     display: grid;
     gap: var(--space-2);
