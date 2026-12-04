@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from dbos import DBOS, StepOptions
 from pydantic import BaseModel, JsonValue, TypeAdapter
@@ -16,6 +16,9 @@ from sosho_flow.triggers import due_schedules, minute_of, schedule_run_id
 logger = logging.getLogger(__name__)
 SCHEDULE_NAME = "flow_schedule_tick"
 EVERY_MINUTE = "0 * * * * *"
+KEEP_TICKS = timedelta(hours=24)
+PRUNE_BATCH = 500
+FINISHED_STATUSES = ["SUCCESS", "ERROR", "CANCELLED", "MAX_RECOVERY_ATTEMPTS_EXCEEDED"]
 
 
 class DueRun(BaseModel):
@@ -64,12 +67,28 @@ async def start_due(minute: datetime) -> list[str]:
     return await launch_due(await find_due(minute_of(minute).isoformat()))
 
 
+async def prune_ticks(scheduled_time: datetime) -> int:
+    old = await DBOS.list_workflows_async(
+        name=SCHEDULE_NAME,
+        status=FINISHED_STATUSES,
+        end_time=(scheduled_time - KEEP_TICKS).isoformat(),
+        load_input=False,
+        load_output=False,
+        limit=PRUNE_BATCH,
+    )
+    ids = [item.workflow_id for item in old]
+    if ids:
+        await DBOS.delete_workflows_async(ids)
+    return len(ids)
+
+
 @DBOS.workflow(name=SCHEDULE_NAME)
 async def schedule_tick(scheduled_time: datetime, context: object) -> None:
     del context
     minute = minute_of(scheduled_time).isoformat()
     due = await DBOS.run_step_async(StepOptions(name="find_due"), find_due, minute)
     await launch_due(due)
+    await prune_ticks(scheduled_time)
 
 
 async def register_schedule() -> None:
