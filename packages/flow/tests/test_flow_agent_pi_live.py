@@ -98,7 +98,7 @@ def _events(settings: HostSettings) -> list[dict[str, JsonValue]]:
     events: list[dict[str, JsonValue]] = []
     for line in path.read_text(encoding="utf-8").splitlines():
         try:
-            item = json.loads(line)
+            item: JsonValue = json.loads(line)
         except json.JSONDecodeError:
             continue
         if isinstance(item, dict):
