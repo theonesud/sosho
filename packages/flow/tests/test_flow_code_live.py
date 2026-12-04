@@ -11,10 +11,10 @@ from api_support import dump, parse_events
 from code_support import code_workflow
 from pydantic import JsonValue
 from sosho_flow import RunDetail
-from sosho_flow.agent_executor import run_folder
 from sosho_flow.code_sandbox import Sandbox, run_in_container
 from sosho_flow.errors import NodeError
 from sosho_flow.host_settings import HostSettings
+from sosho_flow.run_folder import run_folder
 
 from tests.conftest import container_env, require_service
 

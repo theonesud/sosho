@@ -1,8 +1,6 @@
 import asyncio
-import re
 import time
 from datetime import UTC, datetime
-from pathlib import Path
 
 from pydantic import JsonValue
 
@@ -26,29 +24,9 @@ from sosho_flow.host_runtime import HostRuntime
 from sosho_flow.model import AgentNode, Node
 from sosho_flow.node_context import NodeContext
 from sosho_flow.records import EventRecord
+from sosho_flow.run_folder import log_folder, run_folder
 
 DECISION_ROLE = "decision"
-UNSAFE = re.compile(r"[^A-Za-z0-9._-]")
-
-
-def _safe(name: str) -> str:
-    return UNSAFE.sub("_", name).lstrip(".") or "_"
-
-
-def _inside(root: Path, *parts: str) -> Path:
-    base = root.expanduser().resolve()
-    path = base.joinpath("flow", *(_safe(part) for part in parts))
-    if not path.is_relative_to(base):
-        raise NodeError(f"The folder {path} is outside {base}.")
-    return path
-
-
-def run_folder(runs_dir: Path, run_id: str) -> Path:
-    return _inside(runs_dir, run_id)
-
-
-def log_folder(runs_dir: Path, run_id: str, node_id: str, attempt: int) -> Path:
-    return _inside(runs_dir, "logs", run_id, f"{node_id}-{attempt}")
 
 
 async def record_events(context: NodeContext, events: list[AgentEvent]) -> None:

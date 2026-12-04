@@ -24,7 +24,6 @@ from sosho_flow import (
     host_runtime,
     install_store,
 )
-from sosho_flow.agent_executor import run_folder
 from sosho_flow.agent_gate import RoleGate, role_limits
 from sosho_flow.config import REPO_ROOT
 from sosho_flow.host_runtime import HostRuntime
@@ -32,6 +31,7 @@ from sosho_flow.host_runtime import clear as clear_host
 from sosho_flow.host_runtime import install as install_host
 from sosho_flow.host_settings import HostSettings
 from sosho_flow.node_run import execute_node
+from sosho_flow.run_folder import run_folder
 
 from tests.conftest import container_env, require_service
 

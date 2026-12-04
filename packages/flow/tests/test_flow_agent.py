@@ -14,7 +14,7 @@ from runner_support import convert, end_node, start_node
 from sosho_flow import FlowStore, NodeRunRecord, RunRecord, install_store
 from sosho_flow.agent_direct import DirectRequest, read_completion, request_body
 from sosho_flow.agent_direct import call_litellm as call_direct
-from sosho_flow.agent_executor import log_folder, record_events, run_folder
+from sosho_flow.agent_executor import record_events
 from sosho_flow.agent_gate import RoleGate, role_limits
 from sosho_flow.agent_pi import (
     FINAL_PROMPT,
@@ -36,6 +36,7 @@ from sosho_flow.host_settings import HostSettings
 from sosho_flow.node_context import NodeContext
 from sosho_flow.queues import queue_for
 from sosho_flow.records import Usage
+from sosho_flow.run_folder import log_folder, run_folder
 
 EXTENSION = REPO_ROOT / ".pi" / "extensions" / "flow" / "src" / "index.ts"
 HARNESS = """

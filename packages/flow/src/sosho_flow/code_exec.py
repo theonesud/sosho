@@ -3,13 +3,13 @@ import asyncio
 from pydantic import JsonValue
 
 from sosho_flow import host_runtime, node_context, runtime
-from sosho_flow.agent_executor import run_folder
 from sosho_flow.code_items import source_for
 from sosho_flow.code_parse import parse_code
 from sosho_flow.code_sandbox import Sandbox, run_in_container
 from sosho_flow.errors import NodeError
 from sosho_flow.host_runtime import HostRuntime
 from sosho_flow.library_store import LibraryStore
+from sosho_flow.run_folder import run_folder
 
 
 def _host() -> HostRuntime:
