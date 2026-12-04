@@ -319,3 +319,56 @@ Package version 0.1.3. A Human node that opens its request after a stop starts i
 - A rerun in a finished run is not affected, because the run status is not `running`.
 - A run with a cancelled node now ends as `stopped`, not `done`. The summary counts a `not_run` node with the cancel message as a stop.
 - Fast test: the scenario `human_late` marks a waiting run as stopping, replies to the first request, and checks the second node.
+
+## Step 7 Workflow node
+
+Package version 0.2.0. The Workflow node runs in the `flow-api` process. It has no queue.
+
+Executor (`subflow.py`):
+
+- The node runs inside the child workflow `flow_node`, as three parts. The step `sub_open` checks the inputs, reads the saved version, and runs `check_workflow` on it. Problems become a failed node with the list of problems. No sub-run starts.
+- The workflow then starts the DBOS child workflow `flow_run` with a fixed id, and waits for its result. The step `sub_close` reads the sub-run from the store and builds the node record.
+- Id: `sub-` and the first 32 characters of the SHA-256 of `run_id:node_id:attempt`. The id is deterministic. The run tables hold ids of at most 64 characters, and a readable id grows with each level. The sub-run holds `parent_run_id` and `parent_node_id` for the link.
+- Node inputs are the Start inputs of the sub-workflow. Node outputs are the End inputs of the sub-workflow. The run-time output check `fit_outputs` validates the outputs.
+- `RunPayload` moved to `run_payload.py` and has the optional `parent_run_id` and `parent_node_id`.
+
+Results of the sub-run:
+
+- `done`: the node is `done` with the outputs.
+- `failed`: the node fails. The message has the form "Node sub: workflow fails failed in node bad. Node bad: ...". It names the inner node and the error. Nested levels add one prefix each.
+- `stopped` because a person rejected inside it: the node records `stopped`, and the parent run ends `stopped` with the same rules as a Human reject in the parent. The driver starts no new node, cancels every pending request, and marks the nodes that did not start as `not_run`.
+- The cancel rule reaches the whole tree. `cancel_requests` and `pending_requests` of a run cover the run and all its sub-runs. A sibling sub-run gets its request cancelled. Its node records `not_run` with "Run stopped by person". The status `stopped` of that sub-run does not come from a reject.
+- A run with a cancelled node ends `stopped`. A sub-run with a reject inside gives a `stopped` node. A sub-run with only a cancel gives a `not_run` node.
+- `is_stopping` also checks the parent runs. A Human node in a sub-run that opens after the parent starts to stop is cancelled.
+
+Records and API:
+
+- New columns: `flow_runs.parent_run_id`, `flow_runs.parent_node_id`, `flow_node_runs.sub_run_id`, and `flow_events.sub_run_id`. `create_tables` adds them to an old database.
+- `GET /runs/{id}` and `read_run` show `sub_run_id` on each Workflow node run.
+- `GET /workflows/{id}/runs` lists only top-level runs. The query parameter `include_sub_runs=true` adds the sub-runs.
+- The SSE stream of a run carries the events of all nested sub-runs, live and in the replay, in the order of `seq`. Each event has its `run_id`. The `running` event of a Workflow node has `sub_run_id`, so the UI can link the frame to the inner events. `Last-Event-ID` works across the tree.
+- `GET /runs/{id}/human/requests` includes the requests of sub-runs. `GET /human/requests` lists them as before.
+- A rerun of a Workflow node starts a new sub-run with the next attempt number.
+- "Update available": the save response and the check response have the new field `updates`. It maps each Workflow node id to `workflow_id`, `version`, `latest_version`, and `update_available`.
+
+Tests:
+
+- Fast scenarios in `tests/sub_scenarios.py`: `sub_nested` (two levels, outputs, run list, events and replay, rerun), `sub_failure` (inner error, bad sub-workflow), `sub_reject` (reject stops the parent, the request list, a cancel of a sibling sub-run), and `sub_update`.
+- The `integration` test `tests/test_flow_sub_live.py` runs a parent with a Workflow node whose sub-workflow uses `make_list`, on the live `flow-api`.
+- After the rebuild and the worker restart, the worker journal shows `app_version=0.2.0`. The `/health` reply shows `app_version` 0.2.0.
+
+Evaluation against design 5.6:
+
+- "Runs another saved workflow": done.
+- "The node is a highlighted frame with all inner nodes": the backend gives the data (sub-run link, nested events). The UI is not built.
+- "Inner nodes are read only", "An Open button": UI items. Not built.
+- "Frame inputs are the Start inputs, frame outputs are the End outputs": done, through the derived ports and the run-time check.
+- "Fixed version, update available": done in the save and check responses.
+- "A workflow cannot contain itself": the check from step 2 stays. A sub-workflow is checked again before it starts.
+- "Inner nodes show run data like other nodes": done. Each inner node has its node runs and events in the sub-run.
+
+Open items:
+
+- A rerun request of a Workflow node waits until the node ends. If the sub-run waits for a person, the request waits too. The Human rerun returns at once.
+- The node record of a Workflow node has no summed usage of the inner Agent nodes.
+- A test run leaves workflows and runs in the live database.

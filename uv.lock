@@ -1782,7 +1782,7 @@ requires-dist = [
 
 [[package]]
 name = "sosho-flow"
-version = "0.1.3"
+version = "0.2.0"
 source = { editable = "packages/flow" }
 dependencies = [
     { name = "croniter" },
