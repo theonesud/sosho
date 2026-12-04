@@ -224,42 +224,6 @@ services:
       retries: 20
       start_period: 15s
 
-  engine:
-    build:
-      context: .
-      dockerfile: docker/Dockerfile.engine
-    image: sosho-engine:latest
-    pull_policy: build
-    container_name: engine
-    restart: unless-stopped
-    mem_limit: 1g
-    pids_limit: 256
-    security_opt: [no-new-privileges:true]
-    cap_drop: [ALL]
-    read_only: true
-    tmpfs: [/tmp]
-    depends_on:
-      postgres:
-        condition: service_healthy
-      litellm:
-        condition: service_healthy
-    ports:
-      - "127.0.0.1:${SOSHO_ENGINE_PORT:-3000}:3000"
-    networks: [sosho-net]
-    environment:
-      SOSHO_ENGINE_DB_URL: postgresql://${SOSHO_PG_USER:-postgres}:${SOSHO_PG_PASSWORD:?Run make setup to create it}@postgres:5432/sosho_engine
-      SOSHO_ENGINE_API_TOKEN: ${SOSHO_ENGINE_API_TOKEN:?Run make setup to create it}
-      SOSHO_ENGINE_HOST: 0.0.0.0
-      SOSHO_ENGINE_SESSION_CLIENT_HOSTS: '["127.0.0.1", "::1", "localhost", "172.19.0.1"]'
-      SOSHO_ENGINE_LITELLM_BASE_URL: http://litellm:4000/v1
-      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?Run make setup to create it}
-    healthcheck:
-      test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3000/health', timeout=2)"]
-      interval: 10s
-      timeout: 3s
-      retries: 10
-      start_period: 20s
-
   flow-api:
     build:
       context: .
@@ -282,7 +246,7 @@ services:
     networks: [sosho-net]
     environment:
       SOSHO_FLOW_DB_URL: postgresql://${SOSHO_PG_USER:-postgres}:${SOSHO_PG_PASSWORD:?Run make setup to create it}@postgres:5432/sosho_flow
-      SOSHO_FLOW_API_TOKEN: ${SOSHO_ENGINE_API_TOKEN:?Run make setup to create it}
+      SOSHO_FLOW_API_TOKEN: ${SOSHO_FLOW_API_TOKEN:?Run make setup to create it}
       SOSHO_FLOW_HOST: 0.0.0.0
     healthcheck:
       test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3100/health', timeout=2)"]

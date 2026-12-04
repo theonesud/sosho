@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 FLOW_PORT="${SOSHO_FLOW_PORT:-3100}"
-WEB_PORT="${SOSHO_FLOW_WEB_PORT:-5174}"
+WEB_PORT="${SOSHO_FLOW_WEB_PORT:-5173}"
 FLOW_URL="http://127.0.0.1:${FLOW_PORT}"
 WEB_URL="http://127.0.0.1:${WEB_PORT}"
 STATE_DIR=/tmp/sosho-flow-web

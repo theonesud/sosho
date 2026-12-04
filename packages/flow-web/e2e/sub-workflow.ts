@@ -1,7 +1,7 @@
 import { chromium, type Locator, type Page } from "playwright-core";
 import { HUMAN_PORTS, humanWorkflow, LIST_PORTS, listWorkflow, shell, wrapper } from "./sub-data";
 
-const BASE = process.env.FLOW_WEB_URL ?? "http://127.0.0.1:5174";
+const BASE = process.env.FLOW_WEB_URL ?? "http://127.0.0.1:5173";
 const CHROME = process.env.CHROME_PATH ?? "/usr/bin/google-chrome";
 const OUT = process.env.SHOT_DIR ?? "/tmp/flow-web";
 const RUN = `pw10_${Date.now().toString(36)}`;

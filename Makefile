@@ -28,17 +28,18 @@ SHFMT := $(RUN) shfmt -i 2 -ci
 
 .DEFAULT_GOAL := _usage
 _usage:
-	@echo "Sosho targets: setup, flow-code-image, test (FAST=1, COV=1), fix, up, down, logs, memory-init, memory-preload, memory-audit, memory-rollback, memory-health."
-	@echo "make setup: install mise, the pinned tools, dependencies, the host workers, and generate model config from models.yaml."
+	@echo "Sosho targets: setup, flow-code-image, flow-seed, test (FAST=1, COV=1), fix, up, down, logs, memory-init, memory-preload, memory-audit, memory-rollback, memory-health."
+	@echo "make setup: install mise, the pinned tools, dependencies, the flow worker, and generate model config from models.yaml. Start flow-api and seed the predefined workflows."
 	@echo "make flow-code-image: build the locked image that runs custom Python code."
+	@echo "make flow-seed: create the predefined workflows that do not exist in flow-api."
 	@echo "make test: run every non-mutating check and test. Vale prints warnings only."
 	@echo "  Integration tests skip a service that does not answer. Run make up first."
 	@echo "  LIVE_STRICT=1 fails on a missing service. Tests call only local models."
 	@echo "  Use FAST=1 for the fast subset. Use COV=1 for coverage."
 	@echo "make fix: apply safe auto-fixes (format and lint fixes)."
-	@echo "make up: start the Docker services and the Vite dev server. Print the service URLs."
-	@echo "make down: stop the worker and all Docker services."
-	@echo "make logs: follow Docker and worker logs."
+	@echo "make up: start the Docker services, the flow worker, and the flow-web dev server. Print the service URLs."
+	@echo "make down: stop the dev server, the flow worker, and all Docker services."
+	@echo "make logs: follow Docker and flow worker logs."
 	@echo "Music profile: docker compose -p sosho --profile music up -d"
 	@echo "Override variables in local.mk (gitignored) or on the command line."
 
@@ -87,11 +88,12 @@ setup:
 	if [ -n "$$changed" ]; then echo "Changed files:$$changed. Open a new shell to load them."; \
 	else echo "No shell rc file changed."; fi
 	@if [ -f pnpm-workspace.yaml ] && grep -q '^  - ' pnpm-workspace.yaml; then PATH="$(NODE_BIN):$$PATH" $(RUN) pnpm install; fi
-	@$(RUN) uv sync --package sosho-engine --package sosho-flow
+	@$(RUN) uv sync --package sosho-flow
 	@$(RUN) uv run python bin/generate-model-config.py
-	@./bin/worker-service.sh install
 	@./bin/flow-worker-service.sh install
 	@$(MAKE) --no-print-directory flow-code-image
+	@$(RUN) $(COMPOSE) up -d --wait flow-api
+	@$(MAKE) --no-print-directory flow-seed
 
 flow-code-image:
 	$(RUN) $(COMPOSE) build flow-code
@@ -161,31 +163,21 @@ fix:
 	@if [ -n "$(TOML_FILES)" ]; then $(RUN) taplo fmt $(TOML_FILES); fi
 
 up:
-	@if [ "$(RELOAD)" = "1" ]; then \
-		export SOSHO_ENGINE_PORT=3001; export SOSHO_WEB_PORT=3000; \
-		$(RUN) $(COMPOSE) up -d --wait; \
-		if [ -f "$$HOME/.config/systemd/user/sosho-worker.service" ]; then ./bin/worker-service.sh restart; else ./bin/worker-service.sh install; fi; \
-		if [ -f "$$HOME/.config/systemd/user/sosho-flow-worker.service" ]; then ./bin/flow-worker-service.sh restart; else ./bin/flow-worker-service.sh install; fi; \
-		if [ "$$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://127.0.0.1:3000/)" != 200 ]; then SOSHO_ENGINE_PORT=3001 SOSHO_WEB_PORT=3000 ./run.sh start; else echo "Web dev server already running: http://127.0.0.1:3000/"; fi; \
-		echo "Sosho UI:    http://127.0.0.1:3000"; \
-	else \
-		if [ "$$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://127.0.0.1:3000/health)" != 200 ]; then SOSHO_WEB_PORT=3000 ./run.sh stop || true; fi; \
-		$(RUN) $(COMPOSE) up -d; \
-		if [ -f "$$HOME/.config/systemd/user/sosho-worker.service" ]; then ./bin/worker-service.sh restart; else ./bin/worker-service.sh install; fi; \
-		if [ -f "$$HOME/.config/systemd/user/sosho-flow-worker.service" ]; then ./bin/flow-worker-service.sh restart; else ./bin/flow-worker-service.sh install; fi; \
-		echo "Sosho UI:    http://127.0.0.1:$(or $(SOSHO_ENGINE_PORT),3000)"; \
-	fi
+	$(RUN) $(COMPOSE) up -d
+	@if [ -f "$$HOME/.config/systemd/user/sosho-flow-worker.service" ]; then ./bin/flow-worker-service.sh restart; else ./bin/flow-worker-service.sh install; fi
+	@PATH="$(NODE_BIN):$$PATH" $(RUN) ./bin/flow-web.sh start
+	@echo "Sosho flow:  http://127.0.0.1:$(or $(SOSHO_FLOW_WEB_PORT),5173)"
+	@echo "Flow API:    http://127.0.0.1:$(or $(SOSHO_FLOW_PORT),3100)"
 	@echo "Phoenix:     http://127.0.0.1:6006"
 	@echo "LiteLLM:     http://127.0.0.1:4000"
 
 down:
-	@./bin/worker-service.sh stop
+	@./bin/flow-web.sh stop
 	@./bin/flow-worker-service.sh stop
 	$(RUN) $(COMPOSE) --profile music down
 
 logs:
 	@trap 'kill 0' INT TERM EXIT; \
-	if [ -f "$$HOME/.config/systemd/user/sosho-worker.service" ]; then ./bin/worker-service.sh logs & fi; \
 	if [ -f "$$HOME/.config/systemd/user/sosho-flow-worker.service" ]; then ./bin/flow-worker-service.sh logs & fi; \
 	$(RUN) $(COMPOSE) --profile music logs -f $(S); \
 	wait
