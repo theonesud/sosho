@@ -185,19 +185,6 @@ def generate_pi_roles(source: dict[str, Any], path: Path) -> None:
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 
-def generate_role_defaults(source: dict[str, Any], path: Path) -> None:
-    strata_temp = source["strata"]["temp"]
-    defaults: dict[str, Any] = {}
-    for name, cfg in source["roles"].items():
-        entry: dict[str, Any] = {
-            "max_tokens": cfg["max_tokens"],
-            "temperature": strata_temp if cfg.get("backend") == "strata" else None,
-            "timeout_seconds": cfg.get("timeout"),
-        }
-        defaults[name] = entry
-    path.write_text(json.dumps(defaults, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-
-
 def _format_with_biome(path: Path) -> None:
     pnpm = shutil.which("pnpm")
     if pnpm is None:
@@ -350,9 +337,6 @@ def main() -> int:
         ROOT / ".pi" / "model-roles.json": lambda p: generate_pi_roles(source, p),
         ROOT / "opencode.json": lambda p: generate_opencode(source, p),
         ROOT / "compose.yaml": lambda p: update_compose(source, p),
-        ROOT / "packages/engine/src/sosho_engine/spec/role_defaults.json": lambda p: (
-            generate_role_defaults(source, p)
-        ),
     }
 
     if args.check:

@@ -21,17 +21,17 @@ http_code() {
 }
 
 load_token() {
-  if [ -z "${SOSHO_ENGINE_API_TOKEN:-}" ]; then
-    SOSHO_ENGINE_API_TOKEN="$(docker exec flow-api printenv SOSHO_FLOW_API_TOKEN 2>/dev/null || true)"
+  if [ -z "${SOSHO_FLOW_API_TOKEN:-}" ]; then
+    SOSHO_FLOW_API_TOKEN="$(docker exec flow-api printenv SOSHO_FLOW_API_TOKEN 2>/dev/null || true)"
   fi
-  [ -n "${SOSHO_ENGINE_API_TOKEN}" ] ||
-    die "SOSHO_ENGINE_API_TOKEN is not set and the flow-api container does not give it."
-  export SOSHO_ENGINE_API_TOKEN
+  [ -n "${SOSHO_FLOW_API_TOKEN}" ] ||
+    die "SOSHO_FLOW_API_TOKEN is not set and the flow-api container does not give it."
+  export SOSHO_FLOW_API_TOKEN
 }
 
 workflows_code_with_token() {
   curl -s -o /dev/null -w '%{http_code}' --max-time 5 \
-    -H "@-" "$1/workflows" <<<"Authorization: Bearer ${SOSHO_ENGINE_API_TOKEN}" || true
+    -H "@-" "$1/workflows" <<<"Authorization: Bearer ${SOSHO_FLOW_API_TOKEN}" || true
 }
 
 wait_for_200() {

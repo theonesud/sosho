@@ -54,7 +54,7 @@ def live() -> Iterator[httpx.Client]:
     if shutil.which("docker") is None:
         pytest.skip("Docker is not installed.")
     require_service("flow-api", f"{FLOW_URL}/health")
-    token = os.environ.get("SOSHO_ENGINE_API_TOKEN", "") or container_env(
+    token = os.environ.get("SOSHO_FLOW_API_TOKEN", "") or container_env(
         "flow-api", "SOSHO_FLOW_API_TOKEN"
     )
     if not token:

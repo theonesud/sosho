@@ -3,7 +3,7 @@ from pathlib import Path
 
 from tests.conftest import ROOT
 
-SCRIPT = ROOT / "bin" / "worker-service.sh"
+SCRIPT = ROOT / "bin" / "flow-worker-service.sh"
 FIXTURE = """# full line comment
 ; semicolon comment
 PLAIN=value

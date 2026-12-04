@@ -147,7 +147,7 @@ def test_local_agent_without_output_fields_returns_the_answer_text(host: FlowSto
 @pytest.fixture
 def live() -> Iterator[httpx.Client]:
     require_service("flow-api", f"{FLOW_URL}/health")
-    token = os.environ.get("SOSHO_ENGINE_API_TOKEN", "") or container_env(
+    token = os.environ.get("SOSHO_FLOW_API_TOKEN", "") or container_env(
         "flow-api", "SOSHO_FLOW_API_TOKEN"
     )
     if not token:

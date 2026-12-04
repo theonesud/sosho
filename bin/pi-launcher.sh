@@ -33,7 +33,7 @@ Environment:
   PI_SKIP_WARMUP       1 skips the local model warm-up.
   PI_VERSION           Raw mode only. The pi version for the npx fallback.
   SOSHO_PI_STATE       root forces the repository .pi state and cache for any
-                       working folder. The engine host worker sets it.
+                       working folder. The flow host worker sets it.
   SOSHO_ROOT           Repository root. Default: parent of the script directory.
   PHOENIX_COLLECTOR_ENDPOINT
                        Raw mode only. Default: http://127.0.0.1:6006.
@@ -41,9 +41,9 @@ Environment:
 EOF
 }
 
-is_engine_secret() {
+is_service_secret() {
   case "$1" in
-    SOSHO_ENGINE_* | SOSHO_PG_* | SOSHO_POSTGRES_* | *DATABASE_URL | *_DB_URL) return 0 ;;
+    SOSHO_FLOW_API_TOKEN | SOSHO_FLOW_DB_* | SOSHO_PG_* | SOSHO_POSTGRES_* | *DATABASE_URL | *_DB_URL) return 0 ;;
   esac
   return 1
 }
@@ -52,7 +52,7 @@ filter_env_file() {
   local file="$1" line key
   while IFS= read -r line || [ -n "$line" ]; do
     key="${line%%=*}"
-    if is_engine_secret "$key"; then continue; fi
+    if is_service_secret "$key"; then continue; fi
     printf '%s\n' "$line"
   done <"$file"
 }
@@ -66,7 +66,7 @@ load_env_file() {
     key="${line%%=*}"
     [ "$key" != "$line" ] || continue
     [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
-    if is_engine_secret "$key"; then continue; fi
+    if is_service_secret "$key"; then continue; fi
     attrs="$(declare -p "$key" 2>/dev/null || true)"
     attrs="${attrs#declare }"
     attrs="${attrs%% *}"

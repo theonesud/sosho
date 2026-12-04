@@ -35,8 +35,16 @@ ensure_key() {
   fi
 }
 
-for key in LITELLM_MASTER_KEY SOSHO_ENGINE_API_TOKEN; do
-  ensure_key "$key" "" ""
-done
+ensure_key LITELLM_MASTER_KEY "" ""
+
+# The flow token replaces the old engine token. Keep the same value if the old key is set.
+if ! grep -Eq "^SOSHO_FLOW_API_TOKEN=[^[:space:]#]" "$file"; then
+  old="$(sed -n 's/^SOSHO_ENGINE_API_TOKEN=\([^[:space:]#][^[:space:]#]*\).*$/\1/p' "$file" | tail -n 1)"
+  if [ -n "$old" ]; then
+    set_key SOSHO_FLOW_API_TOKEN "$old"
+  else
+    set_key SOSHO_FLOW_API_TOKEN "$(openssl rand -hex 32)"
+  fi
+fi
 
 ensure_key SOSHO_PG_PASSWORD sosho_postgres postgres
