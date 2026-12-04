@@ -382,3 +382,68 @@ Open items:
 - `read_run` returns the newest attempt of each node in `node_runs`. The new field `history` has all attempts.
 - The package version is 0.3.0. The tests wait for the new attempt in `history`.
 - Fast tests: the 202 before a slow executor ends, the events after the run is done, the stream end, and the 409.
+
+## Step 8 Editor UI
+
+The new package is `packages/flow-web`. It has no dependency on `packages/web`. It uses the same pinned versions of React, ui-sdk, dagre, zod, Vite, and TypeScript. The dev server listens on `127.0.0.1:5174`.
+
+Files:
+
+- `packages/flow-web/src/api`: zod schemas for every API reply, and the fetch client. `ApiError` carries the status, the code, and the problems.
+- `packages/flow-web/src/derive`: port derivation in TypeScript. It matches `derive.py`, including the built-in `make_list` and `convert_type`.
+- `packages/flow-web/src/layout`: the dagre layout from left to right, the rows of each node, and the wire geometry.
+- `packages/flow-web/src/problems/marks.ts`: the map from backend problems to marks.
+- `packages/flow-web/src/state`: the reducer of the editor and the pure workflow operations.
+- `packages/flow-web/src/editor`: the canvas, the node card, the camera, the toolbar, and one panel for each node type.
+- `packages/flow-web/src/ui`: the ui-sdk controls, the value field, and the type editor.
+- `bin/flow-web.sh`: starts and stops the dev server. It reads the token from the `flow-api` container, as `run.sh` does for the engine. It never prints the token.
+- `packages/flow-web/vite.config.ts`: the proxy `/api` to `flow-api`. It adds the bearer token from `SOSHO_ENGINE_API_TOKEN`.
+
+Parity of the derivation:
+
+- The file `packages/flow/tests/golden/derive_cases.json` holds 18 cases. Python generated the expected values once. The file is now the shared contract.
+- `packages/flow/tests/test_flow_derive_golden.py` and `packages/flow-web/src/derive/derive.test.ts` read the same file.
+- The vitest test found one drift at once: the outputs of a Start node drop `required` and `default`. This is fixed.
+- Two cases compare only that conflicts exist. The text of a pydantic message cannot match in TypeScript.
+
+Design choices:
+
+- A new workflow opens with one Start node and one End node. The first save has `base_version` 0.
+- The UI keeps the saved ports in each node. After each edit, the reducer derives the ports again. A fixed value whose input vanished is removed. A wire whose port vanished stays.
+- A new wire replaces the older wire on the same input and removes the fixed value of that input. Any pair of types is allowed. The backend reports a mismatch.
+- A wire that has no matching dot draws red and dashed to the edge of the node. This is only geometry. The reason comes from the backend.
+- The marks come from the save response. An edit drops the marks of that node and of its wires. A refused save (422) gives problems with the text `nodes.N.` in the message. The UI maps them to the node by its position.
+- A name field keeps only identifier characters. This is an input mask, not a check rule.
+- A 409 shows "This workflow changed elsewhere" with a Reload button only.
+- The save button appears only when the workflow has changes. The panel, the expand button, and the delete wire button appear only when they apply.
+- Custom code uses the parse endpoint. "Add to library" saves the item under the name of the function and uses its new version. "Use only in this workflow" keeps the code in the node.
+- The "based on" note of a prebuilt prompt is not saved. After a reload, the note shows only when the prompt text equals a catalog prompt.
+
+Tests: 5 vitest files with 34 tests. They cover the derivation parity, the zod schemas, the layout, the mapping of problems, and the editor reducer.
+
+Browser check with Playwright on the live `flow-api`: Start with `topic`, Function `make_list` with a fixed value, End with `items`, three wires made by drag, an Agent node with `{tone}` that adds the `tone` dot, and a save with no problem. A wire from a list output to the text input `tone` saved as version 2 with a red wire and the tooltip "The output type does not match the input type of tone." A stale save showed the 409 message. A custom code check showed the inputs and outputs. An object field expanded to its field dots. Screenshots are in `/tmp/flow-web/step8-*.png`.
+
+Evaluation against the design:
+
+- 3.1 to 3.3, 3.5: done. The wires are made by drag. The backend checks the types and the count.
+- 3.4: done. An output dot can have many wires.
+- 3.6: done. An object output expands in nested levels. A wire from a field opens its path by itself.
+- 3.7: done through the `make_list` item.
+- 3.8, 3.9: done. The panel shows the fixed value of an input with no wire. A wire removes the fixed value.
+- 4.1 to 4.3: done. A setting is a field in the panel. Only inputs show dots.
+- 4.4, 4.5: done. The reducer derives the ports and saves them with the node.
+- 4.6: done. The `{name}` rule works in prompts, messages, and fixed text values. The browser check shows the dot at once.
+- 4.7: done. A wire stays and shows red. The wire mark comes from the backend.
+- 4.8: done. Each node has a title.
+- 5.1 to 5.6: all six node types have a panel with the fields of the design. The Workflow frame (5.6) is step 10. The node shows "update available" from the save response.
+- 7.1, 7.2: done. The only local rules are the input mask for names and the geometry of a dangling wire.
+- 7.3: done. Edits stay in the browser until Save.
+- 7.4: done. Number field, toggle, dropdown, rows with add and remove, one field for each object field, and a text field.
+
+Open items:
+
+- The panel of the Workflow node shows versions from `/workflows/{id}/versions` and does not show the inner nodes. Step 10 adds the frame.
+- The tool list is empty until the host worker publishes it.
+- The browser logs a console error for each expected HTTP 409 and 404 reply. The page code raises no error.
+- A test run leaves workflows in the live database. The workflow `pw_step8_demo` is one of them.
+- No undo and no copy. The task did not ask for them.
