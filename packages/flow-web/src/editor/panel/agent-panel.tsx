@@ -2,24 +2,20 @@ import type { NodeOf } from "../../api/schema";
 import { Field, SelectField, TextField } from "../../ui/controls";
 import { NamedTypeList } from "../../ui/type-editor";
 import { useCatalog } from "../catalog";
+import { basedOnLabel } from "./based-on";
 import { ChipPicker, Section } from "./sections";
 
 type Props = {
   readonly node: NodeOf<"agent">;
-  readonly basedOn: string | undefined;
   readonly onChange: (node: NodeOf<"agent">) => void;
-  readonly onBasedOn: (name: string) => void;
 };
 
-export function AgentPanel({ node, basedOn, onChange, onBasedOn }: Props) {
+export function AgentPanel({ node, onChange }: Props) {
   const catalog = useCatalog();
   const { settings } = node;
   const set = (patch: Partial<typeof settings>) =>
     onChange({ ...node, settings: { ...settings, ...patch } });
-  const origin =
-    basedOn !== undefined
-      ? catalog.prompts.find((prompt) => prompt.name === basedOn)
-      : catalog.prompts.find((prompt) => prompt.text === settings.system_prompt);
+  const basedOn = basedOnLabel(settings.prompt_base, settings.system_prompt, catalog.prompts);
   const role = catalog.roles.find((entry) => entry.name === settings.role);
   return (
     <>
@@ -37,14 +33,7 @@ export function AgentPanel({ node, basedOn, onChange, onBasedOn }: Props) {
         <Field
           label="System prompt"
           hint={
-            origin ? (
-              <span className="based-on">
-                based on: {origin.name}
-                {origin.text === settings.system_prompt ? "" : " (changed)"}
-              </span>
-            ) : (
-              "Each {name} makes an input."
-            )
+            basedOn ? <span className="based-on">{basedOn}</span> : "Each {name} makes an input."
           }
         >
           <SelectField
@@ -55,15 +44,16 @@ export function AgentPanel({ node, basedOn, onChange, onBasedOn }: Props) {
             onChange={(name) => {
               const picked = catalog.prompts.find((prompt) => prompt.name === name);
               if (!picked) return;
-              onBasedOn(picked.name);
-              set({ system_prompt: picked.text });
+              set({ system_prompt: picked.text, prompt_base: picked.name });
             }}
           />
           <TextField
             label="System prompt"
             value={settings.system_prompt}
             multiline
-            onChange={(next) => set({ system_prompt: next })}
+            onChange={(next) =>
+              set({ system_prompt: next, ...(next === "" ? { prompt_base: null } : {}) })
+            }
           />
         </Field>
         <Field label="User prompt" hint="Each {name} makes an input.">

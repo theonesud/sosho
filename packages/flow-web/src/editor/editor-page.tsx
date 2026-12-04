@@ -91,10 +91,8 @@ function Ready({
               workflowId={workflowId}
               wires={state.workflow.wires}
               labelOf={labelOf}
-              basedOn={state.basedOn[shown.id]}
               update={state.updates[shown.id]}
               onChange={(next) => dispatch({ type: "patch", nodeId: shown.id, change: () => next })}
-              onBasedOn={(name) => dispatch({ type: "based-on", nodeId: shown.id, name })}
               onSignature={editor.signatures.rememberFunction}
               onDelete={() => dispatch({ type: "delete-selection" })}
               onClose={() => dispatch({ type: "select", selection: { kind: "none" } })}

@@ -15,10 +15,8 @@ interface Props {
   readonly workflowId: string;
   readonly wires: readonly Wire[];
   readonly labelOf: (nodeId: string) => string;
-  readonly basedOn: string | undefined;
   readonly update: NodeUpdate | undefined;
   readonly onChange: (node: FlowNode) => void;
-  readonly onBasedOn: (name: string) => void;
   readonly onSignature: (key: string, signature: FunctionSignature) => void;
   readonly onDelete: () => void;
   readonly onClose: () => void;
@@ -32,14 +30,7 @@ function Settings(props: Props) {
     case "end":
       return <EndPanel node={node} onChange={onChange} />;
     case "agent":
-      return (
-        <AgentPanel
-          node={node}
-          basedOn={props.basedOn}
-          onChange={onChange}
-          onBasedOn={props.onBasedOn}
-        />
-      );
+      return <AgentPanel node={node} onChange={onChange} />;
     case "function":
       return <FunctionPanel node={node} onChange={onChange} onSignature={props.onSignature} />;
     case "human":

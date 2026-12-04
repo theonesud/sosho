@@ -60,6 +60,7 @@ class EndSettings(Loose):
 class AgentSettings(Loose):
     role: str = Field(min_length=1)
     system_prompt: str = ""
+    prompt_base: str | None = None
     user_prompt: str = ""
     skills: list[str] = Field(default_factory=list[str])
     tools: list[str] = Field(default_factory=list[str])

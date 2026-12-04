@@ -113,6 +113,7 @@ export function newNode(
         settings: {
           role: defaults.role,
           system_prompt: "",
+          prompt_base: null,
           user_prompt: "",
           skills: [],
           tools: [],

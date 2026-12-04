@@ -261,3 +261,20 @@ def test_parse_workflow_turns_bad_data_into_problems() -> None:
     dup = make_workflow().model_dump(mode="json")
     dup["nodes"][0]["settings"]["inputs"] *= 2
     assert isinstance(parse_workflow(dup), list)
+
+
+def test_prompt_base_round_trips_and_creates_no_input() -> None:
+    workflow = make_workflow()
+    writer = _node(workflow, "writer", AgentNode)
+    writer.settings.system_prompt = "You are calm."
+    writer.settings.prompt_base = "Calm {persona}"
+    before = derive_ports(writer, make_resolver())
+    again = parse_workflow(workflow.model_dump(mode="json"))
+    assert isinstance(again, Workflow)
+    copy = _node(again, "writer", AgentNode)
+    assert copy.settings.prompt_base == "Calm {persona}"
+    after = derive_ports(copy, make_resolver())
+    assert isinstance(before, Derived)
+    assert isinstance(after, Derived)
+    assert [p.name for p in after.inputs] == [p.name for p in before.inputs]
+    assert "persona" not in [p.name for p in after.inputs]

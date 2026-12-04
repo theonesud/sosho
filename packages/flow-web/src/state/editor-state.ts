@@ -22,7 +22,6 @@ export interface EditorState {
   readonly problems: readonly Problem[];
   readonly updates: Readonly<Record<string, NodeUpdate>>;
   readonly open: ReadonlyMap<string, ReadonlySet<string>>;
-  readonly basedOn: Readonly<Record<string, string>>;
   readonly status: SaveStatus;
   readonly resolver: Resolver;
 }
@@ -39,7 +38,6 @@ export type EditorAction =
   | { readonly type: "delete-selection" }
   | { readonly type: "select"; readonly selection: Selection }
   | { readonly type: "toggle-open"; readonly nodeId: string; readonly path: string }
-  | { readonly type: "based-on"; readonly nodeId: string; readonly name: string }
   | { readonly type: "saving" }
   | { readonly type: "saved"; readonly response: SaveResponse; readonly workflow: Workflow }
   | { readonly type: "refused"; readonly problems: readonly Problem[]; readonly message: string }
@@ -65,7 +63,6 @@ export function initialState(
     problems: [],
     updates: {},
     open: new Map(),
-    basedOn: {},
     status: { kind: "idle" },
     resolver,
   };
@@ -131,8 +128,6 @@ export function reduce(state: EditorState, action: EditorAction): EditorState {
       return { ...state, selection: action.selection };
     case "toggle-open":
       return toggled(state, action.nodeId, action.path);
-    case "based-on":
-      return { ...state, basedOn: { ...state.basedOn, [action.nodeId]: action.name } };
     case "saving":
       return { ...state, status: { kind: "saving" } };
     case "saved":

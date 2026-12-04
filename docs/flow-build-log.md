@@ -447,3 +447,7 @@ Open items:
 - The browser logs a console error for each expected HTTP 409 and 404 reply. The page code raises no error.
 - A test run leaves workflows in the live database. The workflow `pw_step8_demo` is one of them.
 - No undo and no copy. The task did not ask for them.
+
+## Step 8 evaluation fixes
+
+- The Agent setting `prompt_base` holds the name of the prebuilt system prompt. The field never creates inputs and has no effect at run time. The package version is 0.3.1. The panel shows "based on: <name>" and adds " (changed)" when the text differs from the catalog text. It clears the field when the prompt is empty.

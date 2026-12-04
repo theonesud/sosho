@@ -85,6 +85,7 @@ export const nodeSchema = z.discriminatedUnion("type", [
     settings: z.object({
       role: z.string(),
       system_prompt: z.string().default(""),
+      prompt_base: z.string().nullable().default(null),
       user_prompt: z.string().default(""),
       skills: z.array(z.string()).default([]),
       tools: z.array(z.string()).default([]),
