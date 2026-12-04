@@ -57,10 +57,32 @@
   }
   .node-body[data-frame] {
     display: grid;
-    grid-template-columns: 132px 1fr 132px;
     column-gap: 0;
     & .ports.outs { grid-column: 3; }
     & .frame-lead { grid-column: 1 / -1; }
+    & .port-name { overflow: visible; text-overflow: clip; }
+    & .ports.ins { grid-column: 1; }
+    & .frame-message { grid-column: 2; }
+  }
+  .frame-message {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    margin: var(--space-2);
+    padding: var(--space-3);
+    border-radius: var(--radius-1);
+    border: 1px dashed color-mix(in oklch, var(--status-failed) 60%, transparent);
+    background: color-mix(in oklch, var(--status-failed) 8%, transparent);
+    font-size: var(--text-xs);
+    color: var(--text-2);
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    & strong { color: var(--status-failed); font-weight: var(--weight-semibold); }
+    &[data-kind="cycle"] {
+      border-color: color-mix(in oklch, var(--status-waiting) 60%, transparent);
+      background: color-mix(in oklch, var(--status-waiting) 8%, transparent);
+      & strong { color: var(--status-waiting); }
+    }
   }
   .frame-controls { display: inline-flex; align-items: center; gap: var(--space-1); flex: none; }
   .frame-version { font-size: var(--text-xs); color: var(--text-3); }

@@ -6,7 +6,12 @@ export const NODE_WIDTH = 248;
 export const HEADER_HEIGHT = 40;
 export const ROW_HEIGHT = 26;
 export const BODY_PAD = 8;
-export const FRAME_PORT_COL = 132;
+export const MIN_PORT_COL = 96;
+const CHAR_WIDTH = 7.4;
+const PORT_CHROME = 44;
+const EXPAND_CHROME = 22;
+const MESSAGE_WIDTH = 288;
+const MESSAGE_HEIGHT = 124;
 export const FRAME_GAP = 12;
 const MAX_DEPTH = 8;
 const NO_PATHS: ReadonlySet<string> = new Set();
@@ -23,10 +28,19 @@ export interface NodeShape {
   readonly outputExtra: ReadonlyMap<string, number>;
 }
 
+export interface FrameProblem {
+  readonly kind: "load" | "cycle";
+  readonly title: string;
+  readonly reason: string;
+}
+
 export interface FrameInfo {
   readonly workflowId: string;
   readonly version: number;
   readonly expanded: boolean;
+  readonly problem: FrameProblem | null;
+  readonly inCol: number;
+  readonly outCol: number;
 }
 
 export interface NodeLayout {
@@ -72,6 +86,7 @@ export type OpenPaths = ReadonlyMap<string, ReadonlySet<string>>;
 export interface FrameContext {
   readonly resolve: (workflowId: string, version: number) => Workflow | undefined;
   readonly collapsed: ReadonlySet<string>;
+  readonly failures?: ReadonlyMap<string, string>;
 }
 
 export interface LayoutOptions {
@@ -153,26 +168,61 @@ interface Where {
 interface Target {
   readonly info: FrameInfo;
   readonly ref: string;
-  readonly workflow: Workflow;
+  readonly workflow: Workflow | null;
 }
 
-function frameTarget(node: FlowNode, where: Where, ctx: Context): Target | null {
+function columnWidth(rows: readonly Row[]): number {
+  const widest = rows.reduce((most, row) => {
+    const extra = row.expandable ? EXPAND_CHROME : 0;
+    const text = (row.name.length + row.label.length) * CHAR_WIDTH;
+    return Math.max(most, text + PORT_CHROME + extra + row.depth * 12);
+  }, 0);
+  return Math.max(MIN_PORT_COL, Math.ceil(widest));
+}
+
+function problemOf(kind: FrameProblem["kind"], ref: string, detail: string): FrameProblem {
+  if (kind === "cycle") {
+    return {
+      kind,
+      title: "This workflow contains itself",
+      reason: `${ref} is already open in a frame above, so its inner nodes are not drawn again. ${detail}`,
+    };
+  }
+  return { kind, title: "This workflow version could not be loaded", reason: `${ref}: ${detail}` };
+}
+
+function frameTarget(
+  node: FlowNode,
+  where: Where,
+  ctx: Context,
+  cols: { readonly inCol: number; readonly outCol: number },
+): Target | null {
   const frames = ctx.options.frames;
   if (!frames || node.type !== "workflow" || where.depth >= MAX_DEPTH) return null;
   const { workflow_id: workflowId, version } = node.settings;
   const ref = `${workflowId}@${version}`;
   const found = frames.resolve(workflowId, version);
-  if (!found || where.trail.includes(ref)) return null;
   const expanded = !frames.collapsed.has(where.path);
-  return { info: { workflowId, version, expanded }, ref, workflow: found };
+  const make = (problem: FrameProblem | null, workflow: Workflow | null): Target => ({
+    info: { workflowId, version, expanded: expanded || problem !== null, problem, ...cols },
+    ref,
+    workflow,
+  });
+  if (!found) {
+    const failure = frames.failures?.get(ref);
+    return failure === undefined ? null : make(problemOf("load", ref, failure), null);
+  }
+  if (where.trail.includes(ref)) return make(problemOf("cycle", ref, ""), null);
+  return make(null, found);
 }
 
 function sizeFrame(base: Omit<NodeLayout, "rect" | "inputTops" | "outputTops">, block: Block) {
   const { inputs, outputs, lead } = base;
   const ports = Math.max(inputs.length, outputs.length) * ROW_HEIGHT;
   const at = (_: Row, index: number) => lead + index * ROW_HEIGHT;
+  const cols = (base.frame?.inCol ?? MIN_PORT_COL) + (base.frame?.outCol ?? MIN_PORT_COL);
   return {
-    width: Math.max(NODE_WIDTH, 2 * (FRAME_PORT_COL + FRAME_GAP) + block.width),
+    width: Math.max(NODE_WIDTH, cols + 2 * FRAME_GAP + block.width),
     height: nodeHeight(lead + Math.max(ports, block.height)),
     inputTops: inputs.map(at),
     outputTops: outputs.map(at),
@@ -186,14 +236,17 @@ function sizeNode(node: FlowNode, where: Where, ctx: Context): Sized {
   const outputs = outputRows(node, ctx.open.get(path) ?? NO_PATHS, forced);
   const shape = ctx.options.shape?.(path, node);
   const lead = shape?.lead ?? 0;
-  const target = frameTarget(node, where, ctx);
+  const cols = { inCol: columnWidth(inputs), outCol: columnWidth(outputs) };
+  const target = frameTarget(node, where, ctx, cols);
   const frame = target?.info ?? null;
   const base = { path, depth, inputs, outputs, lead, stacked: shape !== undefined, frame };
   if (target?.info.expanded) {
     const trail = [...where.trail, target.ref];
-    const block = placeScope(target.workflow, `${path}/`, depth + 1, trail, ctx);
+    const block: Block = target.workflow
+      ? placeScope(target.workflow, `${path}/`, depth + 1, trail, ctx)
+      : { width: MESSAGE_WIDTH, height: MESSAGE_HEIGHT, entries: [] };
     const { width, height, inputTops, outputTops } = sizeFrame(base, block);
-    const dx = FRAME_PORT_COL + FRAME_GAP;
+    const dx = cols.inCol + FRAME_GAP;
     const dy = HEADER_HEIGHT + BODY_PAD + lead;
     return {
       width,

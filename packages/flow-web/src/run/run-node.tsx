@@ -2,7 +2,12 @@ import { Button } from "@ui-sdk/react/button";
 import type { JsonValue } from "../api/json";
 import type { Usage } from "../api/run-schema";
 import type { FlowNode, NodeType } from "../api/schema";
-import { type FrameActions, FrameControls } from "../editor/frame-controls";
+import {
+  type FrameActions,
+  FrameControls,
+  FrameMessage,
+  frameColumns,
+} from "../editor/frame-controls";
 import { BODY_PAD, HEADER_HEIGHT, type NodeLayout, ROW_HEIGHT } from "../layout/layout";
 import { previewValue } from "../model/value-type";
 import { nodeLabel } from "../state/workflow-ops";
@@ -241,13 +246,21 @@ export function RunNode(props: RunNodeProps) {
     >
       <Header {...props} />
       {framed ? (
-        <div className="node-body stacked" data-frame="" style={{ padding: `${BODY_PAD}px 0` }}>
+        <div
+          className="node-body stacked"
+          data-frame=""
+          style={{
+            padding: `${BODY_PAD}px 0`,
+            ...(layout.frame ? frameColumns(layout.frame) : {}),
+          }}
+        >
           <div className="frame-lead">
             <Lead {...props} />
           </div>
           <div className="ports ins">
             <InRows {...props} />
           </div>
+          {layout.frame ? <FrameMessage frame={layout.frame} /> : null}
           <div className="ports outs">
             <OutRows {...props} />
           </div>

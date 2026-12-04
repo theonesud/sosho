@@ -37,23 +37,25 @@ const NO_UPDATES = {};
 
 type Ready = Extract<Target, { kind: "ready" }>;
 
-function useRerun(view: RunView, runId: string, select: (nodeId: string) => void) {
-  const [notice, setNotice] = useState<{ nodeId: string; value: RerunNotice } | null>(null);
+function useRerun(view: RunView, select: (path: string) => void) {
+  const [notice, setNotice] = useState<{ path: string; value: RerunNotice } | null>(null);
   const rerun = useCallback(
-    async (nodeId: string) => {
+    async (path: string) => {
       setNotice(null);
+      const scope = scopeAt(view.state, path);
+      if (scope.runId === null) return;
       try {
-        await api.rerun(runId, nodeId);
+        await api.rerun(scope.runId, pathNode(path));
         view.reopen();
         view.refresh();
       } catch (error) {
         if (!(error instanceof ApiError)) throw error;
         const inputs = inputProblems(error).map((item) => item.message);
-        setNotice({ nodeId, value: { message: error.message, inputs } });
-        select(nodeId);
+        setNotice({ path, value: { message: error.message, inputs } });
+        select(path);
       }
     },
-    [view, runId, select],
+    [view, select],
   );
   return { notice, rerun };
 }
@@ -77,7 +79,7 @@ function RunBody({ target, node, onEditor, onOpenRun, onOpenWorkflow }: BodyProp
     start ? { kind: "node", id: start } : { kind: "none" },
   );
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
-  const { notice, rerun } = useRerun(view, rootRunId, (id) => setSelection({ kind: "node", id }));
+  const { notice, rerun } = useRerun(view, (id) => setSelection({ kind: "node", id }));
   const toggle = useCallback(
     (key: string) =>
       setExpanded((current) => {
@@ -105,11 +107,16 @@ function RunBody({ target, node, onEditor, onOpenRun, onOpenWorkflow }: BodyProp
   const place =
     selection.kind === "node" ? layout.order.find((item) => item.path === selection.id) : undefined;
   const picked = place?.node;
-  const canRerun = (path: string, type: string) =>
-    !path.includes("/") &&
-    type !== "start" &&
-    statusAt(state, path) !== "running" &&
-    statusAt(state, path) !== "waiting";
+  const canRerun = (path: string, type: string) => {
+    const scope = scopeAt(state, path);
+    return (
+      scope.runId !== null &&
+      scope.run?.status !== "running" &&
+      type !== "start" &&
+      statusAt(state, path) !== "running" &&
+      statusAt(state, path) !== "waiting"
+    );
+  };
   const usageOf = (id: string) =>
     detail?.history.filter((item) => item.node_id === id).at(-1)?.usage ?? null;
   const renderNode = (item: Placement, nodeLayout: NodeLayout, actions: FrameActions | null) => {
@@ -140,7 +147,7 @@ function RunBody({ target, node, onEditor, onOpenRun, onOpenWorkflow }: BodyProp
         inputValue={inputValue}
         onSelect={() => setSelection({ kind: "node", id: item.path })}
         onToggle={toggle}
-        onRerun={() => void rerun(item.node.id)}
+        onRerun={() => void rerun(item.path)}
       />
     );
   };
@@ -205,9 +212,9 @@ function RunBody({ target, node, onEditor, onOpenRun, onOpenWorkflow }: BodyProp
               (item) => item.node_id === pickedId && item.run_id === pickedScope?.runId,
             )}
             now={now}
-            notice={notice?.nodeId === picked.id && place.depth === 0 ? notice.value : null}
+            notice={notice?.path === place.path ? notice.value : null}
             canRerun={canRerun(place.path, picked.type)}
-            onRerun={() => void rerun(picked.id)}
+            onRerun={() => void rerun(place.path)}
             onAnswered={view.refresh}
             onClose={() => setSelection({ kind: "none" })}
           />

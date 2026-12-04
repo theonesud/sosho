@@ -1,4 +1,5 @@
 import { Button } from "@ui-sdk/react/button";
+import type { CSSProperties } from "react";
 import type { FrameInfo } from "../layout/layout";
 import { IconTip, Tip } from "../ui/icons";
 
@@ -36,6 +37,21 @@ function OpenButton({ frame, actions }: Props) {
   );
 }
 
+export function frameColumns(frame: FrameInfo): CSSProperties {
+  return { gridTemplateColumns: `${frame.inCol}px 1fr ${frame.outCol}px` };
+}
+
+export function FrameMessage({ frame }: { readonly frame: FrameInfo }) {
+  const { problem } = frame;
+  if (!problem) return null;
+  return (
+    <div className="frame-message" role="alert" data-kind={problem.kind}>
+      <strong>{problem.title}</strong>
+      <span>{problem.reason}</span>
+    </div>
+  );
+}
+
 export function FrameControls({ frame, actions }: Props) {
   const { update, onSwitch } = actions;
   return (
@@ -53,12 +69,14 @@ export function FrameControls({ frame, actions }: Props) {
         </Button>
       ) : null}
       <OpenButton frame={frame} actions={actions} />
-      <IconTip
-        icon={frame.expanded ? "collapse" : "expand"}
-        label={frame.expanded ? "Collapse to a compact node" : "Expand to show the inner nodes"}
-        side="top"
-        onClick={actions.onToggle}
-      />
+      {frame.problem ? null : (
+        <IconTip
+          icon={frame.expanded ? "collapse" : "expand"}
+          label={frame.expanded ? "Collapse to a compact node" : "Expand to show the inner nodes"}
+          side="top"
+          onClick={actions.onToggle}
+        />
+      )}
     </span>
   );
 }

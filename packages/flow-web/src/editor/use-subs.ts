@@ -17,12 +17,12 @@ function fetchVersion(workflowId: string, version: number): Promise<Workflow> {
 
 export interface Subs {
   readonly resolve: Resolve;
-  readonly failed: ReadonlySet<string>;
+  readonly failed: ReadonlyMap<string, string>;
 }
 
 export function useSubs(workflow: Workflow): Subs {
   const [loaded, setLoaded] = useState<ReadonlyMap<string, Workflow>>(new Map());
-  const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
+  const [failed, setFailed] = useState<ReadonlyMap<string, string>>(new Map());
   const resolve = useMemo<Resolve>(
     () => (workflowId, version) => loaded.get(subKey(workflowId, version)),
     [loaded],
@@ -36,7 +36,16 @@ export function useSubs(workflow: Workflow): Subs {
       const key = subKey(ref.workflowId, ref.version);
       fetchVersion(ref.workflowId, ref.version)
         .then((found) => live && setLoaded((current) => new Map(current).set(key, found)))
-        .catch(() => live && setFailed((current) => new Set(current).add(key)));
+        .catch(
+          (error: unknown) =>
+            live &&
+            setFailed((current) =>
+              new Map(current).set(
+                key,
+                error instanceof Error ? error.message : "The request failed.",
+              ),
+            ),
+        );
     }
     return () => {
       live = false;

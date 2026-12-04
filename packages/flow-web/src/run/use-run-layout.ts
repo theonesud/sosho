@@ -18,8 +18,8 @@ export function useRunLayout(
     () =>
       layoutGraph(workflow, new Map(), {
         shape: (path, node) => shapeOf(withPathId(node, path), attemptAt(state, path), expanded),
-        frames: { resolve: subs.resolve, collapsed },
+        frames: { resolve: subs.resolve, collapsed, failures: subs.failed },
       }),
-    [workflow, state, expanded, subs.resolve, collapsed],
+    [workflow, state, expanded, subs.resolve, subs.failed, collapsed],
   );
 }

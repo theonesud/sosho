@@ -2,15 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Workflow } from "../api/schema";
 import { signatureOfWorkflow } from "../editor/use-signatures";
 import { flow, subWorkflow, workflowNode } from "../test-support";
-import {
-  dotPoint,
-  FRAME_PORT_COL,
-  type GraphLayout,
-  layoutGraph,
-  NODE_WIDTH,
-  type Rect,
-  wireEnds,
-} from "./layout";
+import { dotPoint, type GraphLayout, layoutGraph, NODE_WIDTH, type Rect, wireEnds } from "./layout";
 
 const INNER = subWorkflow("inner", ["topic"], ["topic"]);
 
@@ -80,7 +72,9 @@ describe("compound frame layout", () => {
     expect(inside(rect(layout, "f/deep"), rect(layout, "f"))).toBe(true);
     expect(inside(rect(layout, "f/deep/start"), rect(layout, "f/deep"))).toBe(true);
     expect(inside(rect(layout, "f/deep/end"), rect(layout, "f"))).toBe(true);
-    expect(rect(layout, "f/deep/start").x).toBeGreaterThan(rect(layout, "f").x + FRAME_PORT_COL);
+    expect(rect(layout, "f/deep/start").x).toBeGreaterThan(
+      rect(layout, "f").x + (layout.nodes.get("f")?.frame?.inCol ?? 0),
+    );
     expect(layout.nodes.get("f/deep")?.depth).toBe(1);
     expect(layout.nodes.get("f/deep/start")?.depth).toBe(2);
     expect(layout.scopes.map((scope) => scope.prefix)).toEqual(["", "f/", "f/deep/"]);
@@ -143,7 +137,51 @@ describe("compound frame layout", () => {
       frames: { resolve: () => loop, collapsed: new Set() },
     });
     expect(cyclic.nodes.get("self")?.frame?.expanded).toBe(true);
-    expect(cyclic.nodes.get("self/self")?.frame).toBeNull();
+    expect(cyclic.nodes.get("self/self")?.frame?.problem?.kind).toBe("cycle");
     expect(cyclic.nodes.has("self/self/self")).toBe(false);
+  });
+
+  it("draws a frame with a message when the load failed and a cycle message for a cycle", () => {
+    const failed = layoutGraph(root(), new Map(), {
+      frames: {
+        resolve: () => undefined,
+        collapsed: new Set(["f"]),
+        failures: new Map([["middle@1", "Version 1 was not found."]]),
+      },
+    });
+    const frame = failed.nodes.get("f");
+    expect(frame?.frame?.expanded).toBe(true);
+    expect(frame?.frame?.problem?.kind).toBe("load");
+    expect(frame?.frame?.problem?.title).toBe("This workflow version could not be loaded");
+    expect(frame?.frame?.problem?.reason).toContain("Version 1 was not found.");
+    expect(frame?.rect.width).toBeGreaterThan(NODE_WIDTH);
+    const loading = layoutGraph(root(), new Map(), {
+      frames: { resolve: () => undefined, collapsed: new Set(), failures: new Map() },
+    });
+    expect(loading.nodes.get("f")?.frame).toBeNull();
+    const loop = flow([workflowNode("self", "loop", 1, { inputs: [], outputs: [] })]);
+    const cyclic = layoutGraph(loop, new Map(), {
+      frames: { resolve: () => loop, collapsed: new Set() },
+    });
+    const message = cyclic.nodes.get("self/self")?.frame?.problem;
+    expect(message?.title).toBe("This workflow contains itself");
+    expect(message?.reason).toContain("loop@1");
+  });
+
+  it("makes the frame port columns wide enough for long names and types", () => {
+    const long = subWorkflow("long", ["a_very_long_port_name_here"], ["another_long_output_name"]);
+    const node = workflowNode("f", "long", 1, signatureOfWorkflow(long));
+    const wide = layoutGraph(flow([node]), new Map(), {
+      frames: { resolve: () => long, collapsed: new Set() },
+    });
+    const info = wide.nodes.get("f")?.frame;
+    expect(info?.inCol).toBeGreaterThanOrEqual(("a_very_long_port_name_here".length + 4) * 7);
+    expect(info?.outCol).toBeGreaterThanOrEqual(("another_long_output_name".length + 4) * 7);
+    const box = wide.nodes.get("f")?.rect;
+    const start = wide.nodes.get("f/start")?.rect;
+    expect(start && box && start.x >= box.x + (info?.inCol ?? 0)).toBe(true);
+    expect(start && box && start.x + start.width <= box.x + box.width - (info?.outCol ?? 0)).toBe(
+      true,
+    );
   });
 });

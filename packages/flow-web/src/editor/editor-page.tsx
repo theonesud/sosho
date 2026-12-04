@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { FlowNode, LibraryItem, NodeType } from "../api/schema";
 import { layoutGraph } from "../layout/layout";
+import { useLeaveGuard } from "../nav/leave";
 import { RunHistory } from "../run/history";
 import { RunControl } from "../run/start-dialog";
 import { newNode, nodeLabel } from "../state/workflow-ops";
@@ -45,11 +46,12 @@ function Ready({
   const layout = useMemo(
     () =>
       layoutGraph(state.workflow, state.open, {
-        frames: { resolve: subs.resolve, collapsed: collapse.collapsed },
+        frames: { resolve: subs.resolve, collapsed: collapse.collapsed, failures: subs.failed },
       }),
-    [state.workflow, state.open, subs.resolve, collapse.collapsed],
+    [state.workflow, state.open, subs.resolve, subs.failed, collapse.collapsed],
   );
   const dirty = editor.dirty;
+  useLeaveGuard(dirty);
   const { selection } = state;
   const selected: FlowNode | undefined =
     selection.kind === "node"

@@ -6,7 +6,7 @@ import { previewValue } from "../model/value-type";
 import { type Marks, portMarkId } from "../problems/marks";
 import { nodeLabel } from "../state/workflow-ops";
 import { Icon, type IconName, Tip } from "../ui/icons";
-import { type FrameActions, FrameControls } from "./frame-controls";
+import { type FrameActions, FrameControls, FrameMessage, frameColumns } from "./frame-controls";
 
 const TYPE_ICONS: Readonly<Record<NodeType, IconName>> = {
   start: "bolt",
@@ -196,7 +196,10 @@ export function NodeCard({
       <div
         className="node-body"
         data-frame={framed ? "" : undefined}
-        style={{ padding: `${BODY_PAD}px 0` }}
+        style={{
+          padding: `${BODY_PAD}px 0`,
+          ...(framed && layout.frame ? frameColumns(layout.frame) : {}),
+        }}
       >
         <div className="ports ins">
           {layout.inputs.map((row) => (
@@ -209,6 +212,7 @@ export function NodeCard({
             />
           ))}
         </div>
+        {framed && layout.frame ? <FrameMessage frame={layout.frame} /> : null}
         <div className="ports outs">
           {layout.outputs.map((row) => (
             <OutputRow
