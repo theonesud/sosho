@@ -37,7 +37,6 @@ ensure_key() {
 
 ensure_key LITELLM_MASTER_KEY "" ""
 
-# The flow token replaces the old engine token. Keep the same value if the old key is set.
 if ! grep -Eq "^SOSHO_FLOW_API_TOKEN=[^[:space:]#]" "$file"; then
   old="$(sed -n 's/^SOSHO_ENGINE_API_TOKEN=\([^[:space:]#][^[:space:]#]*\).*$/\1/p' "$file" | tail -n 1)"
   if [ -n "$old" ]; then

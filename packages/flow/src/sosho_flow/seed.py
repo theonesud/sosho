@@ -60,7 +60,6 @@ def _add_version(client: httpx.Client, seed: SeedFile) -> None:
 
 
 def seed_workflows(client: httpx.Client, folder: Path = SEED_DIR) -> SeedResult:
-    """Create each missing workflow. A workflow that has a version stays as the owner left it."""
     result = SeedResult()
     for seed in load_seed_files(folder):
         found = client.get(f"/workflows/{seed.id}")
