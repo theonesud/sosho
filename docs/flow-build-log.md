@@ -535,7 +535,7 @@ Files in `packages/flow-web/src`:
 
 Design choices:
 
-- A Workflow node with a loaded sub-workflow is a frame. Before the load, or if the load fails, it is a plain card. A workflow that contains itself is a plain card at the second level.
+- A Workflow node with a loaded sub-workflow is a frame. Before the load, it is a plain card. A failed load or a cycle gives a frame with a message. See "Step 10 evaluation fixes".
 - The frame inputs are the node inputs, which are the Start inputs of the sub-workflow. The frame outputs are the End outputs. They sit in two columns at the left and right edge of the frame. The inner Start and End nodes are drawn too.
 - Inner nodes get the path as id. The path is the key of the open ports, the expand state, the selection and the wire pin.
 - Inner nodes are read only: no select, no wire start, no delete, no switch. Their dots carry `data-readonly`, so a drop of a wire ignores them. Inner wires have no hit area.
@@ -544,7 +544,7 @@ Design choices:
 - The frame loads the version that the node names. An old run loads the root workflow of its version, so each frame shows the sub-workflow version of that run.
 - The inner node state comes from the run of the frame, found through the `sub_run_id` of its latest attempt. A rerun of a Workflow node has a new `sub_run_id`, so the frame shows the new sub-run. A frame that never started shows its inner nodes as "not run". The cards carry `data-run` with the run id.
 - A request in a sub-run opens the root run with `?node=sub/ask`. The page rewrites the hash with the root run id, so a reload keeps the selection.
-- An inner node cannot be rerun. A frame node can.
+- An inner node can be rerun in its sub-run. See "Step 10 evaluation fixes".
 - Collapse is a toggle in the frame header. The default is expanded. Collapsed frames are plain cards with an expand control.
 
 Tests: 6 new vitest files. The flow-web package has 61 tests in total. They cover the compound layout (containment, no overlap in every scope, two levels, order, collapse, missing sub-workflow and a cycle), the frame ports, the read-only rules, the update switch, the routing of nested run state, the missing references and the camera anchor.
@@ -564,8 +564,42 @@ Evaluation against design 5.6:
 
 Open items:
 
-- The inner nodes of a frame cannot be rerun.
-- The editor does not warn when a navigation other than "Open" leaves unsaved edits. The back button and the pending indicator already behave this way.
-- A frame that fails to load shows a plain card with no message.
+- The marks of the backend are shown for the nodes of the open workflow only, not for inner nodes.
+- The test runs leave `pw10_*` workflows and runs in the live database.
+
+## Step 10 evaluation fixes
+
+A. Guard for unsaved edits.
+
+- `src/nav/guard.ts` holds one guard. `createGuard` keeps the dirty flag and the held move. `attempt(go)` runs the move at once when the editor is clean. Otherwise it holds the move. `discard` clears the flag and runs the held move. `stay` drops it.
+- Every navigation of `app.tsx` goes through `attempt`: the Back control, "Open", the run history, the pending indicator and the list. The editor sets the flag with `useLeaveGuard(dirty)`.
+- The browser back button changes the hash first. `handleHashChange` pushes the hash of the editor again, so the URL stays. It then holds the move to the new hash.
+- `beforeunload` calls `unloadBlocked`. A tab close or a reload with unsaved edits shows the browser prompt.
+- `src/nav/leave.tsx` shows a ui-sdk alert dialog with "Stay" and "Discard changes".
+- Tests: `src/nav/guard.test.ts` has 5 tests. `e2e/sub-workflow.ts` checks the Back control, the browser back button and the tab close.
+
+B. A frame that fails to load.
+
+- `useSubs.failed` is a map from the version key to the error message. `layoutGraph` takes it as `frames.failures`.
+- A failed load gives a frame with the message "This workflow version could not be loaded" and the reason. A cycle gives a frame with the message "This workflow contains itself". Both have the ports, the "Open" control and a fixed message area. They have no collapse control. A load in progress is still a plain card.
+- Tests: 2 new tests in `src/layout/compound.test.ts`. The e2e script mocks a 404 for the load and a self-containing version for the cycle. The 404 console errors of that step are expected and filtered.
+
+C. Rerun of inner nodes.
+
+- `POST /runs/{sub_run_id}/nodes/{node}/rerun` already worked. A sub-run is a normal run with its own workflow id and version. The new attempt is stored in the sub-run.
+- One backend gap: the event stream of the root run ended when only the sub-run had a rerun in progress. `api/events.py` now checks the whole run tree with `_tree_busy`. The package version is 0.3.3. `flow-api` was rebuilt and `sosho-flow-worker.service` was restarted. `/health` shows `0.3.3`.
+- Backend test: the scenario `sub_nested` reruns `pack` in the inner sub-run. It reads the events of the root run and sees the running and done events.
+- Web: `run-page.tsx` sends the rerun to the sub-run id of the scope of the node. The control is off while the sub-run runs.
+- The parent run after an inner rerun: the frame shows the new attempt of the inner node. The parent node keeps attempt 1 with its old outputs, and the parent outputs do not change. The panel of the inner node lists both attempts. To pass the new result on, rerun the frame node.
+
+D. Port labels of a frame.
+
+- `layout.ts` sizes the input column and the output column from the longest name plus type, with a minimum of 96 px. `FrameInfo` has `inCol` and `outCol`. The frame width and the inner offset use them. The cards use them as grid columns and show the full text.
+- Test: the frame port columns hold long names and the inner nodes stay between the columns.
+
+Screenshots are in `/tmp/flow-web/step10-fix-*.png`.
+
+Open items:
+
 - The marks of the backend are shown for the nodes of the open workflow only, not for inner nodes.
 - The test runs leave `pw10_*` workflows and runs in the live database.
