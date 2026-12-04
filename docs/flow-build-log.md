@@ -369,6 +369,16 @@ Evaluation against design 5.6:
 
 Open items:
 
-- A rerun request of a Workflow node waits until the node ends. If the sub-run waits for a person, the request waits too. The Human rerun returns at once.
+- This item is fixed. See "Step 7 evaluation fixes".
 - The node record of a Workflow node has no summed usage of the inner Agent nodes.
 - A test run leaves workflows and runs in the live database.
+
+## Step 7 evaluation fixes
+
+- `POST /runs/{id}/nodes/{node}/rerun` starts the rerun and returns 202 at once. The body has `node_run_id`, `attempt`, and the status `running`. The Human rerun returns its new request.
+- The rerun writes the node status events to the run event stream. The events of the sub-run of a Workflow node rerun appear too.
+- The event stream stays open while a rerun of the run is active. It ends after the last rerun finishes. `active_reruns` reads the DBOS workflows `flow_rerun` that are pending or enqueued.
+- A second rerun of a node is refused with 409 while one rerun of that node is active.
+- `read_run` returns the newest attempt of each node in `node_runs`. The new field `history` has all attempts.
+- The package version is 0.3.0. The tests wait for the new attempt in `history`.
+- Fast tests: the 202 before a slow executor ends, the events after the run is done, the stream end, and the 409.
