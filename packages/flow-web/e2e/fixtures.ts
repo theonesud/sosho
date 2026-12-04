@@ -10,6 +10,7 @@ export interface Scene {
   readonly frames: readonly Frame[];
   readonly nodeRuns: readonly Record<string, unknown>[];
   readonly status: string;
+  readonly subs?: readonly { readonly id: string; readonly workflow: Record<string, unknown> }[];
 }
 
 const TEXT = { kind: "text" };

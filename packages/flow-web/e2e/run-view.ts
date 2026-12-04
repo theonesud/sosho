@@ -1,6 +1,7 @@
 import { createServer, type Server } from "node:http";
 import { chromium, type Page } from "playwright-core";
 import { type Frame, type Scene, staticScene } from "./fixtures";
+import { frameScene } from "./frame-scene";
 import { liveScene, STEPS } from "./live-scene";
 
 const BASE = process.env.FLOW_WEB_URL ?? "http://127.0.0.1:5174";
@@ -60,6 +61,16 @@ async function mount(page: Page, scene: Scene, port: number): Promise<void> {
       created_at: "2026-12-04T10:00:00Z",
     }),
   );
+  for (const sub of scene.subs ?? []) {
+    await page.route(`${base}/workflows/${sub.id}/versions/1`, (route) =>
+      json(route, {
+        workflow_id: sub.id,
+        version: 1,
+        workflow: sub.workflow,
+        created_at: "2026-12-04T10:00:00Z",
+      }),
+    );
+  }
   await page.route(`${base}/runs/${scene.runId}`, (route) =>
     json(route, {
       run: {
@@ -86,8 +97,8 @@ async function mount(page: Page, scene: Scene, port: number): Promise<void> {
   await page.route(`${base}/runs/${scene.runId}/human/requests`, (route) => json(route, []));
 }
 
-async function shot(page: Page, name: string): Promise<void> {
-  await page.screenshot({ path: `${OUT}/step9-fix-${name}.png` });
+async function shot(page: Page, name: string, prefix = "step9-fix"): Promise<void> {
+  await page.screenshot({ path: `${OUT}/${prefix}-${name}.png` });
   say(`shot ${name}`);
 }
 
@@ -115,6 +126,22 @@ async function liveCheck(page: Page, scene: Scene): Promise<void> {
   await page.locator(".run-node[data-status='done'][aria-label='Reader']").waitFor();
   require((await live.count()) === 0, "the live block stays after the node is done");
   await shot(page, "live-6-done");
+}
+
+async function frameCheck(page: Page, scene: Scene): Promise<void> {
+  await page.goto(`${BASE}/#/w/${scene.workflowId}/runs/${scene.runId}`);
+  const live = page.locator('[data-path="sub/bot"] .live');
+  await live.waitFor();
+  await shot(page, "frame-live-1", "step10");
+  for (const line of STEPS) {
+    await live.locator(".live-step", { hasText: line }).waitFor();
+    await page.locator('[data-path="sub/bot"] .live-text', { hasText: /\w/ }).waitFor();
+    require((await live.locator(".live-step").count()) <= 2, "more than two step lines show");
+  }
+  await shot(page, "frame-live-2", "step10");
+  await page.locator('[data-path="sub/bot"][data-status="done"]').waitFor();
+  await page.locator('[data-path="sub"][data-status="done"]').waitFor();
+  say("inner agent progress shows live in the frame");
 }
 
 async function staticCheck(page: Page, scene: Scene): Promise<void> {
@@ -173,7 +200,7 @@ async function staticCheck(page: Page, scene: Scene): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  const scenes = [staticScene(), liveScene()];
+  const scenes = [staticScene(), liveScene(), frameScene()];
   const server = createServer();
   stream(server, Object.fromEntries(scenes.map((scene) => [scene.runId, scene.frames])));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -189,10 +216,13 @@ async function main(): Promise<void> {
       if (message.type() === "error") problems.push(message.text());
     });
     for (const scene of scenes) await mount(page, scene, port);
-    const [fixed, live] = scenes;
-    require(fixed !== undefined && live !== undefined, "scenes are missing");
+    const [fixed, live, framed] = scenes;
+    require(fixed !== undefined &&
+      live !== undefined &&
+      framed !== undefined, "scenes are missing");
     await staticCheck(page, fixed);
     await liveCheck(page, live);
+    await frameCheck(page, framed);
     require(problems.length === 0, `console errors: ${problems.join(" | ")}`);
     say("ok");
   } finally {
