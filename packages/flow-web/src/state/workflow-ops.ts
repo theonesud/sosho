@@ -1,5 +1,5 @@
 import type { JsonValue } from "../api/json";
-import type { FlowNode, NodeType, Wire, Workflow } from "../api/schema";
+import type { FlowNode, NodeType, NodeUpdate, Wire, Workflow } from "../api/schema";
 import { derivePorts, type Resolver } from "../derive/derive";
 
 export const NODE_TYPE_LABELS: Readonly<Record<NodeType, string>> = {
@@ -139,4 +139,19 @@ export function seedWorkflow(workflowId: string): Workflow {
   const start = newNode("start", empty, "start", defaults);
   const end = newNode("end", { ...empty, nodes: [start] }, "end", defaults);
   return { id: workflowId, nodes: [start, end], wires: [] };
+}
+
+export function pendingUpdate(node: FlowNode, update: NodeUpdate | undefined): number | null {
+  if (node.type !== "workflow" || !update?.update_available) return null;
+  const latest = update.latest_version;
+  const same = update.workflow_id === node.settings.workflow_id;
+  return same && latest !== null && latest > node.settings.version ? latest : null;
+}
+
+export function switchVersion(node: FlowNode, version: number): FlowNode {
+  return node.type === "workflow" ? { ...node, settings: { ...node.settings, version } } : node;
+}
+
+export function withPathId(node: FlowNode, path: string): FlowNode {
+  return { ...node, id: path };
 }

@@ -10,12 +10,15 @@ import { Canvas } from "./canvas";
 import { type Catalog, CatalogContext } from "./catalog";
 import { NodePanel } from "./panel/panel";
 import { Toolbar } from "./toolbar";
+import { useCollapse } from "./use-collapse";
 import { type Loaded, useEditor, useLoaded } from "./use-editor";
+import { useSubs } from "./use-subs";
 
 interface Props {
   readonly workflowId: string;
   readonly onBack: () => void;
   readonly onOpenRun: (runId: string) => void;
+  readonly onOpenWorkflow: (workflowId: string) => void;
 }
 
 function nodeId(): string {
@@ -27,6 +30,7 @@ function Ready({
   data,
   onBack,
   onOpenRun,
+  onOpenWorkflow,
 }: Props & { readonly data: Extract<Loaded, { kind: "ready" }> }) {
   const [library, setLibrary] = useState<readonly LibraryItem[]>(data.catalog.library);
   const refreshLibrary = useCallback(async () => setLibrary(await api.library()), []);
@@ -36,9 +40,14 @@ function Ready({
   );
   const editor = useEditor(data.workflow, data.version, library);
   const { state, dispatch, marks } = editor;
+  const subs = useSubs(state.workflow);
+  const collapse = useCollapse();
   const layout = useMemo(
-    () => layoutGraph(state.workflow, state.open),
-    [state.workflow, state.open],
+    () =>
+      layoutGraph(state.workflow, state.open, {
+        frames: { resolve: subs.resolve, collapsed: collapse.collapsed },
+      }),
+    [state.workflow, state.open, subs.resolve, collapse.collapsed],
   );
   const dirty = editor.dirty;
   const { selection } = state;
@@ -106,6 +115,9 @@ function Ready({
           selection={state.selection}
           updates={state.updates}
           dispatch={dispatch}
+          openBlock={dirty ? OPEN_BLOCK : null}
+          onOpen={onOpenWorkflow}
+          onToggleFrame={collapse.toggle}
         />
         <div className="panel-slot" data-open={selected ? "" : undefined} inert={!selected}>
           {shown ? (
@@ -167,12 +179,14 @@ function Ready({
   );
 }
 
+const OPEN_BLOCK = "Save your changes before you open another workflow.";
+
 function runBlock(dirty: boolean, version: number): string | null {
   if (version === 0) return "Save the workflow before you run it.";
   return dirty ? "Save your changes before you run." : null;
 }
 
-export function EditorPage({ workflowId, onBack, onOpenRun }: Props) {
+export function EditorPage({ workflowId, onBack, onOpenRun, onOpenWorkflow }: Props) {
   const loaded = useLoaded(workflowId);
   if (loaded.kind === "loading") return <p className="page-note">Loading</p>;
   if (loaded.kind === "failed") {
@@ -191,6 +205,7 @@ export function EditorPage({ workflowId, onBack, onOpenRun }: Props) {
       data={loaded}
       onBack={onBack}
       onOpenRun={onOpenRun}
+      onOpenWorkflow={onOpenWorkflow}
     />
   );
 }

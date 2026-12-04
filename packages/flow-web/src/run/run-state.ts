@@ -138,3 +138,35 @@ export function statusOf(run: RunData | undefined, nodeId: string): NodeStatus {
   const status = run?.status ?? null;
   return status === null || status === "running" ? "waiting" : "not_run";
 }
+
+export interface ScopeRun {
+  readonly runId: string | null;
+  readonly run: RunData | undefined;
+  readonly idle: boolean;
+}
+
+const SETTLED: readonly NodeStatus[] = ["done", "failed", "stopped", "not_run"];
+
+export function scopeRun(state: StreamState, frames: readonly string[]): ScopeRun {
+  let runId: string | null = state.rootId;
+  let run = state.runs[state.rootId];
+  for (const frame of frames) {
+    const attempt = latestAttempt(run, frame);
+    const sub: string | null = attempt?.subRunId ?? null;
+    if (sub === null) {
+      const idle = attempt !== undefined && SETTLED.includes(attempt.status);
+      return { runId: null, run: undefined, idle };
+    }
+    runId = sub;
+    run = state.runs[sub];
+  }
+  return { runId, run, idle: false };
+}
+
+export function pathFrames(path: string): readonly string[] {
+  return path.split("/").slice(0, -1);
+}
+
+export function pathNode(path: string): string {
+  return path.split("/").at(-1) ?? path;
+}

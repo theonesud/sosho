@@ -2,6 +2,7 @@ import { Button } from "@ui-sdk/react/button";
 import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import type { NodeOf, NodeUpdate } from "../../api/schema";
+import { pendingUpdate } from "../../state/workflow-ops";
 import { Field, SelectField } from "../../ui/controls";
 import { useCatalog } from "../catalog";
 import { Section } from "./sections";
@@ -38,6 +39,7 @@ export function WorkflowPanel({ node, workflowId, update, onChange }: Props) {
   const choices = catalog.workflows.filter(
     (entry) => entry.id !== workflowId && entry.latest_version !== null,
   );
+  const latest = pendingUpdate(node, update);
   const picked = catalog.workflows.find((entry) => entry.id === settings.workflow_id);
   return (
     <Section title="Sub-workflow">
@@ -74,19 +76,14 @@ export function WorkflowPanel({ node, workflowId, update, onChange }: Props) {
           />
         </Field>
       )}
-      {update?.update_available && update.latest_version !== null ? (
+      {latest !== null ? (
         <div className="update-note">
-          <span>Update available: version {update.latest_version}.</span>
+          <span>Update available: version {latest}.</span>
           <Button
             data-variant="secondary"
-            onClick={() =>
-              onChange({
-                ...node,
-                settings: { ...settings, version: update.latest_version ?? settings.version },
-              })
-            }
+            onClick={() => onChange({ ...node, settings: { ...settings, version: latest } })}
           >
-            Use version {update.latest_version}
+            Use version {latest}
           </Button>
         </div>
       ) : null}

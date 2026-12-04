@@ -6,6 +6,7 @@ import { previewValue } from "../model/value-type";
 import { type Marks, portMarkId } from "../problems/marks";
 import { nodeLabel } from "../state/workflow-ops";
 import { Icon, type IconName, Tip } from "../ui/icons";
+import { type FrameActions, FrameControls } from "./frame-controls";
 
 const TYPE_ICONS: Readonly<Record<NodeType, IconName>> = {
   start: "bolt",
@@ -21,7 +22,9 @@ export interface NodeCardProps {
   readonly layout: NodeLayout;
   readonly selected: boolean;
   readonly marks: Marks;
-  readonly updateAvailable: boolean;
+  readonly update: number | null;
+  readonly readOnly: boolean;
+  readonly actions: FrameActions | null;
   readonly wired: ReadonlySet<string>;
   readonly onSelect: () => void;
   readonly onToggle: (path: string) => void;
@@ -137,7 +140,9 @@ export function NodeCard({
   layout,
   selected,
   marks,
-  updateAvailable,
+  update,
+  readOnly,
+  actions,
   wired,
   onSelect,
   onToggle,
@@ -145,12 +150,16 @@ export function NodeCard({
 }: NodeCardProps) {
   const { rect } = layout;
   const issues = marks.nodes.get(node.id);
+  const framed = layout.frame?.expanded === true;
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: the title button is the keyboard path
     // biome-ignore lint/a11y/useSemanticElements: the card holds interactive ports
     <div
       className="node"
       role="group"
+      data-frame={framed ? "" : undefined}
+      data-readonly={readOnly ? "" : undefined}
+      data-path={layout.path}
       aria-label={nodeLabel(node)}
       data-node-card=""
       data-type={node.type}
@@ -180,10 +189,15 @@ export function NodeCard({
         >
           {nodeLabel(node)}
         </button>
-        {updateAvailable ? <span className="node-note">update available</span> : null}
+        {update !== null ? <span className="node-note">update available</span> : null}
+        {actions && layout.frame ? <FrameControls frame={layout.frame} actions={actions} /> : null}
         {issues ? <MarkBadge messages={issues} label="Problem with this node" /> : null}
       </div>
-      <div className="node-body" style={{ padding: `${BODY_PAD}px 0` }}>
+      <div
+        className="node-body"
+        data-frame={framed ? "" : undefined}
+        style={{ padding: `${BODY_PAD}px 0` }}
+      >
         <div className="ports ins">
           {layout.inputs.map((row) => (
             <InputRow

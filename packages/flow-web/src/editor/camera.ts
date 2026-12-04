@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
-import type { GraphLayout, Point } from "../layout/layout";
+import type { GraphLayout, Point, Rect } from "../layout/layout";
 
 export interface View {
   readonly x: number;
@@ -47,6 +47,14 @@ export function zoomAt(view: View, factor: number, at: Point): View {
   return { k, x: at.x - (at.x - view.x) * ratio, y: at.y - (at.y - view.y) * ratio };
 }
 
+export function anchorView(view: View, before: Rect, after: Rect): View {
+  return {
+    k: view.k,
+    x: view.x + (before.x - after.x) * view.k,
+    y: view.y + (before.y - after.y) * view.k,
+  };
+}
+
 export function toWorld(view: View, frame: DOMRect, clientX: number, clientY: number): Point {
   return {
     x: (clientX - frame.left - view.x) / view.k,
@@ -59,6 +67,7 @@ export interface Camera {
   readonly tween: boolean;
   readonly onPointerDown: (event: ReactPointerEvent) => void;
   readonly fit: () => void;
+  readonly pin: (path: string) => void;
   readonly zoomIn: () => void;
   readonly zoomOut: () => void;
 }
@@ -81,6 +90,11 @@ export function useCamera(
   const fitted = useRef(false);
   const latest = useRef({ view, layout, panelOpen });
   latest.current = { view, layout, panelOpen };
+  const pinned = useRef<{ path: string; rect: Rect } | null>(null);
+  const pin = useCallback((path: string) => {
+    const rect = latest.current.layout.nodes.get(path)?.rect;
+    pinned.current = rect ? { path, rect } : null;
+  }, []);
 
   const fit = useCallback(() => {
     const size = frameSize(frame, latest.current.panelOpen);
@@ -93,7 +107,14 @@ export function useCamera(
   useLayoutEffect(() => {
     const size = frameSize(frame, panelOpen);
     if (!size || layout.nodes.size === 0) return;
-    if (!fitted.current) {
+    const anchor = pinned.current;
+    pinned.current = null;
+    const after = anchor ? layout.nodes.get(anchor.path)?.rect : undefined;
+    if (anchor && after && fitted.current) {
+      moved.current = true;
+      setTween(false);
+      setView((current) => anchorView(current, anchor.rect, after));
+    } else if (!fitted.current) {
       fitted.current = true;
       setTween(false);
       setView(fitView(layout, size));
@@ -156,6 +177,7 @@ export function useCamera(
     tween,
     onPointerDown,
     fit,
+    pin,
     zoomIn: () => zoomBy(ZOOM_STEP),
     zoomOut: () => zoomBy(1 / ZOOM_STEP),
   };

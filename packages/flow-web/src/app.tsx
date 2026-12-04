@@ -24,11 +24,13 @@ export function App() {
           node={route.node}
           onEditor={(id) => go({ kind: "editor", id })}
           onOpenRun={(id, runId) => go({ kind: "run", id, runId, node: null })}
+          onOpenWorkflow={(id) => go({ kind: "editor", id })}
         />
       ) : route.kind === "editor" ? (
         <EditorPage
           workflowId={route.id}
           onBack={() => go({ kind: "list" })}
+          onOpenWorkflow={(id) => go({ kind: "editor", id })}
           onOpenRun={(runId) => go({ kind: "run", id: route.id, runId, node: null })}
         />
       ) : (

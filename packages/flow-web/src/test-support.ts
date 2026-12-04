@@ -32,3 +32,39 @@ export function endNode(
 export function flow(nodes: readonly FlowNode[], wires: Workflow["wires"] = []): Workflow {
   return { id: "demo", nodes: [...nodes], wires: [...wires] };
 }
+
+export function workflowNode(
+  id: string,
+  workflowId: string,
+  version: number,
+  signature: { readonly inputs: readonly Port[]; readonly outputs: readonly Port[] },
+): FlowNode {
+  return {
+    ...makeNode({ id, type: "workflow", settings: { workflow_id: workflowId, version } }),
+    inputs: [...signature.inputs],
+    outputs: [...signature.outputs],
+  };
+}
+
+export function subWorkflow(id: string, inputs: readonly string[], outputs: readonly string[]) {
+  const start = {
+    ...startNode(
+      "start",
+      inputs.map((name) => port(name)),
+    ),
+    outputs: inputs.map((name) => port(name)),
+  };
+  const end = {
+    ...endNode(
+      "end",
+      outputs.map((name) => ({ name, type: TEXT_TYPE })),
+    ),
+    inputs: outputs.map((name) => port(name)),
+  };
+  const wires = inputs.flatMap((name) =>
+    outputs.includes(name)
+      ? [{ from_node: "start", from_port: name, to_node: "end", to_port: name }]
+      : [],
+  );
+  return { ...flow([start, end], wires), id };
+}

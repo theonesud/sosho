@@ -2,6 +2,7 @@ import { Button } from "@ui-sdk/react/button";
 import type { JsonValue } from "../api/json";
 import type { Usage } from "../api/run-schema";
 import type { FlowNode, NodeType } from "../api/schema";
+import { type FrameActions, FrameControls } from "../editor/frame-controls";
 import { BODY_PAD, HEADER_HEIGHT, type NodeLayout, ROW_HEIGHT } from "../layout/layout";
 import { previewValue } from "../model/value-type";
 import { nodeLabel } from "../state/workflow-ops";
@@ -39,6 +40,8 @@ export interface RunNodeProps {
   readonly selected: boolean;
   readonly expanded: ReadonlySet<string>;
   readonly canRerun: boolean;
+  readonly runId: string | null;
+  readonly actions: FrameActions | null;
   readonly wired: ReadonlySet<string>;
   readonly inputValue: (port: string) => JsonValue | undefined;
   readonly onSelect: () => void;
@@ -134,6 +137,9 @@ function Header(props: RunNodeProps) {
       </Tip>
       {time ? <span className="node-time">{time}</span> : null}
       {cost ? <span className="node-cost">{cost}</span> : null}
+      {props.actions && props.layout.frame ? (
+        <FrameControls frame={props.layout.frame} actions={props.actions} />
+      ) : null}
       {canRerun ? (
         <span onPointerDown={(event) => event.stopPropagation()}>
           <IconTip
@@ -149,69 +155,74 @@ function Header(props: RunNodeProps) {
   );
 }
 
-function Rows(props: RunNodeProps) {
-  const { node, layout, attempt, expanded, wired, inputValue, onToggle } = props;
-  return (
-    <>
-      {layout.inputs.map((row) => {
-        const value = inputValue(row.path);
-        return (
-          <div className="port in" key={row.path} style={{ height: ROW_HEIGHT }}>
-            <span
-              className="dot"
-              data-dot="in"
-              data-node={node.id}
-              data-port={row.path}
-              data-filled={
-                wired.has(`in:${node.id}:${row.path}`) || value !== undefined ? "" : undefined
-              }
-            />
-            <span className="port-name">{row.name}</span>
-            <span className="port-type">{row.label}</span>
-            {value === undefined ? null : <span className="port-value">{previewValue(value)}</span>}
-          </div>
-        );
-      })}
-      {layout.outputs.map((row) => {
-        const value = row.depth === 0 ? attempt?.outputs[row.path] : undefined;
-        const key = expandKey(node.id, row.path);
-        const shown = attempt?.status === "done" && value !== undefined;
-        return (
-          <div className="out-group" key={row.path}>
-            <div className="port out" style={{ height: ROW_HEIGHT, paddingRight: row.depth * 12 }}>
-              <span className="port-type">{row.label}</span>
-              <span className="port-name">{row.name}</span>
-              <span
-                className="dot"
-                data-dot="out"
-                data-node={node.id}
-                data-port={row.path}
-                data-filled={wired.has(`out:${node.id}:${row.path}`) ? "" : undefined}
-              />
-            </div>
-            {shown ? (
-              <ValueBlock
-                text={valueText(value)}
-                label={`Value of ${row.name}`}
-                expanded={expanded.has(key)}
-                onToggle={() => onToggle(key)}
-              />
-            ) : null}
-          </div>
-        );
-      })}
-    </>
-  );
+function InRows(props: RunNodeProps) {
+  const { node, layout, wired, inputValue } = props;
+  return layout.inputs.map((row) => {
+    const value = inputValue(row.path);
+    return (
+      <div className="port in" key={row.path} style={{ height: ROW_HEIGHT }}>
+        <span
+          className="dot"
+          data-dot="in"
+          data-node={node.id}
+          data-port={row.path}
+          data-filled={
+            wired.has(`in:${node.id}:${row.path}`) || value !== undefined ? "" : undefined
+          }
+        />
+        <span className="port-name">{row.name}</span>
+        <span className="port-type">{row.label}</span>
+        {value === undefined ? null : <span className="port-value">{previewValue(value)}</span>}
+      </div>
+    );
+  });
+}
+
+function OutRows(props: RunNodeProps) {
+  const { node, layout, attempt, expanded, wired, onToggle } = props;
+  const framed = layout.frame?.expanded === true;
+  return layout.outputs.map((row) => {
+    const value = row.depth === 0 ? attempt?.outputs[row.path] : undefined;
+    const key = expandKey(node.id, row.path);
+    const shown = !framed && attempt?.status === "done" && value !== undefined;
+    return (
+      <div className="out-group" key={row.path}>
+        <div className="port out" style={{ height: ROW_HEIGHT, paddingRight: row.depth * 12 }}>
+          <span className="port-type">{row.label}</span>
+          <span className="port-name">{row.name}</span>
+          <span
+            className="dot"
+            data-dot="out"
+            data-node={node.id}
+            data-port={row.path}
+            data-filled={wired.has(`out:${node.id}:${row.path}`) ? "" : undefined}
+          />
+        </div>
+        {shown ? (
+          <ValueBlock
+            text={valueText(value)}
+            label={`Value of ${row.name}`}
+            expanded={expanded.has(key)}
+            onToggle={() => onToggle(key)}
+          />
+        ) : null}
+      </div>
+    );
+  });
 }
 
 export function RunNode(props: RunNodeProps) {
   const { node, layout, status, selected, onSelect } = props;
   const { rect } = layout;
+  const framed = layout.frame?.expanded === true;
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: the title button is the keyboard path
     // biome-ignore lint/a11y/useSemanticElements: the card holds interactive parts
     <div
       className="node run-node"
+      data-frame={framed ? "" : undefined}
+      data-path={layout.path}
+      data-run={props.runId ?? undefined}
       role="group"
       aria-label={nodeLabel(node)}
       data-node-card=""
@@ -229,10 +240,25 @@ export function RunNode(props: RunNodeProps) {
       }}
     >
       <Header {...props} />
-      <div className="node-body stacked" style={{ padding: `${BODY_PAD}px 0` }}>
-        <Lead {...props} />
-        <Rows {...props} />
-      </div>
+      {framed ? (
+        <div className="node-body stacked" data-frame="" style={{ padding: `${BODY_PAD}px 0` }}>
+          <div className="frame-lead">
+            <Lead {...props} />
+          </div>
+          <div className="ports ins">
+            <InRows {...props} />
+          </div>
+          <div className="ports outs">
+            <OutRows {...props} />
+          </div>
+        </div>
+      ) : (
+        <div className="node-body stacked" style={{ padding: `${BODY_PAD}px 0` }}>
+          <Lead {...props} />
+          <InRows {...props} />
+          <OutRows {...props} />
+        </div>
+      )}
     </div>
   );
 }

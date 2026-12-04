@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { layoutGraph } from "../layout/layout";
+import { layoutGraph, type NodeShape } from "../layout/layout";
 import { agentNode, endNode, flow, port, startNode } from "../test-support";
 import type { Attempt, RunData } from "./run-state";
 import { shapeOf } from "./shape";
@@ -20,6 +20,8 @@ function done(outputs: Attempt["outputs"], status: Attempt["status"] = "done"): 
 }
 
 const WIRE = { from_node: "s", from_port: "doc.title", to_node: "e", to_port: "out" };
+
+const EMPTY: NodeShape = { lead: 0, outputExtra: new Map() };
 
 describe("run values", () => {
   it("maps a wire to the value of the source field and only when the source is done", () => {
@@ -63,13 +65,13 @@ describe("run values", () => {
     const end = endNode("e", []);
     const workflow = flow([start, agent, end]);
     const text = "w ".repeat(120);
-    const plain = layoutGraph(
-      workflow,
-      new Map(),
-      new Map([["a", shapeOf(agent, undefined, new Set())]]),
-    );
+    const plain = layoutGraph(workflow, new Map(), {
+      shape: () => shapeOf(agent, undefined, new Set()),
+    });
     const shown = shapeOf(agent, done({ answer: text }), new Set());
-    const grown = layoutGraph(workflow, new Map(), new Map([["a", shown]]));
+    const grown = layoutGraph(workflow, new Map(), {
+      shape: (path) => (path === "a" ? shown : EMPTY),
+    });
     const expanded = shapeOf(agent, done({ answer: text }), new Set(["a:answer"]));
     expect(grown.nodes.get("a")?.rect.height).toBeGreaterThan(
       plain.nodes.get("a")?.rect.height ?? 0,

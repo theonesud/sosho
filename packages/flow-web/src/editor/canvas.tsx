@@ -6,12 +6,14 @@ import {
   useRef,
   useState,
 } from "react";
-import type { FlowNode, NodeUpdate, Wire, Workflow } from "../api/schema";
+import type { NodeUpdate, Workflow } from "../api/schema";
 import {
   dotPoint,
   type GraphLayout,
   type NodeLayout,
+  type Placement,
   type Point,
+  wiredKeys,
   wireEnds,
   wirePath,
 } from "../layout/layout";
@@ -20,7 +22,8 @@ import type { EditorAction, Selection } from "../state/editor-state";
 import { wireKey } from "../state/workflow-ops";
 import { Icon, IconTip, Tip } from "../ui/icons";
 import { toWorld, useCamera } from "./camera";
-import { NodeCard } from "./node-card";
+import { CanvasNodes } from "./canvas-nodes";
+import type { FrameActions } from "./frame-controls";
 
 interface Props {
   readonly workflow: Workflow;
@@ -30,10 +33,17 @@ interface Props {
   readonly updates: Readonly<Record<string, NodeUpdate>>;
   readonly dispatch: (action: EditorAction) => void;
   readonly view?: RunView;
+  readonly openBlock: string | null;
+  readonly onOpen: (workflowId: string) => void;
+  readonly onToggleFrame: (path: string) => void;
 }
 
 export interface RunView {
-  readonly renderNode: (node: FlowNode, layout: NodeLayout) => ReactNode;
+  readonly renderNode: (
+    place: Placement,
+    layout: NodeLayout,
+    actions: FrameActions | null,
+  ) => ReactNode;
   readonly badges: ReactNode;
 }
 
@@ -51,12 +61,12 @@ function isTyping(target: EventTarget | null): boolean {
 function inputUnder(clientX: number, clientY: number): { node: string; port: string } | null {
   const element = document.elementFromPoint(clientX, clientY);
   const dot = element?.closest("[data-dot='in']");
-  if (!(dot instanceof HTMLElement)) return null;
+  if (!(dot instanceof HTMLElement) || dot.closest("[data-readonly]")) return null;
   const { node, port } = dot.dataset;
   return node !== undefined && port !== undefined ? { node, port } : null;
 }
 
-type Shared = Omit<Props, "updates" | "view">;
+type Shared = Pick<Props, "workflow" | "layout" | "marks" | "selection" | "dispatch">;
 
 function WireBadges({ workflow, layout, marks, selection, dispatch }: Shared) {
   return workflow.wires.map((wire) => {
@@ -122,7 +132,6 @@ function WireHit({ path, onSelect }: { readonly path: string; readonly onSelect:
 }
 
 function WireLayer({
-  workflow,
   layout,
   marks,
   selection,
@@ -133,28 +142,34 @@ function WireLayer({
   return (
     <svg className="wires" width={layout.width} height={layout.height} aria-label="Wires">
       <title>Wires</title>
-      {workflow.wires.map((wire: Wire) => {
-        const id = wireKey(wire);
-        const ends = wireEnds(layout, wire);
-        if (!ends) return null;
-        const path = wirePath(ends.from, ends.to);
-        const broken = marks.wires.has(id) || ends.dangling;
-        return (
-          <g key={id} data-wire={id}>
-            <WireHit
-              path={path}
-              onSelect={() => dispatch({ type: "select", selection: { kind: "wire", id } })}
-            />
-            <path
-              className="wire"
-              d={path}
-              data-broken={broken ? "" : undefined}
-              data-selected={selection.kind === "wire" && selection.id === id ? "" : undefined}
-              data-dangling={ends.dangling ? "" : undefined}
-            />
-          </g>
-        );
-      })}
+      {layout.scopes.map((scope) =>
+        scope.workflow.wires.map((wire) => {
+          const inner = scope.prefix !== "";
+          const id = `${scope.prefix}${wireKey(wire)}`;
+          const ends = wireEnds(layout, wire, scope.prefix);
+          if (!ends) return null;
+          const path = wirePath(ends.from, ends.to);
+          const broken = !inner && (marks.wires.has(id) || ends.dangling);
+          return (
+            <g key={id} data-wire={id}>
+              {inner ? null : (
+                <WireHit
+                  path={path}
+                  onSelect={() => dispatch({ type: "select", selection: { kind: "wire", id } })}
+                />
+              )}
+              <path
+                className="wire"
+                d={path}
+                data-broken={broken ? "" : undefined}
+                data-selected={selection.kind === "wire" && selection.id === id ? "" : undefined}
+                data-dangling={ends.dangling ? "" : undefined}
+                data-inner={inner ? "" : undefined}
+              />
+            </g>
+          );
+        }),
+      )}
       {drag && from ? <path className="wire wire-draft" d={wirePath(from, drag.at)} /> : null}
     </svg>
   );
@@ -213,16 +228,7 @@ export function Canvas(props: Props) {
     [dispatch, view],
   );
 
-  const wired = useMemo(
-    () =>
-      new Set(
-        workflow.wires.flatMap((w) => [
-          `in:${w.to_node}:${w.to_port}`,
-          `out:${w.from_node}:${w.from_port}`,
-        ]),
-      ),
-    [workflow.wires],
-  );
+  const wired = useMemo(() => wiredKeys(layout), [layout]);
   const shared = { workflow, layout, marks, selection, dispatch };
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the background pans and clears the selection
@@ -254,27 +260,22 @@ export function Canvas(props: Props) {
         }}
       >
         <WireLayer {...shared} drag={drag} />
-        {workflow.nodes.map((node) => {
-          const nodeLayout = layout.nodes.get(node.id);
-          if (!nodeLayout) return null;
-          if (view) return view.renderNode(node, nodeLayout);
-          return (
-            <NodeCard
-              key={node.id}
-              node={node}
-              layout={nodeLayout}
-              selected={selection.kind === "node" && selection.id === node.id}
-              marks={marks}
-              updateAvailable={updates[node.id]?.update_available === true}
-              wired={wired}
-              onSelect={() =>
-                dispatch({ type: "select", selection: { kind: "node", id: node.id } })
-              }
-              onToggle={(path) => dispatch({ type: "toggle-open", nodeId: node.id, path })}
-              onWireStart={(path, event) => startWire(node.id, path, event)}
-            />
-          );
-        })}
+        <CanvasNodes
+          layout={layout}
+          marks={marks}
+          selection={selection}
+          updates={updates}
+          wired={wired}
+          view={view}
+          openBlock={props.openBlock}
+          dispatch={dispatch}
+          onOpen={props.onOpen}
+          onToggleFrame={(path) => {
+            camera.pin(path);
+            props.onToggleFrame(path);
+          }}
+          onWireStart={startWire}
+        />
         {view ? view.badges : <WireBadges {...shared} />}
       </div>
       <div className="zoom float" data-no-pan="" role="toolbar" aria-label="Zoom">

@@ -26,6 +26,8 @@ const iconPaths = {
   list: "M5 6h14M5 12h14M5 18h14",
   play: "M7 5l12 7-12 7z",
   history: "M4 12a8 8 0 1 0 3-6.2M4 4v4h4M12 8v4l3 2",
+  collapse: "M8 4v4H4M16 4v4h4M8 20v-4H4M16 20v-4h4",
+  expand: "M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4",
   edit: "M5 19l1-4L16 5l3 3L9 18zM14 7l3 3",
 } as const;
 

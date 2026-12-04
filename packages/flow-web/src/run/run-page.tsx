@@ -1,19 +1,23 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ApiError, api, inputProblems } from "../api/client";
-import type { Workflow } from "../api/schema";
 import { Canvas } from "../editor/canvas";
-import { layoutGraph } from "../layout/layout";
+import type { FrameActions } from "../editor/frame-controls";
+import { useCollapse } from "../editor/use-collapse";
+import { useSubs } from "../editor/use-subs";
+import { type NodeLayout, type Placement, wiredKeys } from "../layout/layout";
 import { marksOf } from "../problems/marks";
 import { routeHash } from "../route";
 import type { EditorAction, Selection } from "../state/editor-state";
-import { nodeLabel } from "../state/workflow-ops";
+import { nodeLabel, withPathId } from "../state/workflow-ops";
 import { Callout } from "../ui/callout";
 import { RunNode } from "./run-node";
 import { type RerunNotice, RunPanel } from "./run-panel";
-import { latestAttempt, statusOf } from "./run-state";
+import { pathNode } from "./run-state";
 import { RunToolbar } from "./run-toolbar";
-import { shapeOf } from "./shape";
+import { attemptAt, labelScopes, scopeAt, selectedPath, statusAt } from "./scope-view";
+import { useHistory } from "./use-detail";
 import { type RunView, useRun } from "./use-run";
+import { useRunLayout } from "./use-run-layout";
 import { type Target, useTarget } from "./use-target";
 import { wireValue } from "./values";
 import { WireLabels } from "./wire-labels";
@@ -23,7 +27,10 @@ interface Props {
   readonly node: string | null;
   readonly onEditor: (workflowId: string) => void;
   readonly onOpenRun: (workflowId: string, runId: string) => void;
+  readonly onOpenWorkflow: (workflowId: string) => void;
 }
+
+type BodyProps = Props & { readonly target: Ready };
 
 const NO_MARKS = marksOf([], { id: "", nodes: [], wires: [] });
 const NO_UPDATES = {};
@@ -51,17 +58,23 @@ function useRerun(view: RunView, runId: string, select: (nodeId: string) => void
   return { notice, rerun };
 }
 
-function RunBody({ target, node, onEditor, onOpenRun }: Props & { readonly target: Ready }) {
+function RunBody({ target, node, onEditor, onOpenRun, onOpenWorkflow }: BodyProps) {
   const { rootRunId, workflow } = target;
   const view = useRun(rootRunId);
+  const start = selectedPath(target.prefix, node);
   useEffect(() => {
-    const expected = routeHash({ kind: "run", id: target.workflowId, runId: rootRunId, node });
+    const expected = routeHash({
+      kind: "run",
+      id: target.workflowId,
+      runId: rootRunId,
+      node: start,
+    });
     if (window.location.hash !== expected) window.history.replaceState(null, "", expected);
-  }, [target.workflowId, rootRunId, node]);
+  }, [target.workflowId, rootRunId, start]);
   const { state, detail, requests, now } = view;
   const run = state.runs[rootRunId];
   const [selection, setSelection] = useState<Selection>(
-    node ? { kind: "node", id: node } : { kind: "none" },
+    start ? { kind: "node", id: start } : { kind: "none" },
   );
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const { notice, rerun } = useRerun(view, rootRunId, (id) => setSelection({ kind: "node", id }));
@@ -74,75 +87,82 @@ function RunBody({ target, node, onEditor, onOpenRun }: Props & { readonly targe
       }),
     [],
   );
-  const shapes = useMemo(
-    () =>
-      new Map(
-        workflow.nodes.map((item) => [
-          item.id,
-          shapeOf(item, latestAttempt(run, item.id), expanded),
-        ]),
-      ),
-    [workflow.nodes, run, expanded],
-  );
-  const layout = useMemo(() => layoutGraph(workflow, new Map(), shapes), [workflow, shapes]);
+  const subs = useSubs(workflow);
+  const collapse = useCollapse();
+  const layout = useRunLayout(workflow, state, expanded, subs, collapse.collapsed);
   const dispatch = useCallback((action: EditorAction) => {
     if (action.type === "select") setSelection(action.selection);
   }, []);
   const labelOf = useCallback(
-    (id: string) => {
-      const found = workflow.nodes.find((item) => item.id === id);
+    (path: string) => {
+      const found = layout.order.find((place) => place.path === path)?.node;
       return found ? nodeLabel(found) : "a removed node";
     },
-    [workflow.nodes],
+    [layout],
   );
-  const wired = useMemo(() => wiredSet(workflow), [workflow]);
+  const wired = useMemo(() => wiredKeys(layout), [layout]);
+  const pinned = selection.kind === "wire" ? selection.id : null;
+  const place =
+    selection.kind === "node" ? layout.order.find((item) => item.path === selection.id) : undefined;
+  const picked = place?.node;
+  const canRerun = (path: string, type: string) =>
+    !path.includes("/") &&
+    type !== "start" &&
+    statusAt(state, path) !== "running" &&
+    statusAt(state, path) !== "waiting";
   const usageOf = (id: string) =>
     detail?.history.filter((item) => item.node_id === id).at(-1)?.usage ?? null;
-  const inputValue = (id: string) => (port: string) => {
-    const wire = workflow.wires.find((w) => w.to_node === id && w.to_port === port);
-    const fixed = workflow.nodes.find((n) => n.id === id)?.fixed[port];
-    return wire ? wireValue(wire, run) : fixed;
-  };
-  const pinned = selection.kind === "wire" ? selection.id : null;
-  const picked =
-    selection.kind === "node" ? workflow.nodes.find((n) => n.id === selection.id) : undefined;
-  const canRerun = (id: string, type: string) =>
-    type !== "start" && statusOf(run, id) !== "running" && statusOf(run, id) !== "waiting";
-
-  const canvasView = {
-    renderNode: (
-      item: Workflow["nodes"][number],
-      nodeLayout: Parameters<typeof RunNode>[0]["layout"],
-    ) => (
+  const renderNode = (item: Placement, nodeLayout: NodeLayout, actions: FrameActions | null) => {
+    const display = withPathId(item.node, item.path);
+    const scope = layout.scopes[item.scope];
+    const scopeRun = scopeAt(state, item.path);
+    const inputValue = (port: string) => {
+      const wire = scope?.workflow.wires.find(
+        (w) => w.to_node === item.node.id && w.to_port === port,
+      );
+      return wire ? wireValue(wire, scopeRun.run) : item.node.fixed[port];
+    };
+    return (
       <RunNode
-        key={item.id}
-        node={item}
+        key={item.path}
+        node={display}
         layout={nodeLayout}
-        status={statusOf(run, item.id)}
-        attempt={latestAttempt(run, item.id)}
-        usage={usageOf(item.id)}
+        status={statusAt(state, item.path)}
+        attempt={attemptAt(state, item.path)}
+        usage={item.depth === 0 ? usageOf(item.node.id) : null}
         now={now}
-        selected={selection.kind === "node" && selection.id === item.id}
+        selected={selection.kind === "node" && selection.id === item.path}
         expanded={expanded}
-        canRerun={canRerun(item.id, item.type)}
+        canRerun={canRerun(item.path, item.node.type)}
+        runId={scopeRun.runId}
+        actions={actions}
         wired={wired}
-        inputValue={inputValue(item.id)}
-        onSelect={() => setSelection({ kind: "node", id: item.id })}
+        inputValue={inputValue}
+        onSelect={() => setSelection({ kind: "node", id: item.path })}
         onToggle={toggle}
-        onRerun={() => void rerun(item.id)}
+        onRerun={() => void rerun(item.node.id)}
       />
-    ),
+    );
+  };
+  const canvasView = {
+    renderNode,
     badges: (
       <WireLabels
-        wires={workflow.wires}
+        scopes={labelScopes(layout, state)}
         layout={layout}
-        run={run}
         pinned={pinned}
         labelOf={labelOf}
         onPin={(id) => setSelection(id === null ? { kind: "none" } : { kind: "wire", id })}
       />
     ),
   };
+  const pickedScope = place ? scopeAt(state, place.path) : null;
+  const pickedId = place ? pathNode(place.path) : "";
+  const pickedAttempt = place ? attemptAt(state, place.path) : undefined;
+  const innerHistory = useHistory(
+    place && place.depth > 0 ? (pickedScope?.runId ?? null) : null,
+    `${pickedAttempt?.status ?? ""}:${state.ended}`,
+  );
 
   return (
     <div className="editor run-view">
@@ -165,21 +185,28 @@ function RunBody({ target, node, onEditor, onOpenRun }: Props & { readonly targe
         updates={NO_UPDATES}
         dispatch={dispatch}
         view={canvasView}
+        openBlock={null}
+        onOpen={onOpenWorkflow}
+        onToggleFrame={collapse.toggle}
       />
       <div className="panel-slot" data-open={picked ? "" : undefined} inert={!picked}>
-        {picked ? (
+        {picked && place ? (
           <RunPanel
-            key={picked.id}
+            key={place.path}
             node={picked}
-            status={statusOf(run, picked.id)}
-            attempts={run?.nodes[picked.id] ?? []}
-            history={detail?.history.filter((item) => item.node_id === picked.id) ?? []}
+            status={statusAt(state, place.path)}
+            attempts={pickedScope?.run?.nodes[pickedId] ?? []}
+            history={
+              place.depth > 0
+                ? innerHistory.filter((item) => item.node_id === pickedId)
+                : (detail?.history.filter((item) => item.node_id === pickedId) ?? [])
+            }
             request={requests.find(
-              (item) => item.node_id === picked.id && item.run_id === rootRunId,
+              (item) => item.node_id === pickedId && item.run_id === pickedScope?.runId,
             )}
             now={now}
-            notice={notice?.nodeId === picked.id ? notice.value : null}
-            canRerun={canRerun(picked.id, picked.type)}
+            notice={notice?.nodeId === picked.id && place.depth === 0 ? notice.value : null}
+            canRerun={canRerun(place.path, picked.type)}
             onRerun={() => void rerun(picked.id)}
             onAnswered={view.refresh}
             onClose={() => setSelection({ kind: "none" })}
@@ -204,15 +231,6 @@ function RunBody({ target, node, onEditor, onOpenRun }: Props & { readonly targe
         ) : null}
       </div>
     </div>
-  );
-}
-
-function wiredSet(workflow: Workflow): ReadonlySet<string> {
-  return new Set(
-    workflow.wires.flatMap((w) => [
-      `in:${w.to_node}:${w.to_port}`,
-      `out:${w.from_node}:${w.from_port}`,
-    ]),
   );
 }
 

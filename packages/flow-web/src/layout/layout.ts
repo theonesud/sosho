@@ -1,11 +1,15 @@
 import dagre from "@dagrejs/dagre";
-import type { Wire, Workflow } from "../api/schema";
+import type { FlowNode, Wire, Workflow } from "../api/schema";
 import { inputRows, outputRows, type Row, wiredPaths } from "./rows";
 
 export const NODE_WIDTH = 248;
 export const HEADER_HEIGHT = 40;
 export const ROW_HEIGHT = 26;
 export const BODY_PAD = 8;
+export const FRAME_PORT_COL = 132;
+export const FRAME_GAP = 12;
+const MAX_DEPTH = 8;
+const NO_PATHS: ReadonlySet<string> = new Set();
 
 export interface Rect {
   readonly x: number;
@@ -19,7 +23,15 @@ export interface NodeShape {
   readonly outputExtra: ReadonlyMap<string, number>;
 }
 
+export interface FrameInfo {
+  readonly workflowId: string;
+  readonly version: number;
+  readonly expanded: boolean;
+}
+
 export interface NodeLayout {
+  readonly path: string;
+  readonly depth: number;
   readonly rect: Rect;
   readonly inputs: readonly Row[];
   readonly outputs: readonly Row[];
@@ -27,10 +39,25 @@ export interface NodeLayout {
   readonly outputTops: readonly number[];
   readonly lead: number;
   readonly stacked: boolean;
+  readonly frame: FrameInfo | null;
+}
+
+export interface Scope {
+  readonly prefix: string;
+  readonly workflow: Workflow;
+}
+
+export interface Placement {
+  readonly path: string;
+  readonly node: FlowNode;
+  readonly scope: number;
+  readonly depth: number;
 }
 
 export interface GraphLayout {
   readonly nodes: ReadonlyMap<string, NodeLayout>;
+  readonly order: readonly Placement[];
+  readonly scopes: readonly Scope[];
   readonly width: number;
   readonly height: number;
 }
@@ -41,6 +68,16 @@ export interface Point {
 }
 
 export type OpenPaths = ReadonlyMap<string, ReadonlySet<string>>;
+
+export interface FrameContext {
+  readonly resolve: (workflowId: string, version: number) => Workflow | undefined;
+  readonly collapsed: ReadonlySet<string>;
+}
+
+export interface LayoutOptions {
+  readonly shape?: (path: string, node: FlowNode) => NodeShape;
+  readonly frames?: FrameContext;
+}
 
 function nodeHeight(content: number): number {
   return HEADER_HEIGHT + BODY_PAD * 2 + Math.max(content, ROW_HEIGHT);
@@ -76,58 +113,180 @@ function stack(inputs: readonly Row[], outputs: readonly Row[], shape: NodeShape
   return { inputTops, outputTops, content: top };
 }
 
-export function layoutGraph(
-  workflow: Workflow,
-  open: OpenPaths,
-  shapes?: ReadonlyMap<string, NodeShape>,
-): GraphLayout {
-  const graph = new dagre.graphlib.Graph();
-  graph.setGraph({ rankdir: "LR", nodesep: 32, ranksep: 120, marginx: 48, marginy: 48 });
-  graph.setDefaultEdgeLabel(() => ({}));
-  const rows = new Map<string, Omit<NodeLayout, "rect">>();
-  for (const node of workflow.nodes) {
-    const inputs = inputRows(node);
-    const forced = wiredPaths(node.id, workflow.wires);
-    const outputs = outputRows(node, open.get(node.id) ?? new Set<string>(), forced);
-    const shape = shapes === undefined ? undefined : (shapes.get(node.id) ?? EMPTY_SHAPE);
-    const body = shape ? stack(inputs, outputs, shape) : sideBySide(inputs, outputs);
-    rows.set(node.id, {
-      inputs,
-      outputs,
-      inputTops: body.inputTops,
-      outputTops: body.outputTops,
-      lead: shape?.lead ?? 0,
-      stacked: shape !== undefined,
-    });
-    graph.setNode(node.id, { width: NODE_WIDTH, height: nodeHeight(body.content) });
+interface Entry {
+  readonly placement: Placement;
+  readonly layout: NodeLayout;
+}
+
+interface Block {
+  readonly width: number;
+  readonly height: number;
+  readonly entries: readonly Entry[];
+}
+
+interface Inner {
+  readonly block: Block;
+  readonly dx: number;
+  readonly dy: number;
+}
+
+interface Sized {
+  readonly width: number;
+  readonly height: number;
+  readonly layout: Omit<NodeLayout, "rect">;
+  readonly inner: Inner | null;
+}
+
+interface Context {
+  readonly open: OpenPaths;
+  readonly options: LayoutOptions;
+  readonly scopes: Scope[];
+}
+
+interface Where {
+  readonly workflow: Workflow;
+  readonly path: string;
+  readonly depth: number;
+  readonly trail: readonly string[];
+}
+
+interface Target {
+  readonly info: FrameInfo;
+  readonly ref: string;
+  readonly workflow: Workflow;
+}
+
+function frameTarget(node: FlowNode, where: Where, ctx: Context): Target | null {
+  const frames = ctx.options.frames;
+  if (!frames || node.type !== "workflow" || where.depth >= MAX_DEPTH) return null;
+  const { workflow_id: workflowId, version } = node.settings;
+  const ref = `${workflowId}@${version}`;
+  const found = frames.resolve(workflowId, version);
+  if (!found || where.trail.includes(ref)) return null;
+  const expanded = !frames.collapsed.has(where.path);
+  return { info: { workflowId, version, expanded }, ref, workflow: found };
+}
+
+function sizeFrame(base: Omit<NodeLayout, "rect" | "inputTops" | "outputTops">, block: Block) {
+  const { inputs, outputs, lead } = base;
+  const ports = Math.max(inputs.length, outputs.length) * ROW_HEIGHT;
+  const at = (_: Row, index: number) => lead + index * ROW_HEIGHT;
+  return {
+    width: Math.max(NODE_WIDTH, 2 * (FRAME_PORT_COL + FRAME_GAP) + block.width),
+    height: nodeHeight(lead + Math.max(ports, block.height)),
+    inputTops: inputs.map(at),
+    outputTops: outputs.map(at),
+  };
+}
+
+function sizeNode(node: FlowNode, where: Where, ctx: Context): Sized {
+  const { workflow, path, depth } = where;
+  const inputs = inputRows(node);
+  const forced = wiredPaths(node.id, workflow.wires);
+  const outputs = outputRows(node, ctx.open.get(path) ?? NO_PATHS, forced);
+  const shape = ctx.options.shape?.(path, node);
+  const lead = shape?.lead ?? 0;
+  const target = frameTarget(node, where, ctx);
+  const frame = target?.info ?? null;
+  const base = { path, depth, inputs, outputs, lead, stacked: shape !== undefined, frame };
+  if (target?.info.expanded) {
+    const trail = [...where.trail, target.ref];
+    const block = placeScope(target.workflow, `${path}/`, depth + 1, trail, ctx);
+    const { width, height, inputTops, outputTops } = sizeFrame(base, block);
+    const dx = FRAME_PORT_COL + FRAME_GAP;
+    const dy = HEADER_HEIGHT + BODY_PAD + lead;
+    return {
+      width,
+      height,
+      layout: { ...base, inputTops, outputTops },
+      inner: { block, dx, dy },
+    };
   }
-  const ids = new Set(workflow.nodes.map((node) => node.id));
+  const body = shape ? stack(inputs, outputs, shape) : sideBySide(inputs, outputs);
+  const layout = { ...base, inputTops: body.inputTops, outputTops: body.outputTops };
+  return { width: NODE_WIDTH, height: nodeHeight(body.content), layout, inner: null };
+}
+
+function shifted(entry: Entry, dx: number, dy: number): Entry {
+  const { rect } = entry.layout;
+  const moved = { ...rect, x: rect.x + dx, y: rect.y + dy };
+  return { ...entry, layout: { ...entry.layout, rect: moved } };
+}
+
+function newGraph(depth: number) {
+  const root = depth === 0;
+  const graph = new dagre.graphlib.Graph();
+  graph.setGraph({
+    rankdir: "LR",
+    nodesep: 32,
+    ranksep: root ? 120 : 110,
+    marginx: root ? 48 : 20,
+    marginy: root ? 48 : 20,
+  });
+  graph.setDefaultEdgeLabel(() => ({}));
+  return graph;
+}
+
+function placeScope(
+  workflow: Workflow,
+  prefix: string,
+  depth: number,
+  trail: readonly string[],
+  ctx: Context,
+): Block {
+  const scope = ctx.scopes.push({ prefix, workflow }) - 1;
+  const graph = newGraph(depth);
+  const sized = new Map<string, Sized>();
+  for (const node of workflow.nodes) {
+    const where = { workflow, path: `${prefix}${node.id}`, depth, trail };
+    const found = sizeNode(node, where, ctx);
+    sized.set(node.id, found);
+    graph.setNode(node.id, { width: found.width, height: found.height });
+  }
   for (const wire of workflow.wires) {
-    if (ids.has(wire.from_node) && ids.has(wire.to_node) && wire.from_node !== wire.to_node) {
+    if (sized.has(wire.from_node) && sized.has(wire.to_node) && wire.from_node !== wire.to_node) {
       graph.setEdge(wire.from_node, wire.to_node);
     }
   }
   dagre.layout(graph);
-  const nodes = new Map<string, NodeLayout>();
+  const entries: Entry[] = [];
   for (const node of workflow.nodes) {
-    const placed = graph.node(node.id);
-    const found = rows.get(node.id);
+    const found = sized.get(node.id);
     if (!found) continue;
-    nodes.set(node.id, {
-      rect: {
-        x: placed.x - placed.width / 2,
-        y: placed.y - placed.height / 2,
-        width: placed.width,
-        height: placed.height,
-      },
-      ...found,
-    });
+    const placed = graph.node(node.id);
+    const rect = {
+      x: placed.x - placed.width / 2,
+      y: placed.y - placed.height / 2,
+      width: placed.width,
+      height: placed.height,
+    };
+    const { path } = found.layout;
+    entries.push({ placement: { path, node, scope, depth }, layout: { ...found.layout, rect } });
+    for (const entry of found.inner?.block.entries ?? []) {
+      entries.push(
+        shifted(entry, rect.x + (found.inner?.dx ?? 0), rect.y + (found.inner?.dy ?? 0)),
+      );
+    }
   }
   const size = graph.graph();
-  return { nodes, width: size.width ?? 0, height: size.height ?? 0 };
+  return { width: size.width ?? 0, height: size.height ?? 0, entries };
 }
 
-const EMPTY_SHAPE: NodeShape = { lead: 0, outputExtra: new Map() };
+export function layoutGraph(
+  workflow: Workflow,
+  open: OpenPaths,
+  options: LayoutOptions = {},
+): GraphLayout {
+  const ctx: Context = { open, options, scopes: [] };
+  const block = placeScope(workflow, "", 0, [], ctx);
+  return {
+    nodes: new Map(block.entries.map((entry) => [entry.placement.path, entry.layout])),
+    order: block.entries.map((entry) => entry.placement),
+    scopes: ctx.scopes,
+    width: block.width,
+    height: block.height,
+  };
+}
 
 function rowY(layout: NodeLayout, top: number): number {
   return layout.rect.y + HEADER_HEIGHT + BODY_PAD + top + ROW_HEIGHT / 2;
@@ -162,12 +321,14 @@ function headerPoint(node: NodeLayout, side: "in" | "out"): Point {
   };
 }
 
-export function wireEnds(layout: GraphLayout, wire: Wire): WireEnds | null {
-  const source = layout.nodes.get(wire.from_node);
-  const target = layout.nodes.get(wire.to_node);
+export function wireEnds(layout: GraphLayout, wire: Wire, prefix = ""): WireEnds | null {
+  const fromId = `${prefix}${wire.from_node}`;
+  const toId = `${prefix}${wire.to_node}`;
+  const source = layout.nodes.get(fromId);
+  const target = layout.nodes.get(toId);
   if (!source || !target) return null;
-  const fromDot = dotPoint(layout, wire.from_node, "out", wire.from_port);
-  const toDot = dotPoint(layout, wire.to_node, "in", wire.to_port);
+  const fromDot = dotPoint(layout, fromId, "out", wire.from_port);
+  const toDot = dotPoint(layout, toId, "in", wire.to_port);
   return {
     from: fromDot ?? headerPoint(source, "out"),
     to: toDot ?? headerPoint(target, "in"),
@@ -178,4 +339,15 @@ export function wireEnds(layout: GraphLayout, wire: Wire): WireEnds | null {
 export function wirePath(from: Point, to: Point): string {
   const reach = Math.max(48, Math.abs(to.x - from.x) / 2);
   return `M ${from.x} ${from.y} C ${from.x + reach} ${from.y}, ${to.x - reach} ${to.y}, ${to.x} ${to.y}`;
+}
+
+export function wiredKeys(layout: GraphLayout): ReadonlySet<string> {
+  return new Set(
+    layout.scopes.flatMap((scope) =>
+      scope.workflow.wires.flatMap((wire) => [
+        `in:${scope.prefix}${wire.to_node}:${wire.to_port}`,
+        `out:${scope.prefix}${wire.from_node}:${wire.from_port}`,
+      ]),
+    ),
+  );
 }

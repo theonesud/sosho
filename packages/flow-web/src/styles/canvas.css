@@ -48,6 +48,24 @@
     &[data-marked] { border-color: color-mix(in oklch, var(--status-failed) 70%, transparent); }
   }
 
+  .node[data-frame] {
+    border-color: color-mix(in oklch, var(--accent) 45%, transparent);
+    background: transparent;
+    border-width: 2px;
+    &[data-selected] { border-color: var(--focus-ring); }
+    & > .node-head { background: var(--accent-soft); border-radius: var(--radius-2) var(--radius-2) 0 0; }
+  }
+  .node-body[data-frame] {
+    display: grid;
+    grid-template-columns: 132px 1fr 132px;
+    column-gap: 0;
+    & .ports.outs { grid-column: 3; }
+    & .frame-lead { grid-column: 1 / -1; }
+  }
+  .frame-controls { display: inline-flex; align-items: center; gap: var(--space-1); flex: none; }
+  .frame-version { font-size: var(--text-xs); color: var(--text-3); }
+  .node[data-readonly] .dot[data-dot="out"] { cursor: default; }
+
   .node-head {
     display: flex;
     align-items: center;
