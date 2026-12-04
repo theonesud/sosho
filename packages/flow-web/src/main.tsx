@@ -5,6 +5,7 @@ import "./styles/controls.css";
 import "./styles/overlays.css";
 import "./styles/app.css";
 import "./styles/canvas.css";
+import "./styles/run.css";
 import "./styles/motion.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";

@@ -1,12 +1,20 @@
 import {
+  type ReactNode,
   type PointerEvent as ReactPointerEvent,
   useEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
-import type { NodeUpdate, Wire, Workflow } from "../api/schema";
-import { dotPoint, type GraphLayout, type Point, wireEnds, wirePath } from "../layout/layout";
+import type { FlowNode, NodeUpdate, Wire, Workflow } from "../api/schema";
+import {
+  dotPoint,
+  type GraphLayout,
+  type NodeLayout,
+  type Point,
+  wireEnds,
+  wirePath,
+} from "../layout/layout";
 import type { Marks } from "../problems/marks";
 import type { EditorAction, Selection } from "../state/editor-state";
 import { wireKey } from "../state/workflow-ops";
@@ -21,6 +29,12 @@ interface Props {
   readonly selection: Selection;
   readonly updates: Readonly<Record<string, NodeUpdate>>;
   readonly dispatch: (action: EditorAction) => void;
+  readonly view?: RunView;
+}
+
+export interface RunView {
+  readonly renderNode: (node: FlowNode, layout: NodeLayout) => ReactNode;
+  readonly badges: ReactNode;
 }
 
 interface Drag {
@@ -42,7 +56,9 @@ function inputUnder(clientX: number, clientY: number): { node: string; port: str
   return node !== undefined && port !== undefined ? { node, port } : null;
 }
 
-function WireBadges({ workflow, layout, marks, selection, dispatch }: Omit<Props, "updates">) {
+type Shared = Omit<Props, "updates" | "view">;
+
+function WireBadges({ workflow, layout, marks, selection, dispatch }: Shared) {
   return workflow.wires.map((wire) => {
     const id = wireKey(wire);
     const ends = wireEnds(layout, wire);
@@ -112,7 +128,7 @@ function WireLayer({
   selection,
   dispatch,
   drag,
-}: Omit<Props, "updates"> & { readonly drag: Drag | null }) {
+}: Shared & { readonly drag: Drag | null }) {
   const from = drag ? dotPoint(layout, drag.node, "out", drag.path) : null;
   return (
     <svg className="wires" width={layout.width} height={layout.height} aria-label="Wires">
@@ -145,7 +161,7 @@ function WireLayer({
 }
 
 export function Canvas(props: Props) {
-  const { workflow, layout, marks, selection, updates, dispatch } = props;
+  const { workflow, layout, marks, selection, updates, dispatch, view } = props;
   const frame = useRef<HTMLDivElement>(null);
   const camera = useCamera(frame, layout, selection.kind === "node");
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -154,18 +170,18 @@ export function Canvas(props: Props) {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Delete" && event.key !== "Backspace") return;
+      if (view || (event.key !== "Delete" && event.key !== "Backspace")) return;
       if (isTyping(event.target) || selection.kind === "none") return;
       event.preventDefault();
       dispatch({ type: "delete-selection" });
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selection, dispatch]);
+  }, [selection, dispatch, view]);
 
   const startWire = useMemo(
     () => (nodeId: string, path: string, event: ReactPointerEvent) => {
-      if (event.button !== 0) return;
+      if (event.button !== 0 || view) return;
       event.stopPropagation();
       const box = frame.current;
       if (!box) return;
@@ -194,7 +210,7 @@ export function Canvas(props: Props) {
       window.addEventListener("pointermove", move);
       window.addEventListener("pointerup", end);
     },
-    [dispatch],
+    [dispatch, view],
   );
 
   const wired = useMemo(
@@ -222,7 +238,10 @@ export function Canvas(props: Props) {
           return;
         camera.onPointerDown(event);
       }}
-      onClick={() => dispatch({ type: "select", selection: { kind: "none" } })}
+      onClick={(event) => {
+        if (event.target instanceof Element && event.target.closest("[data-no-pan]")) return;
+        dispatch({ type: "select", selection: { kind: "none" } });
+      }}
       onKeyDown={(event) => {
         if (event.key === "Escape") dispatch({ type: "select", selection: { kind: "none" } });
       }}
@@ -238,6 +257,7 @@ export function Canvas(props: Props) {
         {workflow.nodes.map((node) => {
           const nodeLayout = layout.nodes.get(node.id);
           if (!nodeLayout) return null;
+          if (view) return view.renderNode(node, nodeLayout);
           return (
             <NodeCard
               key={node.id}
@@ -255,7 +275,7 @@ export function Canvas(props: Props) {
             />
           );
         })}
-        <WireBadges {...shared} />
+        {view ? view.badges : <WireBadges {...shared} />}
       </div>
       <div className="zoom float" data-no-pan="" role="toolbar" aria-label="Zoom">
         <IconTip icon="plus" label="Zoom in" side="top" onClick={camera.zoomIn} />

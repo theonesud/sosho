@@ -1,6 +1,7 @@
 import { Button } from "@ui-sdk/react/button";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
+import type { ReactNode } from "react";
 import type { NodeType } from "../api/schema";
 import type { SaveStatus } from "../state/editor-state";
 import { NODE_TYPE_LABELS } from "../state/workflow-ops";
@@ -15,9 +16,10 @@ interface Props {
   readonly onBack: () => void;
   readonly onAdd: (type: NodeType) => void;
   readonly onSave: () => void;
+  readonly children?: ReactNode;
 }
 
-export function Toolbar({ name, dirty, status, onBack, onAdd, onSave }: Props) {
+export function Toolbar({ name, dirty, status, onBack, onAdd, onSave, children }: Props) {
   const saving = status.kind === "saving";
   return (
     <header className="toolbar float">
@@ -62,6 +64,7 @@ export function Toolbar({ name, dirty, status, onBack, onAdd, onSave }: Props) {
           </Button>
         </span>
       </span>
+      {children}
     </header>
   );
 }

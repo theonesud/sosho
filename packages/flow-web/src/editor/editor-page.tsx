@@ -2,6 +2,8 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { FlowNode, LibraryItem, NodeType } from "../api/schema";
 import { layoutGraph } from "../layout/layout";
+import { RunHistory } from "../run/history";
+import { RunControl } from "../run/start-dialog";
 import { newNode, nodeLabel } from "../state/workflow-ops";
 import { Callout } from "../ui/callout";
 import { Canvas } from "./canvas";
@@ -13,6 +15,7 @@ import { type Loaded, useEditor, useLoaded } from "./use-editor";
 interface Props {
   readonly workflowId: string;
   readonly onBack: () => void;
+  readonly onOpenRun: (runId: string) => void;
 }
 
 function nodeId(): string {
@@ -23,6 +26,7 @@ function Ready({
   workflowId,
   data,
   onBack,
+  onOpenRun,
 }: Props & { readonly data: Extract<Loaded, { kind: "ready" }> }) {
   const [library, setLibrary] = useState<readonly LibraryItem[]>(data.catalog.library);
   const refreshLibrary = useCallback(async () => setLibrary(await api.library()), []);
@@ -74,7 +78,27 @@ function Ready({
           onBack={onBack}
           onAdd={add}
           onSave={() => void editor.save().then(() => setSavedNote(true))}
-        />
+        >
+          <RunHistory
+            workflowId={workflowId}
+            currentRunId={null}
+            disabled={dirty}
+            onOpen={onOpenRun}
+          />
+          <RunControl
+            workflow={state.workflow}
+            version={state.baseVersion}
+            disabledReason={runBlock(dirty, state.baseVersion)}
+            onStarted={onOpenRun}
+            onRefused={(problems) =>
+              dispatch({
+                type: "refused",
+                problems,
+                message: "The run was refused. Hover the red marks.",
+              })
+            }
+          />
+        </Toolbar>
         <Canvas
           workflow={state.workflow}
           layout={layout}
@@ -143,7 +167,12 @@ function Ready({
   );
 }
 
-export function EditorPage({ workflowId, onBack }: Props) {
+function runBlock(dirty: boolean, version: number): string | null {
+  if (version === 0) return "Save the workflow before you run it.";
+  return dirty ? "Save your changes before you run." : null;
+}
+
+export function EditorPage({ workflowId, onBack, onOpenRun }: Props) {
   const loaded = useLoaded(workflowId);
   if (loaded.kind === "loading") return <p className="page-note">Loading</p>;
   if (loaded.kind === "failed") {
@@ -155,5 +184,13 @@ export function EditorPage({ workflowId, onBack }: Props) {
       </div>
     );
   }
-  return <Ready key={workflowId} workflowId={workflowId} data={loaded} onBack={onBack} />;
+  return (
+    <Ready
+      key={workflowId}
+      workflowId={workflowId}
+      data={loaded}
+      onBack={onBack}
+      onOpenRun={onOpenRun}
+    />
+  );
 }

@@ -24,6 +24,9 @@ const iconPaths = {
   save: "M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6",
   back: "M15 6l-6 6 6 6",
   list: "M5 6h14M5 12h14M5 18h14",
+  play: "M7 5l12 7-12 7z",
+  history: "M4 12a8 8 0 1 0 3-6.2M4 4v4h4M12 8v4l3 2",
+  edit: "M5 19l1-4L16 5l3 3L9 18zM14 7l3 3",
 } as const;
 
 export type IconName = keyof typeof iconPaths;
@@ -96,12 +99,17 @@ interface TipProps {
   readonly side?: "top" | "right" | "bottom" | "left";
   readonly children: ReactNode;
   readonly className?: string;
+  readonly name?: string;
 }
 
-export function Tip({ label, side = "top", children, className }: TipProps) {
+export function Tip({ label, side = "top", children, className, name }: TipProps) {
   return (
     <Tooltip>
-      <TooltipTrigger data-hint="" render={<span {...(className ? { className } : {})} />}>
+      <TooltipTrigger
+        data-hint=""
+        {...(name ? { "aria-label": name } : {})}
+        render={<span {...(className ? { className } : {})} />}
+      >
         {children}
       </TooltipTrigger>
       <TooltipContent side={side}>{label}</TooltipContent>
