@@ -45,6 +45,26 @@ def test_make_list_signature_and_values() -> None:
     }
 
 
+def _join(settings: dict[str, JsonValue], items: JsonValue) -> JsonValue:
+    node = function("joined", "join_list", settings)
+    return asyncio.run(EXECUTORS["function"].run(node, {"items": items}))
+
+
+def test_join_list_uses_the_separator_and_a_newline_by_default() -> None:
+    assert _join({}, ["a", "b", "c"]) == {"text": "a\nb\nc"}
+    assert _join({"separator": ", "}, ["a", "b"]) == {"text": "a, b"}
+    assert _join({"separator": "-"}, ["only"]) == {"text": "only"}
+    assert _join({}, []) == {"text": ""}
+    signature = RESOLVER.function("join_list", {})
+    assert signature is not None
+    assert [(p.name, p.type) for p in signature.inputs] == [("items", ListType(item=TextType()))]
+    assert [(p.name, p.type) for p in signature.outputs] == [("text", TextType())]
+    bad = RESOLVER.function("join_list", {"separator": 3})
+    assert bad is not None
+    assert bad.problems
+    assert "join_list" in LIBRARY
+
+
 def _convert(source: str, target: str, value: JsonValue) -> JsonValue:
     node = convert("c", source, target)
     return asyncio.run(EXECUTORS["function"].run(node, {"value": value}))

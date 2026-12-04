@@ -6,23 +6,26 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, Valid
 from sosho_flow.capabilities import CAPABILITIES
 from sosho_flow.code_items import VersionSettings, library_item
 from sosho_flow.code_parse import parse_code
-from sosho_flow.functions import LIBRARY, ConvertSettings, MakeListSettings
+from sosho_flow.functions import LIBRARY, ConvertSettings, JoinListSettings, MakeListSettings
 from sosho_flow.library_store import CodeRecord
 from sosho_flow.settings import Port
 
 SETTINGS_MODELS: dict[str, type[BaseModel]] = {
     "make_list": MakeListSettings,
     "convert_type": ConvertSettings,
+    "join_list": JoinListSettings,
     **{item_id: found.settings_model for item_id, found in CAPABILITIES.items()},
 }
 EXAMPLES: dict[str, dict[str, JsonValue]] = {
     "make_list": {"item_type": {"kind": "text"}, "count": 2},
     "convert_type": {"source": "number", "target": "text"},
+    "join_list": {"separator": "\n"},
     **{item_id: found.example for item_id, found in CAPABILITIES.items()},
 }
 DESCRIPTIONS = {
     "make_list": "Make one list from a fixed number of input values of one type.",
     "convert_type": "Convert one value to text or to a number.",
+    "join_list": "Join a list of text into one text with a separator.",
     **{item_id: found.description for item_id, found in CAPABILITIES.items()},
 }
 

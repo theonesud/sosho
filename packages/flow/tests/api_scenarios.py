@@ -106,6 +106,7 @@ def catalog_lists_library_roles_skills_prompts_and_tools(client: TestClient) -> 
     assert set(library) == {
         "make_list",
         "convert_type",
+        "join_list",
         "youtube_transcript",
         "github_repo_info",
         "x_posts_fetch",

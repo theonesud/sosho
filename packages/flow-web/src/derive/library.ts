@@ -74,11 +74,26 @@ function convertType(settings: Readonly<Record<string, JsonValue>>): FunctionSig
   };
 }
 
+function joinList(settings: Readonly<Record<string, JsonValue>>): FunctionSignature {
+  const separator = settings.separator;
+  const keys = Object.keys(settings).filter((key) => key !== "separator");
+  if (keys.length > 0 || (separator !== undefined && typeof separator !== "string")) {
+    return INVALID;
+  }
+  return {
+    inputs: [{ name: "items", type: { kind: "list", item: TEXT }, required: true, default: null }],
+    outputs: [{ name: "text", type: TEXT, required: true, default: null }],
+    problems: [],
+    templateSettings: [],
+  };
+}
+
 export function builtinSignature(
   item: string,
   settings: Readonly<Record<string, JsonValue>>,
 ): FunctionSignature | null {
   if (item === "make_list") return makeList(settings);
   if (item === "convert_type") return convertType(settings);
+  if (item === "join_list") return joinList(settings);
   return null;
 }

@@ -29,6 +29,12 @@ class MakeListSettings(BaseModel):
     count: int = Field(ge=1, le=MAX_LIST_ITEMS)
 
 
+class JoinListSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    separator: str = "\n"
+
+
 class ConvertSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -56,6 +62,27 @@ class MakeList:
     ) -> dict[str, JsonValue]:
         count = MakeListSettings.model_validate(settings).count
         return {"list": [inputs[f"item{i}"] for i in range(1, count + 1)]}
+
+
+class JoinList:
+    def signature(self, settings: dict[str, JsonValue]) -> FunctionSignature:
+        try:
+            JoinListSettings.model_validate(settings)
+        except ValidationError as error:
+            return FunctionSignature([], [], problems=problems_of(error))
+        return FunctionSignature(
+            [Port(name="items", type=ListType(item=TextType()))],
+            [Port(name="text", type=TextType())],
+        )
+
+    async def run(
+        self, settings: dict[str, JsonValue], inputs: dict[str, JsonValue]
+    ) -> dict[str, JsonValue]:
+        separator = JoinListSettings.model_validate(settings).separator
+        items = inputs["items"]
+        if not isinstance(items, list):
+            raise NodeError("Input items: expected a list of text.")
+        return {"text": separator.join(value_text(item) for item in items)}
 
 
 class ConvertType:
@@ -93,6 +120,7 @@ def _to_number(value: JsonValue) -> float | int:
 LIBRARY: dict[str, FunctionItem] = {
     "make_list": MakeList(),
     "convert_type": ConvertType(),
+    "join_list": JoinList(),
     **{item_id: found.item for item_id, found in CAPABILITIES.items()},
 }
 
