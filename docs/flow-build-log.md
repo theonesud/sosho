@@ -679,3 +679,52 @@ Open items:
 - The live workflow database holds the 22 seeded workflows, plus the `pw10_*`, `caps_*` and `live_*` test leftovers of earlier steps.
 - Runs of the old engine are not readable in the new UI. Their data stays in `sosho_engine`.
 - The old pi tests of the engine (fault proxy and the prompt order) have no flow version.
+
+## Final state
+
+The flow system is the only workflow system. The package version is 0.5.0.
+
+### What works, verified
+
+- The pi tests of the old engine have a flow version. File `packages/flow/tests/test_flow_agent_pi_live.py` has three `integration` tests. All three passed in one run, 3 passed in 18.47 seconds.
+  - A provider error from a fault proxy fails the Agent node with "pi model error: ". The proxy saw one request.
+  - An unknown role fails the Agent node. The error names the role.
+  - Pi gets the system prompt before the user prompt. The test reads `events.jsonl` of the node.
+- The full test run is `make test`. The pytest step reported "475 passed in 261.90s" and the yue2 step "4 passed". No live test uses a cloud role. The first run exited with code 2 because pyright found one type error in the new test file. The fix is in the test code. The exit code of the later full run is in the report of the owner request, not in this log.
+- The live database cleans itself. `packages/flow/tests/conftest.py` takes a snapshot before the session. It deletes the new test rows after the session, through `packages/flow/tests/live_cleanup.py`. This helper is not verified by a second full run.
+- One cleanup removed the old test rows from `sosho_flow`. It deleted 188 workflows, 244 versions, 201 runs, 633 node runs, 1662 events, 17 human requests, 19 library rows and 815 DBOS status rows. The 22 `uc_*` workflows stayed. The list is in `/tmp/step12-cleanup.md`, which is not part of the repository.
+- The demo workflow "YouTube summary" (id `youtube_summary`, version 3) was built in the browser on port 5173. Flow: Start with `url`, Function `youtube_transcript`, Agent with role `local-uncensored` and the `summarizer` prompt, Function `write_file`, End. The save gave "No problems".
+- Run `266fc7cf4954487b9e1c2252571a3dd8` used the video `jNQXAC9IVRw`. The live view showed the nodes while they ran. The run ended `done` with `title` "Me at the zoo" and three `points`. The file `summary.md` holds "# Me at the zoo". It is in `~/.sosho/runs/flow/266fc7cf4954487b9e1c2252571a3dd8/`. Screenshots: `/tmp/flow-web/final-01-editor-empty.png` to `/tmp/flow-web/final-06-done.png`.
+- The demo workflow stays as an example for the owner.
+
+### Owner actions
+
+- Log in to X in the host Chrome session. The X function fails without it. It failed clearly in the tests.
+- Start the Dokobot bridge. The functions and skills that use Dokobot need it. Not verified in this step.
+- Run the strata calibration and the speed check from `~/rustingstrata/tasks.md`. Not verified in this step.
+- Set the schedules again for `uc_webscraper`, `uc_x_posts` and `uc_youtube`. They start manual now. Their descriptions tell how to set a schedule.
+- Remove the old key `SOSHO_ENGINE_API_TOKEN` from the secrets file when you no longer need it. The new key `SOSHO_FLOW_API_TOKEN` has the same value.
+- Drop the database `sosho_engine` when you no longer need the old run data. It was not touched.
+
+### Deferred features
+
+- Branches
+- Loops
+- Retry
+- Limits
+- The memory layer
+- Rerank
+- Speech to text
+- Text to speech
+- Image generation
+
+### Known open items
+
+- A Function input that no longer exists keeps its wire in the editor. The wire shows a red mark with "Input points does not exist." The save then reports one problem. A wire that you add back and delete clears it. A test of the editor requires this behavior, so it is not changed.
+- A wire from a list output to a text input is a problem. The editor accepts the wire. The save reports it. The demo writes only the title to the file for this reason.
+- A wire gesture in the editor needs a second click on the target port in some cases. Not verified why.
+- Wire labels overlap node frames in the run view of a small window. This is a cosmetic fault.
+- The editor moves the nodes after each edit. A script that drags wires needs a new screenshot after each wire.
+- Runs of the old engine are not readable in the new UI. Their data stays in `sosho_engine`.
+- The DBOS schedule tick rows `sched-flow_schedule_tick-*` grow each minute. They are not test data. No pruning exists.
+- The run folders of deleted test runs stay on disk in `~/.sosho/runs`. The cleanup deleted only database rows.
