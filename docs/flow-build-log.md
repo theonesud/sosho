@@ -451,3 +451,52 @@ Open items:
 ## Step 8 evaluation fixes
 
 - The Agent setting `prompt_base` holds the name of the prebuilt system prompt. The field never creates inputs and has no effect at run time. The package version is 0.3.1. The panel shows "based on: <name>" and adds " (changed)" when the text differs from the catalog text. It clears the field when the prompt is empty.
+
+## Step 9 Run view
+
+The run view is in `packages/flow-web/src/run`. It reuses the canvas, the layout, the panel and the controls of step 8. The route `#/w/<workflow>/runs/<run>` opens it. The optional query `?node=<id>` selects a node.
+
+Files:
+
+- `api/run-schema.ts` and `api/client.ts`: zod schemas and calls for runs, events, human requests, rerun and reply. `ApiError` also carries the `inputs` of a 422 refusal.
+- `run/run-state.ts`: the pure reducer of the event stream. It keeps one record for each run id, so nested `run_id` events route to their own run. It keeps all attempts of each node, the agent step lines, the agent text and the `sub_run_id` links for step 10. It ignores an event with an old `seq`.
+- `run/events.ts` and `run/stream.ts`: a small server sent events parser and a fetch reader. The reader sends `Last-Event-ID`, so a rerun or a dropped link continues from the last event.
+- `run/use-run.ts`: the stream, the run detail (for the usage and the inputs), the pending requests of the run, and a clock for running nodes.
+- `run/shape.ts` and `layout/layout.ts`: the layout takes an optional shape for each node. A node in the run view stacks its rows. Each output has a preview block under its row. The lead block holds the error, the live agent text or the "Answer" prompt.
+- `run/run-node.tsx`, `run/value-block.tsx`, `run/wire-labels.tsx`: the node card, the preview with "show all", and the wire labels.
+- `run/run-panel.tsx`, `run/human-form.tsx`, `run/typed-form.tsx`, `run/forms.ts`: the node panel, the Human form and the typed fields.
+- `run/start-dialog.tsx`: the Run control and its form.
+- `run/history.tsx`, `run/pending.tsx`, `run/run-toolbar.tsx`, `run/run-page.tsx`, `run/use-target.ts`: the run list, the global indicator, the toolbar and the page.
+
+Design choices:
+
+- One code path for live and old runs. The page always reads the event stream from the start. A finished run replays and ends.
+- The cost shows only when the usage cost is more than zero. Local models report zero.
+- The Human form is in the node panel. The node shows "Waiting for an answer" and an Answer button. The indicator at the top right lists the pending requests of all runs and opens the run with the node selected.
+- A wire label shows the value of the source output at the wire path. Hover shows the full value in a ui-sdk tooltip. A click pins the full value in a card. The pin is the wire selection.
+- A node in the run view has a fixed height for its state. The live block has a fixed height, so the layout does not move while the text grows.
+- A 422 refusal of a run start shows the input problems on the form. The problems of the workflow show on the form too. In the editor they also become marks on the canvas.
+- The Run control is off when the editor has unsaved changes or the viewed run is not the latest version. The run view has no edit control.
+
+Tests: 3 new vitest files with 7 tests: the event reducer with the frame parser, the values and the layout shape, and the form fields.
+
+Browser check with Playwright on the live `flow-api`, console clean on a fresh load: refusal on the form, a run of Start, `make_list` and End with previews, wire labels, pin and rerun with two attempts, a Human run answered with a 422 on a missing field, a Human reject with `stopped` and `not_run`, a `convert_type` failure with "abc", the global indicator, run history, and an old run of version 2 while version 3 exists. One Agent run with `local-uncensored` and `read` and one rerun of it. Screenshots are in `/tmp/flow-web/step9-*.png`.
+
+Evaluation against the design:
+
+- 8.6: done. The page loads the workflow version of the run. The old run shows the old graph and values.
+- 8.7: done. Click pins the full value of a wire.
+- 8.8: done. The rerun uses the 202 reply and the events. A 422 refusal shows the input problems in the panel. Not seen live with a bad input.
+- 9.1: done. Each output shows its value under the node title row.
+- 9.2: done. About 3 lines, "show all" expands in place, up to 12 lines, then it scrolls.
+- 9.3: partly verified. The "Working" block showed live. The events carry steps and text, and the panel showed the step line. The browser tool was too slow to capture a live step line or text on the canvas.
+- 9.4: done for the label and the pin. The tooltip is the ui-sdk tooltip. A screenshot of the open tooltip is not taken.
+- 9.5: done. Status color, time and cost. The cost never showed, because local runs cost zero.
+
+Open items:
+
+- The frame of a Workflow node is step 10. The data (`subRuns`, nested run records) is kept.
+- The `HumanRequest.workflow_id` of the backend holds the request id, not the workflow id. The UI ignores it and reads the workflow from the run.
+- A request inside a sub-run opens the root run and selects no inner node.
+- Wire labels can overlap when two wires are close.
+- The test runs leave `pw9_*` workflows and runs in the live database.
