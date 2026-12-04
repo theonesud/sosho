@@ -3,6 +3,7 @@ from collections.abc import AsyncIterator
 
 from sosho_flow import service
 from sosho_flow.runs import active_reruns
+from sosho_flow.store import FlowStore
 
 POLL_SECONDS = 0.25
 RUNNING = "running"
@@ -15,11 +16,18 @@ def parse_last_event_id(value: str | None) -> int:
         return 0
 
 
+async def _tree_busy(store: FlowStore, run_id: str) -> bool:
+    for member in await asyncio.to_thread(store.run_tree, run_id):
+        if await active_reruns(member):
+            return True
+    return False
+
+
 async def event_frames(run_id: str, last: int) -> AsyncIterator[str]:
     store = service.current().store
     while True:
         status = await asyncio.to_thread(store.run_status, run_id)
-        busy = await active_reruns(run_id)
+        busy = await _tree_busy(store, run_id)
         found = await asyncio.to_thread(store.tree_events_after, run_id, last)
         for item in found:
             last = item.seq

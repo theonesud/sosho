@@ -144,6 +144,21 @@ def nested_runs_wire_outputs_stream_events_list_and_rerun(client: TestClient) ->
     assert (second.attempt, second.status, second.outputs) == (2, "done", {"items": ["tea"]})
     assert second.sub_run_id not in (None, sub.sub_run_id)
     assert wait_finished(client, str(second.sub_run_id)).run.parent_node_id == "sub"
+    assert second.sub_run_id is not None
+    inner_id = node_runs(client, str(second.sub_run_id))["sub"].sub_run_id
+    assert inner_id is not None
+    wait_finished(client, inner_id)
+    last = read_events(client, run_id)[-1].seq
+    inner = client.post(f"/runs/{inner_id}/nodes/pack/rerun")
+    assert inner.status_code == 202, inner.text
+    assert RerunStarted.model_validate(inner.json()).attempt == 2
+    streamed = read_events(client, run_id, last)
+    assert [(e.run_id, e.node_id, e.attempt, e.status) for e in streamed] == [
+        (inner_id, "pack", 2, "running"),
+        (inner_id, "pack", 2, "done"),
+    ]
+    assert wait_attempt_done(client, inner_id, "pack", 2).status == "done"
+    assert node_runs(client, run_id)["sub"].attempt == 2
 
 
 def failures_name_the_inner_node_and_a_bad_sub_workflow_never_starts(client: TestClient) -> None:
