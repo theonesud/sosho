@@ -650,3 +650,32 @@ Open items:
 - `youtube_transcript` can fail with `RequestBlocked` or `IpBlocked` from a cloud IP address. Not seen on this host.
 - The unauthenticated GitHub API has a limit of 60 requests each hour. `gh` login raises it.
 - The live tests leave `caps_*` workflows in the live database.
+
+## Step 12 Migration and removal of the old system
+
+The owner approved this step. The package version is 0.5.0. The old engine and web UI are gone. The inventory is in `/tmp/step12-inventory.md`, which is not part of the repository.
+
+Decisions:
+
+- Workflows. The 22 `workflows/uc-*.json` templates are now `packages/flow/workflows/uc_*.json`. All 22 pass `check_workflow` with no problem. Mapping: trigger to Start, agent to Agent, llm to Agent with no skills, human to Human with "allow reject", tool `echo` and `text_join` to nothing (they only passed text on), router to nothing. An old llm node got its input through a wire and a `{name}` placeholder. A Human node gets a prefilled field and its reviewed text feeds the next node, so the next node waits for the approval. Nothing was marked not migratable. `packages/flow/workflows/README.md` lists the changes.
+- Router. `uc_myth_research` had two branches with the same condition. The router never chose. The Agent `report` follows the Agent `investigate`.
+- Schedules. The three cron workflows (`uc_webscraper`, `uc_x_posts`, `uc_youtube`) had no input values for the schedule. They start manual. The description tells how to set a schedule.
+- Lost old settings: `max_turns`, `thinking`, node timeouts, and the wait limit of Human nodes. They have no equivalent in the new scope.
+- Seed. `python -m sosho_flow seed` reads the files and calls the API. It creates each workflow that has no version. A workflow that has a version stays as the owner left it. `bin/flow-seed.sh` runs it. `make setup` and `make flow-seed` call it. Two runs gave "created 22, kept 0" and "created 0, kept 22".
+- Token. `SOSHO_ENGINE_API_TOKEN` is now `SOSHO_FLOW_API_TOKEN`. `bin/ensure-secrets.sh` copies the old value when the new key is missing, so the token did not change. The old key stays in the secrets file. The port variable `SOSHO_ENGINE_PORT` is gone.
+- Ported: the flow live tests, the flow-web proxy, the pi launcher secret filter, and the worker env test (now on `bin/flow-worker-service.sh`).
+- Removed without a port: the `role_defaults.json` target of `bin/generate-model-config.py` (only the old engine read it), `tests/integration/test_engine.py`, `test_engine_worker.py`, `test_memory_engine_bridge.py`, and `test_memory_pi_bridge.py`. The two memory tests used the engine adapter. The memory layer stays deferred, so no flow adapter exists. No MCP tool or pi extension used the engine API.
+- Services. The `engine` container and the image `sosho-engine:latest` are removed. The unit `sosho-worker.service` was uninstalled with its own script, which is deleted with `run.sh` and `docker/Dockerfile.engine`. The database `sosho_engine` in the `postgres` service was not dropped. Its data stays in place. The `strata`, `litellm`, `llama-cpp`, and `postgres` services and their volumes were not touched.
+- Make. `make up` starts the compose services, the flow worker, and the flow-web dev server. `make down` stops all three. `make logs` follows the compose and worker logs. The `RELOAD` mode is gone.
+- Port. The flow-web dev server runs on 5173. The flow-api CORS list already had 5173.
+- Docs. `docs/web.md` and `docs/workflow-refactor-plan.md` are deleted. `docs/HANDOFF.md` also had facts about the owner decisions, the traps, and the local inference work, so it stays. Its engine parts are replaced. The rows and rules of `AGENTS.md` point to `packages/flow` and `packages/flow-web`.
+
+- Dev dependency. `httpx2==2.17.1` is new in the root dev group. The old engine pulled it in without a pin. The starlette `TestClient` needs it for types, and pyright gave 310 errors without it.
+
+Checks: `make test FAST=1` exit code 0 after the last commit of this step. `rg` finds the old names only in this log, in the token migration of `bin/ensure-secrets.sh`, and in its test.
+
+Open items:
+
+- The live workflow database holds the 22 seeded workflows, plus the `pw10_*`, `caps_*` and `live_*` test leftovers of earlier steps.
+- Runs of the old engine are not readable in the new UI. Their data stays in `sosho_engine`.
+- The old pi tests of the engine (fault proxy and the prompt order) have no flow version.

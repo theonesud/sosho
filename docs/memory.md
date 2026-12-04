@@ -7,7 +7,7 @@ Read when: You edit `packages/memory-graph` or memory bridge code.
 ## 1 Current State
 
 - Date of this state: 2026-11-28. Branch: `refactor`.
-- Package: `packages/memory-graph` with version `sosho-memory==0.1.0`. The old engine adapter is removed with `packages/engine`. No flow adapter exists. Build one only after the owner approves the memory layer.
+- Package: `packages/memory-graph` with version `sosho-memory==0.1.0`. The old engine adapter is removed. No flow adapter exists. Build one only after the owner approves the memory layer.
 - All eight implementation groups and all 20 Layer 1 offline unit tests in `packages/memory-graph/tests/` are complete. They pass `make test FAST=1` with zero model calls.
 - The live Layer 2 integration tests in `tests/integration/test_memory_*.py` wait for a live stack run with owner approval.
 - Legacy `packages/memory` and its `.mcp.json` and `.pi/mcp.json` entries stay intact until the live integration tests pass and the owner approves cutover.

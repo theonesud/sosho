@@ -73,7 +73,7 @@ CAUTION: A weak test hides a defect.
 - The tests with no per-test data, because their work runs in a child process.
 
 8.6 Use the summary to find slow tests and tests outside the cover. Do not remove a test only because it is outside the cover.
-8.7 Coverage measures `packages/engine/src/sosho_engine` and `bin`. The data file is `.cache/coverage/.coverage`. Git ignores it.
+8.7 Coverage measures `packages/flow/src/sosho_flow`, `packages/memory-graph/src/sosho_memory`, and `bin`. The data file is `.cache/coverage/.coverage`. Git ignores it.
 8.8 Coverage also measures child processes of the tests. Their lines count in the file report. They do not count in the per-test cover, because the child process has no test context.
 8.9 Coverage makes a run slower. Tests that start many child processes are slower the most.
-8.10 Vitest tests live in packages/web/src. Run `pnpm exec vitest run --coverage` for Vitest coverage. It uses `@vitest/coverage-v8` and measures `packages/web/src`. The report goes to `.cache/coverage/vitest`.
+8.10 Vitest tests live in packages/flow-web/src. Run `pnpm exec vitest run --coverage` for Vitest coverage. It uses `@vitest/coverage-v8` and measures `packages/flow-web/src`. The report goes to `.cache/coverage/vitest`.
