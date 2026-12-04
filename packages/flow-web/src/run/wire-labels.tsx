@@ -1,10 +1,10 @@
 import { Fragment, useEffect } from "react";
 import type { JsonValue } from "../api/json";
 import type { Wire } from "../api/schema";
-import { type GraphLayout, wireEnds } from "../layout/layout";
+import { type GraphLayout, type Point, type Rect, wireEnds } from "../layout/layout";
 import { wireKey } from "../state/workflow-ops";
 import { IconTip, Tip } from "../ui/icons";
-import { placeLabels } from "./label-layout";
+import { labelObstacles, placeLabels } from "./label-layout";
 import type { LabelScope } from "./scope-view";
 import { tooltipText, valueText, wireLabel, wireValue } from "./values";
 
@@ -27,11 +27,14 @@ interface Placed {
   readonly value: JsonValue;
   readonly text: string;
   readonly bottom: number;
+  readonly ends: { readonly from: Point; readonly to: Point };
+  readonly blocked: readonly Rect[];
 }
 
 function placedLabels(scopes: readonly LabelScope[], layout: GraphLayout): readonly Placed[] {
   const raw: Placed[] = [];
   for (const { prefix, wires, run } of scopes) {
+    const blocked = labelObstacles(layout, prefix);
     for (const wire of wires) {
       const ends = wireEnds(layout, wire, prefix);
       const value = wireValue(wire, run);
@@ -50,13 +53,15 @@ function placedLabels(scopes: readonly LabelScope[], layout: GraphLayout): reado
         value,
         text: wireLabel(value),
         bottom,
+        ends: { from: ends.from, to: ends.to },
+        blocked,
       });
     }
   }
-  const ys = placeLabels(
-    raw.map((item) => ({ id: item.id, x: item.x, y: item.y, text: item.text })),
+  const spots = placeLabels(
+    raw.map((item) => ({ id: item.id, ...item.ends, text: item.text, blocked: item.blocked })),
   );
-  return raw.map((item) => ({ ...item, y: ys.get(item.id) ?? item.y }));
+  return raw.map((item) => ({ ...item, ...(spots.get(item.id) ?? { x: item.x, y: item.y }) }));
 }
 
 export function WireLabels({ scopes, layout, pinned, labelOf, onPin }: Props) {

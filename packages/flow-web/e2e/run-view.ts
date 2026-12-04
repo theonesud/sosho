@@ -141,7 +141,29 @@ async function frameCheck(page: Page, scene: Scene): Promise<void> {
   await shot(page, "frame-live-2", "step10");
   await page.locator('[data-path="sub/bot"][data-status="done"]').waitFor();
   await page.locator('[data-path="sub"][data-status="done"]').waitFor();
+  await requireChipsClear(page, "frame run");
   say("inner agent progress shows live in the frame");
+}
+
+async function requireChipsClear(page: Page, where: string): Promise<void> {
+  const covered = await page.evaluate(() => {
+    const solid = [
+      ...document.querySelectorAll("[data-node-card]:not([data-frame])"),
+      ...document.querySelectorAll("[data-node-card][data-frame] > .node-head"),
+    ].map((item) => item.getBoundingClientRect());
+    const hits: string[] = [];
+    for (const chip of document.querySelectorAll(".wire-chip")) {
+      const a = chip.getBoundingClientRect();
+      for (const b of solid) {
+        const apart =
+          a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+        if (!apart) hits.push(chip.textContent ?? "");
+      }
+    }
+    return hits;
+  });
+  require(covered.length ===
+    0, `${where}: wire labels cover a node or a frame: ${covered.join(", ")}`);
 }
 
 async function staticCheck(page: Page, scene: Scene): Promise<void> {
@@ -150,6 +172,8 @@ async function staticCheck(page: Page, scene: Scene): Promise<void> {
   await chips.first().waitFor();
   await wait(500);
   await shot(page, "labels");
+  await requireChipsClear(page, "static run");
+  await page.screenshot({ path: `${OUT}/polish-labels.png` });
   const boxes = await chips.evaluateAll((items) =>
     items.map((item) => {
       const box = item.getBoundingClientRect();

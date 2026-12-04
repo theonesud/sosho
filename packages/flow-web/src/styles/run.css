@@ -109,7 +109,7 @@
   .wire-label { z-index: 2; }
   .wire-label:hover, .wire-label[data-pinned] { z-index: 3; }
   .wire-chip {
-    max-width: 8rem;
+    max-width: 100px;
     padding: 1px var(--space-2);
     border: 1px solid var(--line-2);
     border-radius: var(--radius-round);
