@@ -1,0 +1,1033 @@
+{
+  "cases": [
+    {
+      "name": "start with typed inputs",
+      "node": {
+        "id": "n1",
+        "type": "start",
+        "title": "",
+        "inputs": [],
+        "outputs": [],
+        "fixed": {},
+        "settings": {
+          "inputs": [
+            {
+              "name": "topic",
+              "type": {
+                "kind": "text"
+              },
+              "required": true,
+              "default": null
+            },
+            {
+              "name": "n",
+              "type": {
+                "kind": "number"
+              },
+              "required": false,
+              "default": 3
+            },
+            {
+              "name": "pick",
+              "type": {
+                "kind": "choice",
+                "options": ["a", "b"]
+              },
+              "required": true,
+              "default": null
+            },
+            {
+              "name": "rows",
+              "type": {
+                "kind": "list",
+                "item": {
+                  "kind": "number"
+                }
+              },
+              "required": true,
+              "default": null
+            },
+            {
+              "name": "who",
+              "type": {
+                "kind": "object",
+                "fields": [
+                  {
+                    "name": "title",
+                    "type": {
+                      "kind": "text"
+                    }
+                  },
+                  {
+                    "name": "tags",
+                    "type": {
+                      "kind": "list",
+                      "item": {
+                        "kind": "text"
+                      }
+                    }
+                  }
+                ]
+              },
+              "required": true,
+              "default": null
+            }
+          ],
+          "method": {
+            "kind": "manual"
+          }
+        }
+      },
+      "functions": {},
+      "workflows": [],
+      "expect": {
+        "inputs": [],
+        "outputs": [
+          {
+            "name": "topic",
+            "type": {
+              "kind": "text"
+            },
+            "required": true,
+            "default": null
+          },
+          {
+            "name": "n",
+            "type": {
+              "kind": "number"
+            },
+            "required": true,
+            "default": null
+          },
+          {
+            "name": "pick",
+            "type": {
+              "kind": "choice",
+              "options": ["a", "b"]
+            },
+            "required": true,
+            "default": null
+          },
+          {
+            "name": "rows",
+            "type": {
+              "kind": "list",
+              "item": {
+                "kind": "number"
+              }
+            },
+            "required": true,
+            "default": null
+          },
+          {
+            "name": "who",
+            "type": {
+              "kind": "object",
+              "fields": [
+                {
+                  "name": "title",
+                  "type": {
+                    "kind": "text"
+                  }
+                },
+                {
+                  "name": "tags",
+                  "type": {
+                    "kind": "list",
+                    "item": {
+                      "kind": "text"
+                    }
+                  }
+                }
+              ]
+            },
+            "required": true,
+            "default": null
+          }
+        ],
+        "conflicts": []
+      }
+    },
+    {
+      "name": "end inputs from outputs",
+      "node": {
+        "id": "n1",
+        "type": "end",
+        "title": "",
+        "inputs": [],
+        "outputs": [],
+        "fixed": {},
+        "settings": {
+          "outputs": [
+            {
+              "name": "summary",
+              "type": {
+                "kind": "text"
+              }
+            },
+            {
+              "name": "items",
+              "type": {
+                "kind": "list",
+                "item": {
+                  "kind": "number"
+                }
+              }
+            }
+          ]
+        }
+      },
+      "functions": {},
+      "workflows": [],
+      "expect": {
+        "inputs": [
+          {
+            "name": "summary",
+            "type": {
+              "kind": "text"
+            },
+            "required": true,
+            "default": null
+          },
+          {
+            "name": "items",
+            "type": {
+              "kind": "list",
+              "item": {
+                "kind": "number"
+              }
+            },
+            "required": true,
+            "default": null
+          }
+        ],
+        "outputs": [],
+        "conflicts": []
+      }
+    },
+    {
+      "name": "agent default answer",
+      "node": {
+        "id": "n1",
+        "type": "agent",
+        "title": "",
+        "inputs": [],
+        "outputs": [],
+        "fixed": {},
+        "settings": {
+          "role": "main",
+          "system_prompt": "",
+          "user_prompt": "Hello"
+        }
+      },
+      "functions": {},
+      "workflows": [],
+      "expect": {
+        "inputs": [],
+        "outputs": [
+          {
+            "name": "answer",
+            "type": {
+              "kind": "text"
+            },
+            "required": true,
+            "default": null
+          }
+        ],
+        "conflicts": []
+      }
+    },
+    {
+      "name": "agent placeholders in both prompts, one name once",
+      "node": {
+        "id": "n1",
+        "type": "agent",
+        "title": "",
+        "inputs": [],
+        "outputs": [],
+        "fixed": {},
+        "settings": {
+          "role": "main",
+          "system_prompt": "Be {tone}.",
+          "user_prompt": "Write about {topic} in a {tone} way. Ignore {not valid} and {1bad} and {{x}}."
+        }
+      },
+      "functions": {},
+      "workflows": [],
+      "expect": {
+        "inputs": [
+          {
+            "name": "tone",
+            "type": {
+              "kind": "text"
+            },
+            "required": true,
+            "default": null
+          },
+          {
+            "name": "topic",
+            "type": {
+              "kind": "text"
+            },
+            "required": true,
+            "default": null
+          },
+          {
+            "name": "x",
+            "type": {
+              "kind": "text"
+            },
+            "required": true,
+            "default": null
+          }
+        ],
+        "outputs": [
+          {
+            "name": "answer",
+            "type": {
+              "kind": "text"
+            },
+            "required": true,
+            "default": null
+          }
+        ],
+        "conflicts": []
+      }
+    },
+    {
+      "name": "agent output fields replace answer",
+      "node": {
+        "id": "n1",
+        "type": "agent",
+        "title": "",
+        "inputs": [],
+        "outputs": [],
+        "fixed": {},
+        "settings": {
+          "role": "decision",
+          "user_prompt": "Pick {topic}",
+          "output_fields": [
+            {
+              "name": "choice",
+              "type": {
+                "kind": "choice",
+                "options": ["a", "b"]
+              }
+            },
+            {
+              "name": "score",
+              "type": {
+                "kind": "number"
+              }
+            }
+          ]
+        }
+      },
+      "functions": {},
+      "workflows": [],
+      "expect": {
+        "inputs": [
+          {
+            "name": "topic",
+            "type": {
+              "kind": "text"
+            },
+            "required": true,
+            "default": null
+          }
+        ],
+        "outputs": [
+          {
+            "name": "choice",
+            "type": {
+              "kind": "choice",
+              "options": ["a", "b"]
+            },
+            "required": true,
+            "default": null
+          },
+          {
+            "name": "score",
+            "type": {
+              "kind": "number"
+            },
+            "required": true,
+            "default": null
+          }
+        ],
+        "conflicts": []
+      }
+    },
+    {
+      "name": "agent fixed text creates chained inputs",
+      "node": {
+        "id": "n1",
+        "type": "agent",
+        "title": "",
+        "inputs": [],
+        "outputs": [],
+        "fixed": {
+          "a": "see {b}",
+          "b": "and {c}",
+          "c": "plain {a}",
+          "z": "{ignored}"
+        },
+        "settings": {
+          "role": "main",
+          "user_prompt": "{a}"
+        }
+      },
+      "functions": {},
+      "workflows": [],
+      "expect": {
+        "inputs": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "text"
+            },
+            "required": true,
+            "default": null
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "text"
+            },
+            "required": true,
+            "default": null
+          },
+          {
+            "name": "c",
+            "type": {
+              "kind": "text"
+            },
+            "required": true,
+            "default": null
+          }
+        ],
+        "outputs": [
+          {
+            "name": "answer",
+            "type": {
+              "kind": "text"
+            },
+            "required": true,
+            "default": null
+          }
+        ],
+        "conflicts": []
+      }
+    },
+    {
+      "name": "agent fixed non text value is ignored",
+      "node": {
+        "id": "n1",
+        "type": "agent",
+        "title": "",
+        "inputs": [],
+        "outputs": [],
+        "fixed": {
+          "a": 5
+        },
+        "settings": {
+          "role": "main",
+          "user_prompt": "{count} {a}"
+        }
+      },
+      "functions": {},
+      "workflows": [],
+      "expect": {
+        "inputs": [
+          {
+            "name": "count",
+            "type": {
+              "kind": "text"
+            },
+            "required": true,
+            "default": null
+          },
+          {
+            "name": "a",
+            "type": {
+              "kind": "text"
+            },
+            "required": true,
+            "default": null
+          }
+        ],
+        "outputs": [
+          {
+            "name": "answer",
+            "type": {
+              "kind": "text"
+            },
+            "required": true,
+            "default": null
+          }
+        ],
+        "conflicts": []
+      }
+    },
+    {
+      "name": "human message and prefill",
+      "node": {
+        "id": "n1",
+        "type": "human",
+        "title": "",
+        "inputs": [],
+        "outputs": [],
+        "fixed": {},
+        "settings": {
+          "message": "Check {draft}",
+          "fields": [
+            {
+              "name": "ok",
+              "type": {
+                "kind": "yes_no"
+              },
+              "prefill": "ok_start"
+            },
+            {
+              "name": "note",
+              "type": {
+                "kind": "text"
+              }
+            }
+          ],
+          "allow_reject": true
+        }
+      },
+      "functions": {},
+      "workflows": [],
+      "expect": {
+        "inputs": [
+          {
+            "name": "ok_start",
+            "type": {
+              "kind": "yes_no"
+            },
+            "required": true,
+            "default": null
+          },
+          {
+            "name": "draft",
+            "type": {
+              "kind": "text"
+            },
+            "required": true,
+            "default": null
+          }
+        ],
+        "outputs": [
+          {
+            "name": "ok",
+            "type": {
+              "kind": "yes_no"
+            },
+            "required": true,
+            "default": null
+          },
+          {
+            "name": "note",
+            "type": {
+              "kind": "text"
+            },
+            "required": true,
+            "default": null
+          }
+        ],
+        "conflicts": []
+      }
+    },
+    {
+      "name": "human prefill conflicts with a placeholder type",
+      "node": {
+        "id": "n1",
+        "type": "human",
+        "title": "",
+        "inputs": [],
+        "outputs": [],
+        "fixed": {},
+        "settings": {
+          "message": "Value {note}",
+          "fields": [
+            {
+              "name": "note",
+              "type": {
+                "kind": "number"
+              },
+              "prefill": "note"
+            }
+          ]
+        }
+      },
+      "functions": {},
+      "workflows": [],
+      "expect": {
+        "inputs": [
+          {
+            "name": "note",
+            "type": {
+              "kind": "number"
+            },
+            "required": true,
+            "default": null
+          }
+        ],
+        "outputs": [
+          {
+            "name": "note",
+            "type": {
+              "kind": "number"
+            },
+            "required": true,
+            "default": null
+          }
+        ],
+        "conflicts": ["input note is used with two different types"]
+      }
+    },
+    {
+      "name": "human prefill name used by the message with another type",
+      "node": {
+        "id": "n1",
+        "type": "human",
+        "title": "",
+        "inputs": [],
+        "outputs": [],
+        "fixed": {},
+        "settings": {
+          "message": "{x}",
+          "fields": [
+            {
+              "name": "f",
+              "type": {
+                "kind": "number"
+              },
+              "prefill": "x"
+            }
+          ]
+        }
+      },
+      "functions": {},
+      "workflows": [],
+      "expect": {
+        "inputs": [
+          {
+            "name": "x",
+            "type": {
+              "kind": "number"
+            },
+            "required": true,
+            "default": null
+          }
+        ],
+        "outputs": [
+          {
+            "name": "f",
+            "type": {
+              "kind": "number"
+            },
+            "required": true,
+            "default": null
+          }
+        ],
+        "conflicts": ["input x is used with two different types"]
+      }
+    },
+    {
+      "name": "function from library with template setting",
+      "node": {
+        "id": "n1",
+        "type": "function",
+        "title": "",
+        "inputs": [],
+        "outputs": [],
+        "fixed": {},
+        "settings": {
+          "item": "lib_item",
+          "settings": {
+            "prompt": "Hi {who}",
+            "other": "{skip}"
+          }
+        }
+      },
+      "functions": {
+        "lib_item": {
+          "inputs": [
+            {
+              "name": "a",
+              "type": {
+                "kind": "text"
+              },
+              "required": true,
+              "default": null
+            },
+            {
+              "name": "b",
+              "type": {
+                "kind": "number"
+              },
+              "required": false,
+              "default": 2
+            }
+          ],
+          "outputs": [
+            {
+              "name": "result",
+              "type": {
+                "kind": "text"
+              },
+              "required": true,
+              "default": null
+            }
+          ],
+          "problems": ["bad setting"],
+          "template_settings": ["prompt"]
+        }
+      },
+      "workflows": [],
+      "expect": {
+        "inputs": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "text"
+            },
+            "required": true,
+            "default": null
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "number"
+            },
+            "required": false,
+            "default": 2
+          },
+          {
+            "name": "who",
+            "type": {
+              "kind": "text"
+            },
+            "required": true,
+            "default": null
+          }
+        ],
+        "outputs": [
+          {
+            "name": "result",
+            "type": {
+              "kind": "text"
+            },
+            "required": true,
+            "default": null
+          }
+        ],
+        "conflicts": ["bad setting"]
+      }
+    },
+    {
+      "name": "function make_list built in",
+      "node": {
+        "id": "n1",
+        "type": "function",
+        "title": "",
+        "inputs": [],
+        "outputs": [],
+        "fixed": {},
+        "settings": {
+          "item": "make_list",
+          "settings": {
+            "item_type": {
+              "kind": "text"
+            },
+            "count": 3
+          }
+        }
+      },
+      "functions": {},
+      "workflows": [],
+      "expect": {
+        "inputs": [
+          {
+            "name": "item1",
+            "type": {
+              "kind": "text"
+            },
+            "required": true,
+            "default": null
+          },
+          {
+            "name": "item2",
+            "type": {
+              "kind": "text"
+            },
+            "required": true,
+            "default": null
+          },
+          {
+            "name": "item3",
+            "type": {
+              "kind": "text"
+            },
+            "required": true,
+            "default": null
+          }
+        ],
+        "outputs": [
+          {
+            "name": "list",
+            "type": {
+              "kind": "list",
+              "item": {
+                "kind": "text"
+              }
+            },
+            "required": true,
+            "default": null
+          }
+        ],
+        "conflicts": []
+      }
+    },
+    {
+      "name": "function make_list with bad settings",
+      "node": {
+        "id": "n1",
+        "type": "function",
+        "title": "",
+        "inputs": [],
+        "outputs": [],
+        "fixed": {},
+        "settings": {
+          "item": "make_list",
+          "settings": {
+            "count": 0
+          }
+        }
+      },
+      "functions": {},
+      "workflows": [],
+      "expect": {
+        "inputs": [],
+        "outputs": [],
+        "conflicts": [
+          "item_type: Field required",
+          "count: Input should be greater than or equal to 1"
+        ]
+      },
+      "loose_conflicts": true
+    },
+    {
+      "name": "function convert_type built in",
+      "node": {
+        "id": "n1",
+        "type": "function",
+        "title": "",
+        "inputs": [],
+        "outputs": [],
+        "fixed": {},
+        "settings": {
+          "item": "convert_type",
+          "settings": {
+            "source": "number",
+            "target": "text"
+          }
+        }
+      },
+      "functions": {},
+      "workflows": [],
+      "expect": {
+        "inputs": [
+          {
+            "name": "value",
+            "type": {
+              "kind": "number"
+            },
+            "required": true,
+            "default": null
+          }
+        ],
+        "outputs": [
+          {
+            "name": "result",
+            "type": {
+              "kind": "text"
+            },
+            "required": true,
+            "default": null
+          }
+        ],
+        "conflicts": []
+      }
+    },
+    {
+      "name": "function convert_type unsupported pair",
+      "node": {
+        "id": "n1",
+        "type": "function",
+        "title": "",
+        "inputs": [],
+        "outputs": [],
+        "fixed": {},
+        "settings": {
+          "item": "convert_type",
+          "settings": {
+            "source": "text",
+            "target": "yes_no"
+          }
+        }
+      },
+      "functions": {},
+      "workflows": [],
+      "expect": {
+        "inputs": [],
+        "outputs": [],
+        "conflicts": ["Value error, cannot convert text to yes_no"]
+      },
+      "loose_conflicts": true
+    },
+    {
+      "name": "function unknown item",
+      "node": {
+        "id": "n1",
+        "type": "function",
+        "title": "",
+        "inputs": [],
+        "outputs": [],
+        "fixed": {},
+        "settings": {
+          "item": "missing",
+          "settings": {}
+        }
+      },
+      "functions": {},
+      "workflows": [],
+      "expect": {
+        "problem": {
+          "code": "unknown_function",
+          "message": "Library item missing was not found."
+        }
+      }
+    },
+    {
+      "name": "workflow node from sub workflow",
+      "node": {
+        "id": "n1",
+        "type": "workflow",
+        "title": "",
+        "inputs": [],
+        "outputs": [],
+        "fixed": {},
+        "settings": {
+          "workflow_id": "sub",
+          "version": 2
+        }
+      },
+      "functions": {},
+      "workflows": [
+        {
+          "id": "sub",
+          "version": 2,
+          "inputs": [
+            {
+              "name": "q",
+              "type": {
+                "kind": "text"
+              },
+              "required": true,
+              "default": null
+            },
+            {
+              "name": "k",
+              "type": {
+                "kind": "number"
+              },
+              "required": false,
+              "default": 1
+            }
+          ],
+          "outputs": [
+            {
+              "name": "out",
+              "type": {
+                "kind": "list",
+                "item": {
+                  "kind": "number"
+                }
+              },
+              "required": true,
+              "default": null
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "inputs": [
+          {
+            "name": "q",
+            "type": {
+              "kind": "text"
+            },
+            "required": true,
+            "default": null
+          },
+          {
+            "name": "k",
+            "type": {
+              "kind": "number"
+            },
+            "required": false,
+            "default": 1
+          }
+        ],
+        "outputs": [
+          {
+            "name": "out",
+            "type": {
+              "kind": "list",
+              "item": {
+                "kind": "number"
+              }
+            },
+            "required": true,
+            "default": null
+          }
+        ],
+        "conflicts": []
+      }
+    },
+    {
+      "name": "workflow node unknown version",
+      "node": {
+        "id": "n1",
+        "type": "workflow",
+        "title": "",
+        "inputs": [],
+        "outputs": [],
+        "fixed": {},
+        "settings": {
+          "workflow_id": "sub",
+          "version": 3
+        }
+      },
+      "functions": {},
+      "workflows": [
+        {
+          "id": "sub",
+          "version": 2,
+          "inputs": [],
+          "outputs": []
+        }
+      ],
+      "expect": {
+        "problem": {
+          "code": "unknown_workflow",
+          "message": "Workflow sub version 3 was not found."
+        }
+      }
+    }
+  ]
+}
