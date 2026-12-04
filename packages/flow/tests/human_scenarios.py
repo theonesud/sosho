@@ -86,6 +86,7 @@ def reply_continues_the_run_and_a_rerun_asks_again(client: TestClient) -> None:
     run_id = start(client, "human_a", True)
     (request,) = wait_pending(client, run_id)
     assert request.id == f"{run_id}:ask:1"
+    assert (request.workflow_id, request.dbos_id) == ("human_a", request.id)
     assert (request.run_id, request.node_id, request.allow_reject) == (run_id, "ask", True)
     assert request.message == "Review tea please"
     assert [(f.name, f.type, f.value) for f in request.fields] == [

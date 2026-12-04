@@ -190,6 +190,7 @@ def reject_inside_stops_the_parent_and_cancels_other_sub_runs(client: TestClient
     (request,) = wait_pending(client, run_id)
     assert request.run_id != run_id
     assert request.node_id == "gate"
+    assert (request.workflow_id, request.dbos_id) == ("ask_one", request.id)
     assert [r["id"] for r in client.get("/human/requests").json()] == [request.id]
     assert client.post(f"/human/requests/{request.id}/reject").status_code == 200
     detail = wait_finished(client, run_id)

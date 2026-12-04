@@ -39,7 +39,15 @@ ADDED_COLUMNS = [
     (RUNS.name, "parent_node_id", "VARCHAR(200)"),
     (NODE_RUNS.name, "sub_run_id", "VARCHAR(64)"),
     (EVENTS.name, "sub_run_id", "VARCHAR(64)"),
+    (HUMAN_REQUESTS.name, "dbos_id", "VARCHAR(300) NOT NULL DEFAULT ''"),
 ]
+
+BACKFILL_DBOS_ID = "UPDATE flow_human_requests SET dbos_id = workflow_id"
+BACKFILL_WORKFLOW_ID = (
+    "UPDATE flow_human_requests SET workflow_id = "
+    "COALESCE((SELECT r.workflow_id FROM flow_runs r "
+    "WHERE r.id = flow_human_requests.run_id), workflow_id)"
+)
 
 
 def _enable_foreign_keys(dbapi_connection: object, record: ConnectionPoolEntry) -> None:
@@ -119,6 +127,9 @@ class FlowStore:
             if name not in columns:
                 with self._engine.begin() as conn:
                     conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
+                    if (table, name) == (HUMAN_REQUESTS.name, "dbos_id"):
+                        conn.execute(text(BACKFILL_DBOS_ID))
+                        conn.execute(text(BACKFILL_WORKFLOW_ID))
 
     def close(self) -> None:
         self._engine.dispose()
@@ -289,6 +300,10 @@ class FlowStore:
     def run_status(self, run_id: str) -> str | None:
         with self._engine.connect() as conn:
             return conn.execute(select(RUNS.c.status).where(RUNS.c.id == run_id)).scalar()
+
+    def run_workflow_id(self, run_id: str) -> str | None:
+        with self._engine.connect() as conn:
+            return conn.execute(select(RUNS.c.workflow_id).where(RUNS.c.id == run_id)).scalar()
 
     def open_request(self, request: HumanRequest) -> None:
         values = {

@@ -87,6 +87,7 @@ class RequestField(Record):
 class HumanRequest(Record):
     id: str
     workflow_id: str
+    dbos_id: str
     run_id: str
     node_id: str
     attempt: int = Field(ge=1)

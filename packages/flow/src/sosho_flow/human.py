@@ -26,7 +26,11 @@ class Reply(BaseModel):
 
 
 def build_request(
-    node: HumanNode, context: NodeContext, workflow_id: str, inputs: dict[str, JsonValue]
+    node: HumanNode,
+    context: NodeContext,
+    workflow_id: str,
+    dbos_id: str,
+    inputs: dict[str, JsonValue],
 ) -> HumanRequest:
     settings = node.settings
     fields = [
@@ -40,6 +44,7 @@ def build_request(
     return HumanRequest(
         id=node_run_id(context.run_id, node.id, context.attempt),
         workflow_id=workflow_id,
+        dbos_id=dbos_id,
         run_id=context.run_id,
         node_id=node.id,
         attempt=context.attempt,
@@ -51,7 +56,7 @@ def build_request(
 
 
 async def _open_body(
-    run_id: str, node: HumanNode, values: dict[str, JsonValue], attempt: int, workflow_id: str
+    run_id: str, node: HumanNode, values: dict[str, JsonValue], attempt: int, dbos_id: str
 ) -> dict[str, JsonValue]:
     started = utc_now()
     inputs, bad = fit_inputs(input_ports(node), values)
@@ -72,8 +77,13 @@ async def _open_body(
     }
     if await asyncio.to_thread(store.is_stopping, run_id):
         return {**opened, "stopped": True}
+    workflow_id = await asyncio.to_thread(store.run_workflow_id, run_id)
     request = build_request(
-        node, NodeContext(run_id, node.id, attempt, started), workflow_id, inputs
+        node,
+        NodeContext(run_id, node.id, attempt, started),
+        workflow_id or "",
+        dbos_id,
+        inputs,
     )
     await asyncio.to_thread(store.open_request, request)
     if await asyncio.to_thread(store.is_stopping, run_id):
@@ -139,7 +149,7 @@ def reply_of(request: HumanRequest) -> Reply:
 
 async def deliver(request: HumanRequest) -> None:
     await DBOS.send_async(
-        request.workflow_id,
+        request.dbos_id,
         reply_of(request).model_dump(mode="json"),
         HUMAN_TOPIC,
         idempotency_key=request.id,
@@ -165,8 +175,8 @@ async def _next_reply() -> dict[str, JsonValue]:
 async def human_node(
     run_id: str, node: HumanNode, values: dict[str, JsonValue], attempt: int
 ) -> dict[str, JsonValue]:
-    workflow_id = DBOS.workflow_id
-    if workflow_id is None:
+    dbos_id = DBOS.workflow_id
+    if dbos_id is None:
         raise NotInWorkflowError("a Human node must run inside a DBOS workflow")
     opened = await DBOS.run_step_async(
         StepOptions(name=f"human_open:{node.id}"),
@@ -175,7 +185,7 @@ async def human_node(
         node,
         values,
         attempt,
-        workflow_id,
+        dbos_id,
     )
     waits = opened["error"] is None and opened["stopped"] is False
     reply = await _next_reply() if waits else None

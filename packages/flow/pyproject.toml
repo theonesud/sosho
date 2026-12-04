@@ -1,6 +1,6 @@
 [project]
 name = "sosho-flow"
-version = "0.3.1"
+version = "0.3.2"
 description = "Sosho workflow core: typed values, nodes, wires, the save-time check, and the dataflow runner."
 requires-python = ">=3.13,<3.14"
 dependencies = [

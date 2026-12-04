@@ -118,6 +118,7 @@ HUMAN_REQUESTS = Table(
     METADATA,
     Column("id", String(300), primary_key=True),
     Column("workflow_id", String(300), nullable=False),
+    Column("dbos_id", String(300), nullable=False, server_default=""),
     Column("run_id", String(64), nullable=False),
     Column("node_id", String(200), nullable=False),
     Column("attempt", Integer, nullable=False),
