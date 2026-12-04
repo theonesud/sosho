@@ -682,7 +682,7 @@ Open items:
 
 ## Final state
 
-The flow system is the only workflow system. The package version is 0.5.0.
+The flow system is the only workflow system. The package version is 0.5.1.
 
 ### What works, verified
 
@@ -695,7 +695,7 @@ The flow system is the only workflow system. The package version is 0.5.0.
 - One cleanup removed the old test rows from `sosho_flow`. It deleted 188 workflows, 244 versions, 201 runs, 633 node runs, 1662 events, 17 human requests, 19 library rows and 815 DBOS status rows. The 22 `uc_*` workflows stayed. The list is in `/tmp/step12-cleanup.md`, which is not part of the repository.
 - The demo workflow "YouTube summary" (id `youtube_summary`, version 3) was built in the browser on port 5173. Flow: Start with `url`, Function `youtube_transcript`, Agent with role `local-uncensored` and the `summarizer` prompt, Function `write_file`, End. The save gave "No problems".
 - Run `266fc7cf4954487b9e1c2252571a3dd8` used the video `jNQXAC9IVRw`. The live view showed the nodes while they ran. The run ended `done` with `title` "Me at the zoo" and three `points`. The file `summary.md` holds "# Me at the zoo". It is in `~/.sosho/runs/flow/266fc7cf4954487b9e1c2252571a3dd8/`. Screenshots: `/tmp/flow-web/final-01-editor-empty.png` to `/tmp/flow-web/final-06-done.png`.
-- The demo workflow stays as an example for the owner.
+- The demo workflow stays as an example for the owner. Version 4 joins the points and writes the title and the points to `summary.md` (see the polish evidence).
 
 ### Owner actions
 
@@ -721,10 +721,15 @@ The flow system is the only workflow system. The package version is 0.5.0.
 ### Known open items
 
 - A Function input that no longer exists keeps its wire in the editor. The wire shows a red mark with "Input points does not exist." The save then reports one problem. A wire that you add back and delete clears it. A test of the editor requires this behavior, so it is not changed.
-- A wire from a list output to a text input is a problem. The editor accepts the wire. The save reports it. The demo writes only the title to the file for this reason.
-- A wire gesture in the editor needs a second click on the target port in some cases. Not verified why.
-- Wire labels overlap node frames in the run view of a small window. This is a cosmetic fault.
+- A wire from a list output to a text input is a problem. The editor accepts the wire. The save reports it. Use the `join_list` item to turn a list into text.
 - The editor moves the nodes after each edit. A script that drags wires needs a new screenshot after each wire.
 - Runs of the old engine are not readable in the new UI. Their data stays in `sosho_engine`.
-- The DBOS schedule tick rows `sched-flow_schedule_tick-*` grow each minute. They are not test data. No pruning exists.
-- The run folders of deleted test runs stay on disk in `~/.sosho/runs`. The cleanup deleted only database rows.
+
+### Polish evidence
+
+- Wire drag. The cause was motion, not the pointer events. After a wire, the nodes slid to new places for 240 ms and the camera fitted the new layout with a tween. The wires moved at once. The drop test read the dot under the pointer, so a drop on a moving dot missed. A press on a moving dot missed too. An unhandled `pointercancel` could also leave a gesture open. Fix in `packages/flow-web/src/editor`: the nodes and the camera move at once after an edit (`styles/motion.css`, `camera.ts`). The press and the drop use the final layout with an 18 pixel radius (`layout/drop.ts`, `canvas.tsx`). The old hit test on the page stays as a fallback. `pointercancel` ends the gesture. Test: `e2e/wire-drags.ts` makes 5 drags in a row with no wait and passed 4 runs in a row. Before the fix it failed at drag 2 every time. Vitest: `layout/drop.test.ts`.
+- Wire labels. A label sat at the middle of its wire, so it could cover a node or a frame. `run/label-layout.ts` now takes the node boxes and the frame rings as obstacles. It tries points along the wire and then stacks. The chip width limit is 104 pixels, which fits the gap between two columns. Tests: `run/label-layout.test.ts` and a check in `e2e/run-view.ts` that no chip covers a node or a frame header. Screenshot: `/tmp/flow-web/polish-labels.png`.
+- Tick pruning. DBOS 3.7.0 has `DBOS.list_workflows_async` and `DBOS.delete_workflows_async`, which delete the steps too. Each tick calls `prune_ticks` in `ticker.py`. It lists only finished workflows with the name `flow_schedule_tick`, older than 24 hours, 500 at most, and deletes them without children. The run workflows stay. FAST test: `tests/test_flow_tick_prune.py`. After the rebuild the live ticks end with `SUCCESS`. The oldest live tick is 14 hours old, so no live row was deleted yet. Not verified on a live row older than 24 hours.
+- Deploy. Version 0.5.1. `docker compose up -d --build flow-api` ran and the worker restarted. `/health` shows `0.5.1`. The worker journal shows `app_version=0.5.1`.
+- Run folders. `/tmp/polish-folders.md` lists 54 folders (47 run folders and 7 log folders) whose run id was not in `flow_runs`. They are deleted. The `_catalog` and `logs` folders and the folders of the one existing run stay. `tests/live_cleanup.py` now deletes the run folders and log folders of the runs that it deletes. FAST test: `tests/test_flow_live_cleanup.py`.
+- `join_list`. New data helper in `functions.py` and `derive/library.ts`. Input `items` (list of text), setting `separator` (default a newline), output `text`. FAST tests: `tests/test_flow_functions.py` and `derive/library.test.ts`. The demo "YouTube summary" is version 4. A Function step `join_list` turns `points` into text. The `write_file` content is `# {title}\n\n{points}`. One rerun with the role `local-uncensored`, run `30426805365342bcaa754a3c046e4e72`, ended `done`. `summary.md` holds "# Me at the zoo" and the four points.
