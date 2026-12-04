@@ -42,6 +42,9 @@ RUNS = Table(
     Column("started_at", UtcDateTime, nullable=False),
     Column("finished_at", UtcDateTime),
     Column("stopping", Boolean, nullable=False, server_default=false()),
+    Column("parent_run_id", String(64)),
+    Column("parent_node_id", String(200)),
+    Index("flow_runs_by_parent", "parent_run_id"),
 )
 NODE_RUNS = Table(
     "flow_node_runs",
@@ -57,6 +60,7 @@ NODE_RUNS = Table(
     Column("started_at", UtcDateTime, nullable=False),
     Column("finished_at", UtcDateTime, nullable=False),
     Column("usage", Text),
+    Column("sub_run_id", String(64)),
     Index("flow_node_runs_by_run", "run_id"),
 )
 
@@ -89,6 +93,7 @@ EVENTS = Table(
     Column("error", Text),
     Column("started_at", UtcDateTime),
     Column("finished_at", UtcDateTime),
+    Column("sub_run_id", String(64)),
     Index("flow_events_by_run", "run_id", "seq"),
 )
 CATALOG = Table(

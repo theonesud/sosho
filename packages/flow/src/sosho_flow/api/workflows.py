@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field, JsonValue
 from sosho_flow import service
 from sosho_flow.api.errors import ProblemsError
 from sosho_flow.check import parse_workflow
-from sosho_flow.checks import Checked, DerivedPorts, check_draft
+from sosho_flow.checks import Checked, DerivedPorts, NodeUpdate, check_draft
 from sosho_flow.errors import NotFoundError
 from sosho_flow.model import Workflow
 from sosho_flow.problems import Problem
@@ -42,6 +42,7 @@ class SaveResponse(BaseModel):
     created_at: datetime
     problems: list[Problem]
     derived: dict[str, DerivedPorts]
+    updates: dict[str, NodeUpdate]
 
 
 def _with_id(raw: JsonValue, workflow_id: str | None) -> JsonValue:
@@ -124,6 +125,7 @@ async def add_version(workflow_id: str, body: SaveRequest) -> SaveResponse:
         created_at=saved.created_at,
         problems=checked.problems,
         derived=checked.derived,
+        updates=checked.updates,
     )
 
 

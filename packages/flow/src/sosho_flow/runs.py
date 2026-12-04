@@ -12,7 +12,8 @@ from sosho_flow.node_run import node_run_id
 from sosho_flow.queues import queue_for, start_on
 from sosho_flow.records import HumanRequest, NodeRunRecord, Refusal, RunDetail
 from sosho_flow.resolver import Resolver
-from sosho_flow.runner import RerunPayload, RunPayload, rerun_workflow, run_workflow
+from sosho_flow.run_payload import RunPayload
+from sosho_flow.runner import RerunPayload, rerun_workflow, run_workflow
 
 REQUEST_WAIT_ATTEMPTS = 250
 REQUEST_WAIT_SECONDS = 0.02

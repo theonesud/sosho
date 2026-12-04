@@ -74,9 +74,10 @@ async def list_runs(
     workflow_id: str,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
+    include_sub_runs: bool = False,
 ) -> list[RunRecord]:
     store = service.current().store
-    return await asyncio.to_thread(store.list_runs, workflow_id, limit, offset)
+    return await asyncio.to_thread(store.list_runs, workflow_id, limit, offset, include_sub_runs)
 
 
 @router.get("/runs/{run_id}")

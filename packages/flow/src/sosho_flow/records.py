@@ -34,6 +34,7 @@ class NodeRunRecord(Record):
     outputs: dict[str, JsonValue] = Field(default_factory=dict[str, JsonValue])
     error: str | None = None
     usage: Usage | None = None
+    sub_run_id: str | None = None
     started_at: datetime
     finished_at: datetime
 
@@ -47,6 +48,8 @@ class RunRecord(Record):
     outputs: dict[str, JsonValue] = Field(default_factory=dict[str, JsonValue])
     error: str | None = None
     failed_node: str | None = None
+    parent_run_id: str | None = None
+    parent_node_id: str | None = None
     started_at: datetime
     finished_at: datetime | None = None
 
@@ -67,6 +70,7 @@ class EventRecord(Record):
     status: EventStatus
     outputs: dict[str, JsonValue] = Field(default_factory=dict[str, JsonValue])
     error: str | None = None
+    sub_run_id: str | None = None
     started_at: datetime | None = None
     finished_at: datetime | None = None
 

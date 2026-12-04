@@ -18,9 +18,17 @@ class DerivedPorts(BaseModel):
     outputs: list[Port]
 
 
+class NodeUpdate(BaseModel):
+    workflow_id: str
+    version: int
+    latest_version: int | None
+    update_available: bool
+
+
 class Checked(BaseModel):
     problems: list[Problem]
     derived: dict[str, DerivedPorts]
+    updates: dict[str, NodeUpdate] = {}
 
 
 def _resolver(workflow: Workflow) -> Resolver:
@@ -56,12 +64,31 @@ def _derived(workflow: Workflow, resolver: Resolver) -> dict[str, DerivedPorts]:
     return found
 
 
+def _updates(workflow: Workflow) -> dict[str, NodeUpdate]:
+    store = service.current().workflows
+    found: dict[str, NodeUpdate] = {}
+    for node in workflow.nodes:
+        if isinstance(node, WorkflowNode):
+            source = store.get(node.settings.workflow_id)
+            latest = source.latest_version if source else None
+            version = node.settings.version
+            found[node.id] = NodeUpdate(
+                workflow_id=node.settings.workflow_id,
+                version=version,
+                latest_version=latest,
+                update_available=latest is not None and latest > version,
+            )
+    return found
+
+
 def _check(workflow: Workflow) -> Checked:
     active = service.current()
     resolver = _resolver(workflow)
     taken = hook_owners(active.workflows.latest_versions(), exclude=workflow.id)
     problems = check_workflow(workflow, resolver, taken)
-    return Checked(problems=problems, derived=_derived(workflow, resolver))
+    return Checked(
+        problems=problems, derived=_derived(workflow, resolver), updates=_updates(workflow)
+    )
 
 
 async def check_draft(workflow: Workflow) -> Checked:

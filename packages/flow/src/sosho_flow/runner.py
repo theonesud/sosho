@@ -6,19 +6,15 @@ from pydantic import BaseModel, JsonValue, TypeAdapter
 from sosho_flow import runtime
 from sosho_flow.errors import NotInWorkflowError
 from sosho_flow.human import CANCELLED, deliver, human_node
-from sosho_flow.model import EndNode, HumanNode, Node, StartNode, Workflow
+from sosho_flow.model import EndNode, HumanNode, Node, StartNode, WorkflowNode
 from sosho_flow.node_run import execute_node, node_run_id, utc_now
 from sosho_flow.queues import queue_for, start_on
 from sosho_flow.records import HumanRequest, NodeRunRecord, RunRecord, RunSummary
+from sosho_flow.run_payload import RunPayload
 from sosho_flow.schedule import bind_inputs, blocked_nodes, ready_nodes
+from sosho_flow.subflow import workflow_node
 
 NODE = TypeAdapter[Node](Node)
-
-
-class RunPayload(BaseModel):
-    workflow: Workflow
-    version: int
-    inputs: dict[str, JsonValue]
 
 
 class RerunPayload(BaseModel):
@@ -56,15 +52,15 @@ async def _skip_body(run_id: str, node_id: str, cause: str) -> dict[str, JsonVal
     return record.model_dump(mode="json")
 
 
-async def _begin_body(
-    run_id: str, workflow_id: str, version: int, inputs: dict[str, JsonValue]
-) -> None:
+async def _begin_body(run_id: str, job: RunPayload) -> None:
     record = RunRecord(
         id=run_id,
-        workflow_id=workflow_id,
-        version=version,
+        workflow_id=job.workflow.id,
+        version=job.version,
         status="running",
-        inputs=inputs,
+        inputs=job.inputs,
+        parent_run_id=job.parent_run_id,
+        parent_node_id=job.parent_node_id,
         started_at=utc_now(),
     )
     await asyncio.to_thread(runtime.current().begin_run, record)
@@ -112,6 +108,8 @@ async def node_workflow(payload: dict[str, JsonValue]) -> None:
     job = NodePayload.model_validate(payload)
     if isinstance(job.node, HumanNode):
         record = await human_node(job.run_id, job.node, job.values, job.attempt)
+    elif isinstance(job.node, WorkflowNode):
+        record = await workflow_node(job.run_id, job.node, job.values, job.attempt, run_workflow)
     else:
         record = await DBOS.run_step_async(
             _step(f"node:{job.node.id}"),
@@ -213,9 +211,7 @@ async def run_workflow(payload: dict[str, JsonValue]) -> dict[str, JsonValue]:
     run_id = DBOS.workflow_id
     if run_id is None:
         raise NotInWorkflowError("a run must execute inside a DBOS workflow")
-    await DBOS.run_step_async(
-        _step("run_begin"), _begin_body, run_id, job.workflow.id, job.version, job.inputs
-    )
+    await DBOS.run_step_async(_step("run_begin"), _begin_body, run_id, job)
     try:
         summary = _summary(job, await _drive(run_id, job))
     except Exception as error:
@@ -230,6 +226,8 @@ async def rerun_workflow(payload: dict[str, JsonValue]) -> dict[str, JsonValue]:
     job = RerunPayload.model_validate(payload)
     if isinstance(job.node, HumanNode):
         return await human_node(job.run_id, job.node, job.inputs, job.attempt)
+    if isinstance(job.node, WorkflowNode):
+        return await workflow_node(job.run_id, job.node, job.inputs, job.attempt, run_workflow)
     return await DBOS.run_step_async(
         _step(f"node:{job.node.id}"),
         _node_body,

@@ -49,10 +49,10 @@ class HumanExecutor:
         raise NodeError("A Human node runs only in the flow-api run workflow.")
 
 
-class UnsupportedExecutor:
+class WorkflowRefusal:
     async def run(self, node: Node, inputs: dict[str, JsonValue]) -> dict[str, JsonValue]:
         del node, inputs
-        raise NodeError("not supported yet")
+        raise NodeError("A Workflow node runs only in the flow-api run workflow.")
 
 
 EXECUTORS: dict[NodeType, Executor] = {
@@ -61,5 +61,5 @@ EXECUTORS: dict[NodeType, Executor] = {
     "function": FunctionExecutor(),
     "agent": AgentExecutor(),
     "human": HumanExecutor(),
-    "workflow": UnsupportedExecutor(),
+    "workflow": WorkflowRefusal(),
 }

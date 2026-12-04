@@ -35,6 +35,10 @@ from sosho_flow.tables import CATALOG, EVENTS, HUMAN_REQUESTS, METADATA, NODE_RU
 ADDED_COLUMNS = [
     (NODE_RUNS.name, "usage", "TEXT"),
     (RUNS.name, "stopping", "BOOLEAN NOT NULL DEFAULT FALSE"),
+    (RUNS.name, "parent_run_id", "VARCHAR(64)"),
+    (RUNS.name, "parent_node_id", "VARCHAR(200)"),
+    (NODE_RUNS.name, "sub_run_id", "VARCHAR(64)"),
+    (EVENTS.name, "sub_run_id", "VARCHAR(64)"),
 ]
 
 
@@ -150,7 +154,12 @@ class FlowStore:
             _add_event(conn, done)
 
     def mark_node_running(
-        self, run_id: str, node_id: str, attempt: int, started_at: datetime
+        self,
+        run_id: str,
+        node_id: str,
+        attempt: int,
+        started_at: datetime,
+        sub_run_id: str | None = None,
     ) -> None:
         running = _event_of(
             run_id,
@@ -158,6 +167,7 @@ class FlowStore:
             "running",
             node_id=node_id,
             attempt=attempt,
+            sub_run_id=sub_run_id,
             started_at=started_at,
         )
         with self._engine.begin() as conn:
@@ -191,6 +201,7 @@ class FlowStore:
             attempt=record.attempt,
             outputs=record.outputs,
             error=record.error,
+            sub_run_id=record.sub_run_id,
             started_at=record.started_at,
             finished_at=record.finished_at,
         )
@@ -213,14 +224,13 @@ class FlowStore:
                 run=_run(row), node_runs=[_node_run(r) for r in conn.execute(query).mappings()]
             )
 
-    def list_runs(self, workflow_id: str, limit: int, offset: int) -> list[RunRecord]:
-        query = (
-            select(RUNS)
-            .where(RUNS.c.workflow_id == workflow_id)
-            .order_by(desc(RUNS.c.started_at), RUNS.c.id)
-            .limit(limit)
-            .offset(offset)
-        )
+    def list_runs(
+        self, workflow_id: str, limit: int, offset: int, include_sub_runs: bool = False
+    ) -> list[RunRecord]:
+        query = select(RUNS).where(RUNS.c.workflow_id == workflow_id)
+        if not include_sub_runs:
+            query = query.where(RUNS.c.parent_run_id.is_(None))
+        query = query.order_by(desc(RUNS.c.started_at), RUNS.c.id).limit(limit).offset(offset)
         with self._engine.connect() as conn:
             return [_run(row) for row in conn.execute(query).mappings()]
 
@@ -234,15 +244,42 @@ class FlowStore:
         with self._engine.connect() as conn:
             return [_event(row) for row in conn.execute(query).mappings()]
 
+    def run_tree(self, run_id: str) -> list[str]:
+        found = [run_id]
+        frontier = [run_id]
+        with self._engine.connect() as conn:
+            while frontier:
+                query = select(RUNS.c.id).where(RUNS.c.parent_run_id.in_(frontier))
+                frontier = [r for r in conn.execute(query).scalars() if r not in found]
+                found += frontier
+        return found
+
+    def tree_events_after(self, run_id: str, after: int, limit: int = 500) -> list[EventRecord]:
+        query = (
+            select(EVENTS)
+            .where(EVENTS.c.run_id.in_(self.run_tree(run_id)), EVENTS.c.seq > after)
+            .order_by(EVENTS.c.seq)
+            .limit(limit)
+        )
+        with self._engine.connect() as conn:
+            return [_event(row) for row in conn.execute(query).mappings()]
+
     def mark_stopping(self, run_id: str) -> None:
         with self._engine.begin() as conn:
             conn.execute(update(RUNS).where(RUNS.c.id == run_id).values(stopping=True))
 
     def is_stopping(self, run_id: str) -> bool:
-        query = select(RUNS.c.status, RUNS.c.stopping).where(RUNS.c.id == run_id)
+        query = select(RUNS.c.status, RUNS.c.stopping, RUNS.c.parent_run_id)
+        current: str | None = run_id
         with self._engine.connect() as conn:
-            row = conn.execute(query).first()
-        return row is not None and row[0] == "running" and bool(row[1])
+            while current is not None:
+                row = conn.execute(query.where(RUNS.c.id == current)).first()
+                if row is None or row[0] != "running":
+                    return False
+                if row[1]:
+                    return True
+                current = row[2]
+        return False
 
     def run_status(self, run_id: str) -> str | None:
         with self._engine.connect() as conn:
@@ -278,7 +315,7 @@ class FlowStore:
     def pending_requests(self, run_id: str | None = None) -> list[HumanRequest]:
         query = select(HUMAN_REQUESTS).where(HUMAN_REQUESTS.c.status == "pending")
         if run_id is not None:
-            query = query.where(HUMAN_REQUESTS.c.run_id == run_id)
+            query = query.where(HUMAN_REQUESTS.c.run_id.in_(self.run_tree(run_id)))
         query = query.order_by(HUMAN_REQUESTS.c.created_at, HUMAN_REQUESTS.c.id)
         with self._engine.connect() as conn:
             return [_request(row) for row in conn.execute(query).mappings()]
