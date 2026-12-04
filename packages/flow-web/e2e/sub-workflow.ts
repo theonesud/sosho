@@ -224,6 +224,92 @@ async function checkHuman(page: Page): Promise<void> {
   say("pending indicator opened the root run, selected sub/ask, and the form answered it");
 }
 
+async function dirtyEditor(page: Page): Promise<void> {
+  await open(page, `/w/${ID.parent}`);
+  await card(page, "start").waitFor();
+  await card(page, "start").locator(".node-title").click();
+  await page.getByRole("textbox", { name: "Title" }).fill(`edited-${Date.now()}`);
+  await page.getByRole("button", { name: "Save" }).waitFor({ state: "visible" });
+}
+
+async function checkLeaveGuard(page: Page): Promise<void> {
+  await dirtyEditor(page);
+  const dialog = page.getByRole("alertdialog");
+  await page.getByRole("button", { name: "All workflows" }).click();
+  await dialog.getByText("Leave with unsaved changes?").waitFor();
+  await wait(500);
+  await shot(page, "fix-leave-dialog");
+  await dialog.getByRole("button", { name: "Stay" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  require(page.url().endsWith(`#/w/${ID.parent}`), "Stay left the editor");
+  require(await page.getByRole("button", { name: "Save" }).isVisible(), "edits lost");
+  await page.goBack();
+  await dialog.getByText("Leave with unsaved changes?").waitFor();
+  require(page.url().endsWith(`#/w/${ID.parent}`), "the back button changed the URL");
+  await dialog.getByRole("button", { name: "Stay" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  await page.getByRole("button", { name: "All workflows" }).click();
+  await dialog.getByRole("button", { name: "Discard changes" }).click();
+  await page.waitForURL(/#\/$/);
+  await dirtyEditor(page);
+  await page.goBack();
+  await dialog.getByRole("button", { name: "Discard changes" }).click();
+  await page.waitForFunction(() => !window.location.hash.includes("/w/"));
+  const second = await page.context().newPage();
+  await second.goto(BASE);
+  await dirtyEditor(second);
+  let kind = "";
+  second.on("dialog", (item) => {
+    kind = item.type();
+    void item.dismiss();
+  });
+  await second.close({ runBeforeUnload: true });
+  await wait(500);
+  require(kind === "beforeunload", `the tab close gave "${kind}" instead of beforeunload`);
+  await page.bringToFront();
+  say("back, browser back and tab close ask before they drop unsaved edits");
+}
+
+async function checkBrokenFrames(page: Page): Promise<void> {
+  const broken = `${RUN}_broken`;
+  const stale = wrapper(broken, ID.list, LIST_PORTS, ["topic", "items"]);
+  await seed(page, broken, stale, false);
+  await page.route(`**/api/workflows/${ID.list}/versions/1`, (route) =>
+    route.fulfill({
+      status: 404,
+      json: { error: { code: "not_found", message: "Version 1 was not found." } },
+    }),
+  );
+  await open(page, `/w/${broken}`);
+  const frameCard = card(page, "sub");
+  await frameCard.locator(".frame-message").waitFor();
+  const text = (await frameCard.locator(".frame-message").textContent()) ?? "";
+  require(text.includes("This workflow version could not be loaded"), `message: ${text}`);
+  require(text.includes("was not found"), `no reason: ${text}`);
+  require((await frameCard.getAttribute("data-frame")) !== null, "the failed node is not a frame");
+  await wait(700);
+  await shot(page, "fix-frame-load-failed");
+  await page.unroute(`**/api/workflows/${ID.list}/versions/1`);
+  const loop = `${RUN}_loop`;
+  const holder = `${RUN}_cycle`;
+  await seed(page, holder, wrapper(holder, loop, LIST_PORTS, ["topic", "items"]), false);
+  const looped = wrapper(loop, loop, LIST_PORTS, ["topic", "items"]);
+  await page.route(`**/api/workflows/${loop}/versions/1`, (route) =>
+    route.fulfill({
+      json: { workflow_id: loop, version: 1, workflow: looped, created_at: "2026-12-04T00:00:00Z" },
+    }),
+  );
+  await open(page, `/w/${holder}`);
+  const inner = card(page, "sub/sub");
+  await inner.locator(".frame-message").waitFor();
+  const cycle = (await inner.locator(".frame-message").textContent()) ?? "";
+  require(cycle.includes("This workflow contains itself"), `cycle message: ${cycle}`);
+  await wait(700);
+  await shot(page, "fix-frame-cycle");
+  await page.unroute(`**/api/workflows/${loop}/versions/1`);
+  say("a failed load and a cycle show a frame with their own message and reason");
+}
+
 async function checkNesting(page: Page): Promise<void> {
   const inner = await seed(page, ID.mid, wrapper(ID.mid, ID.list, LIST_PORTS, ["topic", "items"]));
   const version = await seed(
@@ -238,8 +324,10 @@ async function checkNesting(page: Page): Promise<void> {
   await page.locator('[data-node-card][data-path="sub"][data-status="done"]').waitFor();
   await wait(500);
   await shot(page, "nested-two-levels");
+  await shot(page, "fix-nested-ports");
   say(`nesting two levels deep ran (mid v${inner})`);
   await checkRerun(page, runId);
+  await checkInnerRerun(page, runId);
   await checkCollapse(page);
 }
 
@@ -271,6 +359,22 @@ async function checkRerun(page: Page, runId: string): Promise<void> {
   await page.locator('[data-node-card][data-path="sub"][data-status="done"]').waitFor();
   await shot(page, "rerun-new-subrun");
   say(`rerun of the frame node shows its new sub-run ${next}`);
+}
+
+async function checkInnerRerun(page: Page, runId: string): Promise<void> {
+  const path = "sub/sub/lst";
+  const target = card(page, path);
+  await page.locator(`[data-node-card][data-path="${path}"][data-status="done"]`).waitFor();
+  await target.getByRole("button", { name: "Rerun this node" }).click();
+  const attempts = page.getByRole("list", { name: "Attempts" }).getByRole("button");
+  await attempts.nth(1).waitFor();
+  require((await attempts.count()) === 2, "the inner rerun made no second attempt");
+  await page.locator(`[data-node-card][data-path="${path}"][data-status="done"]`).waitFor();
+  const parent = await frameAttempts(page, runId);
+  require(parent.length >= 2, "the parent lost its attempts");
+  await wait(400);
+  await shot(page, "fix-inner-rerun");
+  say("an inner node of a frame reran in its sub-run, and the events updated the frame");
 }
 
 async function checkCollapse(page: Page): Promise<void> {
@@ -314,6 +418,15 @@ async function main(): Promise<void> {
     const second = await checkParentRun(page, frameId, `owls-${RUN}`);
     await checkOldRuns(page, frameId, first, second);
     await checkHuman(page);
+    await checkLeaveGuard(page);
+    const before = problems.length;
+    await checkBrokenFrames(page);
+    const expected = "status of 404";
+    problems.splice(
+      0,
+      problems.length,
+      ...problems.filter((text, at) => at < before || !text.includes(expected)),
+    );
     await checkNesting(page);
     require(problems.length === 0, `console errors: ${problems.join(" | ")}`);
     say("ok");
