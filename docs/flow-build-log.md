@@ -518,3 +518,54 @@ Run view:
 - Screenshots: `/tmp/flow-web/step9-fix-labels.png`, `step9-fix-tooltip.png` and `step9-fix-pinned.png`.
 
 Open items that remain: the frame of a Workflow node (step 10), a request inside a sub-run that selects no inner node, and the `pw9_*` test data in the live database.
+
+## Step 10 Workflow node frame
+
+The Workflow node draws as a frame with the inner nodes and wires of its sub-workflow at the fixed version. The frame works in the editor and in the run view.
+
+Files in `packages/flow-web/src`:
+
+- `layout/layout.ts`: the compound layout. `layoutGraph(workflow, open, options)` takes `shape` and `frames`. It lays out each sub-workflow with dagre first, then uses its size as the size of the frame node in the outer dagre graph. A frame contains its nodes and nothing overlaps. Nested frames work to depth 8. A node path joins the ids with `/`, for example `sub/sub/lst`. `wireEnds` takes a path prefix. `wiredKeys` lists the wired dots of all scopes.
+- `layout/subs.ts` and `editor/use-subs.ts`: find the missing sub-workflow versions, then load them with `GET /workflows/{id}/versions/{n}`. A version never changes, so the loader caches it.
+- `editor/canvas-nodes.tsx`, `editor/read-only.ts`: the card of each node, and the rights of a node by depth. `editor/frame-controls.tsx`: the version, "Use vN", "Open" and collapse controls. `editor/use-collapse.ts`: the collapsed frames.
+- `editor/camera.ts`: `anchorView` keeps the toggled node at its screen position, so a collapse or an expand does not jump.
+- `run/run-state.ts`: `scopeRun` follows the `sub_run_id` of the latest attempt of each frame to the run of its inner nodes. `run/scope-view.ts`: status, attempt and label scopes by node path. `run/use-run-layout.ts`, `run/use-detail.ts`: layout shapes by path, and the attempts of an inner node.
+- `run/use-target.ts`: a request in a sub-run gives the chain of `parent_node_id` up to the root run. The node path is the chain and the waiting node.
+- `state/workflow-ops.ts`: `pendingUpdate` and `switchVersion`.
+
+Design choices:
+
+- A Workflow node with a loaded sub-workflow is a frame. Before the load, or if the load fails, it is a plain card. A workflow that contains itself is a plain card at the second level.
+- The frame inputs are the node inputs, which are the Start inputs of the sub-workflow. The frame outputs are the End outputs. They sit in two columns at the left and right edge of the frame. The inner Start and End nodes are drawn too.
+- Inner nodes get the path as id. The path is the key of the open ports, the expand state, the selection and the wire pin.
+- Inner nodes are read only: no select, no wire start, no delete, no switch. Their dots carry `data-readonly`, so a drop of a wire ignores them. Inner wires have no hit area.
+- "Open" is a button in the frame header. In the editor it is disabled with the tip "Save your changes before you open another workflow." when the workflow has unsaved edits. This is the same pattern as the run history and the Run control. The run view has no unsaved edits, so it is always on.
+- "Update available" shows from the `updates` field of the save response. The note and the "Use vN" button show only when the latest version is newer than the node version and the workflow is the same. The switch is a patch of the node, so the workflow is dirty until the next save. The panel button uses the same function.
+- The frame loads the version that the node names. An old run loads the root workflow of its version, so each frame shows the sub-workflow version of that run.
+- The inner node state comes from the run of the frame, found through the `sub_run_id` of its latest attempt. A rerun of a Workflow node has a new `sub_run_id`, so the frame shows the new sub-run. A frame that never started shows its inner nodes as "not run". The cards carry `data-run` with the run id.
+- A request in a sub-run opens the root run with `?node=sub/ask`. The page rewrites the hash with the root run id, so a reload keeps the selection.
+- An inner node cannot be rerun. A frame node can.
+- Collapse is a toggle in the frame header. The default is expanded. Collapsed frames are plain cards with an expand control.
+
+Tests: 6 new vitest files. The flow-web package has 61 tests in total. They cover the compound layout (containment, no overlap in every scope, two levels, order, collapse, missing sub-workflow and a cycle), the frame ports, the read-only rules, the update switch, the routing of nested run state, the missing references and the camera anchor.
+
+Browser checks on the live `flow-api` with `e2e/sub-workflow.ts`, console clean: a sub-workflow with Start, `make_list` and End, a parent with a Workflow node that the script adds and wires in the editor, a run of the parent with the inner results in the frame, a new sub-workflow version with the note after a save, the switch and the second save, "Open" disabled with unsaved edits and the navigation to the source workflow, old runs with v1 and v2, a Human node in a sub-workflow answered from the pending indicator with the inner node selected, a nesting of two levels, the rerun of a frame node with a new sub-run, and a collapse and expand with a jump of 0 px. `e2e/run-view.ts` has a new scene where an inner Agent shows live steps and text in the frame. Screenshots are in `/tmp/flow-web/step10-*.png`.
+
+Evaluation against design 5.6:
+
+- "Runs another saved workflow": done.
+- "The node is a highlighted frame with all inner nodes": done. Inner nodes and wires come from the API at the fixed version.
+- "Inner nodes are read only": done in the editor.
+- "An Open button": done. It follows the unsaved edit rule.
+- "Frame inputs are the Start inputs, frame outputs are the End outputs": done. Outer wires end at these dots.
+- "Fixed version, update available": done. The switch is local and the next save applies it.
+- "A workflow cannot contain itself": the backend check stays. The layout also stops a cycle.
+- "Inner nodes show run data": done. Status, previews and wire labels show in the browser. The live Agent steps and text show in a synthetic run. A live Agent run in a frame was not started, because no model call is allowed in this step.
+
+Open items:
+
+- The inner nodes of a frame cannot be rerun.
+- The editor does not warn when a navigation other than "Open" leaves unsaved edits. The back button and the pending indicator already behave this way.
+- A frame that fails to load shows a plain card with no message.
+- The marks of the backend are shown for the nodes of the open workflow only, not for inner nodes.
+- The test runs leave `pw10_*` workflows and runs in the live database.
