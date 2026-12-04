@@ -39,8 +39,8 @@ function wellFormed(type: ValueType): boolean {
 }
 
 function makeList(settings: Readonly<Record<string, JsonValue>>): FunctionSignature {
-  const item = valueTypeSchema.safeParse(settings["item_type"]);
-  const count = settings["count"];
+  const item = valueTypeSchema.safeParse(settings.item_type);
+  const count = settings.count;
   const countOk =
     typeof count === "number" && Number.isInteger(count) && count >= 1 && count <= MAX_LIST_ITEMS;
   if (!item.success || !wellFormed(item.data) || !countOk) return INVALID;
@@ -60,8 +60,8 @@ function makeList(settings: Readonly<Record<string, JsonValue>>): FunctionSignat
 }
 
 function convertType(settings: Readonly<Record<string, JsonValue>>): FunctionSignature {
-  const source = settings["source"];
-  const target = settings["target"];
+  const source = settings.source;
+  const target = settings.target;
   if (typeof source !== "string" || typeof target !== "string") return INVALID;
   const from = KIND_TYPES[source];
   const to = KIND_TYPES[target];

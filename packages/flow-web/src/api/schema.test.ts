@@ -68,7 +68,7 @@ describe("api schemas", () => {
       updates: { w: { workflow_id: "sub", version: 1, latest_version: 2, update_available: true } },
     });
     expect(response.problems[0]?.wire).toEqual(WIRE);
-    expect(response.updates["w"]?.update_available).toBe(true);
+    expect(response.updates.w?.update_available).toBe(true);
   });
 
   it("reads the catalog, the code parse, and the error envelope", () => {

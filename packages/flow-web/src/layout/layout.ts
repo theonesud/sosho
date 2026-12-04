@@ -14,10 +14,19 @@ export interface Rect {
   readonly height: number;
 }
 
+export interface NodeShape {
+  readonly lead: number;
+  readonly outputExtra: ReadonlyMap<string, number>;
+}
+
 export interface NodeLayout {
   readonly rect: Rect;
   readonly inputs: readonly Row[];
   readonly outputs: readonly Row[];
+  readonly inputTops: readonly number[];
+  readonly outputTops: readonly number[];
+  readonly lead: number;
+  readonly stacked: boolean;
 }
 
 export interface GraphLayout {
@@ -33,22 +42,64 @@ export interface Point {
 
 export type OpenPaths = ReadonlyMap<string, ReadonlySet<string>>;
 
-function nodeHeight(rows: number): number {
-  return HEADER_HEIGHT + BODY_PAD * 2 + Math.max(rows, 1) * ROW_HEIGHT;
+function nodeHeight(content: number): number {
+  return HEADER_HEIGHT + BODY_PAD * 2 + Math.max(content, ROW_HEIGHT);
 }
 
-export function layoutGraph(workflow: Workflow, open: OpenPaths): GraphLayout {
+interface Body {
+  readonly inputTops: readonly number[];
+  readonly outputTops: readonly number[];
+  readonly content: number;
+}
+
+function sideBySide(inputs: readonly Row[], outputs: readonly Row[]): Body {
+  const tops = (rows: readonly Row[]) => rows.map((_, at) => at * ROW_HEIGHT);
+  return {
+    inputTops: tops(inputs),
+    outputTops: tops(outputs),
+    content: Math.max(inputs.length, outputs.length) * ROW_HEIGHT,
+  };
+}
+
+function stack(inputs: readonly Row[], outputs: readonly Row[], shape: NodeShape): Body {
+  let top = shape.lead;
+  const inputTops = inputs.map(() => {
+    const at = top;
+    top += ROW_HEIGHT;
+    return at;
+  });
+  const outputTops = outputs.map((row) => {
+    const at = top;
+    top += ROW_HEIGHT + (shape.outputExtra.get(row.path) ?? 0);
+    return at;
+  });
+  return { inputTops, outputTops, content: top };
+}
+
+export function layoutGraph(
+  workflow: Workflow,
+  open: OpenPaths,
+  shapes?: ReadonlyMap<string, NodeShape>,
+): GraphLayout {
   const graph = new dagre.graphlib.Graph();
   graph.setGraph({ rankdir: "LR", nodesep: 32, ranksep: 120, marginx: 48, marginy: 48 });
   graph.setDefaultEdgeLabel(() => ({}));
-  const rows = new Map<string, { inputs: readonly Row[]; outputs: readonly Row[] }>();
+  const rows = new Map<string, Omit<NodeLayout, "rect">>();
   for (const node of workflow.nodes) {
     const inputs = inputRows(node);
     const forced = wiredPaths(node.id, workflow.wires);
     const outputs = outputRows(node, open.get(node.id) ?? new Set<string>(), forced);
-    rows.set(node.id, { inputs, outputs });
-    const height = nodeHeight(Math.max(inputs.length, outputs.length));
-    graph.setNode(node.id, { width: NODE_WIDTH, height });
+    const shape = shapes === undefined ? undefined : (shapes.get(node.id) ?? EMPTY_SHAPE);
+    const body = shape ? stack(inputs, outputs, shape) : sideBySide(inputs, outputs);
+    rows.set(node.id, {
+      inputs,
+      outputs,
+      inputTops: body.inputTops,
+      outputTops: body.outputTops,
+      lead: shape?.lead ?? 0,
+      stacked: shape !== undefined,
+    });
+    graph.setNode(node.id, { width: NODE_WIDTH, height: nodeHeight(body.content) });
   }
   const ids = new Set(workflow.nodes.map((node) => node.id));
   for (const wire of workflow.wires) {
@@ -76,8 +127,10 @@ export function layoutGraph(workflow: Workflow, open: OpenPaths): GraphLayout {
   return { nodes, width: size.width ?? 0, height: size.height ?? 0 };
 }
 
-function rowY(layout: NodeLayout, index: number): number {
-  return layout.rect.y + HEADER_HEIGHT + BODY_PAD + index * ROW_HEIGHT + ROW_HEIGHT / 2;
+const EMPTY_SHAPE: NodeShape = { lead: 0, outputExtra: new Map() };
+
+function rowY(layout: NodeLayout, top: number): number {
+  return layout.rect.y + HEADER_HEIGHT + BODY_PAD + top + ROW_HEIGHT / 2;
 }
 
 export function dotPoint(
@@ -92,7 +145,8 @@ export function dotPoint(
   const index = rows.findIndex((row) => row.path === path);
   if (index < 0) return null;
   const x = side === "in" ? node.rect.x : node.rect.x + node.rect.width;
-  return { x, y: rowY(node, index) };
+  const tops = side === "in" ? node.inputTops : node.outputTops;
+  return { x, y: rowY(node, tops[index] ?? 0) };
 }
 
 export interface WireEnds {

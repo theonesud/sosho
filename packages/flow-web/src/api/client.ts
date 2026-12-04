@@ -1,5 +1,16 @@
 import { z } from "zod";
+import type { JsonValue } from "./json";
 import { API_PREFIX } from "./paths";
+import {
+  type HumanRequest,
+  humanRequestSchema,
+  type RunDetail,
+  type RunRecord,
+  rerunStartedSchema,
+  runDetailSchema,
+  runRecordSchema,
+  runRefSchema,
+} from "./run-schema";
 import {
   type CodeItem,
   type CodeParse,
@@ -31,6 +42,7 @@ export class ApiError extends Error {
   readonly code: string;
   readonly currentVersion: number | null;
   readonly problems: readonly unknown[];
+  readonly inputs: readonly unknown[];
 
   constructor(
     status: number,
@@ -38,6 +50,7 @@ export class ApiError extends Error {
     message: string,
     currentVersion: number | null,
     problems: readonly unknown[],
+    inputs: readonly unknown[] = [],
   ) {
     super(message);
     this.name = "ApiError";
@@ -45,6 +58,7 @@ export class ApiError extends Error {
     this.code = code;
     this.currentVersion = currentVersion;
     this.problems = problems;
+    this.inputs = inputs;
   }
 }
 
@@ -53,8 +67,15 @@ async function failure(response: Response): Promise<ApiError> {
   try {
     const parsed = errorEnvelopeSchema.safeParse(JSON.parse(text));
     if (parsed.success) {
-      const { code, message, current_version, problems } = parsed.data.error;
-      return new ApiError(response.status, code, message, current_version ?? null, problems ?? []);
+      const { code, message, current_version, problems, inputs } = parsed.data.error;
+      return new ApiError(
+        response.status,
+        code,
+        message,
+        current_version ?? null,
+        problems ?? [],
+        inputs ?? [],
+      );
     }
   } catch {
     return new ApiError(response.status, "http_error", `HTTP ${response.status}`, null, []);
@@ -89,6 +110,22 @@ export function codeProblems(error: ApiError): readonly string[] {
 
 const idList = z.array(z.number());
 
+const inputProblemSchema = z.object({ port: z.string(), message: z.string() });
+export type InputProblem = z.infer<typeof inputProblemSchema>;
+
+export function inputProblems(error: ApiError): readonly InputProblem[] {
+  const parsed = z.array(inputProblemSchema).safeParse(error.inputs);
+  return parsed.success ? parsed.data : [];
+}
+
+export function replyProblems(error: ApiError): readonly string[] {
+  const parsed = z.array(z.string()).safeParse(error.problems);
+  return parsed.success ? parsed.data : [];
+}
+
+const rerunReply = z.union([humanRequestSchema, rerunStartedSchema]);
+const enc = encodeURIComponent;
+
 export const api = {
   listWorkflows: (): Promise<WorkflowSummary[]> => request("/workflows", z.array(summarySchema)),
   createWorkflow: (id: string, name: string): Promise<WorkflowSummary> =>
@@ -117,6 +154,33 @@ export const api = {
     request("/library/code", codeItemSchema, {
       method: "POST",
       body: { id, name, description, code },
+    }),
+  startRun: (id: string, version: number, inputs: Readonly<Record<string, JsonValue>>) =>
+    request(`/workflows/${enc(id)}/runs`, runRefSchema, {
+      method: "POST",
+      body: { version, inputs },
+    }),
+  listRuns: (id: string): Promise<RunRecord[]> =>
+    request(`/workflows/${enc(id)}/runs?limit=50`, z.array(runRecordSchema)),
+  run: (runId: string): Promise<RunDetail> => request(`/runs/${enc(runId)}`, runDetailSchema),
+  rerun: (runId: string, nodeId: string) =>
+    request(`/runs/${enc(runId)}/nodes/${enc(nodeId)}/rerun`, rerunReply, {
+      method: "POST",
+      body: {},
+    }),
+  runRequests: (runId: string): Promise<HumanRequest[]> =>
+    request(`/runs/${enc(runId)}/human/requests`, z.array(humanRequestSchema)),
+  pendingRequests: (): Promise<HumanRequest[]> =>
+    request("/human/requests", z.array(humanRequestSchema)),
+  reply: (requestId: string, values: Readonly<Record<string, JsonValue>>): Promise<HumanRequest> =>
+    request(`/human/requests/${enc(requestId)}/reply`, humanRequestSchema, {
+      method: "POST",
+      body: { values },
+    }),
+  reject: (requestId: string): Promise<HumanRequest> =>
+    request(`/human/requests/${enc(requestId)}/reject`, humanRequestSchema, {
+      method: "POST",
+      body: {},
     }),
   codeVersion: (id: string, version: number): Promise<CodeItem> =>
     request(`/library/code/${encodeURIComponent(id)}/versions/${version}`, codeItemSchema),

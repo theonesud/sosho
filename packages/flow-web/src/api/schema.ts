@@ -232,6 +232,7 @@ export const errorEnvelopeSchema = z.object({
     message: z.string(),
     current_version: z.number().optional(),
     problems: z.array(z.unknown()).optional(),
+    inputs: z.array(z.unknown()).optional(),
   }),
 });
 
