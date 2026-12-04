@@ -603,3 +603,49 @@ Open items:
 
 - The marks of the backend are shown for the nodes of the open workflow only, not for inner nodes.
 - The test runs leave `pw10_*` workflows and runs in the live database.
+
+## Step 11 Capability functions
+
+Package version 0.4.0. The library has six new items. Each item has a typed signature, a Pydantic settings model, a settings schema for the UI, and a clear `NodeError` text. No item has a template setting, because no item has a typed text setting. Each text value is an input.
+
+Placement. All six items run on the `flow_host` queue. `queues.queue_for` routes a Function node with an item in `HOST_ITEMS`. The items need the network, the host tools, the run folder, or the LiteLLM key. `make_list` and `convert_type` stay in the API. The flow-api container cannot see the run folder of the host, so the file items are host items.
+
+Items:
+
+- `youtube_transcript`: input `url`. Outputs `title`, `transcript`, `segments` (a list of objects with `start` and `text`). Setting `language`. It loads `.agents/skills/youtube-digest/scripts/yt-transcribe.py` by path and reuses `extract_video_id`. It then calls `youtube-transcript-api` for the timed segments, as the script does. The title comes from the YouTube oEmbed endpoint. The package `youtube-transcript-api==1.2.6` is a new dependency of `sosho-flow`.
+- `github_repo_info`: input `repo` (`owner/name`, a URL, a URL with a path, or `git@github.com:owner/name.git`). Outputs `description`, `stars`, `language`, `topics`, `readme`. Setting `readme_max_chars`. It uses `gh api` when `gh` is on the PATH, and the public REST API when `gh` is missing or not logged in. It never reads or prints a token. The github-scout scripts read the repo page through Dokobot and give no typed fields, so they are not reused.
+- `x_posts_fetch`: input `query` (not present when the source is `bookmarks`). Output `posts` (the distilled markdown of the harvest). Settings `source` (`user`, `search`, `bookmarks`) and `screens`. It runs `.agents/skills/social-x/scripts/x-harvest.sh` with `--out` in a temporary folder. If the script fails, if `dokobot` is missing, or if the page shows a login wall, it fails with "X needs your logged-in Chrome session".
+- `embed`: input `text`. Output `vector`. It posts to the LiteLLM `/embeddings` route with the role `embed`, directly, holds the role gate, and records the token usage.
+- `write_file`: inputs `path`, `content`. Output `path`.
+- `read_file`: input `path`. Output `content`. Both use the run folder of the run (`run_folder`, now in `run_folder.py`). `safe_path` refuses an empty path, a null character, an absolute path, `~`, a backslash start, a drive letter, any `..` part, and a symlink that leaves the folder. A file larger than 10 MiB or not UTF-8 text is refused on read.
+
+New files: `capabilities.py` (the registry), `function_item.py` (the base class `HostItem`), `cap_youtube.py`, `cap_github.py`, `cap_x.py`, `cap_embed.py`, `cap_files.py`, `run_folder.py`.
+
+Model functions that wait for models. `models.yaml` has no rerank, speech to text, text to speech, or image generation role. No fake items exist. These four items are waiting for the models.
+
+Tests:
+
+- Fast: `test_flow_capabilities.py` (signatures, schemas, URL forms, path safety, queue routing, a write and read in a temporary run folder) and `test_flow_capability_errors.py` (the error mapping with fakes of the script calls, the HTTP transport, the `gh` choice, and a fake `dokobot` that runs the real `x-harvest.sh`).
+- Integration: `test_flow_capabilities_live.py` runs one workflow on the live `flow-api` and the host worker with YouTube, GitHub, embed, `write_file` and `read_file`. A second workflow checks the error of a path with `..`.
+- X was tried once by hand with `dokobot` on the PATH. Result: "No local bridge running." The X item is not verified against a real session. The service PATH of `sosho-flow-worker.service` has no `dokobot`, because it is in `~/.nvm/versions/node/v24.15.0/bin`. The X item fails with "X needs your logged-in Chrome session. The dokobot command is not on the PATH." until the owner adds that folder to the PATH of the unit.
+- The video `jNQXAC9IJBo` gave `VideoUnavailable`. The integration test uses `dQw4w9WgXcQ`.
+
+Deploy: the version is 0.4.0. `flow-api` was rebuilt and the worker was restarted. `/health` shows `0.4.0`. The worker journal shows `app_version=0.4.0`.
+
+UI: no change in `packages/flow-web`. The picker and the settings form read the catalog. A Playwright check on the live flow-api with the dev server on 5174 showed the six new items in the picker. The settings showed "Readme Max Chars" for GitHub, and "Source" with "Screens" for X. The screenshot is `/tmp/flow-web/step11-library.png`.
+
+Evaluation against design section 6:
+
+- 6.1 Data helpers: done in step 2.
+- 6.1 Capabilities: YouTube transcript and GitHub repo info are done and verified live. X posts fetch is built and not verified.
+- 6.1 Model calls: embed is done and verified live. Rerank, speech to text, text to speech and image generation wait for the models.
+- 6.1 Custom code: done in step 5.
+- 6.2 Text templates are not an item: kept.
+- 6.3 to 6.8 Custom code rules: not changed in this step.
+
+Open items:
+
+- The X item needs the owner to log in and to start the Dokobot bridge. The worker PATH needs the `dokobot` folder.
+- `youtube_transcript` can fail with `RequestBlocked` or `IpBlocked` from a cloud IP address. Not seen on this host.
+- The unauthenticated GitHub API has a limit of 60 requests each hour. `gh` login raises it.
+- The live tests leave `caps_*` workflows in the live database.
