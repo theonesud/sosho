@@ -1,8 +1,0 @@
-{
-  "name": "wf.a.t",
-  "schedule": "0 0 * * * *",
-  "status": "ACTIVE",
-  "context": {
-    "workflow_id": "a"
-  }
-}

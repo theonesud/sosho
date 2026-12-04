@@ -15,7 +15,6 @@ ENV UV_PYTHON_DOWNLOADS=never \
     SOSHO_FLOW_PROMPTS_DIR=/app/prompts
 
 COPY pyproject.toml uv.lock ./
-COPY packages/engine/pyproject.toml packages/engine/pyproject.toml
 COPY packages/memory-graph/pyproject.toml packages/memory-graph/pyproject.toml
 COPY packages/flow/pyproject.toml packages/flow/pyproject.toml
 COPY packages/flow/src packages/flow/src

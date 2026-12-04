@@ -6,5 +6,5 @@ node_modules
 **/node_modules
 legacy
 yue2-data
-packages/web/dist
+packages/flow-web/dist
 packages/*/node_modules

@@ -6,7 +6,7 @@ requires-python = ">=3.13,<3.14"
 dependencies = []
 
 [tool.uv.workspace]
-members = ["packages/engine", "packages/flow", "packages/memory-graph"]
+members = ["packages/flow", "packages/memory-graph"]
 
 [dependency-groups]
 dev = [
@@ -16,7 +16,6 @@ dev = [
   "pytest-cov==7.1.0",
   "pyyaml==6.0.4",
   "ruff==0.17.6",
-  "sosho-engine==0.1.0",
   "sosho-flow==0.1.0",
   "sosho-memory==0.1.0",
   "tree-sitter-language-pack==1.9.1",
@@ -24,7 +23,6 @@ dev = [
 ]
 
 [tool.uv.sources]
-sosho-engine = { workspace = true }
 sosho-flow = { workspace = true }
 sosho-memory = { workspace = true }
 
@@ -123,7 +121,6 @@ norecursedirs = [
 [tool.coverage.run]
 data_file = ".cache/coverage/.coverage"
 source = [
-  "packages/engine/src/sosho_engine",
   "packages/flow/src/sosho_flow",
   "packages/memory-graph/src/sosho_memory",
   "bin",

@@ -4,8 +4,8 @@ export default defineConfig({
   test: {
     coverage: {
       provider: "v8",
-      include: ["packages/web/src/**/*.{ts,tsx}", "packages/flow-web/src/**/*.{ts,tsx}"],
-      exclude: ["**/*.test.ts", "packages/web/src/main.tsx", "packages/flow-web/src/main.tsx"],
+      include: ["packages/flow-web/src/**/*.{ts,tsx}"],
+      exclude: ["**/*.test.ts", "packages/flow-web/src/main.tsx"],
       reportsDirectory: ".cache/coverage/vitest",
       reporter: ["text-summary", "json-summary"],
     },

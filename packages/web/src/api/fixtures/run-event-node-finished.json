@@ -1,9 +1,0 @@
-{
-  "attempt": 0,
-  "seq": 3,
-  "type": "node_finished",
-  "node": "start",
-  "output": {
-    "a": 1
-  }
-}
