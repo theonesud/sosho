@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from fastapi.testclient import TestClient
-from pydantic import BaseModel, JsonValue, SecretStr
+from pydantic import BaseModel, JsonValue
 from runner_support import build, end_node, function, start_node, wire
 from sosho_flow import (
     EventRecord,
@@ -65,12 +65,12 @@ def dump(workflow: Workflow) -> Json:
     return data
 
 
+def flow_settings(token: str = TOKEN, **fields: object) -> Settings:
+    return Settings.model_validate({"SOSHO_ENGINE_API_TOKEN": token, **fields})
+
+
 def make_client(folder: Path, skills: Path) -> TestClient:
-    settings = Settings(
-        db_url=f"sqlite:///{folder / 'flow.sqlite'}",
-        api_token=SecretStr(TOKEN),
-        skills_dir=skills,
-    )
+    settings = flow_settings(db_url=f"sqlite:///{folder / 'flow.sqlite'}", skills_dir=skills)
     return TestClient(create_app(flow_service.build(settings)), headers=AUTH)
 
 

@@ -37,7 +37,7 @@ def _api_version(url: str) -> str | None:
 
 
 async def check_version(settings: HostSettings) -> None:
-    api = await asyncio.to_thread(_api_version, settings.api_url)
+    api = await asyncio.to_thread(_api_version, settings.api_base())
     problem = version_problem(settings.app_version, api)
     if problem:
         logger.error("%s. Queued runs wait until both use one version.", problem)

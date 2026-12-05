@@ -4,9 +4,9 @@ import tomllib
 from importlib.metadata import version
 from pathlib import Path
 
-from pydantic import SecretStr
+from api_support import flow_settings
 from sosho_flow.api.launch import API_QUEUES
-from sosho_flow.config import HOST_QUEUE, TICK_QUEUE, Settings, package_version
+from sosho_flow.config import HOST_QUEUE, TICK_QUEUE, package_version
 from sosho_flow.host_settings import HostSettings
 from sosho_flow.lifecycle import dbos_config, version_problem
 
@@ -19,7 +19,7 @@ WORKER_CHECK = (
 
 def test_both_processes_use_the_package_version() -> None:
     declared = tomllib.loads(PYPROJECT.read_text())["project"]["version"]
-    api = Settings(api_token=SecretStr("x" * 16))
+    api = flow_settings("x" * 16)
     host = HostSettings()
     assert package_version() == version("sosho-flow") == declared
     assert api.app_version == host.app_version == declared

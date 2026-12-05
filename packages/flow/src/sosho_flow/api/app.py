@@ -11,6 +11,7 @@ from sosho_flow.api import catalog, hooks, human, library, runs, workflows
 from sosho_flow.api.auth import AUTH
 from sosho_flow.api.errors import envelope, install_error_handlers
 from sosho_flow.api.launch import launch, shutdown
+from sosho_flow.api.ui import ApiPrefixMiddleware, install_ui
 from sosho_flow.service import Service
 
 
@@ -67,6 +68,7 @@ def create_app(active: Service) -> FastAPI:
         allow_methods=["*"],
         allow_headers=["Authorization", "Content-Type", "Last-Event-ID"],
     )
+    app.add_middleware(ApiPrefixMiddleware)
     install_error_handlers(app)
 
     @app.get("/health")
@@ -82,4 +84,5 @@ def create_app(active: Service) -> FastAPI:
         hooks.router,
     ):
         app.include_router(router, dependencies=AUTH)
+    install_ui(app, active.settings)
     return app

@@ -1,7 +1,7 @@
 from importlib.metadata import version
 from pathlib import Path
 
-from pydantic import Field, SecretStr
+from pydantic import AliasChoices, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PACKAGE_DIR = Path(__file__).resolve().parent
@@ -20,15 +20,23 @@ def package_version() -> str:
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_prefix="SOSHO_FLOW_", extra="ignore", frozen=True, env_ignore_empty=True
+        env_prefix="SOSHO_FLOW_",
+        extra="ignore",
+        frozen=True,
+        env_ignore_empty=True,
     )
 
     db_url: str = "sqlite:///.pi/run/flow/flow.sqlite"
-    api_token: SecretStr = Field(default=SecretStr(""), min_length=16, validate_default=True)
+    api_token: SecretStr = Field(
+        default=SecretStr(""),
+        min_length=16,
+        validate_default=True,
+        validation_alias=AliasChoices("SOSHO_ENGINE_API_TOKEN"),
+    )
     app_version: str = Field(default_factory=package_version, min_length=1)
     executor_id: str = FLOW_EXECUTOR
     host: str = LOOPBACK_HOST
-    port: int = 3100
+    port: int = Field(default=3000, validation_alias=AliasChoices("SOSHO_ENGINE_PORT"))
     max_body_bytes: int = 1_048_576
     host_queue_concurrency: int = Field(default=8, ge=1)
     allowed_origins: list[str] | None = None
@@ -36,6 +44,8 @@ class Settings(BaseSettings):
     skills_dir: Path = REPO_ROOT / ".agents" / "skills"
     runs_dir: Path = Field(default_factory=lambda: Path.home() / ".sosho" / "runs")
     prompts_dir: Path = PACKAGE_DIR.parents[1] / "prompts"
+    web_dist: Path = REPO_ROOT / "packages" / "flow-web" / "dist"
+    session_client_hosts: list[str] = [LOOPBACK_HOST, "::1", "localhost"]
 
     def origins(self) -> list[str]:
         if self.allowed_origins is not None:

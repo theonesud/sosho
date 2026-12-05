@@ -11,7 +11,7 @@ from sosho_flow import HumanField, HumanNode, HumanSettings, NamedType, Port, Ru
 
 from tests.conftest import container_env, require_service
 
-FLOW_URL = os.environ.get("SOSHO_FLOW_URL", "http://127.0.0.1:3100")
+FLOW_URL = os.environ.get("SOSHO_FLOW_URL", "http://127.0.0.1:3000")
 TEXT = TextType()
 pytestmark = pytest.mark.integration
 
@@ -19,8 +19,8 @@ pytestmark = pytest.mark.integration
 @pytest.fixture
 def live() -> Iterator[httpx.Client]:
     require_service("flow-api", f"{FLOW_URL}/health")
-    token = os.environ.get("SOSHO_FLOW_API_TOKEN", "") or container_env(
-        "flow-api", "SOSHO_FLOW_API_TOKEN"
+    token = os.environ.get("SOSHO_ENGINE_API_TOKEN", "") or container_env(
+        "flow-api", "SOSHO_ENGINE_API_TOKEN"
     )
     if not token:
         pytest.skip("The flow token is not set. Run make setup, then make up.")

@@ -117,7 +117,7 @@ async def _request_invalid(request: Request, error: Exception) -> JSONResponse:
     return JSONResponse(body, status_code=422)
 
 
-async def _http_error(request: Request, error: Exception) -> JSONResponse:
+async def http_error(request: Request, error: Exception) -> JSONResponse:
     del request
     status = error.status_code if isinstance(error, HttpError) else 500
     detail = error.detail if isinstance(error, HttpError) else str(error)
@@ -145,5 +145,5 @@ def install_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(CodeInvalidError, _code_invalid)
     app.add_exception_handler(ReplyInvalidError, _reply_invalid)
     app.add_exception_handler(RequestValidationError, _request_invalid)
-    app.add_exception_handler(HttpError, _http_error)
+    app.add_exception_handler(HttpError, http_error)
     app.add_exception_handler(Exception, _internal)

@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
 from sosho_flow.config import PACKAGE_DIR
 
 SEED_DIR = PACKAGE_DIR.parents[1] / "workflows"
-DEFAULT_URL = "http://127.0.0.1:3100"
+DEFAULT_URL = "http://127.0.0.1:3000"
 TIMEOUT = 30.0
 NOT_FOUND = 404
 
@@ -77,9 +77,9 @@ def seed_workflows(client: httpx.Client, folder: Path = SEED_DIR) -> SeedResult:
 
 
 def main() -> int:
-    token = os.environ.get("SOSHO_FLOW_API_TOKEN", "")
+    token = os.environ.get("SOSHO_ENGINE_API_TOKEN", "")
     if not token:
-        sys.stderr.write("seed: SOSHO_FLOW_API_TOKEN is not set.\n")
+        sys.stderr.write("seed: SOSHO_ENGINE_API_TOKEN is not set.\n")
         return 1
     url = os.environ.get("SOSHO_FLOW_URL", DEFAULT_URL)
     headers = {"Authorization": f"Bearer {token}"}

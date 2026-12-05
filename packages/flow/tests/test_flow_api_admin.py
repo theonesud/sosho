@@ -2,13 +2,11 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from api_support import TOKEN, create_and_save, error_of, list_workflow
+from api_support import TOKEN, create_and_save, error_of, flow_settings, list_workflow
 from fastapi.testclient import TestClient
-from pydantic import SecretStr
 from sosho_flow import RunRecord, runtime, workflow_delete
 from sosho_flow import service as flow_service
 from sosho_flow.api.app import create_app
-from sosho_flow.config import Settings
 from sosho_flow.records import RunStatus
 from sosho_flow.run_folder import run_folder
 from sosho_flow.store import FlowStore
@@ -18,10 +16,8 @@ START = datetime(2026, 12, 1, tzinfo=UTC)
 
 @pytest.fixture
 def setup(tmp_path: Path) -> tuple[TestClient, flow_service.Service]:
-    settings = Settings(
-        db_url=f"sqlite:///{tmp_path / 'flow.sqlite'}",
-        api_token=SecretStr(TOKEN),
-        runs_dir=tmp_path / "runs",
+    settings = flow_settings(
+        db_url=f"sqlite:///{tmp_path / 'flow.sqlite'}", runs_dir=tmp_path / "runs"
     )
     active = flow_service.build(settings)
     active.store.create_tables()

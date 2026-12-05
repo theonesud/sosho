@@ -18,7 +18,8 @@ class HostSettings(BaseSettings):
     db_url: str = "sqlite:///.pi/run/flow/flow.sqlite"
     app_version: str = Field(default_factory=package_version, min_length=1)
     executor_id: str = HOST_EXECUTOR
-    api_url: str = f"http://{LOOPBACK_HOST}:3100"
+    api_url: str | None = None
+    api_port: int = Field(default=3000, validation_alias=AliasChoices("SOSHO_ENGINE_PORT"))
     repo_root: Path = REPO_ROOT
     models_file: Path = REPO_ROOT / "models.yaml"
     skills_dir: Path = REPO_ROOT / ".agents" / "skills"
@@ -39,6 +40,9 @@ class HostSettings(BaseSettings):
         default=None, validation_alias=AliasChoices("SOSHO_PG_PASSWORD")
     )
     pg_port: int = Field(default=5432, validation_alias=AliasChoices("SOSHO_POSTGRES_PORT"))
+
+    def api_base(self) -> str:
+        return self.api_url or f"http://{LOOPBACK_HOST}:{self.api_port}"
 
     def pi_path(self) -> str:
         return self.pi_command or str(self.repo_root / "bin" / "pi-launcher.sh")

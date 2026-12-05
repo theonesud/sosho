@@ -5,7 +5,7 @@ from pathlib import Path
 from tests.conftest import ROOT
 
 SCRIPT = ROOT / "bin" / "ensure-secrets.sh"
-KEYS = ("LITELLM_MASTER_KEY", "SOSHO_FLOW_API_TOKEN")
+KEYS = ("LITELLM_MASTER_KEY", "SOSHO_ENGINE_API_TOKEN")
 
 
 def _run(target: Path) -> subprocess.CompletedProcess[str]:
@@ -34,10 +34,10 @@ def test_creates_a_private_file_with_one_random_value_per_key(tmp_path: Path) ->
 
 def test_fills_empty_lines_and_keeps_set_values(tmp_path: Path) -> None:
     target = tmp_path / "local.env"
-    target.write_text("OTHER=1\nSOSHO_FLOW_API_TOKEN=keep-me\nLITELLM_MASTER_KEY=  # note\n")
+    target.write_text("OTHER=1\nSOSHO_ENGINE_API_TOKEN=keep-me\nLITELLM_MASTER_KEY=  # note\n")
     _run(target)
     values = _values(target)
-    assert values["SOSHO_FLOW_API_TOKEN"] == ["keep-me"]
+    assert values["SOSHO_ENGINE_API_TOKEN"] == ["keep-me"]
     assert len(values["LITELLM_MASTER_KEY"]) == 1
     assert values["LITELLM_MASTER_KEY"][0] != ""
     assert "OTHER=1" in target.read_text()
@@ -56,11 +56,3 @@ def test_second_run_changes_nothing(tmp_path: Path) -> None:
     before = target.read_text()
     assert _run(target).stdout == ""
     assert target.read_text() == before
-
-
-def test_flow_token_takes_the_value_of_the_old_engine_token(tmp_path: Path) -> None:
-    target = tmp_path / "local.env"
-    target.write_text("SOSHO_ENGINE_API_TOKEN=old-value\n")
-    result = _run(target)
-    assert _values(target)["SOSHO_FLOW_API_TOKEN"] == ["old-value"]
-    assert "old-value" not in result.stdout + result.stderr
