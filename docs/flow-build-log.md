@@ -763,3 +763,32 @@ Remaining differences from the old shell:
 - Run deletion has no UI, as the owner decided.
 
 Open items: a runs mount for the `flow-api` container, and version timestamps in the versions API.
+
+### Repair R1 evaluation fixes
+
+Four review findings came from the check of R1. Version 0.6.0 of `packages/flow` carries the backend changes. The `flow-api` image is rebuilt, the worker is restarted, and `/health` and the worker log both report 0.6.0.
+
+A. Version times.
+
+- `GET /workflows/{id}/versions` returns `{version, created_at}` for each version. The `flow_versions` table already stored `created_at`, so no new column or backfill is needed.
+- The panel version rows show the time with `formatTimestamp`, for example "9:21am 4 Dec". This is the old `format-time` code. The hint also names the time.
+- `api_scenarios.py` checks the new shape and the order of the times.
+
+B. Cancel and Resume.
+
+- Old rule from `f592672`: the run button was Cancel while the run was pending, running, or waiting, and Edit at all other times. The Resume icon showed when the run was cancelled or the DBOS status was `MAX_RECOVERY_ATTEMPTS_EXCEEDED`. The new UI uses the same rule. Status `pending` does not exist in the new run model.
+- `POST /runs/{id}/cancel` calls DBOS cancel with `cancel_children=True`. Then it records status `cancelled` on the run and on each running sub-run. Each node with no record gets a `not_run` record with the message "Node X did not finish because a person cancelled the run." Events are written for both. A Workflow node keeps a link to its sub-run. The run error is "Run cancelled by person".
+- A pending Human request of the run tree is closed with status `cancelled`, the same status a stop uses. A reply to it gives 409.
+- A node that ends after the cancel does not write its record.
+- `POST /runs/{id}/resume` clears the cancel marks and the node records that the cancel wrote. It sets the run to `running` again and opens the closed Human requests as pending. Then it resumes the cancelled child workflows on their own queues, and the run last. It also resumes a run that has DBOS status `MAX_RECOVERY_ATTEMPTS_EXCEEDED`. `GET /runs/{id}` returns `dbos_status` for that case.
+- A cancel of a sub-run gives 409. A cancel or resume of a run in the wrong state gives 409.
+- The UI shows a Cancel button in run mode while the run is active, and the Resume icon beside the status badge. Resume reopens the event stream.
+- Tests: `tests/test_flow_api_cancel.py` has three FAST tests. `test_flow_human_live.py` has an integration test on the live `flow-api`. It cancels a waiting Human run, checks the records, resumes it, replies, and sees the run finish. `shell.ts` checks the buttons in the browser. Vitest covers `availableActions` and the Cancel view.
+
+C. Test data.
+
+- `e2e/cleanup.ts` deletes the workflows that a script made, also after a failure. It cancels active runs first and uses the DELETE route. `shell.ts`, `sub-workflow.ts`, and `wire-drags.ts` call it from `finally`. `run-view.ts` makes no workflow.
+- The import step of `shell.ts` left a workflow, because the wait matched the URL of the duplicate. The wait is fixed.
+- The leftovers on the live database are in `/tmp/r1-cleanup.md`. All were deleted through the API. The panel lists only `uc_*` and `youtube_summary`. Screenshot: `/tmp/flow-web/r1-fix-panel.png`.
+
+D. Copy and paste of one wire. The old UI did not support it. `copySelection` in `f592672` copied nodes and the wires between them only. The behavior stays as it is.

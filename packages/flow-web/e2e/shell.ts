@@ -1,5 +1,6 @@
 import { chromium, type Locator, type Page } from "playwright-core";
-import { end, start } from "./sub-data";
+import { deleteMade } from "./cleanup";
+import { end, humanWorkflow, start } from "./sub-data";
 
 const BASE = process.env.FLOW_WEB_URL ?? "http://127.0.0.1:5173";
 const CHROME = process.env.CHROME_PATH ?? "/usr/bin/google-chrome";
@@ -98,6 +99,36 @@ async function checkRun(page: Page): Promise<void> {
   console.log("Run starts at once without inputs and opens the form with Start inputs");
 }
 
+async function checkCancel(page: Page): Promise<void> {
+  const id = `pw14_${RUN}_ask`;
+  MADE.push(id);
+  await api(page, "POST", "/workflows", { id, name: id });
+  const saved = await api(page, "POST", `/workflows/${id}/versions`, {
+    workflow: humanWorkflow(id),
+    base_version: 0,
+  });
+  require(saved.status === 201, `seed ${id} gave ${saved.status}`);
+  const made = await api(page, "POST", `/workflows/${id}/runs`, { inputs: { topic: "tea" } });
+  const runId = (JSON.parse(made.text) as { run_id: string }).run_id;
+  await open(page, `/w/${id}?run=${runId}`);
+  await page.locator('.hud .badge[data-status="waiting"]').waitFor();
+  require((await page.getByRole("button", { name: "Edit", exact: true }).count()) ===
+    0, "Edit shows");
+  require((await page.getByRole("button", { name: "Resume" }).count()) === 0, "Resume shows early");
+  await shot(page, "run-waiting");
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.locator('.hud .badge[data-status="cancelled"]').waitFor();
+  await page.getByRole("button", { name: "Edit", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Resume" }).waitFor();
+  await shot(page, "run-cancelled");
+  const pending = await api(page, "GET", `/runs/${runId}/human/requests`);
+  require(pending.text === "[]", "the request of a cancelled run stays open");
+  await page.getByRole("button", { name: "Resume" }).click();
+  await page.locator('.hud .badge[data-status="waiting"]').waitFor();
+  await page.getByRole("button", { name: "Cancel", exact: true }).waitFor();
+  console.log("run mode shows Cancel while active, then Resume after a cancel");
+}
+
 async function count(page: Page, type: string): Promise<number> {
   return page.locator(`[data-node-card][data-type="${type}"]`).count();
 }
@@ -157,7 +188,7 @@ async function checkManagement(page: Page): Promise<void> {
   await page.getByRole("menuitem", { name: "Export as JSON" }).click();
   const path = await (await download).path();
   await page.locator('input[type="file"]').setInputFiles(path);
-  await page.waitForURL(/v=1/);
+  await page.waitForURL((url) => url.search.includes("v=1") && !url.pathname.includes("_copy"));
   MADE.push(new URL(page.url()).pathname.split("/").pop() ?? "");
   console.log("rename, duplicate, export, and import");
 }
@@ -188,6 +219,7 @@ async function main(): Promise<void> {
     await checkRoutes(page);
     await checkControls(page);
     await checkRun(page);
+    await checkCancel(page);
     await checkEditing(page);
     await checkManagement(page);
     await checkDelete(page);
@@ -197,8 +229,11 @@ async function main(): Promise<void> {
     await page.screenshot({ path: `${OUT}/r1-failure.png` });
     throw error;
   } finally {
-    for (const id of MADE) await api(page, "DELETE", `/workflows/${id}`);
-    await browser.close();
+    try {
+      await deleteMade(page, `pw14_${RUN}`, MADE);
+    } finally {
+      await browser.close();
+    }
   }
 }
 

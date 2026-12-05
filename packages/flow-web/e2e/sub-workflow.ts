@@ -1,4 +1,5 @@
 import { chromium, type Locator, type Page } from "playwright-core";
+import { deleteMade } from "./cleanup";
 import { HUMAN_PORTS, humanWorkflow, LIST_PORTS, listWorkflow, shell, wrapper } from "./sub-data";
 
 const BASE = process.env.FLOW_WEB_URL ?? "http://127.0.0.1:5173";
@@ -415,9 +416,11 @@ async function checkCollapse(page: Page): Promise<void> {
 
 async function main(): Promise<void> {
   const browser = await chromium.launch({ executablePath: CHROME, headless: true });
+  let made: Page | null = null;
   try {
     const context = await browser.newContext({ viewport: { width: 1500, height: 900 } });
     const page = await context.newPage();
+    made = page;
     const problems: string[] = [];
     page.on("console", (message) => {
       if (message.type() === "error") problems.push(message.text());
@@ -445,7 +448,11 @@ async function main(): Promise<void> {
     require(problems.length === 0, `console errors: ${problems.join(" | ")}`);
     say("ok");
   } finally {
-    await browser.close();
+    try {
+      if (made !== null) await deleteMade(made, RUN, []);
+    } finally {
+      await browser.close();
+    }
   }
 }
 

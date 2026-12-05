@@ -1,4 +1,5 @@
 import { chromium, type Locator, type Page } from "playwright-core";
+import { deleteMade } from "./cleanup";
 import { end, start } from "./sub-data";
 
 const BASE = process.env.FLOW_WEB_URL ?? "http://127.0.0.1:5173";
@@ -45,10 +46,12 @@ async function dragWire(page: Page, from: string, to: string): Promise<void> {
 
 async function main(): Promise<void> {
   const browser = await chromium.launch({ executablePath: CHROME, headless: true });
+  let made: Page | null = null;
   try {
     const page = await (
       await browser.newContext({ viewport: { width: 1500, height: 900 } })
     ).newPage();
+    made = page;
     await page.goto(BASE);
     const ins = names("a");
     const outs = names("o");
@@ -71,7 +74,11 @@ async function main(): Promise<void> {
     await page.screenshot({ path: `${OUT}/polish-drags.png` });
     process.stdout.write("ok\n");
   } finally {
-    await browser.close();
+    try {
+      if (made !== null) await deleteMade(made, ID, []);
+    } finally {
+      await browser.close();
+    }
   }
 }
 
