@@ -11,7 +11,14 @@ from sosho_flow.api.events import event_frames, parse_last_event_id
 from sosho_flow.api.workflows import read_version
 from sosho_flow.checks import resolver_for
 from sosho_flow.errors import NotFoundError
-from sosho_flow.records import HumanRequest, Refusal, RerunStarted, RunDetail, RunRecord
+from sosho_flow.records import (
+    HumanRequest,
+    Refusal,
+    RerunStarted,
+    RunDetail,
+    RunRecord,
+    RunStatus,
+)
 from sosho_flow.runs import read_run, rerun_node, start_run
 from sosho_flow.workflow_store import VersionRecord
 
@@ -78,6 +85,16 @@ async def list_runs(
 ) -> list[RunRecord]:
     store = service.current().store
     return await asyncio.to_thread(store.list_runs, workflow_id, limit, offset, include_sub_runs)
+
+
+@router.get("/runs")
+async def list_all_runs(
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    status: RunStatus | None = None,
+) -> list[RunRecord]:
+    store = service.current().store
+    return await asyncio.to_thread(store.list_all_runs, limit, offset, status)
 
 
 @router.get("/runs/{run_id}")

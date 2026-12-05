@@ -27,6 +27,7 @@ from sosho_flow.records import (
     NodeRunRecord,
     RunDetail,
     RunRecord,
+    RunStatus,
     RunSummary,
     Usage,
 )
@@ -249,6 +250,38 @@ class FlowStore:
         query = query.order_by(desc(RUNS.c.started_at), RUNS.c.id).limit(limit).offset(offset)
         with self._engine.connect() as conn:
             return [_run(row) for row in conn.execute(query).mappings()]
+
+    def list_all_runs(
+        self, limit: int, offset: int, status: RunStatus | None = None
+    ) -> list[RunRecord]:
+        query = select(RUNS).where(RUNS.c.parent_run_id.is_(None))
+        if status is not None:
+            query = query.where(RUNS.c.status == status)
+        query = query.order_by(desc(RUNS.c.started_at), RUNS.c.id).limit(limit).offset(offset)
+        with self._engine.connect() as conn:
+            return [_run(row) for row in conn.execute(query).mappings()]
+
+    def workflow_runs(self, workflow_id: str) -> list[tuple[str, str]]:
+        query = select(RUNS.c.id, RUNS.c.status)
+        with self._engine.connect() as conn:
+            found = [
+                (r[0], r[1]) for r in conn.execute(query.where(RUNS.c.workflow_id == workflow_id))
+            ]
+            frontier = [run_id for run_id, _ in found]
+            while frontier:
+                children = conn.execute(query.where(RUNS.c.parent_run_id.in_(frontier)))
+                known = {run_id for run_id, _ in found}
+                fresh = [(r[0], r[1]) for r in children if r[0] not in known]
+                found += fresh
+                frontier = [run_id for run_id, _ in fresh]
+        return found
+
+    def forget_runs(self, run_ids: list[str]) -> None:
+        with self._engine.begin() as conn:
+            conn.execute(delete(EVENTS).where(EVENTS.c.run_id.in_(run_ids)))
+            conn.execute(delete(HUMAN_REQUESTS).where(HUMAN_REQUESTS.c.run_id.in_(run_ids)))
+            conn.execute(delete(NODE_RUNS).where(NODE_RUNS.c.run_id.in_(run_ids)))
+            conn.execute(delete(RUNS).where(RUNS.c.id.in_(run_ids)))
 
     def events_after(self, run_id: str, after: int, limit: int = 500) -> list[EventRecord]:
         query = (

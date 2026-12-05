@@ -791,7 +791,7 @@ dev = [
 
 [[package]]
 name = "sosho-flow"
-version = "0.5.1"
+version = "0.5.2"
 source = { editable = "packages/flow" }
 dependencies = [
     { name = "croniter" },

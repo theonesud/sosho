@@ -1,4 +1,5 @@
 import re
+import shutil
 from pathlib import Path
 
 from sosho_flow.errors import NodeError
@@ -24,3 +25,13 @@ def run_folder(runs_dir: Path, run_id: str) -> Path:
 
 def log_folder(runs_dir: Path, run_id: str, node_id: str, attempt: int) -> Path:
     return inside(runs_dir, "logs", run_id, f"{node_id}-{attempt}")
+
+
+def remove_run_folders(runs_dir: Path, run_ids: list[str]) -> int:
+    removed = 0
+    for run_id in run_ids:
+        for folder in (run_folder(runs_dir, run_id), inside(runs_dir, "logs", run_id)):
+            if folder.is_dir() and not folder.is_symlink():
+                shutil.rmtree(folder)
+                removed += 1
+    return removed

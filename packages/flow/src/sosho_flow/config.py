@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     allowed_origins: list[str] | None = None
     models_file: Path = REPO_ROOT / "models.yaml"
     skills_dir: Path = REPO_ROOT / ".agents" / "skills"
+    runs_dir: Path = Field(default_factory=lambda: Path.home() / ".sosho" / "runs")
     prompts_dir: Path = PACKAGE_DIR.parents[1] / "prompts"
 
     def origins(self) -> list[str]:

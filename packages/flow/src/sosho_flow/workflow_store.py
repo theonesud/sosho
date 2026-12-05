@@ -2,7 +2,7 @@ import json
 from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import Connection, Engine, func, insert, select
+from sqlalchemy import Connection, Engine, delete, func, insert, select, update
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.exc import IntegrityError
 
@@ -49,6 +49,16 @@ class WorkflowStore:
                 conn.execute(insert(FLOW_WORKFLOWS).values(**values))
         except IntegrityError as error:
             raise WorkflowExistsError(f"Workflow {workflow_id} exists.") from error
+
+    def rename(self, workflow_id: str, name: str) -> bool:
+        query = update(FLOW_WORKFLOWS).where(FLOW_WORKFLOWS.c.id == workflow_id).values(name=name)
+        with self._engine.begin() as conn:
+            return conn.execute(query).rowcount == 1
+
+    def delete(self, workflow_id: str) -> None:
+        with self._engine.begin() as conn:
+            conn.execute(delete(FLOW_VERSIONS).where(FLOW_VERSIONS.c.workflow_id == workflow_id))
+            conn.execute(delete(FLOW_WORKFLOWS).where(FLOW_WORKFLOWS.c.id == workflow_id))
 
     def _summaries(self, only: str | None) -> list[WorkflowSummary]:
         latest = (

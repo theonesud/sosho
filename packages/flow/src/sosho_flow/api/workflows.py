@@ -1,7 +1,7 @@
 import asyncio
 from datetime import UTC, datetime
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Response
 from pydantic import BaseModel, Field, JsonValue
 
 from sosho_flow import service
@@ -12,6 +12,7 @@ from sosho_flow.errors import NotFoundError
 from sosho_flow.model import Workflow
 from sosho_flow.problems import Problem
 from sosho_flow.value_types import IDENTIFIER
+from sosho_flow.workflow_delete import delete_workflow
 from sosho_flow.workflow_store import (
     VersionConflictError,
     VersionRecord,
@@ -25,6 +26,10 @@ class WorkflowCreate(BaseModel):
     id: str = Field(pattern=IDENTIFIER, max_length=64)
     name: str = Field(min_length=1, max_length=200)
     description: str = ""
+
+
+class WorkflowRename(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
 
 
 class SaveRequest(BaseModel):
@@ -78,6 +83,20 @@ async def create_workflow(body: WorkflowCreate) -> WorkflowSummary:
 @router.get("/workflows/{workflow_id}")
 async def get_workflow(workflow_id: str) -> WorkflowSummary:
     return await _summary(workflow_id)
+
+
+@router.patch("/workflows/{workflow_id}")
+async def rename_workflow(workflow_id: str, body: WorkflowRename) -> WorkflowSummary:
+    renamed = await asyncio.to_thread(service.current().workflows.rename, workflow_id, body.name)
+    if not renamed:
+        raise NotFoundError(f"Workflow {workflow_id} was not found.")
+    return await _summary(workflow_id)
+
+
+@router.delete("/workflows/{workflow_id}", status_code=204)
+async def remove_workflow(workflow_id: str) -> Response:
+    await delete_workflow(workflow_id)
+    return Response(status_code=204)
 
 
 @router.get("/workflows/{workflow_id}/versions")
