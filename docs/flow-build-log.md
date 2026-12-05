@@ -824,3 +824,26 @@ Evidence:
 - Dev mode. `make up RELOAD=1` gave Vite on port 3000 (200), `flow-api` on port 3001 (`/health` 200), and `/api/workflows` through Vite 200. A stale Vite server of the old `bin/flow-web.sh` held port 5173 and blocked the start. It was stopped with `SOSHO_WEB_PORT=5173 ./run.sh stop`. Then `make up` put the default mode back.
 - e2e: `run-view.ts`, `shell.ts`, `sub-workflow.ts` and `wire-drags.ts` pass against port 3000.
 - Owner action: none. The secrets file already had `SOSHO_ENGINE_API_TOKEN`, because compose started without an error. Set `SOSHO_ENGINE_PORT` there only to change the host port.
+
+## Repair R3 Restore the owner docs, comments, test, and env names
+
+The flow build changed files that it had no reason to touch. This repair restores them from commit `f592672`.
+
+Changes:
+
+- `docs/workflow-refactor-plan.md` is restored with no change.
+- `docs/web.md` is restored. Only package names, paths, the service name `flow-api`, and the `/api` route prefix changed.
+- `docs/HANDOFF.md` has its removed items back: the section "Workflow Engine and Web Condensation and Defect Repair", the prompt order note, "Daily research digest workflow", and five trap or test notes. Only package names and paths changed. The `SOSHO_ENGINE_DIRECT_ROLES` name is not restored, because that variable has no equivalent now.
+- `docs/memory.md` is restored. The added sentences are removed. The test count is six, because the old engine bridge test stays deleted. The Layer 3 row is back.
+- `AGENTS.md` section 8.1 has its old line. In section 6, the rows for `packages/flow` and `packages/flow-web` are now two rows. The row for `packages/flow-web` also names `docs/web.md`.
+- `models.yaml` has its 3-line header. `bin/generate-model-config.py` has its docstring and 4 comments. Seven entries in `.config/comments-allow.toml` allow them.
+- `tests/integration/test_memory_pi_bridge.py` is restored and ported. It seeds memory, builds the context with `MemoryBridge`, and runs an Agent node of `packages/flow` with the real pi on `local-uncensored`. The node has one text output field, because without it the model can spend its whole token limit on thinking and return no text.
+
+Env names:
+
+- The old names are restored: `SOSHO_ENGINE_DB_URL`, `SOSHO_ENGINE_HOST`, `SOSHO_ENGINE_SESSION_CLIENT_HOSTS`, `SOSHO_ENGINE_WEB_DIST`, `SOSHO_ENGINE_SKILLS_DIR`, and `SOSHO_ENGINE_URL` in place of `SOSHO_FLOW_URL`. Both settings classes now use the prefix `SOSHO_ENGINE_`. This also restores the old names of the other fields, for example `SOSHO_ENGINE_RUNS_DIR`.
+- The launcher filter in `bin/pi-launcher.sh` blocks `SOSHO_ENGINE_*` again.
+- New names with no old equivalent stay: `SOSHO_FLOW_MODELS_FILE`, `SOSHO_FLOW_PROMPTS_DIR`, `SOSHO_FLOW_HOST_QUEUE_CONCURRENCY`, `SOSHO_FLOW_API_URL`, `SOSHO_FLOW_CODE_IMAGE`, `SOSHO_FLOW_TEXT_INTERVAL_SECONDS`, `SOSHO_FLOW_DIRECT_TIMEOUT_SECONDS`, `SOSHO_FLOW_RESPONSE_FORMAT`, and `SOSHO_FLOW_TOOLS_FILE`.
+- Older parts of this log keep the names that were true at that time.
+
+Evidence: `flow-api` was rebuilt and `sosho-flow-worker.service` was restarted. `GET /health` and `GET /` on port 3000 gave 200.

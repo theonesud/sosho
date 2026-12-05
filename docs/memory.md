@@ -7,9 +7,9 @@ Read when: You edit `packages/memory-graph` or memory bridge code.
 ## 1 Current State
 
 - Date of this state: 2026-11-28. Branch: `refactor`.
-- Package: `packages/memory-graph` with version `sosho-memory==0.1.0`. The old engine adapter is removed. No flow adapter exists. Build one only after the owner approves the memory layer.
+- Package: `packages/memory-graph` with version `sosho-memory==0.1.0`.
 - All eight implementation groups and all 20 Layer 1 offline unit tests in `packages/memory-graph/tests/` are complete. They pass `make test FAST=1` with zero model calls.
-- The live Layer 2 integration tests in `tests/integration/test_memory_*.py` wait for a live stack run with owner approval.
+- Six live Layer 2 and Layer 3 integration tests in `tests/integration/test_memory_*.py` wait for a live stack run with owner approval.
 - Legacy `packages/memory` and its `.mcp.json` and `.pi/mcp.json` entries stay intact until the live integration tests pass and the owner approves cutover.
 
 ## 2 Two-Graph Architecture
@@ -45,7 +45,7 @@ Read when: You edit `packages/memory-graph` or memory bridge code.
 - Subgraph compression decomposes retrievals into shortest paths within a hard token budget. Active user preferences rank highest. The retriever queries linked `error` and `FixedBy` nodes before edits.
 - `GraphMaintenanceService` detects duplicate candidates with `embed` similarity and `decision` verification, merges duplicates with edge rewiring, consolidates repeated episodes into `fix` rules, and applies exponential decay to unused edges.
 
-## 5 MCP Server and CLI Commands
+## 5 MCP Server, Bridge, and CLI Commands
 
 Run `python -m sosho_memory.mcp_server` over standard input and output to expose tools for `pi`.
 
@@ -57,8 +57,6 @@ Run `python -m sosho_memory.mcp_server` over standard input and output to expose
 | `memory_write_edge` | Write an audited memory edge with an approved relation name. |
 | `memory_audit` | Export `audit_log` entries for a session or a transaction. |
 | `memory_rollback` | Undo mutations for one `transaction_id` or `session_id`. |
-
-`MemoryBridge` has no connection to `packages/flow`. The old engine adapter and its two bridge tests are deleted.
 
 Local operations commands in `Makefile`:
 
@@ -76,11 +74,12 @@ Local operations commands in `Makefile`:
 | :--- | :--- | :--- | :--- |
 | Layer 1 | `make test FAST=1` | None | Schema, ConceptNet filters, spine reduction, isolation, write gate, tags, rollback, token budget, decay math in `packages/memory-graph/tests/` |
 | Layer 2 | `LIVE_STRICT=1 uv run pytest tests/integration/test_memory_*.py` | Local `embed` and `decision` | Real vectors, contradiction closure, ontology growth, hybrid recall, maintenance |
+| Layer 3 | `LIVE_STRICT=1 uv run pytest tests/integration/test_memory_*_bridge.py` | Local models and real `pi` | End-to-end `packages/flow` and multi-session `pi` recall and rollback |
 
 Cutover steps when the owner approves live verification:
 
 1. Run `make up` so local LiteLLM `embed` and `decision` roles are active.
-2. Run `LIVE_STRICT=1 uv run pytest tests/integration/test_memory_*.py` to verify the Layer 2 integration tests.
+2. Run `LIVE_STRICT=1 uv run pytest tests/integration/test_memory_*.py` to verify all six Layer 2 and Layer 3 integration tests.
 3. Run `make memory-init` and `make memory-preload INPUT=<path-to-conceptnet.tsv>` to seed the live SurrealKV store.
 4. Update `memory` in `.pi/mcp.json`, `.mcp.json`, `.agents/mcp_config.json`, and `opencode.json` to `uv run python -m sosho_memory.mcp_server`.
 5. Remove legacy `packages/memory/` and its legacy `tsx` test entries in `Makefile`.
