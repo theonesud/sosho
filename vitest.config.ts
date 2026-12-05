@@ -12,7 +12,6 @@ export default defineConfig({
     exclude: [
       "**/node_modules/**",
       "**/dist/**",
-      "legacy/**",
       "packages/memory/**",
       "packages/yue2/**",
       ".pi/**",

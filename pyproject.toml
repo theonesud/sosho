@@ -35,7 +35,6 @@ add-bounds = "exact"
 line-length = 100
 target-version = "py313"
 extend-exclude = [
-  "legacy",
   "packages/memory",
   "packages/yue2",
   ".pi",
@@ -87,7 +86,6 @@ extraPaths = ["bin"]
 exclude = [
   "**/node_modules",
   "**/.venv",
-  "legacy",
   "packages/memory",
   "packages/yue2",
   ".pi",
@@ -111,7 +109,6 @@ norecursedirs = [
   ".git",
   ".venv",
   "node_modules",
-  "legacy",
   "packages/memory",
   "packages/yue2",
   ".pi",

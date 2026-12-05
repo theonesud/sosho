@@ -1,22 +1,4 @@
 # lefthook 2 reads `exclude` as a list of globs. A regex string has no effect.
-x-legacy: &legacy
-  - "legacy/**"
-  - "packages/memory/**"
-  - "packages/yue2/**"
-  - "docker/Dockerfile.yue2-gateway"
-  - ".pi/**"
-  - ".agents/skills/**"
-  - "models/**"
-  - "skills-lock.json"
-
-x-legacy-docs: &legacy-docs
-  - "legacy/**"
-  - "packages/memory/**"
-  - "packages/yue2/**"
-  - ".pi/**"
-  - ".agents/skills/**"
-  - "models/**"
-
 output:
   - failure
 
@@ -25,7 +7,14 @@ pre-commit:
   commands:
     biome:
       glob: "*.{ts,tsx,js,jsx,mjs,cjs,json,jsonc}"
-      exclude: *legacy
+      exclude: &legacy
+        - "packages/memory/**"
+        - "packages/yue2/**"
+        - "docker/Dockerfile.yue2-gateway"
+        - ".pi/**"
+        - ".agents/skills/**"
+        - "models/**"
+        - "skills-lock.json"
       run: mise exec -- pnpm exec biome check --write --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}
       stage_fixed: true
     ruff-format:
@@ -60,7 +49,12 @@ pre-commit:
       run: mise exec -- gitleaks git --staged --no-banner --redact
     vale:
       glob: "*.md"
-      exclude: *legacy-docs
+      exclude: &legacy-docs
+        - "packages/memory/**"
+        - "packages/yue2/**"
+        - ".pi/**"
+        - ".agents/skills/**"
+        - "models/**"
       run: mise exec -- vale --config .config/vale/vale.ini --no-exit {staged_files}
       fail_text: "Vale reported warnings. The commit continues."
 

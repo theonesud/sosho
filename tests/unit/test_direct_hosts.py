@@ -6,7 +6,7 @@ from typing import cast
 
 from tests.conftest import ROOT
 
-SKIP_PREFIXES = ("legacy/", "models/")
+SKIP_PREFIXES = ("models/",)
 SKIP_NAMES = ("pnpm-lock.yaml", "uv.lock")
 
 CLOUD_HOST = re.compile(r"api\.(?:deepinfra|refuseless)\.com")

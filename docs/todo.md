@@ -36,20 +36,18 @@ This file lists open work only. Each item has one line. Items are grouped by are
 ## 5 Dev tools
 
 - Alembic migrations. Add them after development is done. Until then, drop and recreate the database on a schema change. No Alembic code exists in the repository.
-- `lefthook validate` exits 1. The error is `x-legacy: Value is array but should be object`. The same error applies to `x-legacy-docs`. Fix `.config/lefthook.yml`.
 - Review the tests outside the coverage set. Check each test by hand before deletion. The coverage data cannot see child processes.
-- Legacy paths in the `LEGACY` variable at `Makefile:13` must meet the standards or be deleted. The paths are `legacy`, `packages/memory`, `packages/yue2`, `docker/Dockerfile.yue2-gateway`, `.pi`, `.agents/skills`, and `models`.
+- Legacy paths in the `LEGACY` variable at `Makefile:13` must meet the standards or be deleted. The paths are `packages/memory`, `packages/yue2`, `docker/Dockerfile.yue2-gateway`, `.pi`, `.agents/skills`, and `models`.
 - Inside the repository, `LLM_CTX_SIZE` in `.env` has no effect. The launcher runs `sync_llama_context` only when `ROOT_STATE` is 0. Code path: `bin/pi-launcher.sh:205`.
 - The scratchpad extension writes to `.pi/scratchpad` in the session folder. Code path: `.pi/extensions/scratchpad/src/index.ts:76`.
 - Not verified: the memory extension writes to `.pi/memory`.
-- `skills-lock.json` line 14 points to `packages/core/skills/ui-sdk/SKILL.md`. The folder `packages/core` does not exist.
 - Not verified: `sosho-flow-worker` starts at boot. This needs `loginctl enable-linger`.
 - Not verified: OpenCode works through LiteLLM.
 - Not verified: container-mode pi works.
 
 ## 6 Legacy gaps
 
-Each item is a feature from the retired `legacy/` folder. Each item is missing from the current packages.
+Each item is a feature of the old Studio app that the current packages lack.
 
 - Host check `bin/doctor.sh`. No file exists in `bin/`.
 - `bin/autotune.sh`. No file exists in `bin/`.
