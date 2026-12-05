@@ -1,0 +1,156 @@
+{
+  "id": "uc_github",
+  "name": "GitHub Research",
+  "description": "Analyze a repo.",
+  "nodes": [
+    {
+      "id": "start",
+      "title": "Start",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "repo",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "fixed": {},
+      "type": "start",
+      "settings": {
+        "inputs": [
+          {
+            "name": "repo",
+            "type": {
+              "kind": "text"
+            },
+            "required": true,
+            "default": null
+          }
+        ],
+        "method": {
+          "kind": "manual"
+        }
+      }
+    },
+    {
+      "id": "scout",
+      "title": "Scout",
+      "inputs": [
+        {
+          "name": "repo",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "answer",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "fixed": {},
+      "type": "agent",
+      "settings": {
+        "role": "subagent",
+        "system_prompt": "",
+        "prompt_base": null,
+        "user_prompt": "Analyze {repo}.",
+        "skills": ["github-scout"],
+        "tools": [],
+        "output_fields": []
+      }
+    },
+    {
+      "id": "summary",
+      "title": "Summary",
+      "inputs": [
+        {
+          "name": "analysis",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "answer",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "fixed": {},
+      "type": "agent",
+      "settings": {
+        "role": "main",
+        "system_prompt": "",
+        "prompt_base": null,
+        "user_prompt": "Summarize capabilities.\n\n{analysis}",
+        "skills": [],
+        "tools": [],
+        "output_fields": []
+      }
+    },
+    {
+      "id": "end",
+      "title": "End",
+      "inputs": [
+        {
+          "name": "summary",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "outputs": [],
+      "fixed": {},
+      "type": "end",
+      "settings": {
+        "outputs": [
+          {
+            "name": "summary",
+            "type": {
+              "kind": "text"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "wires": [
+    {
+      "from_node": "start",
+      "from_port": "repo",
+      "to_node": "scout",
+      "to_port": "repo"
+    },
+    {
+      "from_node": "scout",
+      "from_port": "answer",
+      "to_node": "summary",
+      "to_port": "analysis"
+    },
+    {
+      "from_node": "summary",
+      "from_port": "answer",
+      "to_node": "end",
+      "to_port": "summary"
+    }
+  ]
+}

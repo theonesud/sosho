@@ -1,0 +1,160 @@
+{
+  "id": "uc_lean_proof",
+  "name": "Lean Proof",
+  "description": "Write and verify a proof. A person reviews the proof.",
+  "nodes": [
+    {
+      "id": "start",
+      "title": "Start",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "theorem",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "fixed": {},
+      "type": "start",
+      "settings": {
+        "inputs": [
+          {
+            "name": "theorem",
+            "type": {
+              "kind": "text"
+            },
+            "required": true,
+            "default": null
+          }
+        ],
+        "method": {
+          "kind": "manual"
+        }
+      }
+    },
+    {
+      "id": "prove",
+      "title": "Prove",
+      "inputs": [
+        {
+          "name": "theorem",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "answer",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "fixed": {},
+      "type": "agent",
+      "settings": {
+        "role": "subagent",
+        "system_prompt": "",
+        "prompt_base": null,
+        "user_prompt": "Prove {theorem}.",
+        "skills": ["lean-proofs"],
+        "tools": [],
+        "output_fields": []
+      }
+    },
+    {
+      "id": "review",
+      "title": "Review proof",
+      "inputs": [
+        {
+          "name": "proof",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "reviewed_proof",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "fixed": {},
+      "type": "human",
+      "settings": {
+        "message": "Review proof.",
+        "fields": [
+          {
+            "name": "reviewed_proof",
+            "type": {
+              "kind": "text"
+            },
+            "prefill": "proof"
+          }
+        ],
+        "allow_reject": true
+      }
+    },
+    {
+      "id": "end",
+      "title": "End",
+      "inputs": [
+        {
+          "name": "proof",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "outputs": [],
+      "fixed": {},
+      "type": "end",
+      "settings": {
+        "outputs": [
+          {
+            "name": "proof",
+            "type": {
+              "kind": "text"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "wires": [
+    {
+      "from_node": "start",
+      "from_port": "theorem",
+      "to_node": "prove",
+      "to_port": "theorem"
+    },
+    {
+      "from_node": "prove",
+      "from_port": "answer",
+      "to_node": "review",
+      "to_port": "proof"
+    },
+    {
+      "from_node": "review",
+      "from_port": "reviewed_proof",
+      "to_node": "end",
+      "to_port": "proof"
+    }
+  ]
+}

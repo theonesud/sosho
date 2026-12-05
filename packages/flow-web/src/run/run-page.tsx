@@ -1,0 +1,411 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ApiError, api, inputProblems } from "../api/client";
+import { Canvas } from "../editor/canvas";
+import type { FrameActions } from "../editor/frame-controls";
+import { useCollapse } from "../editor/use-collapse";
+import { useSubs } from "../editor/use-subs";
+import { type NodeLayout, type Placement, wiredKeys } from "../layout/layout";
+import { messageOf } from "../message-of";
+import { marksOf } from "../problems/marks";
+import { navigate } from "../route";
+import type { EditorAction, Selection } from "../state/editor-state";
+import { nodeLabel, withPathId } from "../state/workflow-ops";
+import { Callout } from "../ui/callout";
+import type { Notify } from "../ui/note";
+import type { PanelStatus } from "../ui/primitives";
+import type { EditApi } from "../workspace/editing";
+import { Hud } from "../workspace/hud";
+import { RunButton, runButtonView } from "../workspace/run-button";
+import { RunHistory } from "./history";
+import { RunNode } from "./run-node";
+import { type RerunNotice, RunPanel } from "./run-panel";
+import { availableActions, pathNode } from "./run-state";
+import { attemptAt, labelScopes, scopeAt, selectedPath, statusAt } from "./scope-view";
+import { RunControl } from "./start-dialog";
+import { useHistory } from "./use-detail";
+import { type RunView, useRun } from "./use-run";
+import { useRunLayout } from "./use-run-layout";
+import { type Target, useTarget } from "./use-target";
+import { wireValue } from "./values";
+import { WireLabels } from "./wire-labels";
+
+interface Props {
+  readonly runId: string;
+  readonly node: string | null;
+  readonly name: string | null;
+  readonly boxTool: boolean;
+  readonly onBoxTool: (on: boolean) => void;
+  readonly onRename: (name: string) => Promise<string | null>;
+  readonly onEditor: (workflowId: string, version: number) => void;
+  readonly onOpenRun: (workflowId: string, runId: string) => void;
+  readonly onOpenWorkflow: (workflowId: string) => void;
+  readonly notify: Notify;
+}
+
+const NO_EDIT: EditApi = {
+  editable: false,
+  canPaste: false,
+  canDelete: false,
+  selectedCount: 0,
+  nodeCount: 0,
+  copy: async () => undefined,
+  paste: () => undefined,
+  duplicate: () => undefined,
+  deleteSelected: () => undefined,
+  selectAll: () => undefined,
+};
+
+const PANEL_STATUS: Readonly<Record<string, PanelStatus>> = {
+  running: "running",
+  done: "succeeded",
+  failed: "failed",
+  stopped: "cancelled",
+  cancelled: "cancelled",
+};
+
+type BodyProps = Props & { readonly target: Ready };
+
+const NO_MARKS = marksOf([], { id: "", nodes: [], wires: [] });
+const NO_UPDATES = {};
+
+type Ready = Extract<Target, { kind: "ready" }>;
+
+function useRerun(view: RunView, select: (path: string) => void) {
+  const [notice, setNotice] = useState<{ path: string; value: RerunNotice } | null>(null);
+  const rerun = useCallback(
+    async (path: string) => {
+      setNotice(null);
+      const scope = scopeAt(view.state, path);
+      if (scope.runId === null) return;
+      try {
+        await api.rerun(scope.runId, pathNode(path));
+        view.reopen();
+        view.refresh();
+      } catch (error) {
+        if (!(error instanceof ApiError)) throw error;
+        const inputs = inputProblems(error).map((item) => item.message);
+        setNotice({ path, value: { message: error.message, inputs } });
+        select(path);
+      }
+    },
+    [view, select],
+  );
+  return { notice, rerun };
+}
+
+function stamp(iso: string | null): number | null {
+  return iso === null ? null : Date.parse(iso);
+}
+
+function runStatus(status: string | null, waiting: boolean): PanelStatus | null {
+  if (status === null) return null;
+  if (status === "running" && waiting) return "waiting";
+  return PANEL_STATUS[status] ?? null;
+}
+
+function useRunControls(runId: string, view: RunView, notify: Notify) {
+  const [busy, setBusy] = useState(false);
+  const { refresh, reopen } = view;
+  const guarded = useCallback(
+    async (task: () => Promise<unknown>) => {
+      setBusy(true);
+      try {
+        await task();
+      } catch (caught) {
+        notify(messageOf(caught), "danger");
+      } finally {
+        setBusy(false);
+      }
+    },
+    [notify],
+  );
+  const onCancel = useCallback(
+    () =>
+      guarded(async () => {
+        await api.cancelRun(runId);
+        refresh();
+      }),
+    [guarded, runId, refresh],
+  );
+  const onResume = useCallback(
+    () =>
+      guarded(async () => {
+        await api.resumeRun(runId);
+        reopen();
+        refresh();
+      }),
+    [guarded, runId, reopen, refresh],
+  );
+  return { busy, onCancel, onResume };
+}
+
+function RunBody({
+  target,
+  node,
+  name,
+  onRename,
+  onEditor,
+  onOpenRun,
+  onOpenWorkflow,
+  ...rest
+}: BodyProps) {
+  const { rootRunId, workflow } = target;
+  const view = useRun(rootRunId);
+  const start = selectedPath(target.prefix, node);
+  useEffect(() => {
+    navigate(
+      {
+        kind: "workflow",
+        id: target.workflowId,
+        version: target.version,
+        runId: rootRunId,
+        node: start,
+      },
+      { replace: true },
+    );
+  }, [target.workflowId, target.version, rootRunId, start]);
+  const { state, detail, requests, now } = view;
+  const run = state.runs[rootRunId];
+  const controls = useRunControls(rootRunId, view, rest.notify);
+  const panelStatus = runStatus(run?.status ?? null, requests.length > 0);
+  const [selection, setSelection] = useState<Selection>(
+    start ? { kind: "node", id: start } : { kind: "none" },
+  );
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const { notice, rerun } = useRerun(view, (id) => setSelection({ kind: "node", id }));
+  const toggle = useCallback(
+    (key: string) =>
+      setExpanded((current) => {
+        const next = new Set(current);
+        if (!next.delete(key)) next.add(key);
+        return next;
+      }),
+    [],
+  );
+  const subs = useSubs(workflow);
+  const collapse = useCollapse();
+  const layout = useRunLayout(workflow, state, expanded, subs, collapse.collapsed);
+  const dispatch = useCallback((action: EditorAction) => {
+    if (action.type === "select") setSelection(action.selection);
+  }, []);
+  const labelOf = useCallback(
+    (path: string) => {
+      const found = layout.order.find((place) => place.path === path)?.node;
+      return found ? nodeLabel(found) : "a removed node";
+    },
+    [layout],
+  );
+  const wired = useMemo(() => wiredKeys(layout), [layout]);
+  const pinned = selection.kind === "wire" ? selection.id : null;
+  const place =
+    selection.kind === "node" ? layout.order.find((item) => item.path === selection.id) : undefined;
+  const picked = place?.node;
+  const canRerun = (path: string, type: string) => {
+    const scope = scopeAt(state, path);
+    return (
+      scope.runId !== null &&
+      scope.run?.status !== "running" &&
+      type !== "start" &&
+      statusAt(state, path) !== "running" &&
+      statusAt(state, path) !== "waiting"
+    );
+  };
+  const usageOf = (id: string) =>
+    detail?.history.filter((item) => item.node_id === id).at(-1)?.usage ?? null;
+  const renderNode = (item: Placement, nodeLayout: NodeLayout, actions: FrameActions | null) => {
+    const display = withPathId(item.node, item.path);
+    const scope = layout.scopes[item.scope];
+    const scopeRun = scopeAt(state, item.path);
+    const inputValue = (port: string) => {
+      const wire = scope?.workflow.wires.find(
+        (w) => w.to_node === item.node.id && w.to_port === port,
+      );
+      return wire ? wireValue(wire, scopeRun.run) : item.node.fixed[port];
+    };
+    return (
+      <RunNode
+        key={item.path}
+        node={display}
+        layout={nodeLayout}
+        status={statusAt(state, item.path)}
+        attempt={attemptAt(state, item.path)}
+        usage={item.depth === 0 ? usageOf(item.node.id) : null}
+        now={now}
+        selected={selection.kind === "node" && selection.id === item.path}
+        expanded={expanded}
+        canRerun={canRerun(item.path, item.node.type)}
+        runId={scopeRun.runId}
+        actions={actions}
+        wired={wired}
+        inputValue={inputValue}
+        onSelect={() => setSelection({ kind: "node", id: item.path })}
+        onToggle={toggle}
+        onRerun={() => void rerun(item.path)}
+      />
+    );
+  };
+  const canvasView = {
+    renderNode,
+    badges: (
+      <WireLabels
+        scopes={labelScopes(layout, state)}
+        layout={layout}
+        pinned={pinned}
+        labelOf={labelOf}
+        onPin={(id) => setSelection(id === null ? { kind: "none" } : { kind: "wire", id })}
+      />
+    ),
+  };
+  const pickedScope = place ? scopeAt(state, place.path) : null;
+  const pickedId = place ? pathNode(place.path) : "";
+  const pickedAttempt = place ? attemptAt(state, place.path) : undefined;
+  const innerHistory = useHistory(
+    place && place.depth > 0 ? (pickedScope?.runId ?? null) : null,
+    `${pickedAttempt?.status ?? ""}:${state.ended}`,
+  );
+
+  return (
+    <div className="editor run-view">
+      <Hud
+        name={name ?? target.name}
+        version={target.version}
+        dirty={false}
+        runMode
+        onRename={onRename}
+        add={null}
+        save={null}
+        history={
+          <RunHistory
+            workflowId={target.workflowId}
+            currentRunId={rootRunId}
+            disabled={false}
+            onOpen={(id) => onOpenRun(target.workflowId, id)}
+          />
+        }
+        runButtons={
+          <>
+            <RunButton
+              view={runButtonView({
+                runMode: true,
+                status: panelStatus,
+                busy: controls.busy,
+                needsSave: false,
+                blocked: null,
+                starting: false,
+              })}
+              starting={false}
+              onClick={() => {
+                if (availableActions(panelStatus).cancel) void controls.onCancel();
+                else onEditor(target.workflowId, target.version);
+              }}
+            />
+            <RunControl
+              workflow={workflow}
+              version={target.version}
+              needsSave={false}
+              save={async () => target.version}
+              disabledReason={
+                target.latest !== null && target.version !== target.latest
+                  ? "Open the editor to run the latest version."
+                  : null
+              }
+              onStarted={(id) => onOpenRun(target.workflowId, id)}
+              onRefused={() => undefined}
+              onError={(message) => rest.notify(message, "danger")}
+            />
+          </>
+        }
+        runBar={{
+          status: panelStatus,
+          createdAt: stamp(detail?.run.started_at ?? null),
+          updatedAt: stamp(detail?.run.finished_at ?? null),
+          actions: availableActions(panelStatus, detail?.dbos_status ?? null),
+          busy: controls.busy,
+          onResume: () => void controls.onResume(),
+        }}
+        tools={{
+          canUndo: false,
+          canRedo: false,
+          onUndo: () => undefined,
+          onRedo: () => undefined,
+          edit: NO_EDIT,
+          boxTool: false,
+          onBoxTool: rest.onBoxTool,
+        }}
+      />
+      <Canvas
+        workflow={workflow}
+        layout={layout}
+        marks={NO_MARKS}
+        selection={selection}
+        updates={NO_UPDATES}
+        dispatch={dispatch}
+        view={canvasView}
+        openBlock={null}
+        onOpen={onOpenWorkflow}
+        onToggleFrame={collapse.toggle}
+      />
+      <div className="panel-slot" data-open={picked ? "" : undefined} inert={!picked}>
+        {picked && place ? (
+          <RunPanel
+            key={place.path}
+            node={picked}
+            status={statusAt(state, place.path)}
+            attempts={pickedScope?.run?.nodes[pickedId] ?? []}
+            history={
+              place.depth > 0
+                ? innerHistory.filter((item) => item.node_id === pickedId)
+                : (detail?.history.filter((item) => item.node_id === pickedId) ?? [])
+            }
+            request={requests.find(
+              (item) => item.node_id === pickedId && item.run_id === pickedScope?.runId,
+            )}
+            now={now}
+            notice={notice?.path === place.path ? notice.value : null}
+            canRerun={canRerun(place.path, picked.type)}
+            onRerun={() => void rerun(place.path)}
+            onAnswered={view.refresh}
+            onClose={() => setSelection({ kind: "none" })}
+          />
+        ) : null}
+      </div>
+      <div className="notices" role="status">
+        {view.failure ? (
+          <Callout tone="danger" title="Run data did not load.">
+            {view.failure}
+          </Callout>
+        ) : null}
+        {run?.status === "failed" && run.error ? (
+          <Callout tone="danger" title="The run failed.">
+            {run.error}
+          </Callout>
+        ) : null}
+        {run?.status === "cancelled" ? (
+          <Callout tone="warning" title="The run was cancelled by a person.">
+            Nodes that did not finish show as not run. Resume the run to continue it.
+          </Callout>
+        ) : null}
+        {run?.status === "stopped" ? (
+          <Callout tone="warning" title="The run was stopped by a person.">
+            Nodes that did not start show as not run.
+          </Callout>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+export function RunPage(props: Props) {
+  const target = useTarget(props.runId);
+  if (target.kind === "loading") return <p className="page-note">Loading</p>;
+  if (target.kind === "failed") {
+    return (
+      <div className="page-note">
+        <Callout tone="danger" title="The run did not load.">
+          {target.message}
+        </Callout>
+      </div>
+    );
+  }
+  return <RunBody key={target.rootRunId} {...props} target={target} />;
+}

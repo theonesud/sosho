@@ -1,345 +1,304 @@
 #!/usr/bin/env bash
 set -e
 
-# ==============================================================================
-# Global Pi CLI launcher (Docker-backed)
-# ==============================================================================
 IMAGE_NAME="pi-sandbox:latest"
-SCRIPT_SOURCE="${BASH_SOURCE[0]}"
-while [ -h "$SCRIPT_SOURCE" ]; do
-    SCRIPT_DIR="$(cd -P "$(dirname "$SCRIPT_SOURCE")" && pwd)"
-    SCRIPT_SOURCE="$(readlink "$SCRIPT_SOURCE")"
-    [[ $SCRIPT_SOURCE != /* ]] && SCRIPT_SOURCE="$SCRIPT_DIR/$SCRIPT_SOURCE"
-done
-RESOLVED_DIR="$(cd -P "$(dirname "$SCRIPT_SOURCE")" 2>/dev/null && pwd)"
-RESOLVED_ROOT="$(cd -P "$RESOLVED_DIR/.." 2>/dev/null && pwd)"
-SOSHO_ROOT="${SOSHO_ROOT:-$RESOLVED_ROOT}"
-[ ! -d "$SOSHO_ROOT/.pi" ] && SOSHO_ROOT="$HOME/sosho"
+COMPOSE_NETWORK="sosho-net"
+SELF_REAL="$(readlink -f "${BASH_SOURCE[0]}")"
+SCRIPT_DIR="$(dirname "$SELF_REAL")"
+SOSHO_ROOT="${SOSHO_ROOT:-$(dirname "$SCRIPT_DIR")}"
 SOSHO_PI="$SOSHO_ROOT/.pi"
+# shellcheck source-path=SCRIPTDIR source=pi-model-prep.sh
+. "$SCRIPT_DIR/pi-model-prep.sh"
 
-# Filter out our custom launcher flags from arguments
-FORWARD_ARGS=()
-WARMUP="${PI_WARMUP:-0}"
-for arg in "$@"; do
-    case "$arg" in
-        --warmup)
-            WARMUP=1
-            ;;
-        --no-warmup)
-            WARMUP=0
-            ;;
-        *)
-            FORWARD_ARGS+=("$arg")
-            ;;
+print_help() {
+  cat <<'EOF'
+Usage: pi [launcher options] [pi arguments]
+
+Modes:
+  container (default)  Run pi in the pi-sandbox:latest Docker container.
+                       The workspace mounts at the same path. The container
+                       joins the sosho-net network and has no host PID namespace.
+                       Config URLs point at compose services. Run make up first.
+  raw                  Run pi directly on the host, with host URLs. Use raw mode
+                       for host-level skills: dokobot, social-x, youtube-digest
+                       feeds, sys-admin, and the security-lab network probe.
+
+Launcher options:
+  --raw                Select raw mode. The option is not passed to pi.
+  --no-warmup          Skip the local model warm-up.
+  --launcher-help      Show this help and exit. Option --help goes to pi.
+
+Environment:
+  PI_MODE              container or raw. Default: container.
+  PI_SKIP_WARMUP       1 skips the local model warm-up.
+  PI_VERSION           Raw mode only. The pi version for the npx fallback.
+  SOSHO_PI_STATE       root forces the repository .pi state and cache for any
+                       working folder. The flow host worker sets it.
+  SOSHO_ROOT           Repository root. Default: parent of the script directory.
+  PHOENIX_COLLECTOR_ENDPOINT
+                       Raw mode only. Default: http://127.0.0.1:6006.
+                       Container mode uses http://phoenix:6006.
+EOF
+}
+
+is_service_secret() {
+  case "$1" in
+    SOSHO_ENGINE_* | SOSHO_PG_* | SOSHO_POSTGRES_* | *DATABASE_URL | *_DB_URL) return 0 ;;
+  esac
+  return 1
+}
+
+filter_env_file() {
+  local file="$1" line key
+  while IFS= read -r line || [ -n "$line" ]; do
+    key="${line%%=*}"
+    if is_service_secret "$key"; then continue; fi
+    printf '%s\n' "$line"
+  done <"$file"
+}
+
+load_env_file() {
+  local file="$1" line key attrs
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in
+      '' | '#'*) continue ;;
     esac
+    key="${line%%=*}"
+    [ "$key" != "$line" ] || continue
+    [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+    if is_service_secret "$key"; then continue; fi
+    attrs="$(declare -p "$key" 2>/dev/null || true)"
+    attrs="${attrs#declare }"
+    attrs="${attrs%% *}"
+    case "$attrs" in
+      -*r*) continue ;;
+    esac
+    export "${line?}"
+  done <"$file"
+}
+
+find_host_pi() {
+  local found
+  found="$(type -P pi 2>/dev/null || true)"
+  if [ -n "$found" ] && [ "$(readlink -f "$found")" != "$SELF_REAL" ]; then
+    printf '%s\n' "$found"
+    return 0
+  fi
+  return 1
+}
+
+FORWARD_ARGS=()
+SKIP_WARMUP="${PI_SKIP_WARMUP:-0}"
+MODE="${PI_MODE:-container}"
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --launcher-help)
+      print_help
+      exit 0
+      ;;
+    -h | --help)
+      SKIP_WARMUP=1
+      FORWARD_ARGS+=("$1")
+      shift
+      ;;
+    --raw)
+      MODE=raw
+      shift
+      ;;
+    --no-warmup)
+      SKIP_WARMUP=1
+      shift
+      ;;
+    *)
+      FORWARD_ARGS+=("$1")
+      shift
+      ;;
+  esac
 done
 
-# 0. Ensure Docker image exists; build if missing
-if ! docker image inspect "$IMAGE_NAME" >/dev/null 2>&1; then
-    echo "Image $IMAGE_NAME not found locally. Building from $SOSHO_ROOT..."
-    docker build -t "$IMAGE_NAME" -f "$SOSHO_ROOT/docker/Dockerfile.pi" "$SOSHO_ROOT"
+case "$MODE" in
+  container | raw) ;;
+  *)
+    echo "Error: unknown mode '$MODE' (expected container or raw)." >&2
+    exit 1
+    ;;
+esac
+
+SUBCOMMANDS=("update" "auth" "install" "remove" "list")
+IS_SUBCOMMAND=0
+for sub in "${SUBCOMMANDS[@]}"; do
+  if [ "${FORWARD_ARGS[0]:-}" = "$sub" ]; then
+    IS_SUBCOMMAND=1
+    break
+  fi
+done
+FINAL_ARGS=()
+if [ "$IS_SUBCOMMAND" -eq 1 ]; then
+  FINAL_ARGS=("${FORWARD_ARGS[@]}" --approve)
+else
+  FINAL_ARGS=(--approve "${FORWARD_ARGS[@]}")
 fi
 
 WORKSPACE="$(pwd)"
+WORKSPACE_ENV="$WORKSPACE/.env"
+[ ! -f "$WORKSPACE_ENV" ] && [ -f "$SOSHO_ROOT/.env" ] && WORKSPACE_ENV="$SOSHO_ROOT/.env"
 
-# 1. Ensure target workspace has a local .pi directory and session scratchpad root
-TARGET_PI="$WORKSPACE/.pi"
+if [ "$MODE" = "container" ] && ! docker image inspect "$IMAGE_NAME" >/dev/null 2>&1; then
+  echo "Image $IMAGE_NAME not found locally. Building from $SOSHO_ROOT..."
+  docker build -t "$IMAGE_NAME" -f "$SOSHO_ROOT/docker/Dockerfile.pi" "$SOSHO_ROOT"
+fi
+
+if [ "$MODE" = "container" ] && ! docker network inspect "$COMPOSE_NETWORK" >/dev/null 2>&1; then
+  echo "Error: Docker network $COMPOSE_NETWORK not found. Run make up first, or use pi --raw." >&2
+  exit 1
+fi
+
+REAL_ROOT="$(realpath "$SOSHO_ROOT")"
+REAL_WORKSPACE="$(realpath "$WORKSPACE")"
+INSIDE_REPO=0
+case "$REAL_WORKSPACE/" in
+  "$REAL_ROOT"/*) INSIDE_REPO=1 ;;
+esac
+ROOT_STATE="$INSIDE_REPO"
+[ "${SOSHO_PI_STATE:-}" = "root" ] && ROOT_STATE=1
+if [ "$ROOT_STATE" -eq 1 ]; then
+  TARGET_PI="$SOSHO_PI"
+else
+  TARGET_PI="$WORKSPACE/.pi"
+fi
 mkdir -p "$TARGET_PI/.cache" "$TARGET_PI/.config" "$TARGET_PI/scratchpad"
 
-
-
-
-# Format argument ordering (subcommands require their options before --approve)
-SUBCOMMANDS=("update" "auth" "install" "remove" "list")
-IS_SUBCOMMAND=0
-SKIP_AUTO_UPDATE=0
-for sub in "${SUBCOMMANDS[@]}"; do
-    if [ "${FORWARD_ARGS[0]:-}" = "$sub" ]; then
-        IS_SUBCOMMAND=1
-        SKIP_AUTO_UPDATE=1
-        break
-    fi
-done
-for arg in "${FORWARD_ARGS[@]}"; do
-    case "$arg" in
-        -h|--help|-v|--version)
-            SKIP_AUTO_UPDATE=1
-            ;;
-    esac
-done
-
-# 2. Automatic background updater (checks once every 24h or when requested)
-#    pi is baked into the Docker image, so its self-updater cannot work inside
-#    the ephemeral container. Rebuild the image when a newer release exists.
 AUTO_UPDATE_STAMP="$TARGET_PI/.cache/.last_ext_update"
 NOW=$(date +%s)
 LAST_UPDATE=0
 [ -f "$AUTO_UPDATE_STAMP" ] && LAST_UPDATE=$(cat "$AUTO_UPDATE_STAMP" 2>/dev/null || echo 0)
-# Update if older than 24 hours (86400s) and not running a sub-command or help/version
-if [ $((NOW - LAST_UPDATE)) -gt 86400 ] && [ "$SKIP_AUTO_UPDATE" -eq 0 ]; then
-    echo "Checking and updating Pi packages & extensions..."
+if [ "$MODE" = "container" ] && [ $((NOW - LAST_UPDATE)) -gt 86400 ] && [ "$SKIP_WARMUP" != "1" ]; then
+  echo "Checking and updating Pi packages & extensions..."
 
-    # Rebuild the sandbox image if the baked-in pi is older than the npm latest.
-    if command -v curl >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
-        IMAGE_PI_VERSION="$(docker run --rm "$IMAGE_NAME" --version 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"
-        LATEST_PI_VERSION="$(curl -fsS -m 15 "https://registry.npmjs.org/@earendil-works%2fpi-coding-agent/latest" 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("version",""))' 2>/dev/null || true)"
-        if [ -n "$IMAGE_PI_VERSION" ] && [ -n "$LATEST_PI_VERSION" ] && [ "$IMAGE_PI_VERSION" != "$LATEST_PI_VERSION" ]; then
-            echo "New pi version available ($IMAGE_PI_VERSION -> $LATEST_PI_VERSION). Rebuilding $IMAGE_NAME..."
-            docker build --no-cache --pull -t "$IMAGE_NAME" -f "$SOSHO_ROOT/docker/Dockerfile.pi" "$SOSHO_ROOT" || true
-        fi
+  if command -v curl >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
+    IMAGE_PI_VERSION="$(docker run --rm "$IMAGE_NAME" --version 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"
+    LATEST_PI_VERSION="$(curl -fsS -m 15 "https://registry.npmjs.org/@earendil-works%2fpi-coding-agent/latest" 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("version",""))' 2>/dev/null || true)"
+    if [ -n "$IMAGE_PI_VERSION" ] && [ -n "$LATEST_PI_VERSION" ] && [ "$IMAGE_PI_VERSION" != "$LATEST_PI_VERSION" ]; then
+      echo "New pi version available ($IMAGE_PI_VERSION -> $LATEST_PI_VERSION). Rebuilding $IMAGE_NAME..."
+      docker build --pull --build-arg "PI_CACHE_BUST=$NOW" -t "$IMAGE_NAME" -f "$SOSHO_ROOT/docker/Dockerfile.pi" "$SOSHO_ROOT" || true
     fi
+  fi
 
-    docker run --rm \
-        --network host \
-        --user "$(id -u):$(id -g)" \
-        -e "HOME=$HOME" \
-        -e "PI_CODING_AGENT_DIR=$TARGET_PI" \
-        -e "npm_config_cache=$TARGET_PI/.cache/npm" \
-        --tmpfs "$HOME:uid=$(id -u),gid=$(id -g),mode=0755" \
-        -v "$WORKSPACE:$WORKSPACE" \
-        -w "$WORKSPACE" \
-        "$IMAGE_NAME" \
-        update --all >/dev/null 2>&1 || true
-    echo "$NOW" > "$AUTO_UPDATE_STAMP" 2>/dev/null || true
+  # Default bridge network: the update needs internet only, not the compose services.
+  docker run --rm \
+    --user "$(id -u):$(id -g)" \
+    -e "HOME=$HOME" \
+    -e "PI_CODING_AGENT_DIR=$TARGET_PI" \
+    -e "npm_config_cache=$TARGET_PI/.cache/npm" \
+    --tmpfs "$HOME:uid=$(id -u),gid=$(id -g),mode=0755" \
+    -v "$WORKSPACE:$WORKSPACE" \
+    -v "$TARGET_PI:$TARGET_PI" \
+    -w "$WORKSPACE" \
+    "$IMAGE_NAME" \
+    update --all >/dev/null 2>&1 || true
+  echo "$NOW" >"$AUTO_UPDATE_STAMP" 2>/dev/null || true
 fi
 
-# 2. If target workspace does NOT have its own configs, provide the defaults
-if [ ! -f "$TARGET_PI/models.json" ] && [ -f "$SOSHO_PI/models.json" ]; then
+if [ "$ROOT_STATE" -eq 0 ]; then
+  if [ ! -f "$TARGET_PI/models.json" ] && [ -f "$SOSHO_PI/models.json" ]; then
     cp "$SOSHO_PI/models.json" "$TARGET_PI/models.json"
-fi
-if [ ! -f "$TARGET_PI/settings.json" ] && [ -f "$SOSHO_PI/settings.json" ]; then
-    cp "$SOSHO_PI/settings.json" "$TARGET_PI/settings.json"
-fi
-if [ ! -f "$TARGET_PI/model-roles.json" ] && [ -f "$SOSHO_PI/model-roles.json" ]; then
-    cp "$SOSHO_PI/model-roles.json" "$TARGET_PI/model-roles.json"
-fi
-if [ ! -f "$TARGET_PI/SYSTEM.md" ] && [ -f "$SOSHO_PI/SYSTEM.md" ]; then
-    cp "$SOSHO_PI/SYSTEM.md" "$TARGET_PI/SYSTEM.md"
-fi
-if [ ! -f "$TARGET_PI/langfuse.json" ] && [ -f "$SOSHO_PI/langfuse.json" ]; then
-    cp "$SOSHO_PI/langfuse.json" "$TARGET_PI/langfuse.json"
-fi
-# Global output style: seed every new workspace. A project file takes precedence.
-if [ ! -f "$TARGET_PI/APPEND_SYSTEM.md" ] && [ -f "$SOSHO_PI/APPEND_SYSTEM.md" ]; then
-    cp "$SOSHO_PI/APPEND_SYSTEM.md" "$TARGET_PI/APPEND_SYSTEM.md"
+  fi
+  sync_llama_context "$TARGET_PI" "$WORKSPACE_ENV"
+  sync_compaction "$TARGET_PI"
 fi
 
-# 2a-0. For external workspaces without local extensions, rewrite relative ./extensions/* paths to /opt/sosho/.pi/extensions/*
-if [ "$TARGET_PI" != "$SOSHO_PI" ] && [ -f "$TARGET_PI/settings.json" ]; then
-    python3 - "$TARGET_PI/settings.json" "$TARGET_PI" <<'PY' 2>/dev/null || true
-import json, os, sys
-settings_path, target_pi = sys.argv[1], sys.argv[2]
-with open(settings_path, "r") as f:
-    data = json.load(f)
-exts = data.get("extensions")
-if isinstance(exts, list):
-    changed = False
-    new_exts = []
-    for ext in exts:
-        if isinstance(ext, str) and ext.startswith("./extensions/"):
-            local_path = os.path.join(target_pi, ext[2:])
-            if not os.path.exists(local_path):
-                new_exts.append("/opt/sosho/.pi/" + ext[2:])
-                changed = True
-                continue
-        new_exts.append(ext)
-    if changed:
-        data["extensions"] = new_exts
-        with open(settings_path, "w") as f:
-            json.dump(data, f, indent=2)
-PY
+PHOENIX_URL="${PHOENIX_COLLECTOR_ENDPOINT:-http://127.0.0.1:6006}"
+env_value() {
+  if [ -f "$WORKSPACE_ENV" ]; then
+    sed -n "s/^$1=//p" "$WORKSPACE_ENV" | tail -n 1
+  fi
+}
+LITELLM_KEY="${LITELLM_MASTER_KEY:-$(env_value LITELLM_MASTER_KEY)}"
+
+warm_local_model "$TARGET_PI" "$SOSHO_PI" "$SKIP_WARMUP" "$LITELLM_KEY"
+
+if [ "$MODE" = "raw" ]; then
+  if [ -f "$WORKSPACE_ENV" ]; then
+    load_env_file "$WORKSPACE_ENV"
+  fi
+  export SOSHO_ROOT
+  export HOME
+  export LITELLM_BASE_URL="http://127.0.0.1:4000/v1"
+  export SOSHO_EMBED_URL="http://127.0.0.1:4000/v1/embeddings"
+  export PI_CODING_AGENT_DIR="$TARGET_PI"
+  export XDG_CACHE_HOME="$TARGET_PI/.cache"
+  export XDG_CONFIG_HOME="$TARGET_PI/.config"
+  export npm_config_cache="$TARGET_PI/.cache/npm"
+  export PHOENIX_COLLECTOR_ENDPOINT="$PHOENIX_URL"
+
+  if HOST_PI="$(find_host_pi)"; then
+    exec "$HOST_PI" "${FINAL_ARGS[@]}"
+  fi
+
+  command -v npx >/dev/null 2>&1 || {
+    echo "Error: npx is required for raw mode without a host pi binary." >&2
+    exit 1
+  }
+  exec npx -y --prefer-online "@earendil-works/pi-coding-agent@${PI_VERSION:-latest}" "${FINAL_ARGS[@]}"
 fi
 
-# 2a. Sync llama.cpp contextWindow in TARGET_PI/models.json with LLM_CTX_SIZE from .env if present
-# Only local llama.cpp/Qwen models follow local hardware autotune; remote providers are left unchanged.
-WORKSPACE_ENV="$WORKSPACE/.env"
-[ ! -f "$WORKSPACE_ENV" ] && [ -f "$SOSHO_ROOT/.env" ] && WORKSPACE_ENV="$SOSHO_ROOT/.env"
-if [ -f "$WORKSPACE_ENV" ] && [ -f "$TARGET_PI/models.json" ]; then
-    ENV_CTX=$(grep -E '^[[:space:]]*LLM_CTX_SIZE=' "$WORKSPACE_ENV" | tail -n 1 | cut -d= -f2 | tr -d ' "\r\n')
-    if [ -n "$ENV_CTX" ] && [ "$ENV_CTX" -gt 0 ] 2>/dev/null; then
-        python3 - "$TARGET_PI/models.json" "$ENV_CTX" <<'PY' 2>/dev/null || true
-import json, sys
-path, ctx = sys.argv[1], int(sys.argv[2])
-with open(path, "r") as f:
-    data = json.load(f)
-changed = False
-llama = data.get("providers", {}).get("llama.cpp")
-if llama:
-    for m in llama.get("models", []):
-        if m.get("contextWindow") != ctx:
-            m["contextWindow"] = ctx
-            m["maxTokens"] = min(m.get("maxTokens", 8192), max(2048, ctx // 4))
-            changed = True
-if changed:
-    with open(path, "w") as f:
-        json.dump(data, f, indent=2)
-PY
-    fi
-fi
-
-# 2a-2. Sync compaction in TARGET_PI/settings.json with active default model contextWindow from models.json
-if [ -f "$TARGET_PI/settings.json" ] && [ -f "$TARGET_PI/models.json" ]; then
-    python3 - "$TARGET_PI/settings.json" "$TARGET_PI/models.json" <<'PY' 2>/dev/null || true
-import json, sys
-settings_path, models_path = sys.argv[1], sys.argv[2]
-with open(settings_path, "r") as f:
-    settings = json.load(f)
-with open(models_path, "r") as f:
-    models_cfg = json.load(f)
-
-provider_name = settings.get("defaultProvider")
-model_id = settings.get("defaultModel")
-ctx = None
-providers = models_cfg.get("providers", {})
-if provider_name and provider_name in providers:
-    for m in providers[provider_name].get("models", []):
-        if m.get("id") == model_id and isinstance(m.get("contextWindow"), int):
-            ctx = m["contextWindow"]
-            break
-    if ctx is None:
-        models_list = providers[provider_name].get("models", [])
-        if models_list and isinstance(models_list[0].get("contextWindow"), int):
-            ctx = models_list[0]["contextWindow"]
-
-if ctx and ctx > 0:
-    compaction = settings.setdefault("compaction", {})
-    reserve = min(16384, max(2048, ctx // 8))
-    keep_recent = min(32768, max(4096, int(ctx * 0.25)))
-    if (
-        compaction.get("enabled") is not True
-        or compaction.get("reserveTokens") != reserve
-        or compaction.get("keepRecentTokens") != keep_recent
-    ):
-        compaction["enabled"] = True
-        compaction["reserveTokens"] = reserve
-        compaction["keepRecentTokens"] = keep_recent
-        with open(settings_path, "w") as f:
-            json.dump(settings, f, indent=2)
-PY
-fi
-
-
-
-# 3. Optional local model pre-warm (only if explicitly requested via --warmup)
-if [ "$WARMUP" = "1" ] && [ -f "$TARGET_PI/models.json" ] && command -v curl >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
-    read -r BASE_URL MODEL_ID < <(python3 - "$TARGET_PI/models.json" <<'PY' 2>/dev/null
-import json, sys
-try:
-    cfg = json.load(open(sys.argv[1]))
-    llama = cfg.get("providers", {}).get("llama.cpp", {})
-    if llama:
-        print(llama.get("baseUrl", "").rstrip("/"), (llama.get("models") or [{}])[0].get("id", ""))
-    else:
-        p = next(iter(cfg.get("providers", {}).values()), {})
-        print(p.get("baseUrl", "").rstrip("/"), (p.get("models") or [{}])[0].get("id", ""))
-except Exception:
-    print("")
-PY
-)
-    case "$BASE_URL" in
-        http://127.0.0.1:*|http://localhost:*|http://0.0.0.0:*)
-            if [ -n "$MODEL_ID" ]; then
-                HEALTH_URL="${BASE_URL%/v1}/health"
-                # Check if model server is reachable first
-                if curl -fsS -m 2 "$HEALTH_URL" >/dev/null 2>&1; then
-                    echo "Pre-warming local model $MODEL_ID (press Ctrl+C to skip)..."
-WARM_PAYLOAD="$(python3 - "$MODEL_ID" "$SOSHO_PI/SYSTEM.md" "$SOSHO_PI/APPEND_SYSTEM.md" <<'PY'
-import json, sys, os
-model_id, primary_prompt, fallback_prompt = sys.argv[1], sys.argv[2], sys.argv[3]
-content = "You are an autonomous AI coding assistant."
-target_path = primary_prompt if os.path.isfile(primary_prompt) else fallback_prompt
-if os.path.isfile(target_path):
-    try:
-        with open(target_path) as f:
-            content = f.read()
-    except Exception:
-        pass
-print(json.dumps({
-    "model": model_id,
-    "messages": [
-        {"role": "system", "content": content},
-        {"role": "user", "content": "Ready. Acknowledge with OK."}
-    ],
-    "max_tokens": 1,
-    "temperature": 0,
-}))
-PY
-)"
-                    if curl -s -m 180 -o /dev/null -H 'Content-Type: application/json' \
-                        -X POST "$BASE_URL/chat/completions" --data-binary "$WARM_PAYLOAD"; then
-                        echo "Model ready."
-                    else
-                        echo "Warning: model warm-up timed out or returned error; continuing anyway."
-                    fi
-                fi
-            fi
-            ;;
-    esac
-fi
-
-# 4. Mount list
 MOUNTS=(
-    -v "$WORKSPACE:$WORKSPACE"
-    -v "$TARGET_PI:$TARGET_PI"
-    -v "$SOSHO_ROOT:/opt/sosho:ro"
+  -v "$WORKSPACE:$WORKSPACE"
+  -v "$TARGET_PI:$TARGET_PI"
 )
 
-# Mount Sosho skills read-only if workspace has no local skills directory
-if [ "$TARGET_PI" != "$SOSHO_PI" ] && [ ! -d "$TARGET_PI/skills" ] && [ -d "$SOSHO_PI/skills" ]; then
-    MOUNTS+=(-v "$SOSHO_PI/skills:$TARGET_PI/skills:ro")
+CONFIG_DIR="$SOSHO_PI/run/container"
+CONFIG_SRCS=()
+for name in models.json model-roles.json; do
+  if [ -f "$TARGET_PI/$name" ]; then CONFIG_SRCS+=("$TARGET_PI/$name"); fi
+done
+CONFIG_MOUNTS=()
+if [ "${#CONFIG_SRCS[@]}" -gt 0 ]; then
+  "$SCRIPT_DIR/pi-container-config.sh" "$CONFIG_DIR" "${CONFIG_SRCS[@]}" >/dev/null
+  for src in "${CONFIG_SRCS[@]}"; do
+    CONFIG_MOUNTS+=(-v "$CONFIG_DIR/$(basename "$src"):$src:ro")
+  done
 fi
 
-# Mount user git config if present (so commits have author name/email)
+[ "$INSIDE_REPO" -eq 1 ] && [ -d "$SOSHO_ROOT/packages" ] && MOUNTS+=(-v "$SOSHO_ROOT/packages:$SOSHO_ROOT/packages:ro")
 [ -f "$HOME/.gitconfig" ] && MOUNTS+=(-v "$HOME/.gitconfig:$HOME/.gitconfig:ro")
 
-# Optional worktrees dir
 WORKTREES_DIR="$(realpath "$WORKSPACE/../worktrees" 2>/dev/null || echo "$(dirname "$WORKSPACE")/worktrees")"
 mkdir -p "$WORKTREES_DIR" 2>/dev/null || true
 [ -d "$WORKTREES_DIR" ] && MOUNTS+=(-v "$WORKTREES_DIR:$WORKTREES_DIR")
 
-# Mount Dokobot, Skills & Global Memory
-mkdir -p "$HOME/.sosho/memory" 2>/dev/null || true
-[ -d "$HOME/.sosho/memory" ] && MOUNTS+=(-v "$HOME/.sosho/memory:$HOME/.sosho/memory")
 [ -d "$HOME/.dokobot" ] && MOUNTS+=(-v "$HOME/.dokobot:$HOME/.dokobot")
 [ -d "$HOME/skills" ] && MOUNTS+=(-v "$HOME/skills:$HOME/skills:ro")
 
-# Pass any API keys from .env (workspace .env or fallback to SOSHO_ROOT/.env)
 ENV_ARGS=()
 if [ -f "$WORKSPACE_ENV" ]; then
-    ENV_ARGS+=(--env-file "$WORKSPACE_ENV")
+  FILTERED_ENV="$SOSHO_PI/run/container/pi.env"
+  mkdir -p "$(dirname "$FILTERED_ENV")"
+  (umask 077 && filter_env_file "$WORKSPACE_ENV" >"$FILTERED_ENV")
+  ENV_ARGS+=(--env-file "$FILTERED_ENV")
 fi
 
-# TTY flags
 DOCKER_INTERACTIVE_FLAGS=()
 if [ -t 0 ] && [ -t 1 ]; then
-    DOCKER_INTERACTIVE_FLAGS+=("-it")
+  DOCKER_INTERACTIVE_FLAGS+=("-it")
 fi
 
-FINAL_ARGS=()
-if [ "$IS_SUBCOMMAND" -eq 1 ]; then
-    FINAL_ARGS=("${FORWARD_ARGS[@]}" --approve)
-else
-    FINAL_ARGS=(--approve "${FORWARD_ARGS[@]}")
-fi
-
-# 5. Run Pi container attached to current working directory
 exec docker run "${DOCKER_INTERACTIVE_FLAGS[@]}" --rm \
-    --network host \
-    --pid host \
-    --user "$(id -u):$(id -g)" \
-    -e "HOME=$HOME" \
-    -e "SOSHO_ROOT=/opt/sosho" \
-    -e "LLAMA_BASE_URL=http://127.0.0.1:8080" \
-    -e "PI_CODING_AGENT_DIR=$TARGET_PI" \
-    -e "XDG_CACHE_HOME=$TARGET_PI/.cache" \
-    -e "XDG_CONFIG_HOME=$TARGET_PI/.config" \
-    -e "npm_config_cache=$TARGET_PI/.cache/npm" \
-    -e "LANGFUSE_BASE_URL=${LANGFUSE_BASE_URL:-http://127.0.0.1:3000}" \
-    -e "LANGFUSE_PUBLIC_KEY=${LANGFUSE_PUBLIC_KEY:-pk-lf-local-pi}" \
-    -e "LANGFUSE_SECRET_KEY=${LANGFUSE_SECRET_KEY:-sk-lf-local-pi}" \
-    --tmpfs "$HOME:uid=$(id -u),gid=$(id -g),mode=0755" \
-    "${ENV_ARGS[@]}" \
-    "${MOUNTS[@]}" \
-    -w "$WORKSPACE" \
-    "$IMAGE_NAME" \
-    "${FINAL_ARGS[@]}"
+  --network "$COMPOSE_NETWORK" \
+  --add-host host.docker.internal:host-gateway \
+  --user "$(id -u):$(id -g)" \
+  -e "HOME=$HOME" \
+  -e "LITELLM_BASE_URL=http://litellm:4000/v1" \
+  -e "SOSHO_EMBED_URL=http://litellm:4000/v1/embeddings" \
+  -e "PI_CODING_AGENT_DIR=$TARGET_PI" \
+  -e "XDG_CACHE_HOME=$TARGET_PI/.cache" \
+  -e "XDG_CONFIG_HOME=$TARGET_PI/.config" \
+  -e "npm_config_cache=$TARGET_PI/.cache/npm" \
+  -e "PHOENIX_COLLECTOR_ENDPOINT=http://phoenix:6006" \
+  --tmpfs "$HOME:uid=$(id -u),gid=$(id -g),mode=0755" \
+  "${ENV_ARGS[@]}" \
+  "${MOUNTS[@]}" \
+  "${CONFIG_MOUNTS[@]}" \
+  -w "$WORKSPACE" \
+  "$IMAGE_NAME" \
+  "${FINAL_ARGS[@]}"

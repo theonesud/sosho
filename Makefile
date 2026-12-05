@@ -1,120 +1,204 @@
-.PHONY: help autotune doctor test check-agents up down restart status logs logs-llm logs-langfuse logs-music music-up music-down decision-up embed-up studio-api studio-ui test-memory clean install-cli
+.PHONY: setup flow-code-image flow-seed test fix up down logs memory-init memory-preload memory-audit memory-rollback memory-health
 
-# Compose profiles started by `make up`. Override per machine in local.mk
-# (gitignored), e.g. `PROFILES := decision embed` to skip the big LLM and music.
-PROFILES ?= llm decision embed music
+MISE := $(shell command -v mise 2>/dev/null || echo $(HOME)/.local/bin/mise)
+
+NODE_VERSION := $(strip $(shell cat .nvmrc))
+NODE_BIN := $(HOME)/.nvm/versions/node/v$(NODE_VERSION)/bin
+
+RUN := $(MISE) exec --
 -include local.mk
-PROFILE_FLAGS := $(addprefix --profile ,$(PROFILES))
 
-# Default target: display help
-help:
-	@echo "Sosho Management Commands:"
-	@echo "  make autotune      - Auto-tune config to max out any CPU/GPU/RAM"
-	@echo "  make check-agents  - Verify cross-agent governance docs and invariants"
-	@echo "  make up            - Start all on-demand services + Sosho Studio (:3000 & :4101)"
-	@echo "  make decision-up   - Start local CPU decision model (:8081, 0 GPU VRAM)"
-	@echo "  make embed-up      - Start local CPU embeddinggemma model (:8082, 0 GPU VRAM)"
-	@echo "  make studio-api    - Start Sosho Studio API, SQLite DAG engine & SSE server (:4101)"
-	@echo "  make studio-ui     - Start Sosho Studio Next.js UI (:3000)"
-	@echo "  make test-memory   - Run two-tier memory unit tests"
-	@echo "  make down          - Stop all running Sosho services"
-	@echo "  make restart       - Restart core services"
-	@echo "  make status        - Display service and container status"
-	@echo "  make logs          - Tail logs for all core services"
-	@echo "  make logs-llm      - Tail logs for llama-cpp"
-	@echo "  make logs-music    - Tail logs for YuE2 audio engine & gateway"
-	@echo "  make music-up      - Start YuE2 music generation services"
-	@echo "  make music-down    - Stop YuE2 music services"
-	@echo "  make install-cli   - Install pi & yue2-music launchers into ~/.local/bin"
+COMPOSE := docker compose -p sosho
 
-up:
-	docker compose $(PROFILE_FLAGS) up -d
-	@mkdir -p .pi
-	@if ! ss -ltn 2>/dev/null | grep -q ':4101 '; then \
-		nohup npm --prefix apps/studio run dev:api > .pi/studio-api.log 2>&1 & echo $$! > .pi/studio-api.pid; \
+LEGACY := legacy packages/memory packages/yue2 docker/Dockerfile.yue2-gateway .pi .agents/skills models
+LEGACY_DOCS := docs/usecases.md
+EXCL := $(foreach p,$(LEGACY),':(exclude)$(p)')
+EXCL_MD := $(EXCL) $(foreach p,$(LEGACY_DOCS),':(exclude)$(p)')
+LS := git ls-files -co --exclude-standard
+EXISTS := while read -r f; do [ -f "$$f" ] && echo "$$f"; done; true
+
+SH_FILES = $(shell $(LS) -- '*.sh' $(EXCL) | ($(EXISTS)))
+DOCKER_FILES = $(shell $(LS) -- ':(glob)**/Dockerfile*' ':(glob)**/*.Dockerfile' $(EXCL) | ($(EXISTS)))
+TOML_FILES = $(shell $(LS) -- '*.toml' $(EXCL) | ($(EXISTS)))
+PY_FILES = $(shell $(LS) -- '*.py' $(EXCL) | ($(EXISTS)))
+TSCONFIGS = $(shell $(LS) -- ':(glob)**/tsconfig.json' $(EXCL) | ($(EXISTS)))
+MD_FILES = $(shell $(LS) -- '*.md' $(EXCL_MD) | ($(EXISTS)))
+ALL_FILES = $(shell $(LS) $(EXCL) | ($(EXISTS)))
+SHFMT := $(RUN) shfmt -i 2 -ci
+
+.DEFAULT_GOAL := _usage
+_usage:
+	@echo "Sosho targets: setup, flow-code-image, flow-seed, test (FAST=1, COV=1), fix, up, down, logs, memory-init, memory-preload, memory-audit, memory-rollback, memory-health."
+	@echo "make setup: install mise, the pinned tools, dependencies, the flow worker, and generate model config from models.yaml. Start flow-api and seed the predefined workflows."
+	@echo "make flow-code-image: build the locked image that runs custom Python code."
+	@echo "make flow-seed: create the predefined workflows that do not exist in flow-api."
+	@echo "make test: run every non-mutating check and test. Vale prints warnings only."
+	@echo "  Integration tests skip a service that does not answer. Run make up first."
+	@echo "  LIVE_STRICT=1 fails on a missing service. Tests call only local models."
+	@echo "  Use FAST=1 for the fast subset. Use COV=1 for coverage."
+	@echo "make fix: apply safe auto-fixes (format and lint fixes)."
+	@echo "make up: start the Docker services and the flow worker. The API serves the built UI on port 3000. RELOAD=1 runs the Vite dev server on 3000 and the API on 3001."
+	@echo "make down: stop the flow worker and all Docker services."
+	@echo "make logs: follow Docker and flow worker logs."
+	@echo "Music profile: docker compose -p sosho --profile music up -d"
+	@echo "Override variables in local.mk (gitignored) or on the command line."
+
+setup:
+	@if [ ! -x "$(MISE)" ]; then \
+		echo "mise not found. Installing to $$HOME/.local/bin/mise."; \
+		curl -fsSL https://mise.run | sh; \
 	fi
-	@if ! ss -ltn 2>/dev/null | grep -q ':3000 '; then \
-		nohup npm --prefix apps/studio run dev:ui > .pi/studio-ui.log 2>&1 & echo $$! > .pi/studio-ui.pid; \
+	@if [ ! -s "$$HOME/.nvm/nvm.sh" ]; then \
+		echo "STOP: nvm not found at $$HOME/.nvm/nvm.sh. Node comes from nvm and .nvmrc."; \
+		echo "Install nvm with the official command from https://github.com/nvm-sh/nvm:"; \
+		echo "  curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.41.0/install.sh | bash"; \
+		echo "Then open a new shell and run make setup again."; \
+		exit 1; \
 	fi
-	@echo ""
-	@echo "Sosho is starting (models load on demand):"
-	@echo "  Studio UI:  http://127.0.0.1:3000"
-	@echo "  API Docs:   http://127.0.0.1:4101/api/docs"
-	@echo "  Langfuse:   http://127.0.0.1:3001"
-	@echo "  Main LLM:   http://127.0.0.1:8080"
-	@echo "  Decision:   http://127.0.0.1:8081"
-	@echo "  Embed:      http://127.0.0.1:8082"
-	@echo "  YuE2 Audio: http://127.0.0.1:8021/docs"
+	@cd "$(CURDIR)" && bash -c '. "$$HOME/.nvm/nvm.sh" && nvm install && nvm use && test "$$(node --version)" = "v$(NODE_VERSION)"' || { echo "STOP: nvm did not select Node v$(NODE_VERSION). Read the nvm output above."; exit 1; }
+	$(MISE) trust
+	PATH="$(NODE_BIN):$$PATH" $(MISE) install
+	@./bin/ensure-secrets.sh
+	@mkdir -p "$$HOME/.local/bin"
+	@b="$$HOME/.local/bin"; t="$(CURDIR)/bin/pi-launcher.sh"; \
+	if [ -e "$$b/pi" ] && [ ! -L "$$b/pi" ]; then \
+		if [ -e "$$b/pi.bak" ]; then echo "STOP: $$b/pi.bak exists. Move $$b/pi aside by hand."; exit 1; fi; \
+		mv "$$b/pi" "$$b/pi.bak"; echo "Moved $$b/pi to $$b/pi.bak"; \
+	fi; \
+	ln -sf "$$t" "$$b/pi"; echo "Linked $$b/pi to $$t"
+	@b="$$HOME/.local/bin"; t="$(CURDIR)/packages/yue2/generate.sh"; \
+	if [ -e "$$b/yue2-music" ] && [ ! -L "$$b/yue2-music" ]; then \
+		if [ -e "$$b/yue2-music.bak" ]; then echo "STOP: $$b/yue2-music.bak exists. Move $$b/yue2-music aside by hand."; exit 1; fi; \
+		mv "$$b/yue2-music" "$$b/yue2-music.bak"; echo "Moved $$b/yue2-music to $$b/yue2-music.bak"; \
+	fi; \
+	ln -sf "$$t" "$$b/yue2-music"; echo "Linked $$b/yue2-music to $$t"
+	@changed=""; \
+	for pair in zsh:.zshrc bash:.bashrc; do \
+		sh=$${pair%%:*}; rc="$$HOME/$${pair#*:}"; \
+		if [ ! -e "$$rc" ]; then \
+			if [ "$$sh" = zsh ] && [ "$$(basename "$$SHELL")" = zsh ]; then : > "$$rc"; else continue; fi; \
+		fi; \
+		if grep -q '^# >>> sosho setup >>>' "$$rc"; then echo "Shell setup already present in $$rc"; continue; fi; \
+		printf '%s\n' '# >>> sosho setup >>>' \
+			'case ":$$PATH:" in *":$$HOME/.local/bin:"*) ;; *) export PATH="$$HOME/.local/bin:$$PATH" ;; esac' \
+			"command -v mise >/dev/null 2>&1 && eval \"\$$(mise activate $$sh)\"" \
+			'# <<< sosho setup <<<' >> "$$rc"; \
+		changed="$$changed $$rc"; echo "Added shell setup to $$rc"; \
+	done; \
+	if [ -n "$$changed" ]; then echo "Changed files:$$changed. Open a new shell to load them."; \
+	else echo "No shell rc file changed."; fi
+	@if [ -f pnpm-workspace.yaml ] && grep -q '^  - ' pnpm-workspace.yaml; then PATH="$(NODE_BIN):$$PATH" $(RUN) pnpm install; fi
+	@$(RUN) uv sync --package sosho-flow
+	@$(RUN) uv run python bin/generate-model-config.py
+	@./bin/flow-worker-service.sh install
+	@$(MAKE) --no-print-directory flow-code-image
+	@$(RUN) $(COMPOSE) up -d --wait flow-api
+	@$(MAKE) --no-print-directory flow-seed
 
-decision-up:
-	docker compose --profile decision up -d
+flow-code-image:
+	$(RUN) $(COMPOSE) build flow-code
 
-embed-up:
-	docker compose --profile embed up -d
+flow-seed:
+	@./bin/flow-seed.sh
 
-studio-api:
-	cd apps/studio && npm run dev:api
-
-studio-ui:
-	cd apps/studio && npm run dev:ui
-
-test-memory:
-	cd packages/memory && npx tsx test/memory.test.ts && npx tsx test/capture.test.ts
-
-down:
-	@for f in .pi/studio-ui.pid .pi/studio-api.pid; do \
-		if [ -f "$$f" ]; then kill "$$(cat "$$f")" 2>/dev/null || true; rm -f "$$f"; fi; \
-	done
-	docker compose --profile llm --profile music --profile agent --profile decision --profile embed down
-
-restart:
-	docker compose --profile llm restart llama-cpp
-
-status:
-	docker compose $(PROFILE_FLAGS) ps
-
-logs:
-	docker compose $(PROFILE_FLAGS) logs -f
-
-logs-llm:
-	docker compose --profile llm logs -f llama-cpp
-
-logs-langfuse:
-	docker compose -f docker/compose.langfuse.yaml logs -f
-
-music-up:
-	docker compose --profile music up -d
-
-music-down:
-	docker compose stop yue2-gateway yue2-engine
-
-logs-music:
-	docker compose logs -f yue2-gateway yue2-engine
-
-autotune:
-	./bin/autotune.sh
-
-doctor:
-	./bin/doctor.sh
+COVFLAG := $(if $(COV),--cov)
+PYTEST_SELECT := $(if $(FAST),-m "not integration",)
+LEGACY_TS_TESTS := packages/memory/test .pi/extensions/subagents/src
+EXT_TS_TESTS := .pi/extensions/phoenix/src
 
 test:
-	./tests/run_tests.sh
+	@rc=0; \
+	echo "== agent docs"; ./bin/check-agent-docs.sh || rc=1; \
+	echo "== comments"; $(RUN) uv run python bin/check-comments.py $(ALL_FILES) || rc=1; \
+	echo "== file length"; $(RUN) uv run python bin/check-file-length.py $(ALL_FILES) || rc=1; \
+	echo "== biome"; $(RUN) pnpm exec biome check --no-errors-on-unmatched . || rc=1; \
+	echo "== tsc"; \
+	if [ -z "$(TSCONFIGS)" ]; then echo "NOTE: no TypeScript project found. Skip tsc."; \
+	else for p in $(TSCONFIGS); do $(RUN) pnpm exec tsc -p "$$p" --noEmit || rc=1; done; fi; \
+	echo "== ruff"; $(RUN) uv run ruff format --check . || rc=1; $(RUN) uv run ruff check . || rc=1; \
+	echo "== model config"; $(RUN) uv run python bin/generate-model-config.py --check || rc=1; \
+	echo "== pyright"; \
+	if [ -z "$(PY_FILES)" ]; then echo "NOTE: no Python file found. Skip Pyright."; \
+	else $(RUN) uv run pyright $(PY_FILES) || rc=1; fi; \
+	echo "== shell"; \
+	if [ -z "$(SH_FILES)" ]; then echo "NOTE: no in-scope shell file. Skip shell checks."; \
+	else $(RUN) shellcheck $(SH_FILES) || rc=1; $(SHFMT) -d $(SH_FILES) || rc=1; fi; \
+	echo "== hadolint"; \
+	if [ -z "$(DOCKER_FILES)" ]; then echo "NOTE: no in-scope Dockerfile. Skip hadolint."; \
+	else $(RUN) hadolint $(DOCKER_FILES) || rc=1; fi; \
+	echo "== taplo"; \
+	if [ -z "$(TOML_FILES)" ]; then echo "NOTE: no in-scope TOML file. Skip taplo."; \
+	else $(RUN) taplo check --no-schema $(TOML_FILES) || rc=1; $(RUN) taplo fmt --check $(TOML_FILES) || rc=1; fi; \
+	echo "== vitest"; $(RUN) pnpm exec vitest run --passWithNoTests || rc=1; \
+	echo "== legacy tsx tests"; \
+	for d in $(LEGACY_TS_TESTS); do pkg=$$(dirname "$$d"); for f in $$d/*.test.ts; do \
+		if out=$$(PATH="$(NODE_BIN):$$PATH" $(RUN) pnpm --dir "$$pkg" exec tsx "$${f#"$$pkg"/}" 2>&1); then echo "ok   $$f"; \
+		else echo "FAIL $$f"; printf '%s\n' "$$out" | grep -m3 -E 'Error|assert' || true; rc=1; fi; \
+	done; done; \
+	echo "== extension tsx tests"; \
+	for d in $(EXT_TS_TESTS); do for f in $$d/*.test.ts; do \
+		if out=$$(PATH="$(NODE_BIN):$$PATH" $(RUN) pnpm exec tsx "$$f" 2>&1); then echo "ok   $$f"; \
+		else echo "FAIL $$f"; printf '%s\n' "$$out" | grep -m3 -E 'Error|assert' || true; rc=1; fi; \
+	done; done; \
+	echo "== pytest"; \
+	$(RUN) uv run pytest -q -rs $(PYTEST_SELECT) $(COVFLAG); t=$$?; \
+	if [ $$t -eq 5 ]; then echo "NOTE: no pytest tests found. Skip."; elif [ $$t -ne 0 ]; then rc=1; fi; \
+	echo "== pytest (yue2 gateway)"; \
+	$(RUN) uv run pytest -q -p no:cacheprovider packages/yue2/gateway/test_gateway.py || rc=1; \
+	if [ -z "$(FAST)" ]; then \
+		echo "== outdated dependencies (warnings only)"; \
+		$(RUN) pnpm outdated -r || true; \
+		$(RUN) uv pip list --outdated || true; \
+	fi; \
+	echo "== vale (warnings only)"; \
+	if [ -z "$(MD_FILES)" ]; then echo "NOTE: no in-scope Markdown file. Skip Vale."; \
+	else $(RUN) vale --config .config/vale/vale.ini --no-exit $(MD_FILES) || true; fi; \
+	exit $$rc
 
-check-agents:
-	./bin/check-agent-docs.sh
+fix:
+	$(RUN) pnpm exec biome check --write --no-errors-on-unmatched .
+	$(RUN) uv run ruff format .
+	$(RUN) uv run ruff check --fix .
+	@if [ -n "$(SH_FILES)" ]; then $(SHFMT) -w $(SH_FILES); fi
+	@if [ -n "$(TOML_FILES)" ]; then $(RUN) taplo fmt $(TOML_FILES); fi
 
-clean-cache:
-	@echo "Cleaning local Pi agent cache and temporary logs..."
-	rm -rf .pi/.cache .pi/sessions/
-	@echo "Cleaned."
+up:
+	@if [ "$(RELOAD)" = "1" ]; then \
+		export SOSHO_ENGINE_PORT=3001; export SOSHO_WEB_PORT=3000; \
+		$(RUN) $(COMPOSE) up -d --wait; \
+		if [ -f "$$HOME/.config/systemd/user/sosho-flow-worker.service" ]; then ./bin/flow-worker-service.sh restart; else ./bin/flow-worker-service.sh install; fi; \
+		if [ "$$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://127.0.0.1:3000/)" != 200 ]; then SOSHO_ENGINE_PORT=3001 SOSHO_WEB_PORT=3000 PATH="$(NODE_BIN):$$PATH" $(RUN) ./run.sh start; else echo "Web dev server already running: http://127.0.0.1:3000/"; fi; \
+		echo "Sosho UI:    http://127.0.0.1:3000"; \
+	else \
+		if ! curl -s --max-time 2 http://127.0.0.1:3000/health | grep -q '"status"'; then SOSHO_WEB_PORT=3000 ./run.sh stop || true; fi; \
+		$(RUN) $(COMPOSE) up -d; \
+		if [ -f "$$HOME/.config/systemd/user/sosho-flow-worker.service" ]; then ./bin/flow-worker-service.sh restart; else ./bin/flow-worker-service.sh install; fi; \
+		echo "Sosho UI:    http://127.0.0.1:$(or $(SOSHO_ENGINE_PORT),3000)"; \
+	fi
+	@echo "Phoenix:     http://127.0.0.1:6006"
+	@echo "LiteLLM:     http://127.0.0.1:4000"
 
-prune:
-	docker system prune -f
+down:
+	@./bin/flow-worker-service.sh stop
+	$(RUN) $(COMPOSE) --profile music down
 
-install-cli:
-	mkdir -p ~/.local/bin
-	chmod +x "$(CURDIR)/bin/pi-launcher.sh" "$(CURDIR)/yue2/generate.sh"
-	ln -sf "$(CURDIR)/bin/pi-launcher.sh" ~/.local/bin/pi
-	ln -sf "$(CURDIR)/yue2/generate.sh" ~/.local/bin/yue2-music
-	@echo "Installed ~/.local/bin/pi and ~/.local/bin/yue2-music"
+logs:
+	@trap 'kill 0' INT TERM EXIT; \
+	if [ -f "$$HOME/.config/systemd/user/sosho-flow-worker.service" ]; then ./bin/flow-worker-service.sh logs & fi; \
+	$(RUN) $(COMPOSE) --profile music logs -f $(S); \
+	wait
 
+memory-init:
+	$(RUN) uv run python -m sosho_memory.cli init $(if $(P),--project $(P))
+
+memory-preload:
+	$(RUN) uv run python -m sosho_memory.cli preload-conceptnet --input $(INPUT) $(if $(P),--project $(P))
+
+memory-audit:
+	$(RUN) uv run python -m sosho_memory.cli audit $(if $(P),--project $(P)) $(if $(S),--session-id $(S)) $(if $(TX),--transaction-id $(TX))
+
+memory-rollback:
+	$(RUN) uv run python -m sosho_memory.cli rollback $(if $(P),--project $(P)) $(if $(S),--session-id $(S)) $(if $(TX),--transaction-id $(TX))
+
+memory-health:
+	$(RUN) uv run python -m sosho_memory.cli health $(if $(P),--project $(P))

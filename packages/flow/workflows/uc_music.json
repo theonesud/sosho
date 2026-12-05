@@ -1,0 +1,115 @@
+{
+  "id": "uc_music",
+  "name": "Music Generation",
+  "description": "Generate a song.",
+  "nodes": [
+    {
+      "id": "start",
+      "title": "Start",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "style",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "fixed": {},
+      "type": "start",
+      "settings": {
+        "inputs": [
+          {
+            "name": "style",
+            "type": {
+              "kind": "text"
+            },
+            "required": true,
+            "default": null
+          }
+        ],
+        "method": {
+          "kind": "manual"
+        }
+      }
+    },
+    {
+      "id": "compose",
+      "title": "Compose",
+      "inputs": [
+        {
+          "name": "style",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "answer",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "fixed": {},
+      "type": "agent",
+      "settings": {
+        "role": "subagent",
+        "system_prompt": "",
+        "prompt_base": null,
+        "user_prompt": "Compose song: {style}.",
+        "skills": ["yue2-music"],
+        "tools": [],
+        "output_fields": []
+      }
+    },
+    {
+      "id": "end",
+      "title": "End",
+      "inputs": [
+        {
+          "name": "song",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "outputs": [],
+      "fixed": {},
+      "type": "end",
+      "settings": {
+        "outputs": [
+          {
+            "name": "song",
+            "type": {
+              "kind": "text"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "wires": [
+    {
+      "from_node": "start",
+      "from_port": "style",
+      "to_node": "compose",
+      "to_port": "style"
+    },
+    {
+      "from_node": "compose",
+      "from_port": "answer",
+      "to_node": "end",
+      "to_port": "song"
+    }
+  ]
+}

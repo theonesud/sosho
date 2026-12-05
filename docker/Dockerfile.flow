@@ -1,0 +1,42 @@
+FROM node:26.13.1-trixie-slim AS web
+RUN npm install --global pnpm@12.21.0
+WORKDIR /build
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
+COPY packages/flow-web/package.json packages/flow-web/package.json
+RUN pnpm install --frozen-lockfile --filter @sosho/flow-web...
+COPY packages/flow-web packages/flow-web
+COPY packages/flow/tests/golden packages/flow/tests/golden
+RUN pnpm --filter @sosho/flow-web build
+
+FROM python:3.13.18-slim-trixie
+
+COPY --from=ghcr.io/astral-sh/uv:0.13.9 /uv /usr/local/bin/uv
+
+RUN useradd --system --uid 10001 --home-dir /tmp flow
+
+WORKDIR /app
+ENV UV_PYTHON_DOWNLOADS=never \
+    UV_COMPILE_BYTECODE=1 \
+    UV_PROJECT_ENVIRONMENT=/app/.venv \
+    PYTHONUNBUFFERED=1 \
+    HOME=/tmp \
+    SOSHO_ENGINE_WEB_DIST=/web-dist \
+    SOSHO_FLOW_MODELS_FILE=/app/models.yaml \
+    SOSHO_ENGINE_SKILLS_DIR=/app/.agents/skills \
+    SOSHO_FLOW_PROMPTS_DIR=/app/prompts
+
+COPY pyproject.toml uv.lock ./
+COPY packages/memory-graph/pyproject.toml packages/memory-graph/pyproject.toml
+COPY packages/flow/pyproject.toml packages/flow/pyproject.toml
+COPY packages/flow/src packages/flow/src
+RUN uv sync --frozen --no-dev --no-editable --package sosho-flow
+COPY --from=web /build/packages/flow-web/dist /web-dist
+COPY packages/flow/prompts /app/prompts
+COPY .agents/skills /app/.agents/skills
+COPY models.yaml /app/models.yaml
+
+EXPOSE 3000
+USER 10001:10001
+HEALTHCHECK --interval=10s --timeout=3s --start-period=20s --retries=10 \
+    CMD ["/app/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3000/health', timeout=2)"]
+CMD ["/app/.venv/bin/python", "-m", "sosho_flow"]

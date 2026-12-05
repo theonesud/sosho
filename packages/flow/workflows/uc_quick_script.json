@@ -1,0 +1,160 @@
+{
+  "id": "uc_quick_script",
+  "name": "Quick Script",
+  "description": "Write a small script. A person reviews the script.",
+  "nodes": [
+    {
+      "id": "start",
+      "title": "Start",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "task",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "fixed": {},
+      "type": "start",
+      "settings": {
+        "inputs": [
+          {
+            "name": "task",
+            "type": {
+              "kind": "text"
+            },
+            "required": true,
+            "default": null
+          }
+        ],
+        "method": {
+          "kind": "manual"
+        }
+      }
+    },
+    {
+      "id": "write",
+      "title": "Write",
+      "inputs": [
+        {
+          "name": "task",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "answer",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "fixed": {},
+      "type": "agent",
+      "settings": {
+        "role": "subagent-code",
+        "system_prompt": "",
+        "prompt_base": null,
+        "user_prompt": "Write a script to {task}.",
+        "skills": [],
+        "tools": [],
+        "output_fields": []
+      }
+    },
+    {
+      "id": "review",
+      "title": "Review the script",
+      "inputs": [
+        {
+          "name": "script",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "approved_script",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "fixed": {},
+      "type": "human",
+      "settings": {
+        "message": "Review the script.",
+        "fields": [
+          {
+            "name": "approved_script",
+            "type": {
+              "kind": "text"
+            },
+            "prefill": "script"
+          }
+        ],
+        "allow_reject": true
+      }
+    },
+    {
+      "id": "end",
+      "title": "End",
+      "inputs": [
+        {
+          "name": "script",
+          "type": {
+            "kind": "text"
+          },
+          "required": true,
+          "default": null
+        }
+      ],
+      "outputs": [],
+      "fixed": {},
+      "type": "end",
+      "settings": {
+        "outputs": [
+          {
+            "name": "script",
+            "type": {
+              "kind": "text"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "wires": [
+    {
+      "from_node": "start",
+      "from_port": "task",
+      "to_node": "write",
+      "to_port": "task"
+    },
+    {
+      "from_node": "write",
+      "from_port": "answer",
+      "to_node": "review",
+      "to_port": "script"
+    },
+    {
+      "from_node": "review",
+      "from_port": "approved_script",
+      "to_node": "end",
+      "to_port": "script"
+    }
+  ]
+}

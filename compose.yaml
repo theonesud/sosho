@@ -1,31 +1,16 @@
-# Usage:
-#   docker compose --profile llm up -d   # starts llama-cpp + langfuse stack
-#   docker compose run --rm pi           # interactive pi agent in this workspace
-#   docker compose logs -f llama-cpp
-#
-# Host-specific values (UID/GID/HOME/threads) live in .env
-
 name: sosho
 
-include:
-  - path: docker/compose.langfuse.yaml
-
-
-x-model: &model
-  HF_REPO: HauhauCS/Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive
-  MODEL_SUBDIR: Qwen3.6-35B-A3B
-  MODEL_FILE: Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive-Q5_K_P.gguf
-  MMPROJ_FILE: mmproj-Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive-f16.gguf
-
 services:
-  # One-shot init job: fetches the GGUFs if missing, then exits.
   model-download:
-    profiles: [llm]
-    image: python:3.12-slim
+    image: python:3.13.18-slim-trixie
+    networks: [sosho-net]
     environment:
-      <<: *model
       HF_XET_HIGH_PERFORMANCE: "1"
       HF_TOKEN: ${HF_TOKEN:-}
+      MODELS: |
+        llmfan46/Qwen3.6-35B-A3B-uncensored-heretic-Native-MTP-Preserved-GGUF Qwen3.6-35B-A3B-heretic Qwen3.6-35B-A3B-uncensored-heretic-Native-MTP-Preserved-Q4_K_M.gguf
+        unsloth/Qwen3-1.7B-GGUF Qwen3-1.7B Qwen3-1.7B-Q4_K_M.gguf
+        ggml-org/embeddinggemma-300M-GGUF embeddinggemma-300M embeddinggemma-300M-Q8_0.gguf
     volumes:
       - ./models:/models
       - hf-cache:/root/.cache/huggingface
@@ -34,25 +19,24 @@ services:
       - -c
       - |
         set -e
-        dir=/models/$$MODEL_SUBDIR
-        if [ -e "$$dir/$$MODEL_FILE" ] && [ -e "$$dir/$$MMPROJ_FILE" ]; then
-          echo "Models present in $$dir"; exit 0
-        fi
-        pip install -q --root-user-action=ignore --retries 10 --timeout 60 "huggingface_hub[cli,hf_xet]"
-        hf download "$$HF_REPO" "$$MODEL_FILE" "$$MMPROJ_FILE" --local-dir "$$dir"
+        printf '%s\n' "$$MODELS" | while read -r repo subdir files; do
+          [ -n "$$repo" ] || continue
+          missing=0
+          for f in $$files; do [ -e "/models/$$subdir/$$f" ] || missing=1; done
+          if [ $$missing -eq 0 ]; then echo "Present: $$subdir"; continue; fi
+          command -v hf >/dev/null || pip install -q --root-user-action=ignore --retries 10 --timeout 60 "huggingface_hub[cli,hf_xet]==2.4.0"
+          hf download "$$repo" $$files --local-dir "/models/$$subdir"
+        done
     restart: "no"
 
   llama-cpp:
-    profiles: [llm]
-    image: ghcr.io/ggml-org/llama.cpp:server-cuda
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda-b12407
     container_name: llama-cpp
-    restart: always
+    restart: unless-stopped
     depends_on:
       model-download:
         condition: service_completed_successfully
-    ports:
-      - "127.0.0.1:8080:8080"
-    networks: [webui-net]
+    networks: [sosho-net]
     ipc: host
     cpu_shares: 256
     ulimits:
@@ -64,7 +48,46 @@ services:
       retries: 20
       start_period: 10s
     volumes:
-      - ./models/Qwen3.6-35B-A3B:/models/Qwen3.6-35B-A3B:ro
+      - ./models:/models:ro
+      - ./docker/llama-models.ini:/etc/llama/models.ini:ro
+    command:
+      - --models-preset
+      - /etc/llama/models.ini
+      - --models-max
+      - "2"
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+
+  strata:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.strata
+    image: sosho-strata:db324c5
+    pull_policy: build
+    container_name: strata
+    restart: unless-stopped
+    depends_on:
+      model-download:
+        condition: service_completed_successfully
+    networks: [sosho-net]
+    ipc: host
+    cpu_shares: 1024
+    ulimits:
+      memlock: { soft: -1, hard: -1 }
+    environment:
+      STRATA_CPU_PF_ROWS: "8"
+      STRATA_CPU_PF_MAX_TOKENS: "1024"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://127.0.0.1:8080/health || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+      start_period: 30s
+    volumes:
+      - ./models/Qwen3.6-35B-A3B-heretic:/models:ro
+      - strata-cache:/cache
     deploy:
       resources:
         reservations:
@@ -73,187 +96,185 @@ services:
               count: all
               capabilities: [gpu]
     command:
-      - --models-dir
-      - /models
-      - --models-max
-      - "1"
-      - --host
-      - 0.0.0.0
-      - -cmoe
-      - --moe-cache-mib
-      - "${LLM_MOE_CACHE_MIB:-1536}"
-      - -lm
-      - "${LLM_LOAD_MODE:-mlock}"
-      - --image-min-tokens
-      - "1024"
-      - -c
-      - "${LLM_CTX_SIZE:-65536}"
-      - -n
-      - "-1"
-      - -np
-      - "1"
-      - -t
-      - ${LLM_THREADS:-8}
-      - -ctk
-      - "${LLM_KV_CACHE_TYPE:-q4_0}"
-      - -ctv
-      - "${LLM_KV_CACHE_TYPE:-q4_0}"
-      - -b
-      - "${LLM_BATCH:-2048}"
-      - -ub
-      - "${LLM_UBATCH:-512}"
-      - -tb
-      - ${LLM_THREADS_BATCH:-12}
-      - --cache-prompt
-      - --reasoning
-      - "on"
-      - --reasoning-preserve
-      - --sleep-idle-seconds
-      - "900"
-      - -fa
-      - "on"
-
-  # Lightweight CPU-only decision/router model (0 GPU VRAM, ~1.5 GB RAM).
-  # Start with: docker compose --profile decision up -d
-  decision-model-download:
-    profiles: [decision]
-    image: python:3.12-slim
-    environment:
-      HF_REPO: unsloth/Qwen3-1.7B-GGUF
-      MODEL_SUBDIR: Qwen3-1.7B
-      MODEL_FILE: Qwen3-1.7B-Q4_K_M.gguf
-      HF_XET_HIGH_PERFORMANCE: "1"
-      HF_TOKEN: ${HF_TOKEN:-}
-    volumes:
-      - ./models:/models
-      - hf-cache:/root/.cache/huggingface
-    command:
-      - sh
-      - -c
-      - |
-        set -e
-        dir=/models/$$MODEL_SUBDIR
-        if [ -e "$$dir/$$MODEL_FILE" ]; then
-          echo "Decision model present in $$dir"; exit 0
-        fi
-        pip install -q --root-user-action=ignore --retries 10 --timeout 60 "huggingface_hub[cli,hf_xet]"
-        hf download "$$HF_REPO" "$$MODEL_FILE" --local-dir "$$dir"
-    restart: "no"
-
-  llama-decision:
-    profiles: [decision]
-    image: ghcr.io/ggml-org/llama.cpp:server
-    container_name: llama-decision
-    restart: unless-stopped
-    depends_on:
-      decision-model-download:
-        condition: service_completed_successfully
-    ports:
-      - "127.0.0.1:8081:8081"
-    networks: [webui-net]
-    volumes:
-      - ./models/Qwen3-1.7B:/models/Qwen3-1.7B:ro
-    healthcheck:
-      test: ["CMD-SHELL", "curl -f http://127.0.0.1:8081/health || exit 1"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
-      start_period: 5s
-    command:
-      - -m
-      - /models/Qwen3-1.7B/Qwen3-1.7B-Q4_K_M.gguf
+      - serve
+      - --model
+      - /models/Qwen3.6-35B-A3B-uncensored-heretic-Native-MTP-Preserved-Q4_K_M.gguf
       - --alias
-      - Qwen3-1.7B
-      - --host
-      - 0.0.0.0
-      - --port
-      - "8081"
-      - -c
-      - "16384"
-      - -np
-      - "4"
-      - -t
-      - "${DECISION_LLM_THREADS:-8}"
-      - --cache-prompt
+      - Qwen3.6-35B-A3B
+      - --addr
+      - 0.0.0.0:8080
+      - --allowed-hosts
+      - strata
+      - --gpu
+      - --ctx
+      - "65536"
+      - --vram-margin
+      - "512"
+      - --kv
+      - q8
+      - --auto-unload
+      - "900"
+      - --temp
+      - "0.6"
+      - --top-p
+      - "0.95"
+      - --top-k
+      - "20"
+      - --min-p
+      - "0"
+      - --presence-penalty
+      - "0"
+      - --repeat-penalty
+      - "1"
 
-  # Lightweight CPU-only embedding model for memory vector recall (0 GPU VRAM, ~400 MB RAM).
-  embed-model-download:
-    profiles: [embed]
-    image: python:3.12-slim
-    environment:
-      HF_REPO: ggml-org/embeddinggemma-300M-GGUF
-      MODEL_SUBDIR: embeddinggemma-300M
-      MODEL_FILE: embeddinggemma-300M-Q8_0.gguf
-      HF_XET_HIGH_PERFORMANCE: "1"
-      HF_TOKEN: ${HF_TOKEN:-}
-    volumes:
-      - ./models:/models
-      - hf-cache:/root/.cache/huggingface
-    command:
-      - sh
-      - -c
-      - |
-        set -e
-        dir=/models/$$MODEL_SUBDIR
-        if [ -e "$$dir/$$MODEL_FILE" ]; then
-          echo "Embedding model present in $$dir"; exit 0
-        fi
-        pip install -q --root-user-action=ignore --retries 10 --timeout 60 "huggingface_hub[cli,hf_xet]"
-        hf download "$$HF_REPO" "$$MODEL_FILE" --local-dir "$$dir"
-    restart: "no"
-
-  llama-embed:
-    profiles: [embed]
-    image: ghcr.io/ggml-org/llama.cpp:server
-    container_name: llama-embed
+  litellm:
+    image: ghcr.io/berriai/litellm:v1.110.2
+    container_name: litellm
     restart: unless-stopped
     mem_limit: 1g
+    security_opt: [no-new-privileges:true]
     depends_on:
-      embed-model-download:
-        condition: service_completed_successfully
+      llama-cpp:
+        condition: service_started
+      strata:
+        condition: service_healthy
+      phoenix:
+        condition: service_started
     ports:
-      - "127.0.0.1:8082:8082"
-    networks: [webui-net]
+      - "127.0.0.1:4000:4000"
+    networks: [sosho-net]
     volumes:
-      - ./models/embeddinggemma-300M:/models/embeddinggemma-300M:ro
+      - ./docker/litellm.yaml:/app/config.yaml:ro
+    command: ["--config", "/app/config.yaml", "--port", "4000", "--host", "0.0.0.0"]
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?Run make setup to create it}
+      DEEPINFRA_API_KEY: ${DEEPINFRA_API_KEY:-}
+      REFUSELESS_API_KEY: ${REFUSELESS_API_KEY:-}
+      LITELLM_OTEL_V2: "true"
+      OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: "span_only"
+      PHOENIX_COLLECTOR_HTTP_ENDPOINT: http://phoenix:6006/v1/traces
+      PHOENIX_PROJECT_NAME: sosho
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://127.0.0.1:8082/health || exit 1"]
+      # The LiteLLM image has no curl. Python is present.
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4000/health/liveliness', timeout=3)"]
       interval: 5s
       timeout: 3s
       retries: 20
-      start_period: 5s
+      start_period: 10s
+
+  postgres:
+    image: postgres@sha256:eee6c6e1b0894fa4fe0075eb054af9fd1cf39a35321c2d4110626cfe506411fb
+    restart: unless-stopped
+    mem_limit: 512m
+    ports:
+      - "127.0.0.1:${SOSHO_POSTGRES_PORT:-5432}:5432"
+    networks: [sosho-net]
+    environment:
+      POSTGRES_USER: ${SOSHO_PG_USER:-postgres}
+      POSTGRES_PASSWORD: ${SOSHO_PG_PASSWORD:?Run make setup to create it}
+      POSTGRES_DB: ${SOSHO_PG_DB:-postgres}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${SOSHO_PG_USER:-postgres}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  phoenix-db-init:
+    image: postgres@sha256:eee6c6e1b0894fa4fe0075eb054af9fd1cf39a35321c2d4110626cfe506411fb
+    networks: [sosho-net]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGUSER: ${SOSHO_PG_USER:-postgres}
+      PGPASSWORD: ${SOSHO_PG_PASSWORD:?Run make setup to create it}
+    entrypoint: ["sh", "-c"]
     command:
-      - -m
-      - /models/embeddinggemma-300M/embeddinggemma-300M-Q8_0.gguf
-      - --alias
-      - embeddinggemma
-      - --embeddings
-      - --pooling
-      - mean
-      - --host
-      - 0.0.0.0
-      - --port
-      - "8082"
-      - -c
-      - "2048"
-      - -np
-      - "4"
-      - -t
-      - "${EMBED_LLM_THREADS:-4}"
+      - |
+        set -e
+        exists=$$(psql -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = 'phoenix'")
+        if [ "$$exists" != "1" ]; then psql -d postgres -c "CREATE DATABASE phoenix"; fi
+    restart: "no"
 
+  phoenix:
+    image: arizephoenix/phoenix:version-22.1.0@sha256:5c8690dc3578d77ef19b55c34c7fa374457a085db78d5ccfb3c10229a6889f72
+    container_name: phoenix
+    restart: unless-stopped
+    mem_limit: 1g
+    security_opt: [no-new-privileges:true]
+    depends_on:
+      phoenix-db-init:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:6006:6006"
+    networks: [sosho-net]
+    environment:
+      PHOENIX_ENABLE_AUTH: "false"
+      PHOENIX_WORKING_DIR: /data
+      PHOENIX_SQL_DATABASE_URL: postgresql://${SOSHO_PG_USER:-postgres}:${SOSHO_PG_PASSWORD:?Run make setup to create it}@postgres:5432/phoenix
+    volumes:
+      - phoenix-data:/data
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:6006/healthz', timeout=3)"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 15s
 
+  flow-api:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.flow
+    image: sosho-flow:latest
+    pull_policy: build
+    container_name: flow-api
+    restart: unless-stopped
+    mem_limit: 1g
+    pids_limit: 256
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: [/tmp]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${SOSHO_ENGINE_PORT:-3000}:3000"
+    networks: [sosho-net]
+    environment:
+      SOSHO_ENGINE_DB_URL: postgresql://${SOSHO_PG_USER:-postgres}:${SOSHO_PG_PASSWORD:?Run make setup to create it}@postgres:5432/sosho_flow
+      SOSHO_ENGINE_API_TOKEN: ${SOSHO_ENGINE_API_TOKEN:?Run make setup to create it}
+      SOSHO_ENGINE_HOST: 0.0.0.0
+      SOSHO_ENGINE_SESSION_CLIENT_HOSTS: '["127.0.0.1", "::1", "localhost", "172.18.0.1", "172.19.0.1"]'
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3000/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 20s
 
-  # YuE2 model fetch: GGUF weights + sidecars from Hugging Face, once.
-  # Skips entirely when the files are already present.
+  flow-code:
+    profiles: [tools]
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.flow-code
+    image: sosho-flow-code:latest
+    pull_policy: build
+    networks: [sosho-net]
+
   yue2-model-download:
     profiles: [music]
-    image: python:3.12-slim
+    image: python:3.13.18-slim-trixie
+    networks: [sosho-net]
     environment:
       HF_REPO: audio-cpp/Yue2-3B-GGUF
       HF_XET_HIGH_PERFORMANCE: "1"
       HF_TOKEN: ${HF_TOKEN:-}
     volumes:
-      - ${YUE2_MODELS_DIR:-./models/yue2-3b}:/models
+      - ./models/yue2-3b:/models
       - hf-cache:/root/.cache/huggingface
     command:
       - sh
@@ -268,29 +289,26 @@ services:
         if [ $$missing -eq 0 ]; then
           echo "YuE2 models present in /models"; exit 0
         fi
-        pip install -q --root-user-action=ignore --retries 10 --timeout 60 "huggingface_hub[cli,hf_xet]"
+        pip install -q --root-user-action=ignore --retries 10 --timeout 60 "huggingface_hub[cli,hf_xet]==2.4.0"
         hf download "$$HF_REPO" $$need --local-dir /models
     restart: "no"
 
-  # YuE2 engine: one resident model, offline generation only.
-  # Not started by `up` (profile `music`) because it needs ~6 GB free VRAM.
-  #   docker compose --profile music up -d
   yue2-engine:
     profiles: [music]
-    image: ghcr.io/0xshug0/audio.cpp:full-cuda12
+    image: ghcr.io/0xshug0/audio.cpp:full-cuda12-20261122-337af0c
     container_name: yue2-engine
     restart: "no"
     depends_on:
       yue2-model-download:
         condition: service_completed_successfully
-    networks: [webui-net]
+    networks: [sosho-net]
     ipc: host
     cpu_shares: 512
     ulimits:
       memlock: { soft: -1, hard: -1 }
     volumes:
-      - ${YUE2_MODELS_DIR:-./models/yue2-3b}:/models:ro
-      - ./yue2/server.json:/app/server.json:ro
+      - ./models/yue2-3b:/models:ro
+      - ./packages/yue2/server.json:/app/server.json:ro
     deploy:
       resources:
         reservations:
@@ -309,8 +327,13 @@ services:
       - --backend
       - cuda
       - --log
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:8020/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 20
+      start_period: 30s
 
-  # Async job API in front of the engine (202 + id, poll, FLAC/ABC download).
   yue2-gateway:
     profiles: [music]
     build:
@@ -320,11 +343,13 @@ services:
     pull_policy: build
     container_name: yue2-gateway
     restart: unless-stopped
+    security_opt: [no-new-privileges:true]
     depends_on:
-      - yue2-engine
+      yue2-engine:
+        condition: service_healthy
     ports:
-      - "127.0.0.1:${YUE2_GATEWAY_PORT:-8021}:8000"
-    networks: [webui-net]
+      - "127.0.0.1:8021:8000"
+    networks: [sosho-net]
     environment:
       YUE2_ENGINE_URL: http://yue2-engine:8020
       YUE2_MODEL_ID: yue2
@@ -334,52 +359,20 @@ services:
       YUE2_UNLOAD_AFTER_JOB: ${YUE2_UNLOAD_AFTER_JOB:-true}
       YUE2_RETENTION_SECONDS: ${YUE2_RETENTION_SECONDS:-86400}
       YUE2_MAX_GIB: ${YUE2_MAX_GIB:-5}
-      # VRAM handshake: unload active models via llama-cpp HTTP API (no Docker socket needed).
       YUE2_STOP_LLAMA: ${YUE2_STOP_LLAMA:-true}
-      YUE2_LLAMA_URL: ${YUE2_LLAMA_URL:-http://llama-cpp:8080}
-      YUE2_BIND_HOST: ${YUE2_BIND_HOST:-127.0.0.1}
+      YUE2_LLAMA_URL: http://strata:8080
+      YUE2_BIND_HOST: 127.0.0.1
     volumes:
-      - ./yue2-data:/data
-
-  # Interactive agent; not started by `up` (profile), use `docker compose run --rm pi`.
-  pi:
-    profiles: [agent]
-    build:
-      context: .
-      dockerfile: docker/Dockerfile.pi
-    image: pi-sandbox:latest
-    container_name: pi-agent
-    network_mode: host
-    pid: host
-    user: "${UID:-1000}:${GID:-1000}"
-    stdin_open: true
-    tty: true
-    working_dir: ${PWD}
-    environment:
-      HOME: ${HOME}
-      LLAMA_BASE_URL: ${LLAMA_BASE_URL:-http://127.0.0.1:8080}
-      PI_CODING_AGENT_DIR: ${PWD}/.pi
-      XDG_CACHE_HOME: ${PWD}/.pi/.cache
-      XDG_CONFIG_HOME: ${PWD}/.pi/.config
-      LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-http://127.0.0.1:3001}
-      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-pk-lf-local-pi}
-      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-sk-lf-local-pi}
-      YUE2_GATEWAY_URL: ${YUE2_GATEWAY_URL:-http://127.0.0.1:8021}
-      YUE2_API_KEY: ${YUE2_API_KEY:-}
-    tmpfs:
-      - ${HOME}:uid=${UID:-1000},gid=${GID:-1000},mode=0755
-    volumes:
-      - ${PWD}:${PWD}
-      - ${PWD}/../worktrees:${PWD}/../worktrees
-      - ${HOME}/.dokobot:${HOME}/.dokobot
-      - ${HOME}/.sosho/memory:${HOME}/.sosho/memory
-      - ${HOME}/skills:${HOME}/skills:ro
-      - ${HOME}/.gitconfig:${HOME}/.gitconfig:ro
-    command: ["--approve"]
+      - yue2-data:/data
 
 networks:
-  webui-net:
-    name: webui-net
+  sosho-net:
+    name: sosho-net
 
 volumes:
+  postgres-data:
+    name: sosho_postgres
+  phoenix-data:
   hf-cache:
+  strata-cache:
+  yue2-data:

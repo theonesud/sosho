@@ -1,10 +1,32 @@
-FROM node:24-bookworm-slim
+FROM node:26.13.1-trixie-slim
+
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
 
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends bash ca-certificates git ripgrep curl python3 python3-pip python3-venv \
+  && apt-get install -y --no-install-recommends \
+    bash=5.2.37-2+b10 \
+    ca-certificates=20250419+deb13u1 \
+    git=1:2.47.3-0+deb13u1 \
+    ripgrep=14.1.1-1+b4 \
+    curl=8.14.1-2+deb13u7 \
+    python3=3.13.5-1 \
+    python3-pip=25.1.1+dfsg-1 \
+    python3-venv=3.13.5-1 \
   && rm -rf /var/lib/apt/lists/*
 
-RUN npm install -g @earendil-works/pi-coding-agent @dokobot/cli@latest @langfuse/otel @langfuse/tracing @opentelemetry/api @opentelemetry/sdk-trace-node
+ARG PI_CACHE_BUST=0
+RUN echo "pi cache bust: $PI_CACHE_BUST" \
+  && npm install -g \
+    @earendil-works/pi-coding-agent@latest \
+    @dokobot/cli@2.11.0 \
+    @opentelemetry/api@1.10.0 \
+    @opentelemetry/exporter-trace-otlp-proto@0.301.2 \
+    @opentelemetry/resources@3.1.1 \
+    @opentelemetry/sdk-trace@3.1.1 \
+    @playwright/mcp@0.0.86 \
+  && npx -y playwright@1.66.0-alpha-2026-11-18 install --with-deps chromium \
+  && chmod -R a+rX "$PLAYWRIGHT_BROWSERS_PATH" \
+  && rm -rf /var/lib/apt/lists/* /root/.npm
 
 ENV NODE_PATH=/usr/local/lib/node_modules
 

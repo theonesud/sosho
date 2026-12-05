@@ -1,0 +1,10 @@
+.git
+.pi
+.venv
+models
+node_modules
+**/node_modules
+legacy
+yue2-data
+packages/flow-web/dist
+packages/*/node_modules

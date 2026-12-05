@@ -11,17 +11,18 @@ import {
   MAX_STREAM_BUFFER_BYTES,
   MAX_SUBAGENT_DEPTH,
   TierSemaphoreRegistry,
-} from "../../../../packages/llm/src/subagent-runtime.ts";
+} from "./runtime.ts";
 
-export type ModelRole = "main" | "subagent" | "subagent-code" | "decision" | "local-uncensored";
+export type ModelRole =
+  | "main"
+  | "subagent"
+  | "subagent-code"
+  | "decision"
+  | "local-uncensored"
+  | "cloud-uncensored";
 
 interface RoleConfig {
-  provider: string;
-  model: string;
-  healthUrl?: string;
-  fallback?: { provider: string; model: string };
   concurrency?: number;
-  description?: string;
 }
 
 interface ModelRolesFile {
@@ -57,79 +58,35 @@ const MAX_DEPTH = MAX_SUBAGENT_DEPTH;
 const MAX_SUMMARY_CHARS = 3500;
 const tierSemaphores = new TierSemaphoreRegistry();
 
-const DEFAULT_ROLES: Record<string, RoleConfig> = {
-  main: { provider: "deepinfra", model: "deepseek-ai/DeepSeek-V4.1-Flash-1017", concurrency: 2 },
-  subagent: { provider: "deepinfra", model: "Qwen/Qwen3-32B", concurrency: 3 },
-  "subagent-code": { provider: "deepinfra", model: "Qwen/Qwen3-Coder-30B-A3B-Instruct", concurrency: 3 },
-  decision: {
-    provider: "llama-decision",
-    model: "Qwen3-1.7B",
-    healthUrl: "http://127.0.0.1:8081/health",
-    fallback: { provider: "deepinfra", model: "Qwen/Qwen3-Coder-30B-A3B-Instruct" },
-    concurrency: 4,
-  },
-  "local-uncensored": {
-    provider: "llama.cpp",
-    model: "Qwen3.6-35B-A3B",
-    healthUrl: "http://127.0.0.1:8080/health",
-    concurrency: 1,
-  },
+// Every role is a LiteLLM alias. LiteLLM holds the real model and the fallback rules.
+const PROVIDER = "litellm";
+const DEFAULT_CONCURRENCY: Record<string, number> = {
+  main: 2,
+  subagent: 3,
+  "subagent-code": 3,
+  decision: 4,
+  "local-uncensored": 1,
+  "cloud-uncensored": 2,
 };
 
-function loadRoles(cwd: string): Record<string, RoleConfig> {
-  const candidates = [
-    join(cwd, ".pi", "model-roles.json"),
-    join(getAgentDir(), "model-roles.json"),
-  ];
+function loadConcurrency(cwd: string, tier: string): number {
+  const candidates = [join(cwd, ".pi", "model-roles.json"), join(getAgentDir(), "model-roles.json")];
   for (const p of candidates) {
-    if (existsSync(p)) {
-      try {
-        const parsed = JSON.parse(readFileSync(p, "utf8")) as ModelRolesFile;
-        if (parsed?.roles && typeof parsed.roles === "object") {
-          return { ...DEFAULT_ROLES, ...parsed.roles };
-        }
-      } catch {
-        // Fall through to defaults
-      }
+    if (!existsSync(p)) continue;
+    try {
+      const parsed = JSON.parse(readFileSync(p, "utf8")) as ModelRolesFile;
+      const value = parsed?.roles?.[tier]?.concurrency;
+      if (typeof value === "number" && value > 0) return value;
+    } catch {
+      // Fall through to defaults
     }
   }
-  return DEFAULT_ROLES;
+  return DEFAULT_CONCURRENCY[tier] ?? 3;
 }
 
-async function isHealthy(url: string): Promise<boolean> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 600);
-  try {
-    const res = await fetch(url, { signal: controller.signal });
-    return res.ok;
-  } catch {
-    return false;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-async function resolveModel(
-  tier: string,
-  cwd: string,
-): Promise<{ provider: string; model: string; concurrency: number }> {
-  const roles = loadRoles(cwd);
-  const cfg = roles[tier] || roles.subagent || DEFAULT_ROLES.subagent;
-  if (cfg.healthUrl) {
-    const healthy = await isHealthy(cfg.healthUrl);
-    if (!healthy && cfg.fallback) {
-      return {
-        provider: cfg.fallback.provider,
-        model: cfg.fallback.model,
-        concurrency: cfg.concurrency ?? 3,
-      };
-    }
-  }
-  return {
-    provider: cfg.provider,
-    model: cfg.model,
-    concurrency: cfg.concurrency ?? 3,
-  };
+function resolveModel(tier: string, cwd: string): { alias: string; concurrency: number } {
+  const alias = tier in DEFAULT_CONCURRENCY ? tier : "subagent";
+  return { alias, concurrency: loadConcurrency(cwd, alias) };
 }
 
 function truncateSummary(text: string): string {
@@ -161,7 +118,8 @@ async function executeSingleSubagent(
 
   const cwd = ctx.cwd || process.cwd();
   const tier = params.tier || "subagent";
-  const { provider, model, concurrency } = await resolveModel(tier, cwd);
+  const { alias: model, concurrency } = resolveModel(tier, cwd);
+  const provider = PROVIDER;
   const semaphore = tierSemaphores.get(tier, concurrency);
 
   return semaphore.run(async () => {
@@ -190,8 +148,8 @@ async function executeSingleSubagent(
     const childEnv: NodeJS.ProcessEnv = {
       ...process.env,
       SOSHO_SUBAGENT_DEPTH: String(currentDepth + 1),
-      LANGFUSE_PI_PARENT_SESSION_ID:
-        process.env.LANGFUSE_PI_PARENT_SESSION_ID ||
+      SOSHO_TRACE_PARENT_SESSION_ID:
+        process.env.SOSHO_TRACE_PARENT_SESSION_ID ||
         ctx.sessionManager?.getSessionId?.() ||
         process.env.SOSHO_SESSION_ID ||
         "",
@@ -302,7 +260,7 @@ export default function subagentsExtension(pi: ExtensionAPI): void {
     name: "subagent_run",
     label: "Run Subagent",
     description:
-      "Delegate an isolated subtask to a specialized subagent using a cost/speed-appropriate model tier ('subagent' for general research/synthesis, 'subagent-code' for coding/repo exploration, 'decision' for fast classification/routing, 'local-uncensored' for private/security tasks, 'main' for deep reasoning).",
+      "Delegate an isolated subtask to a specialized subagent using a cost/speed-appropriate model tier ('subagent' for general research/synthesis, 'subagent-code' for coding/repo exploration, 'decision' for fast classification/routing, 'local-uncensored' for private/security tasks, 'cloud-uncensored' for tasks the main model refuses (prompts leave the machine), 'main' for deep reasoning).",
     promptSnippet: "subagent_run: Delegate a focused subtask to a model-tiered subagent",
     parameters: {
       type: "object",
@@ -311,7 +269,7 @@ export default function subagentsExtension(pi: ExtensionAPI): void {
         task: { type: "string", description: "Clear, self-contained task description and expected output" },
         tier: {
           type: "string",
-          enum: ["subagent", "subagent-code", "decision", "local-uncensored", "main"],
+          enum: ["subagent", "subagent-code", "decision", "local-uncensored", "cloud-uncensored", "main"],
           description: "Model tier to use (defaults to 'subagent')",
         },
         skills: {
@@ -369,7 +327,7 @@ export default function subagentsExtension(pi: ExtensionAPI): void {
               task: { type: "string" },
               tier: {
                 type: "string",
-                enum: ["subagent", "subagent-code", "decision", "local-uncensored", "main"],
+                enum: ["subagent", "subagent-code", "decision", "local-uncensored", "cloud-uncensored", "main"],
               },
               skills: { type: "array", items: { type: "string" } },
               timeout_seconds: { type: "number" },

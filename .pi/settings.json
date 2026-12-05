@@ -1,6 +1,6 @@
 {
-  "defaultProvider": "deepinfra",
-  "defaultModel": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+  "defaultProvider": "litellm",
+  "defaultModel": "local-uncensored",
   "compaction": {
     "enabled": true,
     "reserveTokens": 8192,
@@ -28,14 +28,15 @@
     "+tool_search"
   ],
   "extensions": [
+    "./extensions/guard/src/index.ts",
     "-builtin:llama.cpp",
-    "./extensions/langfuse/src/index.ts",
+    "./extensions/phoenix/src/index.ts",
     "./extensions/scratchpad/src/index.ts",
     "./extensions/subagents/src/index.ts",
     "./extensions/memory/src/index.ts"
   ],
-  "lastChangelogVersion": "1.5.2",
+  "lastChangelogVersion": "1.7.0",
   "extensionChangelogVersions": {
-    "{\"source\":\"npm:pi-lens\",\"scope\":\"project\"}": "4.5.1"
+    "{\"source\":\"npm:pi-lens\",\"scope\":\"project\"}": "4.5.3"
   }
 }
