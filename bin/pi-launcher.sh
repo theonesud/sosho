@@ -43,7 +43,7 @@ EOF
 
 is_service_secret() {
   case "$1" in
-    SOSHO_ENGINE_API_TOKEN | SOSHO_FLOW_DB_* | SOSHO_PG_* | SOSHO_POSTGRES_* | *DATABASE_URL | *_DB_URL) return 0 ;;
+    SOSHO_ENGINE_* | SOSHO_PG_* | SOSHO_POSTGRES_* | *DATABASE_URL | *_DB_URL) return 0 ;;
   esac
   return 1
 }

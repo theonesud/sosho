@@ -20,9 +20,9 @@ ENV UV_PYTHON_DOWNLOADS=never \
     UV_PROJECT_ENVIRONMENT=/app/.venv \
     PYTHONUNBUFFERED=1 \
     HOME=/tmp \
-    SOSHO_FLOW_WEB_DIST=/web-dist \
+    SOSHO_ENGINE_WEB_DIST=/web-dist \
     SOSHO_FLOW_MODELS_FILE=/app/models.yaml \
-    SOSHO_FLOW_SKILLS_DIR=/app/.agents/skills \
+    SOSHO_ENGINE_SKILLS_DIR=/app/.agents/skills \
     SOSHO_FLOW_PROMPTS_DIR=/app/prompts
 
 COPY pyproject.toml uv.lock ./

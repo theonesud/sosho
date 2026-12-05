@@ -9,7 +9,7 @@ from sosho_flow import EventRecord
 
 from tests.conftest import container_env, require_service
 
-FLOW_URL = os.environ.get("SOSHO_FLOW_URL", "http://127.0.0.1:3000")
+FLOW_URL = os.environ.get("SOSHO_ENGINE_URL", "http://127.0.0.1:3000")
 TIMEOUT = 30.0
 
 pytestmark = pytest.mark.integration

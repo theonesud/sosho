@@ -12,25 +12,39 @@ DATABASE = "sosho_flow"
 
 class HostSettings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_prefix="SOSHO_FLOW_", extra="ignore", frozen=True, env_ignore_empty=True
+        env_prefix="SOSHO_ENGINE_",
+        extra="ignore",
+        frozen=True,
+        env_ignore_empty=True,
+        populate_by_name=True,
     )
 
     db_url: str = "sqlite:///.pi/run/flow/flow.sqlite"
     app_version: str = Field(default_factory=package_version, min_length=1)
     executor_id: str = HOST_EXECUTOR
-    api_url: str | None = None
+    api_url: str | None = Field(default=None, validation_alias=AliasChoices("SOSHO_FLOW_API_URL"))
     api_port: int = Field(default=3000, validation_alias=AliasChoices("SOSHO_ENGINE_PORT"))
     repo_root: Path = REPO_ROOT
-    models_file: Path = REPO_ROOT / "models.yaml"
+    models_file: Path = Field(
+        default=REPO_ROOT / "models.yaml", validation_alias=AliasChoices("SOSHO_FLOW_MODELS_FILE")
+    )
     skills_dir: Path = REPO_ROOT / ".agents" / "skills"
     runs_dir: Path = Field(default_factory=lambda: Path.home() / ".sosho" / "runs")
     pi_command: str | None = None
     pi_line_cap_bytes: int = Field(default=20_971_520, ge=1024)
     pi_extensions: list[str] = ["guard", "phoenix", "flow"]
-    direct_timeout_seconds: float = Field(default=120.0, gt=0.0)
-    host_queue_concurrency: int = Field(default=8, ge=1)
-    code_image: str = "sosho-flow-code:latest"
-    text_interval_seconds: float = Field(default=1.0, ge=0.0)
+    direct_timeout_seconds: float = Field(
+        default=120.0, gt=0.0, validation_alias=AliasChoices("SOSHO_FLOW_DIRECT_TIMEOUT_SECONDS")
+    )
+    host_queue_concurrency: int = Field(
+        default=8, ge=1, validation_alias=AliasChoices("SOSHO_FLOW_HOST_QUEUE_CONCURRENCY")
+    )
+    code_image: str = Field(
+        default="sosho-flow-code:latest", validation_alias=AliasChoices("SOSHO_FLOW_CODE_IMAGE")
+    )
+    text_interval_seconds: float = Field(
+        default=1.0, ge=0.0, validation_alias=AliasChoices("SOSHO_FLOW_TEXT_INTERVAL_SECONDS")
+    )
     litellm_base_url: str = f"http://{LOOPBACK_HOST}:4000/v1"
     litellm_api_key: SecretStr | None = Field(
         default=None, validation_alias=AliasChoices("LITELLM_MASTER_KEY")

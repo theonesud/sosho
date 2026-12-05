@@ -11,7 +11,7 @@ from sosho_flow import HumanField, HumanNode, HumanSettings, NamedType, Port, Ru
 
 from tests.conftest import container_env, require_service
 
-FLOW_URL = os.environ.get("SOSHO_FLOW_URL", "http://127.0.0.1:3000")
+FLOW_URL = os.environ.get("SOSHO_ENGINE_URL", "http://127.0.0.1:3000")
 TEXT = TextType()
 pytestmark = pytest.mark.integration
 

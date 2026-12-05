@@ -10,7 +10,7 @@ from sub_scenarios import wrap
 
 from tests.conftest import container_env, require_service
 
-FLOW_URL = os.environ.get("SOSHO_FLOW_URL", "http://127.0.0.1:3000")
+FLOW_URL = os.environ.get("SOSHO_ENGINE_URL", "http://127.0.0.1:3000")
 pytestmark = pytest.mark.integration
 
 

@@ -18,7 +18,7 @@ from sosho_flow.run_folder import run_folder
 
 from tests.conftest import container_env, require_service
 
-FLOW_URL = os.environ.get("SOSHO_FLOW_URL", "http://127.0.0.1:3000")
+FLOW_URL = os.environ.get("SOSHO_ENGINE_URL", "http://127.0.0.1:3000")
 RUN_SECONDS = 120
 pytestmark = pytest.mark.integration
 

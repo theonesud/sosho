@@ -81,7 +81,7 @@ def main() -> int:
     if not token:
         sys.stderr.write("seed: SOSHO_ENGINE_API_TOKEN is not set.\n")
         return 1
-    url = os.environ.get("SOSHO_FLOW_URL", DEFAULT_URL)
+    url = os.environ.get("SOSHO_ENGINE_URL", DEFAULT_URL)
     headers = {"Authorization": f"Bearer {token}"}
     with httpx.Client(base_url=url, headers=headers, timeout=TIMEOUT) as client:
         result = seed_workflows(client)

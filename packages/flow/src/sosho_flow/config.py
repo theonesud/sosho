@@ -20,7 +20,8 @@ def package_version() -> str:
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_prefix="SOSHO_FLOW_",
+        env_prefix="SOSHO_ENGINE_",
+        populate_by_name=True,
         extra="ignore",
         frozen=True,
         env_ignore_empty=True,
@@ -38,12 +39,19 @@ class Settings(BaseSettings):
     host: str = LOOPBACK_HOST
     port: int = Field(default=3000, validation_alias=AliasChoices("SOSHO_ENGINE_PORT"))
     max_body_bytes: int = 1_048_576
-    host_queue_concurrency: int = Field(default=8, ge=1)
+    host_queue_concurrency: int = Field(
+        default=8, ge=1, validation_alias=AliasChoices("SOSHO_FLOW_HOST_QUEUE_CONCURRENCY")
+    )
     allowed_origins: list[str] | None = None
-    models_file: Path = REPO_ROOT / "models.yaml"
+    models_file: Path = Field(
+        default=REPO_ROOT / "models.yaml", validation_alias=AliasChoices("SOSHO_FLOW_MODELS_FILE")
+    )
     skills_dir: Path = REPO_ROOT / ".agents" / "skills"
     runs_dir: Path = Field(default_factory=lambda: Path.home() / ".sosho" / "runs")
-    prompts_dir: Path = PACKAGE_DIR.parents[1] / "prompts"
+    prompts_dir: Path = Field(
+        default=PACKAGE_DIR.parents[1] / "prompts",
+        validation_alias=AliasChoices("SOSHO_FLOW_PROMPTS_DIR"),
+    )
     web_dist: Path = REPO_ROOT / "packages" / "flow-web" / "dist"
     session_client_hosts: list[str] = [LOOPBACK_HOST, "::1", "localhost"]
 

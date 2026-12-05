@@ -11,7 +11,7 @@ from sosho_flow import ListType, NamedType, Node, NumberType, ObjectType, Port, 
 
 from tests.conftest import container_env, require_service
 
-FLOW_URL = os.environ.get("SOSHO_FLOW_URL", "http://127.0.0.1:3000")
+FLOW_URL = os.environ.get("SOSHO_ENGINE_URL", "http://127.0.0.1:3000")
 VIDEO = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
 REPO = "https://github.com/octocat/Hello-World"
 pytestmark = pytest.mark.integration
