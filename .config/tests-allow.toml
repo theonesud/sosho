@@ -1,9 +1,9 @@
 [[allow]]
-path = "conftest.py"
+path = "backend/conftest.py"
 rule = "location"
 reason = "pytest loads the coverage report plugin from the repository root. It must stay there to cover every test folder."
 
 [[allow]]
-path = "conftest.py"
+path = "backend/conftest.py"
 rule = "fallback"
 reason = "The plugin must still print the timing table when the coverage data file is missing or unreadable."

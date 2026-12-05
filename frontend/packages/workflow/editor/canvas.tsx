@@ -1,0 +1,112 @@
+import { type ReactNode, useMemo } from "react";
+import { CanvasHost } from "../../../shell/canvas/canvas-host";
+import { HelpBox } from "../../../shell/canvas/help-box";
+import type { CanvasInteractions } from "../../../shell/canvas/scene";
+import type { Marks } from "../model/problems";
+import type { NodeUpdate, Workflow } from "../model/schema/workflow";
+import { type EditorAction, type Selection, selectedIds } from "../parts/editor-state";
+import type { FrameActions } from "../parts/frame-controls";
+import type { GraphLayout, NodeLayout, Placement } from "../scene/layout";
+import { wiredKeys } from "../scene/layout";
+import { sceneOf } from "../scene/scene";
+import { CanvasNodes } from "./canvas-nodes";
+import { helpRows } from "./help-rows";
+import { WireBadges } from "./wire-badges";
+
+interface Props {
+  readonly workflow: Workflow;
+  readonly layout: GraphLayout;
+  readonly marks: Marks;
+  readonly selection: Selection;
+  readonly updates: Readonly<Record<string, NodeUpdate>>;
+  readonly dispatch: (action: EditorAction) => void;
+  readonly view?: RunView;
+  readonly boxTool?: boolean;
+  readonly openBlock: string | null;
+  readonly onOpen: (workflowId: string) => void;
+  readonly onToggleFrame: (path: string) => void;
+}
+
+export interface RunView {
+  readonly renderNode: (
+    place: Placement,
+    layout: NodeLayout,
+    actions: FrameActions | null,
+  ) => ReactNode;
+  readonly badges: ReactNode;
+}
+
+function interactionsOf(props: Props): CanvasInteractions | null {
+  const { selection, dispatch } = props;
+  if (props.view) return null;
+  return {
+    boxTool: props.boxTool === true,
+    onBox: (ids, additive) =>
+      dispatch({
+        type: "select-nodes",
+        ids: additive ? [...new Set([...selectedIds(selection), ...ids])] : ids,
+      }),
+    onConnect: (from, to) =>
+      dispatch({
+        type: "wire",
+        wire: {
+          from_node: from.node,
+          from_port: from.port,
+          to_node: to.node,
+          to_port: to.port,
+        },
+      }),
+  };
+}
+
+export function Canvas(props: Props) {
+  const { workflow, layout, marks, selection, dispatch, view } = props;
+  const scene = useMemo(() => sceneOf(layout), [layout]);
+  const wired = useMemo(() => wiredKeys(layout), [layout]);
+  const markedEdges = useMemo(() => new Set(marks.wires.keys()), [marks.wires]);
+  const interactions = interactionsOf(props);
+  return (
+    <CanvasHost
+      scene={scene}
+      interactions={interactions}
+      panelOpen={selection.kind === "node"}
+      selectedEdge={selection.kind === "wire" ? selection.id : null}
+      markedEdges={markedEdges}
+      onSelectEdge={(id) => dispatch({ type: "select", selection: { kind: "wire", id } })}
+      onClear={() => dispatch({ type: "select", selection: { kind: "none" } })}
+      overlay={
+        view ? (
+          view.badges
+        ) : (
+          <WireBadges
+            workflow={workflow}
+            layout={layout}
+            marks={marks}
+            selection={selection}
+            dispatch={dispatch}
+          />
+        )
+      }
+      help={<HelpBox rows={helpRows(Boolean(view))} />}
+    >
+      {(api) => (
+        <CanvasNodes
+          layout={layout}
+          marks={marks}
+          selection={selection}
+          updates={props.updates}
+          wired={wired}
+          view={view}
+          openBlock={props.openBlock}
+          dispatch={dispatch}
+          onOpen={props.onOpen}
+          onToggleFrame={(path) => {
+            api.pin(path);
+            props.onToggleFrame(path);
+          }}
+          onWireStart={api.startWire}
+        />
+      )}
+    </CanvasHost>
+  );
+}

@@ -1,8 +1,8 @@
 import { writeFileSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-export const FORMAT_ENV = "SOSHO_FLOW_RESPONSE_FORMAT";
-export const TOOLS_FILE_ENV = "SOSHO_FLOW_TOOLS_FILE";
+export const FORMAT_ENV = "SOSHO_WORKFLOW_RESPONSE_FORMAT";
+export const TOOLS_FILE_ENV = "SOSHO_WORKFLOW_TOOLS_FILE";
 
 type Payload = Record<string, unknown>;
 

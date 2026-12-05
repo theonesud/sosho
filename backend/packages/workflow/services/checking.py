@@ -1,0 +1,71 @@
+import asyncio
+
+from pydantic import BaseModel
+
+from backend.packages.workflow.domain.check import check_workflow
+from backend.packages.workflow.domain.derive import Derived, derive_ports
+from backend.packages.workflow.domain.nodes import Workflow, WorkflowNode
+from backend.packages.workflow.domain.ports import Port
+from backend.packages.workflow.domain.problems import Problem
+from backend.packages.workflow.domain.signatures import Resolver
+from backend.packages.workflow.domain.triggers import hook_owners
+from backend.packages.workflow.engine import context as engine_context
+from backend.packages.workflow.engine.resolvers import store_resolver
+
+
+class DerivedPorts(BaseModel):
+    inputs: list[Port]
+    outputs: list[Port]
+
+
+class NodeUpdate(BaseModel):
+    workflow_id: str
+    version: int
+    latest_version: int | None
+    update_available: bool
+
+
+class Checked(BaseModel):
+    problems: list[Problem]
+    derived: dict[str, DerivedPorts]
+    updates: dict[str, NodeUpdate] = {}
+
+
+def _derived(workflow: Workflow, resolver: Resolver) -> dict[str, DerivedPorts]:
+    found: dict[str, DerivedPorts] = {}
+    for node in workflow.nodes:
+        derived = derive_ports(node, resolver)
+        if isinstance(derived, Derived):
+            found.setdefault(node.id, DerivedPorts(inputs=derived.inputs, outputs=derived.outputs))
+    return found
+
+
+def _updates(workflow: Workflow) -> dict[str, NodeUpdate]:
+    store = engine_context.current().workflows
+    found: dict[str, NodeUpdate] = {}
+    for node in workflow.nodes:
+        if isinstance(node, WorkflowNode):
+            source = store.get(node.settings.workflow_id)
+            latest = source.latest_version if source else None
+            version = node.settings.version
+            found[node.id] = NodeUpdate(
+                workflow_id=node.settings.workflow_id,
+                version=version,
+                latest_version=latest,
+                update_available=latest is not None and latest > version,
+            )
+    return found
+
+
+def _check(workflow: Workflow) -> Checked:
+    active = engine_context.current()
+    resolver = store_resolver(workflow)
+    taken = hook_owners(active.workflows.latest_versions(), exclude=workflow.id)
+    problems = check_workflow(workflow, resolver, taken)
+    return Checked(
+        problems=problems, derived=_derived(workflow, resolver), updates=_updates(workflow)
+    )
+
+
+async def check_draft(workflow: Workflow) -> Checked:
+    return await asyncio.to_thread(_check, workflow)

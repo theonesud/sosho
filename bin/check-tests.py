@@ -17,7 +17,8 @@ TS_TEST_NAME = re.compile(r".*\.test\.tsx?")
 PY_IN_TESTS_DIR = re.compile(r"(?:.*/)?tests/.*\.py")
 LIVE_MARK = re.compile(r"pytest\.mark\.live\b")
 TEST_LOCATION = re.compile(
-    r"(?:tests|packages/[^/]+/tests|packages/[^/]+/src|\.pi/extensions/[^/]+/src)/.*"
+    r"(?:(?:backend/)?(?:tests|packages/[^/]+/tests)|frontend/(?:shell|packages/[^/]+)"
+    r"|\.pi/extensions/[^/]+/src)/.*"
 )
 
 Rule = tuple[str, str, re.Pattern[str]]
@@ -141,7 +142,10 @@ def scan(rel: str, source: str, clouds: list[re.Pattern[str]]) -> list[Finding]:
             message = "Do not name a cloud role or a cloud model."
             found.append(Finding(rel, number, "cloud", message))
     if not TEST_LOCATION.fullmatch(rel):
-        message = "Move the test file into tests/, packages/*/tests/, or a src/ folder."
+        message = (
+            "Move the test file into backend/tests/, backend/packages/*/tests/,"
+            " frontend/shell/, or a frontend/packages/* folder."
+        )
         found.append(Finding(rel, 1, "location", message))
     return found
 

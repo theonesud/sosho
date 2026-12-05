@@ -224,13 +224,13 @@ services:
       retries: 20
       start_period: 15s
 
-  flow-api:
+  workflow-api:
     build:
       context: .
-      dockerfile: docker/Dockerfile.flow
-    image: sosho-flow:latest
+      dockerfile: docker/Dockerfile.workflow
+    image: sosho-workflow:latest
     pull_policy: build
-    container_name: flow-api
+    container_name: workflow-api
     restart: unless-stopped
     mem_limit: 1g
     pids_limit: 256
@@ -245,7 +245,7 @@ services:
       - "127.0.0.1:${SOSHO_ENGINE_PORT:-3000}:3000"
     networks: [sosho-net]
     environment:
-      SOSHO_ENGINE_DB_URL: postgresql://${SOSHO_PG_USER:-postgres}:${SOSHO_PG_PASSWORD:?Run make setup to create it}@postgres:5432/sosho_flow
+      SOSHO_ENGINE_DB_URL: postgresql://${SOSHO_PG_USER:-postgres}:${SOSHO_PG_PASSWORD:?Run make setup to create it}@postgres:5432/sosho_workflow
       SOSHO_ENGINE_API_TOKEN: ${SOSHO_ENGINE_API_TOKEN:?Run make setup to create it}
       SOSHO_ENGINE_HOST: 0.0.0.0
       SOSHO_ENGINE_SESSION_CLIENT_HOSTS: '["127.0.0.1", "::1", "localhost", "172.18.0.1", "172.19.0.1"]'
@@ -256,12 +256,12 @@ services:
       retries: 10
       start_period: 20s
 
-  flow-code:
+  workflow-code:
     profiles: [tools]
     build:
       context: .
-      dockerfile: docker/Dockerfile.flow-code
-    image: sosho-flow-code:latest
+      dockerfile: docker/Dockerfile.workflow-code
+    image: sosho-workflow-code:latest
     pull_policy: build
     networks: [sosho-net]
 

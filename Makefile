@@ -1,16 +1,19 @@
-.PHONY: setup flow-code-image flow-seed test fix up down logs memory-init memory-preload memory-audit memory-rollback memory-health
+.PHONY: setup test fix up down logs memory-init memory-preload memory-audit memory-rollback memory-health
 
 MISE := $(shell command -v mise 2>/dev/null || echo $(HOME)/.local/bin/mise)
 
-NODE_VERSION := $(strip $(shell cat .nvmrc))
+NODE_VERSION := $(strip $(shell cat frontend/.nvmrc))
 NODE_BIN := $(HOME)/.nvm/versions/node/v$(NODE_VERSION)/bin
 
 RUN := $(MISE) exec --
+UV := $(RUN) uv run --project backend
+PNPM := $(RUN) pnpm --dir frontend
+RUFF_PATHS := backend bin docker
 -include local.mk
 
 COMPOSE := docker compose -p sosho
 
-LEGACY := packages/memory packages/yue2 docker/Dockerfile.yue2-gateway .pi .agents/skills models
+LEGACY := packages/memory packages/memory-graph packages/yue2 docker/Dockerfile.yue2-gateway .pi .agents/skills models
 EXCL := $(foreach p,$(LEGACY),':(exclude)$(p)')
 EXCL_MD := $(EXCL)
 LS := git ls-files -co --exclude-standard
@@ -20,26 +23,24 @@ SH_FILES = $(shell $(LS) -- '*.sh' $(EXCL) | ($(EXISTS)))
 DOCKER_FILES = $(shell $(LS) -- ':(glob)**/Dockerfile*' ':(glob)**/*.Dockerfile' $(EXCL) | ($(EXISTS)))
 TOML_FILES = $(shell $(LS) -- '*.toml' $(EXCL) | ($(EXISTS)))
 PY_FILES = $(shell $(LS) -- '*.py' $(EXCL) | ($(EXISTS)))
-TSCONFIGS = $(shell $(LS) -- ':(glob)**/tsconfig.json' $(EXCL) | ($(EXISTS)))
+TSCONFIGS = $(shell $(LS) -- frontend/tsconfig.json | ($(EXISTS)))
 MD_FILES = $(shell $(LS) -- '*.md' $(EXCL_MD) | ($(EXISTS)))
 ALL_FILES = $(shell $(LS) $(EXCL) | ($(EXISTS)))
 SHFMT := $(RUN) shfmt -i 2 -ci
 
 .DEFAULT_GOAL := _usage
 _usage:
-	@echo "Sosho targets: setup, flow-code-image, flow-seed, test (FAST=1, COV=1), fix, up, down, logs, memory-init, memory-preload, memory-audit, memory-rollback, memory-health."
-	@echo "make setup: install mise, the pinned tools, dependencies, the flow worker, and generate model config from models.yaml. Start flow-api and seed the predefined workflows."
-	@echo "make flow-code-image: build the locked image that runs custom Python code."
-	@echo "make flow-seed: create the predefined workflows that do not exist in flow-api."
+	@echo "Sosho targets: setup, test (FAST=1, COV=1), fix, up, down, logs, memory-init, memory-preload, memory-audit, memory-rollback, memory-health."
+	@echo "make setup: install mise, the pinned tools, dependencies, the workflow worker, and generate model config from models.yaml. Run make up."
 	@echo "make test: run every non-mutating check and test. Vale prints warnings only."
 	@echo "  Full make test runs make up RELOAD=1 first, then all checks and all tests."
 	@echo "  A live test fails when a service is missing. Tests call only local models."
 	@echo "  FAST=1 skips make up and the tests marked live. FAST accepts only empty or 1."
 	@echo "  Use COV=1 for coverage."
 	@echo "make fix: apply safe auto-fixes (format and lint fixes)."
-	@echo "make up: start the Docker services and the flow worker. The API serves the built UI on port 3000. RELOAD=1 runs the Vite dev server on 3000 and the API on 3001."
-	@echo "make down: stop the flow worker and all Docker services."
-	@echo "make logs: follow Docker and flow worker logs."
+	@echo "make up: build the images, start the Docker services and the workflow worker, and seed the predefined workflows. The API serves the built UI on port 3000. RELOAD=1 runs the Vite dev server on 3000 and the API on 3001."
+	@echo "make down: stop the workflow worker and all Docker services."
+	@echo "make logs: follow Docker and workflow worker logs."
 	@echo "Music profile: docker compose -p sosho --profile music up -d"
 	@echo "Override variables in local.mk (gitignored) or on the command line."
 
@@ -49,13 +50,13 @@ setup:
 		curl -fsSL https://mise.run | sh; \
 	fi
 	@if [ ! -s "$$HOME/.nvm/nvm.sh" ]; then \
-		echo "STOP: nvm not found at $$HOME/.nvm/nvm.sh. Node comes from nvm and .nvmrc."; \
+		echo "STOP: nvm not found at $$HOME/.nvm/nvm.sh. Node comes from nvm and frontend/.nvmrc."; \
 		echo "Install nvm with the official command from https://github.com/nvm-sh/nvm:"; \
 		echo "  curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.41.0/install.sh | bash"; \
 		echo "Then open a new shell and run make setup again."; \
 		exit 1; \
 	fi
-	@cd "$(CURDIR)" && bash -c '. "$$HOME/.nvm/nvm.sh" && nvm install && nvm use && test "$$(node --version)" = "v$(NODE_VERSION)"' || { echo "STOP: nvm did not select Node v$(NODE_VERSION). Read the nvm output above."; exit 1; }
+	@cd "$(CURDIR)/frontend" && bash -c '. "$$HOME/.nvm/nvm.sh" && nvm install && nvm use && test "$$(node --version)" = "v$(NODE_VERSION)"' || { echo "STOP: nvm did not select Node v$(NODE_VERSION). Read the nvm output above."; exit 1; }
 	$(MISE) trust
 	PATH="$(NODE_BIN):$$PATH" $(MISE) install
 	@./bin/ensure-secrets.sh
@@ -87,19 +88,11 @@ setup:
 	done; \
 	if [ -n "$$changed" ]; then echo "Changed files:$$changed. Open a new shell to load them."; \
 	else echo "No shell rc file changed."; fi
-	@if [ -f pnpm-workspace.yaml ] && grep -q '^  - ' pnpm-workspace.yaml; then PATH="$(NODE_BIN):$$PATH" $(RUN) pnpm install; fi
-	@$(RUN) uv sync --package sosho-flow
-	@$(RUN) uv run python bin/generate-model-config.py
-	@./bin/flow-worker-service.sh install
-	@$(MAKE) --no-print-directory flow-code-image
-	@$(RUN) $(COMPOSE) up -d --wait flow-api
-	@$(MAKE) --no-print-directory flow-seed
-
-flow-code-image:
-	$(RUN) $(COMPOSE) build flow-code
-
-flow-seed:
-	@./bin/flow-seed.sh
+	@PATH="$(NODE_BIN):$$PATH" $(PNPM) install
+	@$(RUN) uv sync --project backend
+	@$(UV) python bin/generate-model-config.py
+	@./bin/workflow-worker-service.sh install
+	@$(MAKE) --no-print-directory up
 
 COVFLAG := $(if $(COV),--cov)
 PYTEST_SELECT := $(if $(filter 1,$(FAST)),-m "not live",)
@@ -115,18 +108,18 @@ ifeq ($(FAST),)
 endif
 	@rc=0; \
 	echo "== agent docs"; ./bin/check-agent-docs.sh || rc=1; \
-	echo "== comments"; $(RUN) uv run python bin/check-comments.py $(ALL_FILES) || rc=1; \
-	echo "== test rules"; $(RUN) uv run python bin/check-tests.py $(ALL_FILES) || rc=1; \
-	echo "== file length"; $(RUN) uv run python bin/check-file-length.py $(ALL_FILES) || rc=1; \
-	echo "== biome"; $(RUN) pnpm exec biome check --no-errors-on-unmatched . || rc=1; \
+	echo "== comments"; $(UV) python bin/check-comments.py $(ALL_FILES) || rc=1; \
+	echo "== test rules"; $(UV) python bin/check-tests.py $(ALL_FILES) || rc=1; \
+	echo "== file length"; $(UV) python bin/check-file-length.py $(ALL_FILES) || rc=1; \
+	echo "== biome"; $(PNPM) exec biome check --no-errors-on-unmatched . || rc=1; \
 	echo "== tsc"; \
 	if [ -z "$(TSCONFIGS)" ]; then echo "NOTE: no TypeScript project found. Skip tsc."; \
-	else for p in $(TSCONFIGS); do $(RUN) pnpm exec tsc -p "$$p" --noEmit || rc=1; done; fi; \
-	echo "== ruff"; $(RUN) uv run ruff format --check . || rc=1; $(RUN) uv run ruff check . || rc=1; \
-	echo "== model config"; $(RUN) uv run python bin/generate-model-config.py --check || rc=1; \
+	else $(PNPM) exec tsc -p tsconfig.json --noEmit || rc=1; fi; \
+	echo "== ruff"; $(UV) ruff format --config backend/pyproject.toml --check $(RUFF_PATHS) || rc=1; $(UV) ruff check --config backend/pyproject.toml $(RUFF_PATHS) || rc=1; \
+	echo "== model config"; $(UV) python bin/generate-model-config.py --check || rc=1; \
 	echo "== pyright"; \
 	if [ -z "$(PY_FILES)" ]; then echo "NOTE: no Python file found. Skip Pyright."; \
-	else $(RUN) uv run pyright $(PY_FILES) || rc=1; fi; \
+	else $(UV) pyright --project backend $(PY_FILES) || rc=1; fi; \
 	echo "== shell"; \
 	if [ -z "$(SH_FILES)" ]; then echo "NOTE: no in-scope shell file. Skip shell checks."; \
 	else $(RUN) shellcheck $(SH_FILES) || rc=1; $(SHFMT) -d $(SH_FILES) || rc=1; fi; \
@@ -136,14 +129,14 @@ endif
 	echo "== taplo"; \
 	if [ -z "$(TOML_FILES)" ]; then echo "NOTE: no in-scope TOML file. Skip taplo."; \
 	else $(RUN) taplo check --no-schema $(TOML_FILES) || rc=1; $(RUN) taplo fmt --check $(TOML_FILES) || rc=1; fi; \
-	echo "== vitest"; $(RUN) pnpm exec vitest run --passWithNoTests || rc=1; \
+	echo "== vitest"; $(PNPM) exec vitest run --passWithNoTests $(if $(COV),--coverage) || rc=1; \
 	echo "== pytest"; \
-	$(RUN) uv run pytest -q -rs $(PYTEST_SELECT) $(COVFLAG); t=$$?; \
+	(cd backend && $(RUN) uv run pytest -q -rs $(PYTEST_SELECT) $(COVFLAG)); t=$$?; \
 	if [ $$t -eq 5 ]; then echo "NOTE: no pytest tests found. Skip."; elif [ $$t -ne 0 ]; then rc=1; fi; \
 	if [ -z "$(FAST)" ]; then \
 		echo "== outdated dependencies (warnings only)"; \
-		$(RUN) pnpm outdated -r || true; \
-		$(RUN) uv pip list --outdated || true; \
+		$(PNPM) outdated || true; \
+		(cd backend && $(RUN) uv pip list --outdated) || true; \
 	fi; \
 	echo "== vale (warnings only)"; \
 	if [ -z "$(MD_FILES)" ]; then echo "NOTE: no in-scope Markdown file. Skip Vale."; \
@@ -151,49 +144,53 @@ endif
 	exit $$rc
 
 fix:
-	$(RUN) pnpm exec biome check --write --no-errors-on-unmatched .
-	$(RUN) uv run ruff format .
-	$(RUN) uv run ruff check --fix .
+	$(PNPM) exec biome check --write --no-errors-on-unmatched .
+	$(UV) ruff format --config backend/pyproject.toml $(RUFF_PATHS)
+	$(UV) ruff check --fix --config backend/pyproject.toml $(RUFF_PATHS)
 	@if [ -n "$(SH_FILES)" ]; then $(SHFMT) -w $(SH_FILES); fi
 	@if [ -n "$(TOML_FILES)" ]; then $(RUN) taplo fmt $(TOML_FILES); fi
 
 up:
 	@if [ "$(RELOAD)" = "1" ]; then \
 		export SOSHO_ENGINE_PORT=3001; export SOSHO_WEB_PORT=3000; \
-		$(RUN) $(COMPOSE) up -d --wait; \
-		if [ -f "$$HOME/.config/systemd/user/sosho-flow-worker.service" ]; then ./bin/flow-worker-service.sh restart; else ./bin/flow-worker-service.sh install; fi; \
+		$(RUN) $(COMPOSE) --profile tools build || exit 1; \
+		$(RUN) $(COMPOSE) up -d --wait || exit 1; \
+		./bin/workflow-seed.sh || exit 1; \
+		if [ -f "$$HOME/.config/systemd/user/sosho-workflow-worker.service" ]; then ./bin/workflow-worker-service.sh restart; else ./bin/workflow-worker-service.sh install; fi; \
 		if [ "$$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://127.0.0.1:3000/)" != 200 ]; then SOSHO_ENGINE_PORT=3001 SOSHO_WEB_PORT=3000 PATH="$(NODE_BIN):$$PATH" $(RUN) ./run.sh start; else echo "Web dev server already running: http://127.0.0.1:3000/"; fi; \
 		echo "Sosho UI:    http://127.0.0.1:3000"; \
 	else \
 		if ! curl -s --max-time 2 http://127.0.0.1:3000/health | grep -q '"status"'; then SOSHO_WEB_PORT=3000 ./run.sh stop || true; fi; \
-		$(RUN) $(COMPOSE) up -d; \
-		if [ -f "$$HOME/.config/systemd/user/sosho-flow-worker.service" ]; then ./bin/flow-worker-service.sh restart; else ./bin/flow-worker-service.sh install; fi; \
+		$(RUN) $(COMPOSE) --profile tools build || exit 1; \
+		$(RUN) $(COMPOSE) up -d --wait || exit 1; \
+		./bin/workflow-seed.sh || exit 1; \
+		if [ -f "$$HOME/.config/systemd/user/sosho-workflow-worker.service" ]; then ./bin/workflow-worker-service.sh restart; else ./bin/workflow-worker-service.sh install; fi; \
 		echo "Sosho UI:    http://127.0.0.1:$(or $(SOSHO_ENGINE_PORT),3000)"; \
 	fi
 	@echo "Phoenix:     http://127.0.0.1:6006"
 	@echo "LiteLLM:     http://127.0.0.1:4000"
 
 down:
-	@./bin/flow-worker-service.sh stop
+	@./bin/workflow-worker-service.sh stop
 	$(RUN) $(COMPOSE) --profile music down
 
 logs:
 	@trap 'kill 0' INT TERM EXIT; \
-	if [ -f "$$HOME/.config/systemd/user/sosho-flow-worker.service" ]; then ./bin/flow-worker-service.sh logs & fi; \
+	if [ -f "$$HOME/.config/systemd/user/sosho-workflow-worker.service" ]; then ./bin/workflow-worker-service.sh logs & fi; \
 	$(RUN) $(COMPOSE) --profile music logs -f $(S); \
 	wait
 
 memory-init:
-	$(RUN) uv run python -m sosho_memory.cli init $(if $(P),--project $(P))
+	$(UV) python -m sosho_memory.cli init $(if $(P),--project $(P))
 
 memory-preload:
-	$(RUN) uv run python -m sosho_memory.cli preload-conceptnet --input $(INPUT) $(if $(P),--project $(P))
+	$(UV) python -m sosho_memory.cli preload-conceptnet --input $(INPUT) $(if $(P),--project $(P))
 
 memory-audit:
-	$(RUN) uv run python -m sosho_memory.cli audit $(if $(P),--project $(P)) $(if $(S),--session-id $(S)) $(if $(TX),--transaction-id $(TX))
+	$(UV) python -m sosho_memory.cli audit $(if $(P),--project $(P)) $(if $(S),--session-id $(S)) $(if $(TX),--transaction-id $(TX))
 
 memory-rollback:
-	$(RUN) uv run python -m sosho_memory.cli rollback $(if $(P),--project $(P)) $(if $(S),--session-id $(S)) $(if $(TX),--transaction-id $(TX))
+	$(UV) python -m sosho_memory.cli rollback $(if $(P),--project $(P)) $(if $(S),--session-id $(S)) $(if $(TX),--transaction-id $(TX))
 
 memory-health:
-	$(RUN) uv run python -m sosho_memory.cli health $(if $(P),--project $(P))
+	$(UV) python -m sosho_memory.cli health $(if $(P),--project $(P))

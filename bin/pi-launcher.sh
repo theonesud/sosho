@@ -33,7 +33,7 @@ Environment:
   PI_SKIP_WARMUP       1 skips the local model warm-up.
   PI_VERSION           Raw mode only. The pi version for the npx fallback.
   SOSHO_PI_STATE       root forces the repository .pi state and cache for any
-                       working folder. The flow host worker sets it.
+                       working folder. The workflow host worker sets it.
   SOSHO_ROOT           Repository root. Default: parent of the script directory.
   PHOENIX_COLLECTOR_ENDPOINT
                        Raw mode only. Default: http://127.0.0.1:6006.
@@ -261,6 +261,8 @@ if [ "${#CONFIG_SRCS[@]}" -gt 0 ]; then
 fi
 
 [ "$INSIDE_REPO" -eq 1 ] && [ -d "$SOSHO_ROOT/packages" ] && MOUNTS+=(-v "$SOSHO_ROOT/packages:$SOSHO_ROOT/packages:ro")
+[ "$INSIDE_REPO" -eq 1 ] && [ -d "$SOSHO_ROOT/backend" ] && MOUNTS+=(-v "$SOSHO_ROOT/backend:$SOSHO_ROOT/backend:ro")
+[ "$INSIDE_REPO" -eq 1 ] && [ -d "$SOSHO_ROOT/frontend" ] && MOUNTS+=(-v "$SOSHO_ROOT/frontend:$SOSHO_ROOT/frontend:ro")
 [ -f "$HOME/.gitconfig" ] && MOUNTS+=(-v "$HOME/.gitconfig:$HOME/.gitconfig:ro")
 
 WORKTREES_DIR="$(realpath "$WORKSPACE/../worktrees" 2>/dev/null || echo "$(dirname "$WORKSPACE")/worktrees")"

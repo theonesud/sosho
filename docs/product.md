@@ -20,7 +20,7 @@ The owner wants the fewest moving parts that do the most work. Each feature must
 
 Out of scope:
 
-- Work that needs a very high level of model intelligence.
+- Work that needs a high level of model intelligence.
 - Work on a large or complex codebase.
 
 ## 2 Users
@@ -51,11 +51,11 @@ Node types:
 - Human. Waits for a reply from the owner.
 - Workflow. Runs another workflow.
 
-The full specification is in [packages/flow/README.md](../packages/flow/README.md).
+The full specification is in [backend/packages/workflow/README.md](../backend/packages/workflow/README.md).
 
 ## 4 Use cases
 
-Each use case has a seeded workflow in `packages/flow/workflows/`. The status key is:
+Each use case has a seeded workflow in `backend/packages/workflow/workflows/`. The status key is:
 
 - Works now. The seeded workflow and its skill exist in this repository. A live run is not verified in this file.
 - Planned. The code for the use case does not exist yet.
@@ -83,7 +83,7 @@ Each use case has a seeded workflow in `packages/flow/workflows/`. The status ke
 | GitHub repo research | Works now | `uc_github.json`, skill `github-scout` |
 | Hugging Face tasks | Works now | `uc_hf.json`, skill `hf-cli` |
 | Music generation | Works now | `uc_music.json`, skill `yue2-music`. Needs the `music` profile of `compose.yaml`. |
-| Personal assistant with memory of the owner | Planned | `uc_assistant.json` has one agent and no memory. `packages/flow` has no memory node. |
+| Personal assistant with memory of the owner | Planned | `uc_assistant.json` has one agent and no memory. `backend/packages/workflow` has no memory node. |
 | Visual speaker calibration to a Harman target | Planned | No workflow, skill, or code exists. |
 | Voice, reranker, image, and video models | Planned | No role for these models exists in `models.yaml`. |
 | Separate models per agent role, with a fast decision model | Works now | Roles in `models.yaml`: `main`, `subagent`, `subagent-code`, `decision`, `embed`, `local-uncensored`, `cloud-uncensored`. |
@@ -92,15 +92,15 @@ Each use case has a seeded workflow in `packages/flow/workflows/`. The status ke
 
 | Capability | Status | Code evidence |
 | :--- | :--- | :--- |
-| Human approval before a run continues | Works now | Human node, `packages/flow/src/sosho_flow/api/human.py` |
-| Resume a run | Works now | `packages/flow/src/sosho_flow/api/runs.py` |
-| Rerun one node | Works now | `packages/flow/src/sosho_flow/api/runs.py` |
-| Start by hand, by webhook, or on a schedule | Works now | `packages/flow/src/sosho_flow/settings.py`, `packages/flow/src/sosho_flow/triggers.py` |
-| Start from chat, from MCP, or on file changes | Planned | Not in `packages/flow/src/sosho_flow/settings.py` |
+| Human approval before a run continues | Works now | Human node, `backend/routes/workflow/human.py` |
+| Resume a run | Works now | `backend/routes/workflow/runs.py` |
+| Rerun one node | Works now | `backend/routes/workflow/runs.py` |
+| Start by hand, by webhook, or on a schedule | Works now | `backend/packages/workflow/domain/triggers.py` |
+| Start from chat, from MCP, or on file changes | Planned | Not in `backend/packages/workflow/domain/triggers.py` |
 | Recovery after a crash of the database or the worker | Not verified | No live test |
 | Improve from past runs | Planned | No code |
-| Workflow memory and global memory | Planned | `packages/memory-graph` is not used by `packages/flow` |
-| Access control per tool, node, path, or budget | Planned | No policy code in `packages/flow/src` |
+| Workflow memory and global memory | Planned | `packages/memory-graph` is not used by `backend/packages/workflow` |
+| Access control per tool, node, path, or budget | Planned | No policy code in `backend/packages/workflow` |
 | Runs of 24 hours or more | Not verified | No live test |
 
 ## 5 User interface taste
@@ -119,4 +119,4 @@ Rules for the UI:
 - Use glass only on floating layers.
 - Keep text and item sizes fixed on a state change. Nothing jumps.
 
-The layout rules are in [packages/flow-web/README.md](../packages/flow-web/README.md).
+The layout rules are in [frontend/README.md](../frontend/README.md).

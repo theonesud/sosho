@@ -38,9 +38,9 @@ case "$REL" in
 esac
 
 case "$REL" in
-  test_*.py | */test_*.py | *_test.py | conftest.py | */conftest.py | tests/*.py | packages/*/tests/*.py | *.test.ts | *.test.tsx)
+  test_*.py | */test_*.py | *_test.py | conftest.py | */conftest.py | backend/tests/*.py | backend/packages/*/tests/*.py | *.test.ts | *.test.tsx)
     if [ -f "$ROOT/$REL" ]; then
-      if ! out="$(cd "$ROOT" && uv run python bin/check-tests.py "$REL" 2>&1)"; then
+      if ! out="$(cd "$ROOT" && uv run --project backend python bin/check-tests.py "$REL" 2>&1)"; then
         printf '%s\n' "$out" >&2
         exit 2
       fi

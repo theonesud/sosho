@@ -1,0 +1,24 @@
+import "@ui-sdk/core/web.css";
+import "./shell/styles/tokens.css";
+import "./shell/styles/base.css";
+import "./shell/styles/controls.css";
+import "./shell/styles/overlays.css";
+import "./shell/styles/app.css";
+import "./shell/styles/shell.css";
+import "./shell/styles/canvas.css";
+import "./shell/styles/motion.css";
+import "./shell/styles/shell-motion.css";
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { App } from "./app";
+
+const root = document.getElementById("root");
+if (!root) {
+  throw new Error("Root element #root is missing");
+}
+
+createRoot(root).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+);

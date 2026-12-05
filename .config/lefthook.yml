@@ -6,6 +6,7 @@ pre-commit:
   parallel: true
   commands:
     biome:
+      root: "frontend/"
       glob: "*.{ts,tsx,js,jsx,mjs,cjs,json,jsonc}"
       exclude: &legacy
         - "packages/memory/**"
@@ -20,12 +21,12 @@ pre-commit:
     ruff-format:
       glob: "*.py"
       exclude: *legacy
-      run: mise exec -- uv run ruff format {staged_files}
+      run: mise exec -- uv run --project backend ruff format --config backend/pyproject.toml {staged_files}
       stage_fixed: true
     ruff-lint:
       glob: "*.py"
       exclude: *legacy
-      run: mise exec -- uv run ruff check --fix {staged_files}
+      run: mise exec -- uv run --project backend ruff check --fix --config backend/pyproject.toml {staged_files}
       stage_fixed: true
     shfmt:
       glob: "*.sh"

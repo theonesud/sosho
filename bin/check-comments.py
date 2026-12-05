@@ -7,6 +7,7 @@ from pathlib import Path
 
 import tree_sitter_language_pack as tslp
 from pydantic import BaseModel, Field, ValidationError
+from tree_sitter import Node
 
 ALLOW_FILE = Path(".config/comments-allow.toml")
 LANG_BY_SUFFIX = {
@@ -67,18 +68,14 @@ def language_of(path: Path) -> str | None:
 def tree_comments(source: str, language: str) -> list[tuple[int, str]]:
     raw = source.encode()
     found: list[tuple[int, str]] = []
-    tree = tslp.get_parser(language).parse(source)
-    if tree is None:
-        raise ValueError(f"tree-sitter could not parse the source as {language}")
-    stack: list[tslp.Node | None] = [tree.root_node()]
+    tree = tslp.get_parser(language).parse(raw)
+    stack: list[Node] = [tree.root_node]
     while stack:
         node = stack.pop()
-        if node is None:
-            continue
-        if "comment" in node.kind():
-            text = raw[node.start_byte() : node.end_byte()].decode().strip()
-            found.append((node.start_position().row + 1, text))
-        stack.extend(node.child(i) for i in range(node.child_count()))
+        if "comment" in node.type:
+            text = raw[node.start_byte : node.end_byte].decode().strip()
+            found.append((node.start_point.row + 1, text))
+        stack.extend(node.children)
     return found
 
 

@@ -1,5 +1,5 @@
 [tools]
-pnpm = "12.21.0"
+pnpm = "12.26.0"
 # Python 3.13 is the newest version that both LangGraph and Langflow list as supported.
 python = "3.13.18"
 uv = "0.13.9"
@@ -16,4 +16,4 @@ gh = "2.106.1"
 pin = true
 
 [hooks]
-postinstall = "pnpm install && uv sync && lefthook install"
+postinstall = "pnpm --dir frontend install && uv sync --project backend && lefthook install"

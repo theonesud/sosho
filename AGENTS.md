@@ -121,14 +121,15 @@ CAUTION: Destructive and outward-facing actions are hard to undo.
 | You commit | [docs/standards/git.md](docs/standards/git.md) |
 | You need system context | [docs/architecture.md](docs/architecture.md) and [docs/product.md](docs/product.md) |
 | You plan or pick up work | [docs/todo.md](docs/todo.md) |
-| You edit code in `packages/flow` or `packages/flow-web` | [packages/flow/README.md](packages/flow/README.md) |
-| You edit code in `packages/flow-web` | [packages/flow-web/README.md](packages/flow-web/README.md) |
-| You edit code in `packages/flow-web` | `packages/flow-web/node_modules/@ui-sdk/react/docs/llms.txt` |
+| You edit code in `backend/packages/workflow` | [backend/packages/workflow/README.md](backend/packages/workflow/README.md) |
+| You edit code in `frontend/` | [frontend/README.md](frontend/README.md) |
+| You edit code in `frontend/` | `frontend/node_modules/@ui-sdk/react/docs/llms.txt` |
 | You edit `packages/memory-graph` or memory bridge code | [packages/memory-graph/README.md](packages/memory-graph/README.md) |
+| You add a package, move code between folders, or add an import across folders | [docs/architecture.md](docs/architecture.md) section "Code structure" |
 
-6.1 Before you use ui-sdk, follow the `ui-sdk` skill if it is installed. Read `packages/flow-web/node_modules/@ui-sdk/react/docs/llms.txt`.
+6.1 Before you use ui-sdk, follow the `ui-sdk` skill when your tool lists the skill. Read `frontend/node_modules/@ui-sdk/react/docs/llms.txt`.
 
-6.2 To build a new component, search `packages/flow-web/node_modules/@ui-sdk/react/docs/core.md` by heading. Read `rendering.md` in the same folder.
+6.2 To build a new component, search `frontend/node_modules/@ui-sdk/react/docs/core.md` by heading. Read `rendering.md` in the same folder.
 
 ## 7 Tool Adapters
 
@@ -154,7 +155,7 @@ CAUTION: Destructive and outward-facing actions are hard to undo.
 
 8.2 Models and GPU:
 
-- Keep the `decision` and `embed` models on the central processing unit (CPU). Do not use the graphics processing unit (GPU) for them. Their `n_gpu_layers` is 0 in `models.yaml`.
+- Keep the `decision` and `embed` models on the central processing unit. Do not use the graphics processing unit for them. The short forms are CPU and GPU. Their `n_gpu_layers` is 0 in `models.yaml`.
 - Edit model params in `models.yaml`. Run `make setup` or `uv run python bin/generate-model-config.py` to generate the derived files. `make test` checks that the derived files match `models.yaml`.
 - Serve the `local-uncensored` role with the `strata` service. The `strata` service runs a custom build of RustingStrata. The build file is `docker/Dockerfile.strata`. The generator writes the tuned flags into `compose.yaml`. The `strata` service is the only GPU user in the chat stack.
 - Let each idle model unload from memory.
@@ -178,11 +179,11 @@ CAUTION: Destructive and outward-facing actions are hard to undo.
 2. Call only local models in a test. Do not call a cloud model in a test.
 3. Do not monkeypatch, mock, or fake a dependency. Use the real dependency.
    - Pass a real dependency as an argument.
-   - Plain data and plain functions that return data are allowed.
+   - You may use plain data and plain functions that return data.
    - Spies and call recorders are not allowed.
 4. Do not skip a test. Do not add a fallback unless the test checks that fallback. A missing service fails the test.
 5. A test that writes to a database deletes its own rows as its last step.
-6. Put a package test in the package. Put a repo-wide test in `tests/`.
+6. Put a backend package test in `backend/packages/<name>/tests/`. Put a frontend test next to its code in `frontend/packages/<name>/`. Put a repo-wide backend test in `backend/tests/`.
 7. Write user journey tests. Use few tests with ordered steps. Delete each duplicate, namesake, and always-passing test.
 8. Mark a test `live` only when it calls a model or needs the running stack.
 9. Do not write browser tests.
@@ -191,7 +192,7 @@ CAUTION: Destructive and outward-facing actions are hard to undo.
 
 9.1 Scope. Change only what the owner asks. Do not change these parts unless the owner asks:
 
-- The UI shell. It is the sidebar with workflows and runs, the heads-up display (HUD), the bottom buttons, and the shortcuts.
+- The UI shell. It is the sidebar with workflows and runs, the heads-up display, the bottom buttons, and the shortcuts. The short form of heads-up display is HUD.
 - The scripts.
 - The ports.
 - The docs.

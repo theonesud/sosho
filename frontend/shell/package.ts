@@ -1,0 +1,36 @@
+import type { ComponentType, ReactNode } from "react";
+
+export interface RouteBase {
+  readonly kind: string;
+  readonly [field: string]: unknown;
+}
+
+export interface RouteCodec {
+  readonly home: RouteBase;
+  readonly homeLabel: string;
+  readonly parse: (pathname: string, search: string) => RouteBase | null;
+  readonly format: (route: RouteBase) => string | null;
+}
+
+export interface SidebarTab {
+  readonly id: string;
+  readonly label: string;
+  readonly Badge?: ComponentType;
+  readonly Rail?: ComponentType;
+  readonly Pane: ComponentType<{ readonly active: boolean }>;
+}
+
+export interface ScreenDef {
+  readonly id: string;
+  readonly matches: (route: RouteBase) => boolean;
+  readonly Screen: ComponentType<{ readonly route: RouteBase }>;
+}
+
+export interface ShellPackage {
+  readonly id: string;
+  readonly tabs: readonly SidebarTab[];
+  readonly screens: readonly ScreenDef[];
+  readonly routes: RouteCodec;
+  readonly Provider?: ComponentType<{ readonly children: ReactNode }>;
+  readonly Footer?: ComponentType;
+}

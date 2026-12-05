@@ -15,12 +15,12 @@ The test rules are in [AGENTS.md](../../AGENTS.md) section 8.3. This file gives 
 
 ## 2 Location and Names
 
-2.1 Put a package test in the package. The Python package tests are in `packages/flow/tests/`.
-2.2 Put a repo-wide Python test flat in `tests/`. Do not create subfolders such as `tests/unit` or `tests/integration`.
+2.1 Put a package test in the package. The Python package tests are in `backend/packages/workflow/tests/`.
+2.2 Put a repo-wide Python test flat in `backend/tests/`. Do not create subfolders such as `backend/tests/unit` or `backend/tests/integration`.
 2.3 Name a Python test file `test_<name>.py`.
-2.4 Put a TypeScript test beside its source file. Name it `<name>.test.ts`, or `<name>.test.tsx` in `packages/flow-web/src`.
+2.4 Put a TypeScript test beside its source file. Name it `<name>.test.ts`, or `<name>.test.tsx` in `frontend/packages/<name>/` or `frontend/shell/`.
 2.5 Vitest runs these paths only:
-- `packages/flow-web/src/**/*.test.{ts,tsx}`
+- `frontend/**/*.test.{ts,tsx}`
 - `.pi/extensions/*/src/**/*.test.ts`
 
 2.6 Name each test for the behavior that it proves.
@@ -28,7 +28,7 @@ The test rules are in [AGENTS.md](../../AGENTS.md) section 8.3. This file gives 
 ## 3 Journey Tests
 
 3.1 Write a journey test for each user flow. A journey test has ordered steps in one test function.
-3.2 Put the step functions in a support module next to the test. The journey file in `packages/flow/tests/` uses this pattern.
+3.2 Put the step functions in a support module next to the test. The journey file in `backend/packages/workflow/tests/` uses this pattern.
 3.3 Check the result of each step before the next step starts.
 3.4 Do not write a second test that repeats the steps of another test.
 
@@ -39,7 +39,7 @@ The test rules are in [AGENTS.md](../../AGENTS.md) section 8.3. This file gives 
 4.3 A `live` test fails when a service does not answer. It does not skip.
 4.4 `make test FAST=1` deselects the `live` tests with `-m "not live"`.
 4.5 `make test` starts the stack with `make up RELOAD=1`. Then it runs the `live` tests.
-4.6 The live journey files in `packages/flow/tests/` end with `_live.py`.
+4.6 The live journey files in `backend/packages/workflow/tests/` end with `_live.py`.
 
 ## 5 Cleanup
 
@@ -56,7 +56,7 @@ The test rules are in [AGENTS.md](../../AGENTS.md) section 8.3. This file gives 
 6.3 A test that has a real need for an exception adds an entry to `.config/tests-allow.toml`.
 6.4 Each entry has the keys `path`, `rule`, and `reason`. Write the reason in plain words.
 6.5 The checker fails on a stale entry. Remove an entry when its test no longer needs it.
-6.6 The root `conftest.py` has allow-list entries for the `location` and `fallback` rules. It loads the coverage and timing report plugin.
+6.6 The `backend/conftest.py` file has allow-list entries for the `location` and `fallback` rules. It loads the coverage and timing report plugin.
 
 ## 7 Fixing a Defect
 
@@ -66,9 +66,9 @@ The test rules are in [AGENTS.md](../../AGENTS.md) section 8.3. This file gives 
 
 ## 8 Recording the pi Stream
 
-8.1 `packages/flow/tests/record_pi_stream.py` records real pi output into `packages/flow/tests/golden/pi_stream.jsonl`.
+8.1 `backend/packages/workflow/tests/record_pi_stream.py` records real pi output into `backend/packages/workflow/tests/golden/pi_stream.jsonl`.
 8.2 Only the owner runs this script. Agents do not run it.
-8.3 The steps in `packages/flow/tests/steps_agent.py` read the golden file as fixed input.
+8.3 The steps in `backend/packages/workflow/tests/steps_agent.py` read the golden file as fixed input.
 
 ## 9 Commands
 

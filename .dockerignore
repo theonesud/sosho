@@ -5,5 +5,7 @@ models
 node_modules
 **/node_modules
 yue2-data
-packages/flow-web/dist
-packages/*/node_modules
+frontend/dist
+frontend/node_modules
+backend/.venv
+**/__pycache__

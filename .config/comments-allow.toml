@@ -24,7 +24,7 @@ text = "# Default bridge network: the update needs internet only, not the compos
 reason = "Moving the updater to sosho-net gives a network update step access to internal services."
 
 [[comment]]
-path = "tests/test_compose_safety.py"
+path = "backend/tests/test_compose_safety.py"
 text = "# The output is not printed. It can hold values from .env."
 reason = "Printing the compose config output on failure leaks secret values into logs."
 
@@ -54,7 +54,7 @@ text = "# Generated from models.yaml. Edit models.yaml, then run the model confi
 reason = "A reader would edit this generated file by hand, and the next generator run would erase the edit."
 
 [[comment]]
-path = "packages/flow/src/sosho_flow/model.py"
+path = "backend/packages/workflow/domain/nodes.py"
 text = '"""An output port name may be a path such as `result.title`, for one object field."""'
 reason = "The wire format uses a dotted path for an object field. The field names do not show this."
 
@@ -92,3 +92,8 @@ reason = "The owner wrote this comment. Restore it after the flow build removed 
 path = "bin/generate-model-config.py"
 text = "# Generate into temp files and compare."
 reason = "The owner wrote this comment. Restore it after the flow build removed it."
+
+[[comment]]
+path = "frontend/packages/workflow/tabs/run-list.test.ts"
+text = "/** @vitest-environment jsdom */"
+reason = "Vitest reads this directive to select the jsdom environment for this file. Without it the test has no DOM."

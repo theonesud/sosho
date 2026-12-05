@@ -1,0 +1,150 @@
+import {
+  type ReactNode,
+  type PointerEvent as ReactPointerEvent,
+  type RefObject,
+  useRef,
+} from "react";
+import { IconTip } from "../ui/primitives";
+import { DROP_RADIUS, dotNear } from "./anchors";
+import { useBoxSelect, useSpaceHeld } from "./box-select";
+import { toWorld, useCamera } from "./camera";
+import { EdgeLayer } from "./edge-layer";
+import type { CanvasInteractions, Scene } from "./scene";
+import { useWireDrag } from "./use-wire-drag";
+
+export interface CanvasApi {
+  readonly startWire: (nodeId: string, port: string, event: ReactPointerEvent) => void;
+  readonly pin: (nodeId: string) => void;
+}
+
+interface CanvasHostProps {
+  readonly scene: Scene;
+  readonly interactions: CanvasInteractions | null;
+  readonly panelOpen: boolean;
+  readonly selectedEdge: string | null;
+  readonly markedEdges: ReadonlySet<string>;
+  readonly onSelectEdge: (id: string) => void;
+  readonly onClear: () => void;
+  readonly overlay: ReactNode;
+  readonly help: ReactNode;
+  readonly children: (api: CanvasApi) => ReactNode;
+}
+
+type Camera = ReturnType<typeof useCamera>;
+
+function useLatest<T>(value: T) {
+  const ref = useRef(value);
+  ref.current = value;
+  return ref;
+}
+
+function useGestures(
+  frame: RefObject<HTMLDivElement | null>,
+  scene: Scene,
+  interactions: CanvasInteractions | null,
+  camera: Camera,
+) {
+  const viewRef = useLatest(camera.view);
+  const sceneRef = useLatest(scene);
+  const interactionsRef = useLatest(interactions);
+  const space = useSpaceHeld();
+  const { box, start: startBox } = useBoxSelect({
+    frame,
+    view: viewRef,
+    scene: sceneRef,
+    onBox: (ids, additive) => interactionsRef.current?.onBox(ids, additive),
+  });
+  const wire = useWireDrag({
+    frame,
+    view: viewRef,
+    scene: sceneRef,
+    interactions: interactionsRef,
+  });
+
+  const onPointerDownCapture = (event: ReactPointerEvent) => {
+    const element = frame.current;
+    if (!element || interactions === null || event.button !== 0) return;
+    const k = viewRef.current.k;
+    const rect = element.getBoundingClientRect();
+    const at = toWorld(viewRef.current, rect, event.clientX, event.clientY);
+    const source = dotNear(sceneRef.current, "out", at, DROP_RADIUS / k);
+    if (source) wire.start(source.node, source.port, event);
+  };
+  const onPointerDown = (event: ReactPointerEvent) => {
+    if (event.target instanceof Element && event.target.closest("[data-node-card],[data-no-pan]"))
+      return;
+    const boxing =
+      interactions !== null &&
+      event.button === 0 &&
+      (event.shiftKey || (interactions.boxTool && !space.current));
+    if (boxing) startBox(event);
+    else camera.onPointerDown(event);
+  };
+  return { box, wire, onPointerDownCapture, onPointerDown };
+}
+
+function ZoomBar({ camera }: { readonly camera: Camera }) {
+  return (
+    <div className="cv-zoom" data-no-pan="" role="toolbar" aria-label="Zoom">
+      <IconTip icon="plus" label="Zoom in" side="top" onClick={camera.zoomIn} />
+      <IconTip icon="minus" label="Zoom out" side="top" onClick={camera.zoomOut} />
+      <IconTip icon="fit" label="Fit graph" side="top" onClick={camera.fit} />
+    </div>
+  );
+}
+
+export function CanvasHost(props: CanvasHostProps) {
+  const { scene, interactions, onClear } = props;
+  const frame = useRef<HTMLDivElement>(null);
+  const camera = useCamera(frame, scene, props.panelOpen);
+  const { box, wire, onPointerDownCapture, onPointerDown } = useGestures(
+    frame,
+    scene,
+    interactions,
+    camera,
+  );
+
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: the background pans and clears the selection
+    <div
+      className="canvas"
+      ref={frame}
+      data-dragging={wire.dragging ? "" : undefined}
+      onPointerDownCapture={onPointerDownCapture}
+      onPointerDown={onPointerDown}
+      onClick={(event) => {
+        if (event.target instanceof Element && event.target.closest("[data-no-pan]")) return;
+        onClear();
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") onClear();
+      }}
+    >
+      <div
+        className="world"
+        data-tween={camera.tween ? "" : undefined}
+        style={{
+          transform: `translate(${camera.view.x}px, ${camera.view.y}px) scale(${camera.view.k})`,
+        }}
+      >
+        <EdgeLayer
+          scene={scene}
+          selectedEdge={props.selectedEdge}
+          markedEdges={props.markedEdges}
+          draft={wire.draft}
+          onSelectEdge={props.onSelectEdge}
+        />
+        {props.children({ startWire: wire.start, pin: camera.pin })}
+        {props.overlay}
+      </div>
+      {box ? (
+        <div
+          className="cv-box"
+          style={{ left: box.x, top: box.y, width: box.width, height: box.height }}
+        />
+      ) : null}
+      <ZoomBar camera={camera} />
+      {props.help}
+    </div>
+  );
+}

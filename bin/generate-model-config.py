@@ -193,13 +193,19 @@ def _format_with_biome(path: Path) -> None:
     pnpm = shutil.which("pnpm")
     if pnpm is None:
         return
-    subprocess.run(  # noqa: S603
-        [pnpm, "exec", "biome", "format", "--write", str(path)],
-        cwd=ROOT,
-        check=False,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
+    staged = ROOT / "frontend" / f".format-staging{path.suffix}"
+    staged.write_bytes(path.read_bytes())
+    try:
+        subprocess.run(  # noqa: S603
+            [pnpm, "exec", "biome", "format", "--write", str(staged)],
+            cwd=ROOT / "frontend",
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        path.write_bytes(staged.read_bytes())
+    finally:
+        staged.unlink(missing_ok=True)
 
 
 def generate_opencode(source: dict[str, Any], path: Path) -> None:

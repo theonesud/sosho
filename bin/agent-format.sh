@@ -43,12 +43,12 @@ command -v mise >/dev/null 2>&1 || exit 0
 run() { mise exec -- "$@" >/dev/null 2>&1; }
 
 case "$rel" in
-  *.ts | *.tsx | *.js | *.jsx | *.mjs | *.cjs | *.json | *.jsonc)
-    run pnpm exec biome check --write --no-errors-on-unmatched "$rel"
+  frontend/*.ts | frontend/*.tsx | frontend/*.js | frontend/*.jsx | frontend/*.mjs | frontend/*.cjs | frontend/*.json | frontend/*.jsonc)
+    run pnpm --dir frontend exec biome check --write --no-errors-on-unmatched "$root/$rel"
     ;;
   *.py)
-    run uv run ruff format "$rel"
-    run uv run ruff check --fix --quiet "$rel"
+    run uv run --project backend ruff format --config backend/pyproject.toml "$rel"
+    run uv run --project backend ruff check --fix --quiet --config backend/pyproject.toml "$rel"
     ;;
   *.sh)
     run shfmt -i 2 -ci -w "$rel"
