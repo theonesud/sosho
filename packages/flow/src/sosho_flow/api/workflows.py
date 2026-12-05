@@ -16,6 +16,7 @@ from sosho_flow.workflow_delete import delete_workflow
 from sosho_flow.workflow_store import (
     VersionConflictError,
     VersionRecord,
+    VersionSummary,
     WorkflowSummary,
 )
 
@@ -100,7 +101,7 @@ async def remove_workflow(workflow_id: str) -> Response:
 
 
 @router.get("/workflows/{workflow_id}/versions")
-async def list_versions(workflow_id: str) -> list[int]:
+async def list_versions(workflow_id: str) -> list[VersionSummary]:
     await _summary(workflow_id)
     return await asyncio.to_thread(service.current().workflows.list_versions, workflow_id)
 

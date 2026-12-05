@@ -30,7 +30,7 @@ def live() -> Iterator[httpx.Client]:
         yield client
 
 
-def test_human_node_waits_for_a_reply_on_the_live_api(live: httpx.Client) -> None:
+def waiting_run(live: httpx.Client) -> tuple[str, str, list[dict[str, object]]]:
     workflow_id = f"human_{uuid.uuid4().hex[:12]}"
     ask = HumanNode(
         id="ask",
@@ -59,6 +59,11 @@ def test_human_node_waits_for_a_reply_on_the_live_api(live: httpx.Client) -> Non
         if pending:
             break
         time.sleep(0.1)
+    return workflow_id, run_id, pending
+
+
+def test_human_node_waits_for_a_reply_on_the_live_api(live: httpx.Client) -> None:
+    _, run_id, pending = waiting_run(live)
     assert len(pending) == 1
     assert pending[0]["message"] == "Check tea"
     assert live.get(f"/runs/{run_id}").json()["run"]["status"] == "running"
@@ -71,3 +76,25 @@ def test_human_node_waits_for_a_reply_on_the_live_api(live: httpx.Client) -> Non
     detail = RunDetail.model_validate(live.get(f"/runs/{run_id}").json())
     assert detail.run.status == "done", detail.run.error
     assert detail.run.outputs == {"edit": "tea, hot"}
+
+
+def test_cancel_closes_the_waiting_request_and_resume_asks_again(live: httpx.Client) -> None:
+    workflow_id, run_id, pending = waiting_run(live)
+    assert len(pending) == 1
+    request_url = f"/human/requests/{pending[0]['id']}"
+    cancelled = live.post(f"/runs/{run_id}/cancel")
+    assert cancelled.status_code == 202, cancelled.text
+    detail = RunDetail.model_validate(cancelled.json())
+    assert detail.run.status == "cancelled"
+    assert detail.run.error == "Run cancelled by person"
+    by_node = {r.node_id: r for r in detail.node_runs}
+    assert by_node["start"].status == "done"
+    for name in ("ask", "end"):
+        assert by_node[name].status == "not_run"
+        assert "cancelled the run" in (by_node[name].error or "")
+    assert live.get(request_url).json()["status"] == "cancelled"
+    assert live.get(f"/runs/{run_id}/human/requests").json() == []
+    assert live.post(f"/runs/{run_id}/cancel").status_code == 409
+    assert live.post(f"{request_url}/reply", json={"values": {"edit": "x"}}).status_code == 409
+    assert live.delete(f"/workflows/{workflow_id}").status_code == 204
+    assert live.get(f"/runs/{run_id}").status_code == 404

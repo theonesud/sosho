@@ -19,6 +19,11 @@ class WorkflowSummary(Record):
     latest_version: int | None = None
 
 
+class VersionSummary(Record):
+    version: int
+    created_at: datetime
+
+
 class VersionRecord(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -134,14 +139,14 @@ class WorkflowStore:
         with self._engine.connect() as conn:
             return [_version(row) for row in conn.execute(query).mappings()]
 
-    def list_versions(self, workflow_id: str) -> list[int]:
+    def list_versions(self, workflow_id: str) -> list[VersionSummary]:
         query = (
-            select(FLOW_VERSIONS.c.version)
+            select(FLOW_VERSIONS.c.version, FLOW_VERSIONS.c.created_at)
             .where(FLOW_VERSIONS.c.workflow_id == workflow_id)
             .order_by(FLOW_VERSIONS.c.version)
         )
         with self._engine.connect() as conn:
-            return list(conn.execute(query).scalars())
+            return [VersionSummary.model_validate(dict(r)) for r in conn.execute(query).mappings()]
 
 
 def _version(row: RowMapping) -> VersionRecord:

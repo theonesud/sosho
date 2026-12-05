@@ -19,6 +19,7 @@ from sosho_flow.records import (
     RunRecord,
     RunStatus,
 )
+from sosho_flow.run_cancel import RESUMABLE, cancel_run, dbos_status, resume_run
 from sosho_flow.runs import read_run, rerun_node, start_run
 from sosho_flow.workflow_store import VersionRecord
 
@@ -99,6 +100,22 @@ async def list_all_runs(
 
 @router.get("/runs/{run_id}")
 async def get_run(run_id: str) -> RunDetail:
+    detail = await _detail(run_id)
+    if detail.run.status != "running":
+        return detail
+    state = await dbos_status(run_id)
+    return detail.model_copy(update={"dbos_status": state if state in RESUMABLE else None})
+
+
+@router.post("/runs/{run_id}/cancel", status_code=202)
+async def cancel(run_id: str) -> RunDetail:
+    await cancel_run(run_id)
+    return await _detail(run_id)
+
+
+@router.post("/runs/{run_id}/resume", status_code=202)
+async def resume(run_id: str) -> RunDetail:
+    await resume_run(run_id)
     return await _detail(run_id)
 
 

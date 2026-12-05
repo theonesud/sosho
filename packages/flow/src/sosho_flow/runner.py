@@ -32,7 +32,8 @@ async def _node_body(
         runtime.current().mark_node_running, run_id, parsed.id, attempt, utc_now()
     )
     record = await execute_node(run_id, parsed, values, attempt)
-    await asyncio.to_thread(runtime.current().save_node_run, record)
+    if await asyncio.to_thread(runtime.current().run_status, run_id) != "cancelled":
+        await asyncio.to_thread(runtime.current().save_node_run, record)
     return record.model_dump(mode="json")
 
 

@@ -89,7 +89,11 @@ def save_conflict_problems_and_check(client: TestClient) -> None:
     assert empty.status_code == 201
     assert "start_count" in codes(SaveResponse.model_validate(empty.json()).problems)
 
-    assert client.get("/workflows/alpha/versions").json() == [1, 2, 3]
+    listed = client.get("/workflows/alpha/versions").json()
+    assert [row["version"] for row in listed] == [1, 2, 3]
+    assert datetime.fromisoformat(listed[0]["created_at"]) == first.created_at
+    stamps = [datetime.fromisoformat(row["created_at"]) for row in listed]
+    assert stamps == sorted(stamps)
     assert WorkflowSummary.model_validate(client.get("/workflows/alpha").json()).latest_version == 3
     assert VersionRecord.model_validate(client.get("/workflows/alpha/latest").json()).version == 3
     original = VersionRecord.model_validate(client.get("/workflows/alpha/versions/1").json())

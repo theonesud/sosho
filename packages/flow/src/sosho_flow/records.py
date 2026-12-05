@@ -7,10 +7,10 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue
 from sosho_flow.problems import Problem
 from sosho_flow.value_types import ValueType
 
-RunStatus = Literal["running", "done", "failed", "stopped"]
+RunStatus = Literal["running", "done", "failed", "stopped", "cancelled"]
 NodeStatus = Literal["done", "failed", "not_run", "stopped"]
 EventKind = Literal["run_status", "node_status", "agent_step", "agent_text"]
-EventStatus = Literal["waiting", "running", "done", "failed", "not_run", "stopped"]
+EventStatus = Literal["waiting", "running", "done", "failed", "not_run", "stopped", "cancelled"]
 
 
 class Record(BaseModel):
@@ -102,6 +102,7 @@ class HumanRequest(Record):
 
 class RunDetail(Record):
     run: RunRecord
+    dbos_status: str | None = None
     node_runs: list[NodeRunRecord]
     history: list[NodeRunRecord] = Field(default_factory=list[NodeRunRecord])
 

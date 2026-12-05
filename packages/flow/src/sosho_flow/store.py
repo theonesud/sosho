@@ -313,6 +313,44 @@ class FlowStore:
         with self._engine.connect() as conn:
             return [_event(row) for row in conn.execute(query).mappings()]
 
+    def reopen_runs(self, run_ids: list[str], marker: str, now: datetime) -> None:
+        marked = select(NODE_RUNS.c.id, NODE_RUNS.c.run_id, NODE_RUNS.c.node_id).where(
+            NODE_RUNS.c.run_id.in_(run_ids),
+            NODE_RUNS.c.status == "not_run",
+            NODE_RUNS.c.error.like(f"%{marker}"),
+        )
+        with self._engine.begin() as conn:
+            found = [tuple(row) for row in conn.execute(marked)]
+            ids = [row[0] for row in found]
+            conn.execute(delete(NODE_RUNS).where(NODE_RUNS.c.id.in_(ids)))
+            waiting = conn.execute(
+                select(HUMAN_REQUESTS).where(
+                    HUMAN_REQUESTS.c.id.in_(ids), HUMAN_REQUESTS.c.status == "cancelled"
+                )
+            ).mappings()
+            for request in [_request(row) for row in waiting]:
+                conn.execute(
+                    update(HUMAN_REQUESTS)
+                    .where(HUMAN_REQUESTS.c.id == request.id)
+                    .values(status="pending", answer=dump_json({}), answered_at=None)
+                )
+                opened = _event_of(
+                    request.run_id,
+                    "node_status",
+                    "waiting",
+                    node_id=request.node_id,
+                    attempt=request.attempt,
+                    started_at=request.created_at,
+                )
+                _add_event(conn, opened)
+            for run_id in run_ids:
+                query = update(RUNS).where(RUNS.c.id == run_id, RUNS.c.status == "cancelled")
+                reopened = conn.execute(
+                    query.values(status="running", error=None, finished_at=None, stopping=False)
+                )
+                if reopened.rowcount == 1:
+                    _add_event(conn, _event_of(run_id, "run_status", "running", started_at=now))
+
     def mark_stopping(self, run_id: str) -> None:
         with self._engine.begin() as conn:
             conn.execute(update(RUNS).where(RUNS.c.id == run_id).values(stopping=True))
