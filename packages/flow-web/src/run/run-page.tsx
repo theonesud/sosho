@@ -5,6 +5,7 @@ import type { FrameActions } from "../editor/frame-controls";
 import { useCollapse } from "../editor/use-collapse";
 import { useSubs } from "../editor/use-subs";
 import { type NodeLayout, type Placement, wiredKeys } from "../layout/layout";
+import { messageOf } from "../message-of";
 import { marksOf } from "../problems/marks";
 import { navigate } from "../route";
 import type { EditorAction, Selection } from "../state/editor-state";
@@ -18,7 +19,7 @@ import { RunButton, runButtonView } from "../workspace/run-button";
 import { RunHistory } from "./history";
 import { RunNode } from "./run-node";
 import { type RerunNotice, RunPanel } from "./run-panel";
-import { pathNode } from "./run-state";
+import { availableActions, pathNode } from "./run-state";
 import { attemptAt, labelScopes, scopeAt, selectedPath, statusAt } from "./scope-view";
 import { RunControl } from "./start-dialog";
 import { useHistory } from "./use-detail";
@@ -59,6 +60,7 @@ const PANEL_STATUS: Readonly<Record<string, PanelStatus>> = {
   done: "succeeded",
   failed: "failed",
   stopped: "cancelled",
+  cancelled: "cancelled",
 };
 
 type BodyProps = Props & { readonly target: Ready };
@@ -101,6 +103,42 @@ function runStatus(status: string | null, waiting: boolean): PanelStatus | null 
   return PANEL_STATUS[status] ?? null;
 }
 
+function useRunControls(runId: string, view: RunView, notify: Notify) {
+  const [busy, setBusy] = useState(false);
+  const { refresh, reopen } = view;
+  const guarded = useCallback(
+    async (task: () => Promise<unknown>) => {
+      setBusy(true);
+      try {
+        await task();
+      } catch (caught) {
+        notify(messageOf(caught), "danger");
+      } finally {
+        setBusy(false);
+      }
+    },
+    [notify],
+  );
+  const onCancel = useCallback(
+    () =>
+      guarded(async () => {
+        await api.cancelRun(runId);
+        refresh();
+      }),
+    [guarded, runId, refresh],
+  );
+  const onResume = useCallback(
+    () =>
+      guarded(async () => {
+        await api.resumeRun(runId);
+        reopen();
+        refresh();
+      }),
+    [guarded, runId, reopen, refresh],
+  );
+  return { busy, onCancel, onResume };
+}
+
 function RunBody({
   target,
   node,
@@ -128,6 +166,8 @@ function RunBody({
   }, [target.workflowId, target.version, rootRunId, start]);
   const { state, detail, requests, now } = view;
   const run = state.runs[rootRunId];
+  const controls = useRunControls(rootRunId, view, rest.notify);
+  const panelStatus = runStatus(run?.status ?? null, requests.length > 0);
   const [selection, setSelection] = useState<Selection>(
     start ? { kind: "node", id: start } : { kind: "none" },
   );
@@ -247,12 +287,17 @@ function RunBody({
             <RunButton
               view={runButtonView({
                 runMode: true,
+                status: panelStatus,
+                busy: controls.busy,
                 needsSave: false,
                 blocked: null,
                 starting: false,
               })}
               starting={false}
-              onClick={() => onEditor(target.workflowId, target.version)}
+              onClick={() => {
+                if (availableActions(panelStatus).cancel) void controls.onCancel();
+                else onEditor(target.workflowId, target.version);
+              }}
             />
             <RunControl
               workflow={workflow}
@@ -271,9 +316,12 @@ function RunBody({
           </>
         }
         runBar={{
-          status: runStatus(run?.status ?? null, requests.length > 0),
+          status: panelStatus,
           createdAt: stamp(detail?.run.started_at ?? null),
           updatedAt: stamp(detail?.run.finished_at ?? null),
+          actions: availableActions(panelStatus, detail?.dbos_status ?? null),
+          busy: controls.busy,
+          onResume: () => void controls.onResume(),
         }}
         tools={{
           canUndo: false,
@@ -330,6 +378,11 @@ function RunBody({
         {run?.status === "failed" && run.error ? (
           <Callout tone="danger" title="The run failed.">
             {run.error}
+          </Callout>
+        ) : null}
+        {run?.status === "cancelled" ? (
+          <Callout tone="warning" title="The run was cancelled by a person.">
+            Nodes that did not finish show as not run. Resume the run to continue it.
           </Callout>
         ) : null}
         {run?.status === "stopped" ? (

@@ -1,8 +1,9 @@
 import { Button } from "@ui-sdk/react/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
-import { Icon, type IconName } from "../ui/primitives";
+import { availableActions } from "../run/run-state";
+import { Icon, type IconName, type PanelStatus } from "../ui/primitives";
 
-export type RunButtonKind = "run" | "edit";
+export type RunButtonKind = "run" | "cancel" | "edit";
 
 export interface RunButtonView {
   readonly kind: RunButtonKind;
@@ -13,6 +14,8 @@ export interface RunButtonView {
 
 export interface RunButtonInput {
   readonly runMode: boolean;
+  readonly status?: PanelStatus | null;
+  readonly busy?: boolean;
   readonly needsSave: boolean;
   readonly blocked: string | null;
   readonly starting: boolean;
@@ -21,12 +24,18 @@ export interface RunButtonInput {
 const FACE: Readonly<Record<RunButtonKind, { readonly icon: IconName; readonly variant: string }>> =
   {
     run: { icon: "run", variant: "primary" },
+    cancel: { icon: "x", variant: "danger" },
     edit: { icon: "pencil", variant: "secondary" },
   };
 
 export function runButtonView(input: RunButtonInput): RunButtonView {
-  const { runMode, needsSave, blocked, starting } = input;
-  if (runMode) return { kind: "edit", label: "Edit", tip: null, disabled: false };
+  const { runMode, needsSave, blocked, starting, status = null, busy = false } = input;
+  if (runMode) {
+    if (availableActions(status).cancel) {
+      return { kind: "cancel", label: "Cancel", tip: null, disabled: busy };
+    }
+    return { kind: "edit", label: "Edit", tip: null, disabled: false };
+  }
   const label = needsSave ? "Save and run" : "Run";
   if (blocked !== null) return { kind: "run", label, tip: blocked, disabled: true };
   const tip = needsSave

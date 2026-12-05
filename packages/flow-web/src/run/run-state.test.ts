@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { eventSchema, type RunEvent } from "../api/run-schema";
 import { parseFrames } from "./events";
-import { initialStream, latestAttempt, reduceStream, statusOf } from "./run-state";
+import {
+  availableActions,
+  initialStream,
+  latestAttempt,
+  reduceStream,
+  statusOf,
+} from "./run-state";
 
 let counter = 0;
 
@@ -103,5 +109,26 @@ describe("run event reducer", () => {
     const second = parseFrames(`${first.rest}ta: {"b":2}\n\nevent: end\ndata: {}\n\n`);
     expect(second.frames.map((frame) => frame.event)).toEqual(["message", "end"]);
     expect(second.rest).toBe("");
+  });
+});
+
+describe("available run actions", () => {
+  it("allows cancel while active and resume after a cancel or a recovery failure", () => {
+    expect(availableActions("running")).toEqual({ cancel: true, resume: false });
+    expect(availableActions("waiting")).toEqual({ cancel: true, resume: false });
+    expect(availableActions("succeeded")).toEqual({ cancel: false, resume: false });
+    expect(availableActions("failed")).toEqual({ cancel: false, resume: false });
+    expect(availableActions("cancelled")).toEqual({ cancel: false, resume: true });
+    expect(availableActions("running", "MAX_RECOVERY_ATTEMPTS_EXCEEDED").resume).toBe(true);
+    expect(availableActions(null)).toEqual({ cancel: false, resume: false });
+  });
+
+  it("settles a cancelled run event as the run status", () => {
+    counter = 0;
+    const state = feed([
+      event({ kind: "run_status", status: "running" }),
+      event({ kind: "run_status", status: "cancelled", error: "Run cancelled by person" }),
+    ]);
+    expect(state.runs.r1?.status).toBe("cancelled");
   });
 });

@@ -4,7 +4,7 @@ import { valueTypeSchema } from "./schema";
 
 const values = z.record(z.string(), jsonValue).default({});
 
-export const runStatusSchema = z.enum(["running", "done", "failed", "stopped"]);
+export const runStatusSchema = z.enum(["running", "done", "failed", "stopped", "cancelled"]);
 export type RunStatus = z.infer<typeof runStatusSchema>;
 
 export const eventStatusSchema = z.enum([
@@ -14,6 +14,7 @@ export const eventStatusSchema = z.enum([
   "failed",
   "not_run",
   "stopped",
+  "cancelled",
 ]);
 export type EventStatus = z.infer<typeof eventStatusSchema>;
 
@@ -61,6 +62,7 @@ export const runDetailSchema = z.object({
   run: runRecordSchema,
   node_runs: z.array(nodeRunSchema),
   history: z.array(nodeRunSchema).default([]),
+  dbos_status: z.string().nullable().default(null),
 });
 export type RunDetail = z.infer<typeof runDetailSchema>;
 

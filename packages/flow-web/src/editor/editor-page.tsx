@@ -235,7 +235,14 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
   );
 }
 
-const NO_BAR = { status: null, createdAt: null, updatedAt: null } as const;
+const NO_BAR = {
+  status: null,
+  createdAt: null,
+  updatedAt: null,
+  actions: { cancel: false, resume: false },
+  busy: false,
+  onResume: () => undefined,
+} as const;
 const OPEN_BLOCK = "Save your changes before you open another workflow.";
 
 export function EditorPage(props: Props) {

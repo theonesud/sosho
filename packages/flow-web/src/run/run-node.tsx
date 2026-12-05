@@ -33,6 +33,7 @@ export const STATUS_LABELS: Readonly<Record<NodeStatus, string>> = {
   failed: "Failed",
   stopped: "Stopped",
   not_run: "Not run",
+  cancelled: "Cancelled",
 };
 
 export interface RunNodeProps {

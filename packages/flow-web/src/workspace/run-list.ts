@@ -1,13 +1,11 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
-import { api } from "../api/client";
+import { api, type VersionSummary } from "../api/client";
 import type { RunRecord } from "../api/run-schema";
 import { messageOf } from "../message-of";
 import type { PanelStatus } from "../ui/primitives";
 import { readCollapsed, writeCollapsed } from "./storage";
 
-export interface VersionEntry {
-  readonly version: number;
-}
+export type VersionEntry = VersionSummary;
 
 export const RUN_PAGE = 50;
 export const MAX_RUN_WINDOW = 200;
@@ -110,8 +108,8 @@ export function useRunList() {
 
 export type RunListModel = ReturnType<typeof useRunList>;
 
-export const sortVersions = (versions: readonly number[]): readonly VersionEntry[] =>
-  [...versions].sort((a, b) => b - a).map((version) => ({ version }));
+export const sortVersions = (versions: readonly VersionEntry[]): readonly VersionEntry[] =>
+  [...versions].sort((a, b) => b.version - a.version);
 
 export interface RunRow {
   readonly runId: string;
@@ -127,6 +125,7 @@ const FINISHED: Readonly<Record<RunRecord["status"], PanelStatus>> = {
   done: "succeeded",
   failed: "failed",
   stopped: "cancelled",
+  cancelled: "cancelled",
 };
 
 export function statusOf(run: RunRecord, waiting: ReadonlySet<string>): PanelStatus {

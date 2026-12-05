@@ -92,4 +92,19 @@ describe("run button view", () => {
       label: "Edit",
     });
   });
+
+  it("offers Cancel in run mode while the run is active, disabled while busy", () => {
+    const base = { runMode: true, needsSave: false, blocked: null, starting: false };
+    for (const status of ["running", "waiting"] as const) {
+      expect(runButtonView({ ...base, status })).toMatchObject({
+        kind: "cancel",
+        label: "Cancel",
+        disabled: false,
+      });
+    }
+    expect(runButtonView({ ...base, status: "running", busy: true }).disabled).toBe(true);
+    for (const status of ["succeeded", "failed", "cancelled", null] as const) {
+      expect(runButtonView({ ...base, status }).kind).toBe("edit");
+    }
+  });
 });

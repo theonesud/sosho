@@ -121,7 +121,9 @@ export function codeProblems(error: ApiError): readonly string[] {
   return parsed.success ? parsed.data : [];
 }
 
-const idList = z.array(z.number());
+const versionSummarySchema = z.object({ version: z.number(), created_at: z.string() });
+export type VersionSummary = z.infer<typeof versionSummarySchema>;
+const versionList = z.array(versionSummarySchema);
 
 const inputProblemSchema = z.object({ port: z.string(), message: z.string() });
 export type InputProblem = z.infer<typeof inputProblemSchema>;
@@ -156,8 +158,8 @@ export const api = {
     request(`/workflows/${encodeURIComponent(id)}/latest`, versionRecordSchema),
   version: (id: string, version: number) =>
     request(`/workflows/${encodeURIComponent(id)}/versions/${version}`, versionRecordSchema),
-  versions: (id: string): Promise<number[]> =>
-    request(`/workflows/${encodeURIComponent(id)}/versions`, idList),
+  versions: (id: string): Promise<VersionSummary[]> =>
+    request(`/workflows/${encodeURIComponent(id)}/versions`, versionList),
   summary: (id: string): Promise<WorkflowSummary> =>
     request(`/workflows/${encodeURIComponent(id)}`, summarySchema),
   save: (id: string, workflow: Workflow, baseVersion: number): Promise<SaveResponse> =>
@@ -185,6 +187,10 @@ export const api = {
   listRuns: (id: string): Promise<RunRecord[]> =>
     request(`/workflows/${enc(id)}/runs?limit=50`, z.array(runRecordSchema)),
   run: (runId: string): Promise<RunDetail> => request(`/runs/${enc(runId)}`, runDetailSchema),
+  cancelRun: (runId: string): Promise<RunDetail> =>
+    request(`/runs/${enc(runId)}/cancel`, runDetailSchema, { method: "POST", body: {} }),
+  resumeRun: (runId: string): Promise<RunDetail> =>
+    request(`/runs/${enc(runId)}/resume`, runDetailSchema, { method: "POST", body: {} }),
   rerun: (runId: string, nodeId: string) =>
     request(`/runs/${enc(runId)}/nodes/${enc(nodeId)}/rerun`, rerunReply, {
       method: "POST",

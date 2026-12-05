@@ -411,7 +411,7 @@ function VersionRow({ item, entry, current, busy, onDuplicate, onExport }: Versi
   return (
     <li className="wp-item" data-row="version">
       <Hint
-        label={`${item.name} v${entry.version}`}
+        label={`${item.name} v${entry.version}, saved ${formatTimestamp(entry.created_at)}`}
         side="right"
         render={
           <a
@@ -424,6 +424,7 @@ function VersionRow({ item, entry, current, busy, onDuplicate, onExport }: Versi
         }
       >
         <span className="wp-name">v{entry.version}</span>
+        <span className="wp-version">{formatTimestamp(entry.created_at)}</span>
       </Hint>
       <RowMenu
         label={`${item.name} v${entry.version}`}

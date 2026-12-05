@@ -1,7 +1,22 @@
 import type { JsonValue } from "../api/json";
 import type { EventStatus, RunEvent } from "../api/run-schema";
+import type { PanelStatus } from "../ui/primitives";
 
 export type NodeStatus = EventStatus;
+
+export interface RunAvailability {
+  readonly cancel: boolean;
+  readonly resume: boolean;
+}
+
+export function availableActions(
+  status: PanelStatus | null,
+  dbosStatus: string | null = null,
+): RunAvailability {
+  const cancel = status === "running" || status === "waiting";
+  const resume = status === "cancelled" || dbosStatus === "MAX_RECOVERY_ATTEMPTS_EXCEEDED";
+  return { cancel, resume };
+}
 
 export interface Attempt {
   readonly attempt: number;

@@ -22,7 +22,7 @@ function useVersions(workflowId: string): readonly number[] {
     if (workflowId !== "") {
       api
         .versions(workflowId)
-        .then((found) => live && setVersions(found))
+        .then((found) => live && setVersions(found.map((entry) => entry.version)))
         .catch(() => live && setVersions([]));
     }
     return () => {

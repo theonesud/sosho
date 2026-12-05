@@ -2,6 +2,7 @@ import { Separator } from "@ui-sdk/react/separator";
 import { Toggle } from "@ui-sdk/react/toggle";
 import { Tooltip, TooltipContent, TooltipShortcut, TooltipTrigger } from "@ui-sdk/react/tooltip";
 import { type ReactNode, useEffect, useState } from "react";
+import type { RunAvailability } from "../run/run-state";
 import { Hint, Icon, IconTip, type PanelStatus, Reveal, RunStatusBadge } from "../ui/primitives";
 import type { EditApi } from "./editing";
 import { InlineRename } from "./inline-rename";
@@ -295,6 +296,9 @@ export interface RunBarProps {
   readonly status: PanelStatus | null;
   readonly createdAt: number | null;
   readonly updatedAt: number | null;
+  readonly actions: RunAvailability;
+  readonly busy: boolean;
+  readonly onResume: () => void;
 }
 
 const isTerminal = (status: PanelStatus | null): boolean =>
@@ -335,11 +339,14 @@ function Elapsed({
 }
 
 function RunBar(props: RunBarProps) {
-  const { status } = props;
+  const { status, actions, busy } = props;
   return (
     <>
       {status ? <RunStatusBadge status={status} /> : <span className="badge">Run mode</span>}
       <Elapsed status={status} createdAt={props.createdAt} updatedAt={props.updatedAt} />
+      {actions.resume ? (
+        <IconTip icon="refresh" label="Resume" disabled={busy} onClick={props.onResume} />
+      ) : null}
     </>
   );
 }

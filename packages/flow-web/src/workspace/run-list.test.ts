@@ -34,7 +34,8 @@ const page = (count: number) =>
 
 describe("panel rows", () => {
   it("lists versions newest first", () => {
-    expect(sortVersions([1, 3, 2]).map((entry) => entry.version)).toEqual([3, 2, 1]);
+    const entries = [1, 3, 2].map((version) => ({ version, created_at: `t${version}` }));
+    expect(sortVersions(entries).map((entry) => entry.created_at)).toEqual(["t3", "t2", "t1"]);
   });
 
   it("puts waiting runs first, then newest first, with the workflow name and status", () => {
