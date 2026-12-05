@@ -62,3 +62,38 @@ reason = "A reader would edit this generated file by hand, and the next generato
 path = "packages/flow/src/sosho_flow/model.py"
 text = '"""An output port name may be a path such as `result.title`, for one object field."""'
 reason = "The wire format uses a dotted path for an object field. The field names do not show this."
+
+[[comment]]
+path = "models.yaml"
+text = "# Central source of truth for model params. Edit this file, then run"
+reason = "The owner wrote this comment. Restore it after the flow build removed it."
+
+[[comment]]
+path = "models.yaml"
+text = "# `make setup` or `uv run python bin/generate-model-config.py`."
+reason = "The owner wrote this comment. Restore it after the flow build removed it."
+
+[[comment]]
+path = "models.yaml"
+text = "# `make test` checks that generated files match this source."
+reason = "The owner wrote this comment. Restore it after the flow build removed it."
+
+[[comment]]
+path = "bin/generate-model-config.py"
+text = '"""Generate model configuration files from config/models.yaml."""'
+reason = "The owner wrote this comment. Restore it after the flow build removed it."
+
+[[comment]]
+path = "bin/generate-model-config.py"
+text = "# Normalize: ensure single blank line between sections, keep trailing newline."
+reason = "The owner wrote this comment. Restore it after the flow build removed it."
+
+[[comment]]
+path = "bin/generate-model-config.py"
+text = "# Keep known roles in declared order, preserve unknown roles at end."
+reason = "The owner wrote this comment. Restore it after the flow build removed it."
+
+[[comment]]
+path = "bin/generate-model-config.py"
+text = "# Generate into temp files and compare."
+reason = "The owner wrote this comment. Restore it after the flow build removed it."
