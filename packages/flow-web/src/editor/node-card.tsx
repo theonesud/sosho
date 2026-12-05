@@ -5,7 +5,7 @@ import type { Row } from "../layout/rows";
 import { previewValue } from "../model/value-type";
 import { type Marks, portMarkId } from "../problems/marks";
 import { nodeLabel } from "../state/workflow-ops";
-import { Icon, type IconName, Tip } from "../ui/icons";
+import { Hint, Icon, type IconName } from "../ui/primitives";
 import { type FrameActions, FrameControls, FrameMessage, frameColumns } from "./frame-controls";
 
 const TYPE_ICONS: Readonly<Record<NodeType, IconName>> = {
@@ -26,7 +26,7 @@ export interface NodeCardProps {
   readonly readOnly: boolean;
   readonly actions: FrameActions | null;
   readonly wired: ReadonlySet<string>;
-  readonly onSelect: () => void;
+  readonly onSelect: (additive: boolean) => void;
   readonly onToggle: (path: string) => void;
   readonly onWireStart: (path: string, event: ReactPointerEvent) => void;
 }
@@ -39,9 +39,9 @@ function MarkBadge({
   readonly label: string;
 }) {
   return (
-    <Tip
-      className="mark"
+    <Hint
       side="top"
+      render={<span className="mark" />}
       label={
         <span className="mark-text">
           {messages.map((message) => (
@@ -53,7 +53,7 @@ function MarkBadge({
       <span role="img" aria-label={label}>
         <Icon name="danger" size={14} />
       </span>
-    </Tip>
+    </Hint>
   );
 }
 
@@ -172,7 +172,7 @@ export function NodeCard({
       }}
       onClick={(event) => {
         event.stopPropagation();
-        onSelect();
+        onSelect(event.shiftKey);
       }}
     >
       <div className="node-head" style={{ height: HEADER_HEIGHT }}>
@@ -184,7 +184,7 @@ export function NodeCard({
           className="node-title"
           onClick={(event) => {
             event.stopPropagation();
-            onSelect();
+            onSelect(event.shiftKey);
           }}
         >
           {nodeLabel(node)}

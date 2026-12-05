@@ -1,7 +1,6 @@
 import {
   type ReactNode,
   type PointerEvent as ReactPointerEvent,
-  useEffect,
   useMemo,
   useRef,
   useState,
@@ -19,12 +18,14 @@ import {
   wirePath,
 } from "../layout/layout";
 import type { Marks } from "../problems/marks";
-import type { EditorAction, Selection } from "../state/editor-state";
+import { type EditorAction, type Selection, selectedIds } from "../state/editor-state";
 import { wireKey } from "../state/workflow-ops";
-import { Icon, IconTip, Tip } from "../ui/icons";
+import { Hint, Icon, IconTip } from "../ui/primitives";
+import { useBoxSelect, useSpaceHeld } from "./box-select";
 import { toWorld, useCamera } from "./camera";
 import { CanvasNodes } from "./canvas-nodes";
 import type { FrameActions } from "./frame-controls";
+import { HelpBox } from "./help-box";
 
 interface Props {
   readonly workflow: Workflow;
@@ -34,6 +35,7 @@ interface Props {
   readonly updates: Readonly<Record<string, NodeUpdate>>;
   readonly dispatch: (action: EditorAction) => void;
   readonly view?: RunView;
+  readonly boxTool?: boolean;
   readonly openBlock: string | null;
   readonly onOpen: (workflowId: string) => void;
   readonly onToggleFrame: (path: string) => void;
@@ -52,11 +54,6 @@ interface Drag {
   readonly node: string;
   readonly path: string;
   readonly at: Point;
-}
-
-function isTyping(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  return target.closest("input, textarea, select, [contenteditable='true']") !== null;
 }
 
 function inputUnder(clientX: number, clientY: number): DropTarget | null {
@@ -82,9 +79,9 @@ function WireBadges({ workflow, layout, marks, selection, dispatch }: Shared) {
     return (
       <div className="wire-badges" key={id} style={{ left: mid.x, top: mid.y }} data-no-pan="">
         {issues || ends.dangling ? (
-          <Tip
-            className="mark"
+          <Hint
             side="top"
+            render={<span className="mark" />}
             label={
               <span className="mark-text">
                 {messages.map((message) => (
@@ -96,7 +93,7 @@ function WireBadges({ workflow, layout, marks, selection, dispatch }: Shared) {
             <span role="img" aria-label="Problem with this wire">
               <Icon name="danger" size={14} />
             </span>
-          </Tip>
+          </Hint>
         ) : null}
         {selected ? (
           <IconTip
@@ -186,16 +183,19 @@ export function Canvas(props: Props) {
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (view || (event.key !== "Delete" && event.key !== "Backspace")) return;
-      if (isTyping(event.target) || selection.kind === "none") return;
-      event.preventDefault();
-      dispatch({ type: "delete-selection" });
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [selection, dispatch, view]);
+  const space = useSpaceHeld();
+  const selectionRef = useRef(selection);
+  selectionRef.current = selection;
+  const { box, start: startBox } = useBoxSelect({
+    frame,
+    view: viewRef,
+    layout: layoutRef,
+    onBox: (ids, additive) =>
+      dispatch({
+        type: "select-nodes",
+        ids: additive ? [...new Set([...selectedIds(selectionRef.current), ...ids])] : ids,
+      }),
+  });
 
   const startWire = useMemo(
     () => (nodeId: string, path: string, event: ReactPointerEvent) => {
@@ -269,7 +269,10 @@ export function Canvas(props: Props) {
           event.target.closest("[data-node-card],[data-no-pan]")
         )
           return;
-        camera.onPointerDown(event);
+        const boxing =
+          !view && event.button === 0 && (event.shiftKey || (props.boxTool && !space.current));
+        if (boxing) startBox(event);
+        else camera.onPointerDown(event);
       }}
       onClick={(event) => {
         if (event.target instanceof Element && event.target.closest("[data-no-pan]")) return;
@@ -305,11 +308,18 @@ export function Canvas(props: Props) {
         />
         {view ? view.badges : <WireBadges {...shared} />}
       </div>
-      <div className="zoom float" data-no-pan="" role="toolbar" aria-label="Zoom">
+      {box ? (
+        <div
+          className="cv-box"
+          style={{ left: box.x, top: box.y, width: box.width, height: box.height }}
+        />
+      ) : null}
+      <div className="cv-zoom" data-no-pan="" role="toolbar" aria-label="Zoom">
         <IconTip icon="plus" label="Zoom in" side="top" onClick={camera.zoomIn} />
         <IconTip icon="minus" label="Zoom out" side="top" onClick={camera.zoomOut} />
-        <IconTip icon="fit" label="Fit to view" side="top" onClick={camera.fit} />
+        <IconTip icon="fit" label="Fit graph" side="top" onClick={camera.fit} />
       </div>
+      <HelpBox runMode={Boolean(view)} />
     </div>
   );
 }

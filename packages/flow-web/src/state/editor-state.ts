@@ -1,11 +1,21 @@
 import type { FlowNode, NodeUpdate, Problem, SaveResponse, Wire, Workflow } from "../api/schema";
 import type { Resolver } from "../derive/derive";
 import { withoutNodeProblems } from "../problems/marks";
+import { duplicateIn, type Pasted, pasteInto } from "./clipboard";
+import {
+  changedNodeIds,
+  EMPTY_HISTORY,
+  type History,
+  pushed,
+  stepBack,
+  stepForward,
+} from "./history";
 import { addWire, patchNode, removeNode, removeWire, syncPorts, wireKey } from "./workflow-ops";
 
 export type Selection =
   | { readonly kind: "none" }
   | { readonly kind: "node"; readonly id: string }
+  | { readonly kind: "nodes"; readonly ids: readonly string[] }
   | { readonly kind: "wire"; readonly id: string };
 
 export type SaveStatus =
@@ -14,9 +24,11 @@ export type SaveStatus =
   | { readonly kind: "conflict" }
   | { readonly kind: "failed"; readonly message: string };
 
-export interface EditorState {
+export interface EditorState extends History {
   readonly workflow: Workflow;
   readonly baseVersion: number;
+  readonly openedVersion: number;
+  readonly coalesce: string | null;
   readonly savedJson: string;
   readonly selection: Selection;
   readonly problems: readonly Problem[];
@@ -37,6 +49,19 @@ export type EditorAction =
   | { readonly type: "wire"; readonly wire: Wire }
   | { readonly type: "delete-selection" }
   | { readonly type: "select"; readonly selection: Selection }
+  | { readonly type: "toggle-node"; readonly id: string }
+  | { readonly type: "select-nodes"; readonly ids: readonly string[] }
+  | { readonly type: "select-all" }
+  | { readonly type: "undo" }
+  | { readonly type: "redo" }
+  | { readonly type: "paste"; readonly text: string; readonly newId: () => string }
+  | { readonly type: "duplicate"; readonly newId: () => string }
+  | {
+      readonly type: "load";
+      readonly workflow: Workflow;
+      readonly baseVersion: number;
+      readonly openedVersion: number;
+    }
   | { readonly type: "toggle-open"; readonly nodeId: string; readonly path: string }
   | { readonly type: "saving" }
   | { readonly type: "saved"; readonly response: SaveResponse; readonly workflow: Workflow }
@@ -54,10 +79,14 @@ export function initialState(
   workflow: Workflow,
   baseVersion: number,
   resolver: Resolver,
+  openedVersion: number = baseVersion,
 ): EditorState {
   return {
+    ...EMPTY_HISTORY,
     workflow,
     baseVersion,
+    openedVersion,
+    coalesce: null,
     savedJson: workflowJson(workflow),
     selection: { kind: "none" },
     problems: [],
@@ -72,10 +101,61 @@ export function isDirty(state: EditorState): boolean {
   return workflowJson(state.workflow) !== state.savedJson;
 }
 
-function edited(state: EditorState, workflow: Workflow, nodeIds: readonly string[]): EditorState {
+function edited(
+  state: EditorState,
+  workflow: Workflow,
+  nodeIds: readonly string[],
+  coalesce: string | null = null,
+): EditorState {
   const synced = syncPorts(workflow, state.resolver);
+  if (workflowJson(synced) === workflowJson(state.workflow)) return state;
   const problems = nodeIds.reduce(withoutNodeProblems, state.problems);
-  return { ...state, workflow: synced, problems, status: { kind: "idle" } };
+  const merge = coalesce !== null && state.coalesce === coalesce;
+  const history = merge ? { past: state.past, future: [] } : pushed(state, state.workflow);
+  return { ...state, ...history, coalesce, workflow: synced, problems, status: { kind: "idle" } };
+}
+
+function withSelection(state: EditorState, ids: readonly string[]): EditorState {
+  const [only, second] = ids;
+  if (only === undefined) return { ...state, selection: { kind: "none" } };
+  if (second === undefined) return { ...state, selection: { kind: "node", id: only } };
+  return { ...state, selection: { kind: "nodes", ids } };
+}
+
+export function selectedIds(selection: Selection): readonly string[] {
+  if (selection.kind === "node") return [selection.id];
+  return selection.kind === "nodes" ? selection.ids : [];
+}
+
+function toggledNode(state: EditorState, id: string): EditorState {
+  const ids = selectedIds(state.selection);
+  return withSelection(state, ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
+}
+
+function travel(state: EditorState, step: typeof stepBack): EditorState {
+  const moved = step(state, state.workflow);
+  if (!moved) return state;
+  const workflow = syncPorts(moved.workflow, state.resolver);
+  const changed = changedNodeIds(state.workflow, workflow);
+  const alive = new Set(workflow.nodes.map((node) => node.id));
+  const base = {
+    ...state,
+    ...moved.history,
+    coalesce: null,
+    workflow,
+    problems: changed.reduce(withoutNodeProblems, state.problems),
+    status: { kind: "idle" } as const,
+  };
+  const ids = selectedIds(state.selection).filter((id) => alive.has(id));
+  return state.selection.kind === "wire"
+    ? { ...base, selection: { kind: "none" } }
+    : withSelection(base, ids);
+}
+
+function pastedState(state: EditorState, pasted: Pasted | null): EditorState {
+  if (!pasted) return state;
+  const next = edited(state, pasted.workflow, []);
+  return withSelection(next, pasted.ids);
 }
 
 function toggled(state: EditorState, nodeId: string, path: string): EditorState {
@@ -88,9 +168,11 @@ function toggled(state: EditorState, nodeId: string, path: string): EditorState 
 function deleted(state: EditorState): EditorState {
   const { selection } = state;
   const base = { ...state, selection: { kind: "none" } as const };
-  if (selection.kind === "node") {
+  const doomed = selectedIds(selection);
+  if (doomed.length > 0) {
     const ends = state.workflow.wires.flatMap((w) => [w.from_node, w.to_node]);
-    return edited(base, removeNode(state.workflow, selection.id), [...ends, selection.id]);
+    const workflow = doomed.reduce(removeNode, state.workflow);
+    return edited(base, workflow, [...ends, ...doomed]);
   }
   if (selection.kind === "wire") {
     const wire = state.workflow.wires.find((w) => wireKey(w) === selection.id);
@@ -109,9 +191,12 @@ export function reduce(state: EditorState, action: EditorAction): EditorState {
         workflow: syncPorts(state.workflow, action.resolver),
       };
     case "patch":
-      return edited(state, patchNode(state.workflow, action.nodeId, action.change), [
-        action.nodeId,
-      ]);
+      return edited(
+        state,
+        patchNode(state.workflow, action.nodeId, action.change),
+        [action.nodeId],
+        `patch:${action.nodeId}`,
+      );
     case "add-node":
       return {
         ...edited(state, { ...state.workflow, nodes: [...state.workflow.nodes, action.node] }, []),
@@ -126,6 +211,31 @@ export function reduce(state: EditorState, action: EditorAction): EditorState {
       return deleted(state);
     case "select":
       return { ...state, selection: action.selection };
+    case "toggle-node":
+      return toggledNode(state, action.id);
+    case "select-nodes":
+      return withSelection(state, action.ids);
+    case "select-all":
+      return withSelection(
+        state,
+        state.workflow.nodes.map((node) => node.id),
+      );
+    case "undo":
+      return travel(state, stepBack);
+    case "redo":
+      return travel(state, stepForward);
+    case "paste":
+      return pastedState(state, pasteInto(state.workflow, action.text, action.newId));
+    case "duplicate":
+      return pastedState(
+        state,
+        duplicateIn(state.workflow, selectedIds(state.selection), action.newId),
+      );
+    case "load":
+      return {
+        ...initialState(action.workflow, action.baseVersion, state.resolver, action.openedVersion),
+        open: state.open,
+      };
     case "toggle-open":
       return toggled(state, action.nodeId, action.path);
     case "saving":
@@ -134,6 +244,7 @@ export function reduce(state: EditorState, action: EditorAction): EditorState {
       return {
         ...state,
         baseVersion: action.response.version,
+        openedVersion: action.response.version,
         savedJson: workflowJson(action.workflow),
         problems: action.response.problems,
         updates: action.response.updates,

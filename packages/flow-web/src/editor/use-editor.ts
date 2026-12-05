@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { ApiError, api, workflowProblems } from "../api/client";
 import type { LibraryItem, Workflow } from "../api/schema";
 import { marksOf } from "../problems/marks";
@@ -21,10 +21,11 @@ export type Loaded =
       readonly catalog: CatalogData;
       readonly workflow: Workflow;
       readonly version: number;
+      readonly latest: number;
       readonly name: string;
     };
 
-async function fetchAll(workflowId: string): Promise<Loaded> {
+async function fetchAll(workflowId: string, wanted: number | null): Promise<Loaded> {
   const [roles, prompts, skills, tools, library, workflows, summary] = await Promise.all([
     api.roles(),
     api.prompts(),
@@ -41,25 +42,31 @@ async function fetchAll(workflowId: string): Promise<Loaded> {
       catalog,
       workflow: seedWorkflow(workflowId),
       version: 0,
+      latest: 0,
       name: summary.name,
     };
   }
-  const record = await api.latest(workflowId);
+  const latest = summary.latest_version;
+  const opened = wanted !== null && wanted <= latest ? wanted : latest;
+  const record = await api.version(workflowId, opened);
   return {
     kind: "ready",
     catalog,
     workflow: record.workflow,
     version: record.version,
+    latest,
     name: summary.name,
   };
 }
 
-export function useLoaded(workflowId: string): Loaded {
+export function useLoaded(workflowId: string, wanted: number | null): Loaded {
   const [loaded, setLoaded] = useState<Loaded>({ kind: "loading" });
+  const shown = useRef(workflowId);
   useEffect(() => {
     let live = true;
-    setLoaded({ kind: "loading" });
-    fetchAll(workflowId)
+    if (shown.current !== workflowId) setLoaded({ kind: "loading" });
+    shown.current = workflowId;
+    fetchAll(workflowId, wanted)
       .then((value) => live && setLoaded(value))
       .catch((error: unknown) => {
         if (live) {
@@ -70,7 +77,7 @@ export function useLoaded(workflowId: string): Loaded {
     return () => {
       live = false;
     };
-  }, [workflowId]);
+  }, [workflowId, wanted]);
   return loaded;
 }
 
@@ -80,16 +87,17 @@ export interface Editor {
   readonly dirty: boolean;
   readonly marks: ReturnType<typeof marksOf>;
   readonly signatures: Signatures;
-  readonly save: () => Promise<void>;
+  readonly save: () => Promise<number | null>;
 }
 
 export function useEditor(
   workflow: Workflow,
-  version: number,
+  latest: number,
+  opened: number,
   library: readonly LibraryItem[],
 ): Editor {
   const [state, dispatch] = useReducer(reduce, undefined, () =>
-    initialState(workflow, version, NO_RESOLVER),
+    initialState(workflow, latest, NO_RESOLVER, opened),
   );
   const onFailure = useCallback((message: string) => dispatch({ type: "failed", message }), []);
   const signatures = useSignatures(state.workflow.nodes, library, onFailure);
@@ -97,12 +105,13 @@ export function useEditor(
     dispatch({ type: "resolver", resolver: signatures.resolver });
   }, [signatures.resolver]);
 
-  const save = useCallback(async () => {
+  const save = useCallback(async (): Promise<number | null> => {
     dispatch({ type: "saving" });
     const snapshot = state.workflow;
     try {
       const response = await api.save(snapshot.id, snapshot, state.baseVersion);
       dispatch({ type: "saved", response, workflow: snapshot });
+      return response.version;
     } catch (error) {
       if (error instanceof ApiError && error.code === "version_conflict") {
         dispatch({ type: "conflict" });
@@ -116,6 +125,7 @@ export function useEditor(
         const message = error instanceof Error ? error.message : "The save failed.";
         dispatch({ type: "failed", message });
       }
+      return null;
     }
   }, [state.workflow, state.baseVersion]);
 

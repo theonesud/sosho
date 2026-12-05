@@ -1,7 +1,7 @@
 import type { HumanField, NodeOf } from "../../api/schema";
 import { cleanName, sameType, TEXT } from "../../model/value-type";
 import { Field, SelectField, SwitchField, TextField } from "../../ui/controls";
-import { Icon, IconTip } from "../../ui/icons";
+import { Icon, IconTip } from "../../ui/primitives";
 import { TypeEditor } from "../../ui/type-editor";
 import { Section } from "./sections";
 

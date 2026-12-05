@@ -189,14 +189,6 @@
 
   .mark { display: inline-flex; color: var(--status-failed); }
 
-  .zoom {
-    position: absolute;
-    left: var(--space-3);
-    bottom: var(--space-3);
-    display: flex;
-    padding: var(--space-1);
-  }
-
   @media (prefers-reduced-motion: reduce) {
     .world[data-tween] { transition: none; }
   }

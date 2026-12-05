@@ -2,7 +2,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/react/popover";
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { RunRecord } from "../api/run-schema";
-import { Icon } from "../ui/icons";
+import { Icon } from "../ui/primitives";
 import { STATUS_LABELS } from "./run-node";
 import { formatDuration } from "./values";
 

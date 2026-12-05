@@ -3,7 +3,7 @@ import type { JsonValue } from "../api/json";
 import type { Wire } from "../api/schema";
 import { type GraphLayout, type Point, type Rect, wireEnds } from "../layout/layout";
 import { wireKey } from "../state/workflow-ops";
-import { IconTip, Tip } from "../ui/icons";
+import { Hint, IconTip } from "../ui/primitives";
 import { labelObstacles, placeLabels } from "./label-layout";
 import type { LabelScope } from "./scope-view";
 import { tooltipText, valueText, wireLabel, wireValue } from "./values";
@@ -93,13 +93,9 @@ export function WireLabels({ scopes, layout, pinned, labelOf, onPin }: Props) {
           {full === text ? (
             chip
           ) : (
-            <Tip
-              side="top"
-              name={`Value from ${labelOf(`${prefix}${wire.from_node}`)}`}
-              label={<pre className="tip-value">{full}</pre>}
-            >
+            <Hint side="top" label={<pre className="tip-value">{full}</pre>} render={<span />}>
               {chip}
-            </Tip>
+            </Hint>
           )}
         </div>
         {isPinned ? (

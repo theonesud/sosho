@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { Workflow } from "../api/schema";
+import { rootOf } from "./root";
 
 export type Target =
   | { readonly kind: "loading" }
@@ -15,18 +16,6 @@ export type Target =
       readonly latest: number | null;
       readonly prefix: readonly string[];
     };
-
-const MAX_DEPTH = 16;
-
-async function rootOf(runId: string) {
-  const prefix: string[] = [];
-  let detail = await api.run(runId);
-  for (let depth = 0; detail.run.parent_run_id !== null && depth < MAX_DEPTH; depth += 1) {
-    if (detail.run.parent_node_id !== null) prefix.unshift(detail.run.parent_node_id);
-    detail = await api.run(detail.run.parent_run_id);
-  }
-  return { run: detail.run, prefix };
-}
 
 async function load(runId: string): Promise<Target> {
   const { run, prefix } = await rootOf(runId);

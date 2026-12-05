@@ -50,12 +50,17 @@ export function createGuard(): NavGuard {
   };
 }
 
-export interface HashIo {
-  readonly restore: (hash: string) => void;
-  readonly apply: (hash: string) => void;
+export interface LocationIo {
+  readonly restore: (url: string) => void;
+  readonly apply: (url: string) => void;
 }
 
-export function handleHashChange(guard: NavGuard, committed: string, next: string, io: HashIo) {
+export function handleLocationChange(
+  guard: NavGuard,
+  committed: string,
+  next: string,
+  io: LocationIo,
+) {
   if (next === committed) return;
   if (!guard.isDirty()) return io.apply(next);
   io.restore(committed);

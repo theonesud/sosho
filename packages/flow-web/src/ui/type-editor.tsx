@@ -1,7 +1,7 @@
 import type { NamedType, ValueType } from "../api/schema";
 import { cleanName, TEXT, TYPE_KINDS, typeOfKind } from "../model/value-type";
 import { SelectField, TextField } from "./controls";
-import { Icon, IconTip } from "./icons";
+import { Icon, IconTip } from "./primitives";
 
 interface TypeProps {
   readonly type: ValueType;

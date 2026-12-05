@@ -1,7 +1,7 @@
 import { Button } from "@ui-sdk/react/button";
 import type { CSSProperties } from "react";
 import type { FrameInfo } from "../layout/layout";
-import { IconTip, Tip } from "../ui/icons";
+import { Hint, IconTip } from "../ui/primitives";
 
 export interface FrameActions {
   readonly update: number | null;
@@ -31,9 +31,9 @@ function OpenButton({ frame, actions }: Props) {
   );
   if (actions.openBlock === null) return button;
   return (
-    <Tip label={actions.openBlock} side="top">
+    <Hint label={actions.openBlock} side="top" render={<span />}>
       {button}
-    </Tip>
+    </Hint>
   );
 }
 

@@ -11,7 +11,7 @@ import {
 import { BODY_PAD, HEADER_HEIGHT, type NodeLayout, ROW_HEIGHT } from "../layout/layout";
 import { previewValue } from "../model/value-type";
 import { nodeLabel } from "../state/workflow-ops";
-import { Icon, type IconName, IconTip, Tip } from "../ui/icons";
+import { Hint, Icon, type IconName, IconTip } from "../ui/primitives";
 import type { Attempt, NodeStatus } from "./run-state";
 import { expandKey, LIVE_HEIGHT, leadBlock } from "./shape";
 import { ValueBlock } from "./value-block";
@@ -127,19 +127,14 @@ function Header(props: RunNodeProps) {
       >
         {nodeLabel(node)}
       </button>
-      <Tip
-        side="top"
-        label={STATUS_LABELS[status]}
-        name={`Status: ${STATUS_LABELS[status]}`}
-        className="status-wrap"
-      >
+      <Hint side="top" label={STATUS_LABELS[status]} render={<span className="status-wrap" />}>
         <span
           className="status-dot"
           data-status={status}
           role="img"
           aria-label={`Status: ${STATUS_LABELS[status]}`}
         />
-      </Tip>
+      </Hint>
       {time ? <span className="node-time">{time}</span> : null}
       {cost ? <span className="node-cost">{cost}</span> : null}
       {props.actions && props.layout.frame ? (

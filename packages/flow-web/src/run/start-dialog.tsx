@@ -10,16 +10,19 @@ import {
 import { useMemo, useState } from "react";
 import { ApiError, api, inputProblems, workflowProblems } from "../api/client";
 import type { Problem, Workflow } from "../api/schema";
-import { Icon, Tip } from "../ui/icons";
+import { RunButton, runButtonView } from "../workspace/run-button";
 import { type FormValues, initialValues, problemsByField, submitValues } from "./forms";
 import { TypedForm } from "./typed-form";
 
 interface Props {
   readonly workflow: Workflow;
   readonly version: number;
+  readonly needsSave: boolean;
+  readonly save: () => Promise<number | null>;
   readonly disabledReason: string | null;
   readonly onStarted: (runId: string) => void;
   readonly onRefused: (problems: readonly Problem[]) => void;
+  readonly onError: (message: string) => void;
 }
 
 function startFields(workflow: Workflow) {
@@ -33,7 +36,9 @@ function startFields(workflow: Workflow) {
   }));
 }
 
-export function RunControl({ workflow, version, disabledReason, onStarted, onRefused }: Props) {
+export function RunControl(props: Props) {
+  const { workflow, version, needsSave, save, disabledReason, onStarted, onRefused, onError } =
+    props;
   const fields = useMemo(() => startFields(workflow), [workflow]);
   const [open, setOpen] = useState(false);
   const [values, setValues] = useState<FormValues>({});
@@ -60,42 +65,43 @@ export function RunControl({ workflow, version, disabledReason, onStarted, onRef
     if (found.length > 0) onRefused(found);
   };
 
-  const start = async () => {
+  const start = async (given: FormValues) => {
     setBusy(true);
     try {
-      const made = await api.startRun(workflow.id, version, submitValues(values));
+      const target = needsSave ? await save() : version;
+      if (target === null) return;
+      const made = await api.startRun(workflow.id, target, submitValues(given));
       setOpen(false);
       onStarted(made.run_id);
     } catch (error) {
       if (error instanceof ApiError && error.status === 422) refuse(error);
-      else setGeneral([error instanceof Error ? error.message : "The run did not start."]);
+      else {
+        const message = error instanceof Error ? error.message : "The run did not start.";
+        setGeneral([message]);
+        onError(message);
+      }
     } finally {
       setBusy(false);
     }
   };
 
-  const runButton = (
-    <Button data-variant="primary" disabled={disabledReason !== null} onClick={show}>
-      <Icon name="play" />
-      <span>Run</span>
-    </Button>
-  );
+  const click = () => (fields.length === 0 ? void start({}) : show());
+  const view = runButtonView({
+    runMode: false,
+    needsSave,
+    blocked: disabledReason,
+    starting: busy,
+  });
 
   return (
     <>
-      {disabledReason === null ? (
-        runButton
-      ) : (
-        <Tip label={disabledReason} name={disabledReason} side="bottom">
-          {runButton}
-        </Tip>
-      )}
+      <RunButton view={view} starting={busy} onClick={click} />
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogBackdrop />
         <DialogContent>
           <DialogTitle>Run this workflow</DialogTitle>
           <DialogDescription>
-            {fields.length === 0 ? "This workflow has no inputs." : `Version ${version}`}
+            {needsSave ? "The current edit is saved first." : `Version ${version}`}
           </DialogDescription>
           <TypedForm
             fields={fields}
@@ -113,7 +119,7 @@ export function RunControl({ workflow, version, disabledReason, onStarted, onRef
           ) : null}
           <div className="dialog-actions">
             <DialogClose>Cancel</DialogClose>
-            <Button data-variant="primary" disabled={busy} onClick={() => void start()}>
+            <Button data-variant="primary" disabled={busy} onClick={() => void start(values)}>
               {busy ? "Starting" : "Start run"}
             </Button>
           </div>

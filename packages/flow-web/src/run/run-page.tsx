@@ -6,15 +6,21 @@ import { useCollapse } from "../editor/use-collapse";
 import { useSubs } from "../editor/use-subs";
 import { type NodeLayout, type Placement, wiredKeys } from "../layout/layout";
 import { marksOf } from "../problems/marks";
-import { routeHash } from "../route";
+import { navigate } from "../route";
 import type { EditorAction, Selection } from "../state/editor-state";
 import { nodeLabel, withPathId } from "../state/workflow-ops";
 import { Callout } from "../ui/callout";
+import type { Notify } from "../ui/note";
+import type { PanelStatus } from "../ui/primitives";
+import type { EditApi } from "../workspace/editing";
+import { Hud } from "../workspace/hud";
+import { RunButton, runButtonView } from "../workspace/run-button";
+import { RunHistory } from "./history";
 import { RunNode } from "./run-node";
 import { type RerunNotice, RunPanel } from "./run-panel";
 import { pathNode } from "./run-state";
-import { RunToolbar } from "./run-toolbar";
 import { attemptAt, labelScopes, scopeAt, selectedPath, statusAt } from "./scope-view";
+import { RunControl } from "./start-dialog";
 import { useHistory } from "./use-detail";
 import { type RunView, useRun } from "./use-run";
 import { useRunLayout } from "./use-run-layout";
@@ -25,10 +31,35 @@ import { WireLabels } from "./wire-labels";
 interface Props {
   readonly runId: string;
   readonly node: string | null;
-  readonly onEditor: (workflowId: string) => void;
+  readonly name: string | null;
+  readonly boxTool: boolean;
+  readonly onBoxTool: (on: boolean) => void;
+  readonly onRename: (name: string) => Promise<string | null>;
+  readonly onEditor: (workflowId: string, version: number) => void;
   readonly onOpenRun: (workflowId: string, runId: string) => void;
   readonly onOpenWorkflow: (workflowId: string) => void;
+  readonly notify: Notify;
 }
+
+const NO_EDIT: EditApi = {
+  editable: false,
+  canPaste: false,
+  canDelete: false,
+  selectedCount: 0,
+  nodeCount: 0,
+  copy: async () => undefined,
+  paste: () => undefined,
+  duplicate: () => undefined,
+  deleteSelected: () => undefined,
+  selectAll: () => undefined,
+};
+
+const PANEL_STATUS: Readonly<Record<string, PanelStatus>> = {
+  running: "running",
+  done: "succeeded",
+  failed: "failed",
+  stopped: "cancelled",
+};
 
 type BodyProps = Props & { readonly target: Ready };
 
@@ -60,19 +91,41 @@ function useRerun(view: RunView, select: (path: string) => void) {
   return { notice, rerun };
 }
 
-function RunBody({ target, node, onEditor, onOpenRun, onOpenWorkflow }: BodyProps) {
+function stamp(iso: string | null): number | null {
+  return iso === null ? null : Date.parse(iso);
+}
+
+function runStatus(status: string | null, waiting: boolean): PanelStatus | null {
+  if (status === null) return null;
+  if (status === "running" && waiting) return "waiting";
+  return PANEL_STATUS[status] ?? null;
+}
+
+function RunBody({
+  target,
+  node,
+  name,
+  onRename,
+  onEditor,
+  onOpenRun,
+  onOpenWorkflow,
+  ...rest
+}: BodyProps) {
   const { rootRunId, workflow } = target;
   const view = useRun(rootRunId);
   const start = selectedPath(target.prefix, node);
   useEffect(() => {
-    const expected = routeHash({
-      kind: "run",
-      id: target.workflowId,
-      runId: rootRunId,
-      node: start,
-    });
-    if (window.location.hash !== expected) window.history.replaceState(null, "", expected);
-  }, [target.workflowId, rootRunId, start]);
+    navigate(
+      {
+        kind: "workflow",
+        id: target.workflowId,
+        version: target.version,
+        runId: rootRunId,
+        node: start,
+      },
+      { replace: true },
+    );
+  }, [target.workflowId, target.version, rootRunId, start]);
   const { state, detail, requests, now } = view;
   const run = state.runs[rootRunId];
   const [selection, setSelection] = useState<Selection>(
@@ -173,16 +226,64 @@ function RunBody({ target, node, onEditor, onOpenRun, onOpenWorkflow }: BodyProp
 
   return (
     <div className="editor run-view">
-      <RunToolbar
-        name={target.name}
-        workflow={workflow}
-        workflowId={target.workflowId}
-        runId={rootRunId}
+      <Hud
+        name={name ?? target.name}
         version={target.version}
-        latest={target.latest}
-        status={run?.status ?? null}
-        onEditor={() => onEditor(target.workflowId)}
-        onOpenRun={(id) => onOpenRun(target.workflowId, id)}
+        dirty={false}
+        runMode
+        onRename={onRename}
+        add={null}
+        save={null}
+        history={
+          <RunHistory
+            workflowId={target.workflowId}
+            currentRunId={rootRunId}
+            disabled={false}
+            onOpen={(id) => onOpenRun(target.workflowId, id)}
+          />
+        }
+        runButtons={
+          <>
+            <RunButton
+              view={runButtonView({
+                runMode: true,
+                needsSave: false,
+                blocked: null,
+                starting: false,
+              })}
+              starting={false}
+              onClick={() => onEditor(target.workflowId, target.version)}
+            />
+            <RunControl
+              workflow={workflow}
+              version={target.version}
+              needsSave={false}
+              save={async () => target.version}
+              disabledReason={
+                target.latest !== null && target.version !== target.latest
+                  ? "Open the editor to run the latest version."
+                  : null
+              }
+              onStarted={(id) => onOpenRun(target.workflowId, id)}
+              onRefused={() => undefined}
+              onError={(message) => rest.notify(message, "danger")}
+            />
+          </>
+        }
+        runBar={{
+          status: runStatus(run?.status ?? null, requests.length > 0),
+          createdAt: stamp(detail?.run.started_at ?? null),
+          updatedAt: stamp(detail?.run.finished_at ?? null),
+        }}
+        tools={{
+          canUndo: false,
+          canRedo: false,
+          onUndo: () => undefined,
+          onRedo: () => undefined,
+          edit: NO_EDIT,
+          boxTool: false,
+          onBoxTool: rest.onBoxTool,
+        }}
       />
       <Canvas
         workflow={workflow}

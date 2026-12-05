@@ -2,7 +2,7 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 import type { NodeUpdate } from "../api/schema";
 import type { GraphLayout, Placement } from "../layout/layout";
 import type { Marks } from "../problems/marks";
-import type { EditorAction, Selection } from "../state/editor-state";
+import { type EditorAction, type Selection, selectedIds } from "../state/editor-state";
 import { pendingUpdate, switchVersion, withPathId } from "../state/workflow-ops";
 import type { RunView } from "./canvas";
 import type { FrameActions } from "./frame-controls";
@@ -59,15 +59,16 @@ export function CanvasNodes(props: NodesProps) {
         key={place.path}
         node={node}
         layout={nodeLayout}
-        selected={selection.kind === "node" && selection.id === place.path}
+        selected={selectedIds(selection).includes(place.path)}
         marks={inner ? NO_MARKS : marks}
         update={inner ? null : pendingUpdate(place.node, props.updates[place.node.id])}
         readOnly={inner}
         actions={actions}
         wired={props.wired}
-        onSelect={() => {
-          if (rules.selectable)
-            dispatch({ type: "select", selection: { kind: "node", id: place.path } });
+        onSelect={(additive) => {
+          if (!rules.selectable) return;
+          if (additive) dispatch({ type: "toggle-node", id: place.path });
+          else dispatch({ type: "select", selection: { kind: "node", id: place.path } });
         }}
         onToggle={(path) => dispatch({ type: "toggle-open", nodeId: place.path, path })}
         onWireStart={(path, event) => {

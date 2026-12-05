@@ -3,7 +3,7 @@ import { isJsonObject } from "../api/json";
 import type { ValueType } from "../api/schema";
 import { emptyValue } from "../model/value-type";
 import { NumberField, SelectField, SwitchField, TextField } from "./controls";
-import { Icon, IconTip } from "./icons";
+import { Icon, IconTip } from "./primitives";
 
 interface Props {
   readonly type: ValueType;

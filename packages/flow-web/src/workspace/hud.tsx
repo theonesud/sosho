@@ -1,0 +1,345 @@
+import { Separator } from "@ui-sdk/react/separator";
+import { Toggle } from "@ui-sdk/react/toggle";
+import { Tooltip, TooltipContent, TooltipShortcut, TooltipTrigger } from "@ui-sdk/react/tooltip";
+import { type ReactNode, useEffect, useState } from "react";
+import { Hint, Icon, IconTip, type PanelStatus, Reveal, RunStatusBadge } from "../ui/primitives";
+import type { EditApi } from "./editing";
+import { InlineRename } from "./inline-rename";
+
+interface HudProps {
+  readonly name: string;
+  readonly version: number | null;
+  readonly dirty: boolean;
+  readonly runMode: boolean;
+  readonly onRename: (name: string) => Promise<string | null>;
+  readonly add: ReactNode;
+  readonly save: ReactNode;
+  readonly history: ReactNode;
+  readonly runButtons: ReactNode;
+  readonly runBar: RunBarProps;
+  readonly tools: Omit<HudToolsProps, "runMode">;
+}
+
+export function Hud(props: HudProps) {
+  const { dirty, runMode } = props;
+  return (
+    <div className="hud-wrap">
+      <div className="hud" role="toolbar" aria-label="Workflow">
+        <NameField name={props.name} disabled={runMode} onRename={props.onRename} />
+        {props.version === null ? null : (
+          <Hint
+            label="Opened version"
+            render={
+              <span
+                className="hud-version"
+                role="note"
+                aria-label={`Opened version ${props.version}`}
+              />
+            }
+          >
+            v{props.version}
+          </Hint>
+        )}
+        {dirty ? (
+          <Hint
+            label="Unsaved changes"
+            render={<span className="hud-dirty" role="img" aria-label="Unsaved changes" />}
+          />
+        ) : null}
+        {runMode ? <RunBar {...props.runBar} /> : null}
+        {runMode ? null : props.add}
+        <HudTools runMode={runMode} {...props.tools} />
+        {props.save}
+        {props.history}
+        {props.runButtons}
+      </div>
+    </div>
+  );
+}
+
+interface NameFieldProps {
+  readonly name: string;
+  readonly disabled: boolean;
+  readonly onRename: (name: string) => Promise<string | null>;
+}
+
+function NameField({ name, disabled, onRename }: NameFieldProps) {
+  const [editing, setEditing] = useState(false);
+
+  if (editing) {
+    return (
+      <InlineRename
+        name={name}
+        label="Workflow name"
+        variant="hud"
+        onRename={onRename}
+        onClose={() => setEditing(false)}
+      />
+    );
+  }
+  const open = () => setEditing(true);
+  return (
+    <div className="hud-name" data-disabled={disabled ? "" : undefined}>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <button
+              type="button"
+              className="hud-name-view"
+              aria-disabled={disabled}
+              onClick={disabled ? undefined : open}
+            />
+          }
+        >
+          <span className="hud-name-text">{name}</span>
+        </TooltipTrigger>
+        <TooltipContent side="bottom">{name}</TooltipContent>
+      </Tooltip>
+      {disabled ? null : (
+        <button type="button" className="hud-name-pencil" aria-label="Edit name" onClick={open}>
+          <Icon name="pencil" size={14} />
+        </button>
+      )}
+    </div>
+  );
+}
+
+interface HudToolsProps {
+  readonly runMode: boolean;
+  readonly canUndo: boolean;
+  readonly canRedo: boolean;
+  readonly onUndo: () => void;
+  readonly onRedo: () => void;
+  readonly edit: EditApi;
+  readonly boxTool: boolean;
+  readonly onBoxTool: (on: boolean) => void;
+}
+
+function BoxToolToggle({
+  pressed,
+  onChange,
+}: {
+  readonly pressed: boolean;
+  readonly onChange: (on: boolean) => void;
+}) {
+  return (
+    <Tooltip shortcut="shift">
+      <TooltipTrigger
+        render={
+          <Toggle
+            data-variant="ghost"
+            aria-label="Select tool"
+            pressed={pressed}
+            onPressedChange={onChange}
+          />
+        }
+      >
+        <Icon name="select" />
+      </TooltipTrigger>
+      <TooltipContent side="bottom">
+        Select tool: drag a box. Hold Space to pan.
+        <TooltipShortcut />
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+type Visibility = ReturnType<typeof hudVisibility>;
+
+function HistoryGroup({
+  show,
+  props,
+}: {
+  readonly show: Visibility;
+  readonly props: HudToolsProps;
+}) {
+  return (
+    <Reveal show={show.history} group>
+      <div className="hud-group">
+        <Reveal show={show.undo}>
+          <IconTip icon="undo" label="Undo" shortcut="mod+z" onClick={props.onUndo} />
+        </Reveal>
+        <Reveal show={show.redo}>
+          <IconTip icon="redo" label="Redo" shortcut="mod+shift+z" onClick={props.onRedo} />
+        </Reveal>
+      </div>
+      <Separator orientation="vertical" />
+    </Reveal>
+  );
+}
+
+function ClipboardGroup({ show, edit }: { readonly show: Visibility; readonly edit: EditApi }) {
+  return (
+    <Reveal show={show.clipboard} group>
+      <div className="hud-group">
+        <Reveal show={show.copy}>
+          <IconTip icon="copy" label="Copy" shortcut="mod+c" onClick={() => void edit.copy()} />
+        </Reveal>
+        <Reveal show={show.paste}>
+          <IconTip icon="paste" label="Paste" shortcut="mod+v" onClick={edit.paste} />
+        </Reveal>
+        <Reveal show={show.duplicate}>
+          <IconTip icon="duplicate" label="Duplicate" shortcut="mod+d" onClick={edit.duplicate} />
+        </Reveal>
+        <Reveal show={show.remove}>
+          <IconTip
+            icon="trash"
+            label="Delete selection"
+            shortcut="delete"
+            onClick={edit.deleteSelected}
+          />
+        </Reveal>
+      </div>
+      <Separator orientation="vertical" />
+    </Reveal>
+  );
+}
+
+function SelectionGroup({
+  show,
+  props,
+}: {
+  readonly show: Visibility;
+  readonly props: HudToolsProps;
+}) {
+  return (
+    <Reveal show={show.selection} group>
+      <div className="hud-group">
+        <Reveal show={show.selectAll}>
+          <IconTip
+            icon="selectAll"
+            label="Select all"
+            shortcut="mod+a"
+            onClick={props.edit.selectAll}
+          />
+        </Reveal>
+        <BoxToolToggle pressed={props.boxTool} onChange={props.onBoxTool} />
+      </div>
+      <Separator orientation="vertical" />
+    </Reveal>
+  );
+}
+
+function HudTools(props: HudToolsProps) {
+  const { runMode, edit } = props;
+  const show = hudVisibility({
+    runMode,
+    editable: edit.editable,
+    canUndo: props.canUndo,
+    canRedo: props.canRedo,
+    canPaste: edit.canPaste,
+    hasSelection: edit.canDelete,
+    selectedCount: edit.selectedCount,
+    nodeCount: edit.nodeCount,
+  });
+  return (
+    <>
+      <HistoryGroup show={show} props={props} />
+      <ClipboardGroup show={show} edit={edit} />
+      <SelectionGroup show={show} props={props} />
+    </>
+  );
+}
+
+export interface HudState {
+  readonly runMode: boolean;
+  readonly editable: boolean;
+  readonly canUndo: boolean;
+  readonly canRedo: boolean;
+  readonly canPaste: boolean;
+  readonly hasSelection: boolean;
+  readonly selectedCount: number;
+  readonly nodeCount: number;
+}
+
+interface HudVisibility {
+  readonly undo: boolean;
+  readonly redo: boolean;
+  readonly copy: boolean;
+  readonly paste: boolean;
+  readonly duplicate: boolean;
+  readonly remove: boolean;
+  readonly selectAll: boolean;
+  readonly boxTool: boolean;
+  readonly history: boolean;
+  readonly clipboard: boolean;
+  readonly selection: boolean;
+}
+
+export function hudVisibility(state: HudState): HudVisibility {
+  const edit = state.editable && !state.runMode;
+  const nodeSelected = state.selectedCount > 0;
+  const undo = edit && state.canUndo;
+  const redo = edit && state.canRedo;
+  const copy = edit && nodeSelected;
+  const paste = edit && state.canPaste;
+  const duplicate = edit && nodeSelected;
+  const remove = edit && state.hasSelection;
+  const selectAll = edit && state.nodeCount > 0 && state.selectedCount < state.nodeCount;
+  return {
+    undo,
+    redo,
+    copy,
+    paste,
+    duplicate,
+    remove,
+    selectAll,
+    boxTool: edit,
+    history: undo || redo,
+    clipboard: copy || paste || duplicate || remove,
+    selection: edit,
+  };
+}
+
+export interface RunBarProps {
+  readonly status: PanelStatus | null;
+  readonly createdAt: number | null;
+  readonly updatedAt: number | null;
+}
+
+const isTerminal = (status: PanelStatus | null): boolean =>
+  status === "succeeded" || status === "failed" || status === "cancelled";
+
+function formatElapsed(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const minutes = Math.floor(total / 60);
+  const seconds = total % 60;
+  return minutes > 0 ? `${minutes}m ${String(seconds).padStart(2, "0")}s` : `${seconds}s`;
+}
+
+function useNow(active: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return;
+    setNow(Date.now());
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [active]);
+  return now;
+}
+
+function Elapsed({
+  status,
+  createdAt,
+  updatedAt,
+}: Pick<RunBarProps, "status" | "createdAt" | "updatedAt">) {
+  const live = !isTerminal(status);
+  const now = useNow(live);
+  if (createdAt === null) return null;
+  const end = live ? now : (updatedAt ?? createdAt);
+  return (
+    <span className="hud-elapsed mono muted" role="timer" aria-label="Elapsed time">
+      {formatElapsed(end - createdAt)}
+    </span>
+  );
+}
+
+function RunBar(props: RunBarProps) {
+  const { status } = props;
+  return (
+    <>
+      {status ? <RunStatusBadge status={status} /> : <span className="badge">Run mode</span>}
+      <Elapsed status={status} createdAt={props.createdAt} updatedAt={props.updatedAt} />
+    </>
+  );
+}

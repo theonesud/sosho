@@ -1,7 +1,7 @@
 import type { FlowNode, NodeUpdate, Wire } from "../../api/schema";
 import type { FunctionSignature } from "../../derive/derive";
 import { Field, TextField } from "../../ui/controls";
-import { IconTip } from "../../ui/icons";
+import { IconTip } from "../../ui/primitives";
 import { AgentPanel } from "./agent-panel";
 import { EndPanel } from "./end-panel";
 import { FunctionPanel } from "./function-panel";

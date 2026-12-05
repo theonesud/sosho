@@ -1,7 +1,7 @@
 import type { NodeOf, Port, StartMethod } from "../../api/schema";
 import { cleanName, TEXT } from "../../model/value-type";
 import { Field, Segmented, SwitchField, TextField } from "../../ui/controls";
-import { Icon, IconTip } from "../../ui/icons";
+import { Icon, IconTip } from "../../ui/primitives";
 import { TypeEditor } from "../../ui/type-editor";
 import { ValueField } from "../../ui/value-field";
 import { Section } from "./sections";

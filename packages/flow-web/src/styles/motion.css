@@ -343,19 +343,12 @@
     }
   }
 
-  .reveal {
-    transition:
-      grid-template-columns var(--duration-enter) var(--ease-out),
-      opacity var(--duration-enter) var(--ease-out);
-  }
-
-  .list-row { transition: var(--transition-interactive); }
   .named-row, .value-row, .chip, .add-row { animation: enter-fade var(--duration-enter) var(--ease-out) backwards; }
   .add-row { transition: var(--transition-interactive); }
   .notices > * { animation: enter-up var(--duration-enter) var(--ease-out) backwards; }
   .dot { transition: var(--transition-interactive), scale var(--duration-fast) var(--ease-out); }
 
   @media (prefers-reduced-motion: reduce) {
-    .node, .panel-slot, .reveal { transition-duration: 0ms; }
+    .node, .panel-slot { transition-duration: 0ms; }
   }
 }

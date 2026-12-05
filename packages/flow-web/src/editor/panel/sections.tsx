@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import type { JsonValue } from "../../api/json";
 import type { FlowNode, Wire } from "../../api/schema";
 import { Field, SelectField } from "../../ui/controls";
-import { IconTip } from "../../ui/icons";
+import { IconTip } from "../../ui/primitives";
 import { ValueField } from "../../ui/value-field";
 
 export function Section({

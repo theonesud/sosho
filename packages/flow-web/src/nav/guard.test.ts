@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createGuard, handleHashChange, unloadBlocked } from "./guard";
+import { createGuard, handleLocationChange, unloadBlocked } from "./guard";
 
 describe("navigation guard", () => {
   it("runs the move at once when the editor is clean", () => {
@@ -29,23 +29,23 @@ describe("navigation guard", () => {
     expect(seen).toHaveBeenCalledTimes(4);
   });
 
-  it("restores the hash of the editor on a back button and applies it after Discard", () => {
+  it("restores the address of the editor on a back button and applies it after Discard", () => {
     const guard = createGuard();
     guard.setDirty(true);
     const io = { restore: vi.fn(), apply: vi.fn() };
-    handleHashChange(guard, "#/w/a", "#/", io);
-    expect(io.restore).toHaveBeenCalledWith("#/w/a");
+    handleLocationChange(guard, "/w/a", "/", io);
+    expect(io.restore).toHaveBeenCalledWith("/w/a");
     expect(io.apply).not.toHaveBeenCalled();
     guard.discard();
-    expect(io.apply).toHaveBeenCalledWith("#/");
+    expect(io.apply).toHaveBeenCalledWith("/");
   });
 
-  it("applies a hash change at once when clean or when the hash is the same", () => {
+  it("applies an address change at once when clean or when the address is the same", () => {
     const guard = createGuard();
     const io = { restore: vi.fn(), apply: vi.fn() };
-    handleHashChange(guard, "#/w/a", "#/", io);
-    expect(io.apply).toHaveBeenCalledWith("#/");
-    handleHashChange(guard, "#/", "#/", io);
+    handleLocationChange(guard, "/w/a", "/", io);
+    expect(io.apply).toHaveBeenCalledWith("/");
+    handleLocationChange(guard, "/", "/", io);
     expect(io.apply).toHaveBeenCalledTimes(1);
     expect(io.restore).not.toHaveBeenCalled();
   });

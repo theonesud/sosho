@@ -1,46 +1,62 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { FlowNode, LibraryItem, NodeType } from "../api/schema";
 import { layoutGraph } from "../layout/layout";
 import { useLeaveGuard } from "../nav/leave";
+import { navigate } from "../route";
 import { RunHistory } from "../run/history";
 import { RunControl } from "../run/start-dialog";
 import { newNode, nodeLabel } from "../state/workflow-ops";
 import { Callout } from "../ui/callout";
+import type { Notify } from "../ui/note";
+import { useEditing } from "../workspace/editing";
+import { Hud } from "../workspace/hud";
+import { AddNodeMenu, SaveButton } from "../workspace/hud-parts";
 import { Canvas } from "./canvas";
 import { type Catalog, CatalogContext } from "./catalog";
 import { NodePanel } from "./panel/panel";
-import { Toolbar } from "./toolbar";
 import { useCollapse } from "./use-collapse";
 import { type Loaded, useEditor, useLoaded } from "./use-editor";
 import { useSubs } from "./use-subs";
 
 interface Props {
   readonly workflowId: string;
-  readonly onBack: () => void;
+  readonly version: number | null;
+  readonly name: string | null;
+  readonly boxTool: boolean;
+  readonly onBoxTool: (on: boolean) => void;
+  readonly onRename: (name: string) => Promise<string | null>;
+  readonly onSaved: () => void;
   readonly onOpenRun: (runId: string) => void;
   readonly onOpenWorkflow: (workflowId: string) => void;
+  readonly notify: Notify;
 }
 
 function nodeId(): string {
   return `n${crypto.randomUUID().slice(0, 8)}`;
 }
 
-function Ready({
-  workflowId,
-  data,
-  onBack,
-  onOpenRun,
-  onOpenWorkflow,
-}: Props & { readonly data: Extract<Loaded, { kind: "ready" }> }) {
+function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }> }) {
+  const { workflowId, data, onOpenRun, onOpenWorkflow } = props;
   const [library, setLibrary] = useState<readonly LibraryItem[]>(data.catalog.library);
   const refreshLibrary = useCallback(async () => setLibrary(await api.library()), []);
   const catalog = useMemo<Catalog>(
     () => ({ ...data.catalog, library, refreshLibrary }),
     [data.catalog, library, refreshLibrary],
   );
-  const editor = useEditor(data.workflow, data.version, library);
+  const editor = useEditor(data.workflow, data.latest, data.version, library);
   const { state, dispatch, marks } = editor;
+  const known = useRef({ opened: state.openedVersion, latest: state.baseVersion });
+  known.current = { opened: state.openedVersion, latest: state.baseVersion };
+  useEffect(() => {
+    if (data.version === known.current.opened && data.latest === known.current.latest) return;
+    dispatch({
+      type: "load",
+      workflow: data.workflow,
+      baseVersion: data.latest,
+      openedVersion: data.version,
+    });
+  }, [data, dispatch]);
   const subs = useSubs(state.workflow);
   const collapse = useCollapse();
   const layout = useMemo(
@@ -78,38 +94,75 @@ function Ready({
     dispatch({ type: "add-node", node: newNode(type, state.workflow, nodeId(), defaults) });
   };
 
+  const needsSave = dirty || state.openedVersion === 0;
+  const saveNow = async (): Promise<number | null> => {
+    const version = await editor.save();
+    if (version !== null) {
+      setSavedNote(true);
+      props.onSaved();
+      navigate(
+        { kind: "workflow", id: workflowId, version, runId: null, node: null },
+        { replace: true },
+      );
+    }
+    return version;
+  };
+  const edit = useEditing({ state, dispatch, editable: true, notify: props.notify, newId: nodeId });
   const problemCount = state.problems.length;
   return (
     <CatalogContext.Provider value={catalog}>
       <div className="editor">
-        <Toolbar
-          name={data.name}
+        <Hud
+          name={props.name ?? data.name}
+          version={state.openedVersion === 0 ? null : state.openedVersion}
           dirty={dirty}
-          status={state.status}
-          onBack={onBack}
-          onAdd={add}
-          onSave={() => void editor.save().then(() => setSavedNote(true))}
-        >
-          <RunHistory
-            workflowId={workflowId}
-            currentRunId={null}
-            disabled={dirty}
-            onOpen={onOpenRun}
-          />
-          <RunControl
-            workflow={state.workflow}
-            version={state.baseVersion}
-            disabledReason={runBlock(dirty, state.baseVersion)}
-            onStarted={onOpenRun}
-            onRefused={(problems) =>
-              dispatch({
-                type: "refused",
-                problems,
-                message: "The run was refused. Hover the red marks.",
-              })
-            }
-          />
-        </Toolbar>
+          runMode={false}
+          onRename={props.onRename}
+          add={<AddNodeMenu onAdd={add} />}
+          save={
+            <SaveButton
+              show={needsSave}
+              saving={state.status.kind === "saving"}
+              onSave={() => void saveNow()}
+            />
+          }
+          history={
+            <RunHistory
+              workflowId={workflowId}
+              currentRunId={null}
+              disabled={false}
+              onOpen={onOpenRun}
+            />
+          }
+          runButtons={
+            <RunControl
+              workflow={state.workflow}
+              version={state.openedVersion}
+              needsSave={needsSave}
+              save={saveNow}
+              disabledReason={null}
+              onStarted={onOpenRun}
+              onRefused={(problems) =>
+                dispatch({
+                  type: "refused",
+                  problems,
+                  message: "The run was refused. Hover the red marks.",
+                })
+              }
+              onError={(message) => dispatch({ type: "failed", message })}
+            />
+          }
+          runBar={NO_BAR}
+          tools={{
+            canUndo: state.past.length > 0,
+            canRedo: state.future.length > 0,
+            onUndo: () => dispatch({ type: "undo" }),
+            onRedo: () => dispatch({ type: "redo" }),
+            edit,
+            boxTool: props.boxTool,
+            onBoxTool: props.onBoxTool,
+          }}
+        />
         <Canvas
           workflow={state.workflow}
           layout={layout}
@@ -117,6 +170,7 @@ function Ready({
           selection={state.selection}
           updates={state.updates}
           dispatch={dispatch}
+          boxTool={props.boxTool}
           openBlock={dirty ? OPEN_BLOCK : null}
           onOpen={onOpenWorkflow}
           onToggleFrame={collapse.toggle}
@@ -181,15 +235,11 @@ function Ready({
   );
 }
 
+const NO_BAR = { status: null, createdAt: null, updatedAt: null } as const;
 const OPEN_BLOCK = "Save your changes before you open another workflow.";
 
-function runBlock(dirty: boolean, version: number): string | null {
-  if (version === 0) return "Save the workflow before you run it.";
-  return dirty ? "Save your changes before you run." : null;
-}
-
-export function EditorPage({ workflowId, onBack, onOpenRun, onOpenWorkflow }: Props) {
-  const loaded = useLoaded(workflowId);
+export function EditorPage(props: Props) {
+  const loaded = useLoaded(props.workflowId, props.version);
   if (loaded.kind === "loading") return <p className="page-note">Loading</p>;
   if (loaded.kind === "failed") {
     return (
@@ -200,14 +250,5 @@ export function EditorPage({ workflowId, onBack, onOpenRun, onOpenWorkflow }: Pr
       </div>
     );
   }
-  return (
-    <Ready
-      key={workflowId}
-      workflowId={workflowId}
-      data={loaded}
-      onBack={onBack}
-      onOpenRun={onOpenRun}
-      onOpenWorkflow={onOpenWorkflow}
-    />
-  );
+  return <Ready key={props.workflowId} {...props} data={loaded} />;
 }

@@ -6,7 +6,7 @@ import type { FlowNode } from "../api/schema";
 import { Section } from "../editor/panel/sections";
 import { nodeLabel } from "../state/workflow-ops";
 import { Callout } from "../ui/callout";
-import { IconTip } from "../ui/icons";
+import { IconTip } from "../ui/primitives";
 import { HumanForm } from "./human-form";
 import { STATUS_LABELS } from "./run-node";
 import type { Attempt, NodeStatus } from "./run-state";

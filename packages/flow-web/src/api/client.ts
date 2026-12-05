@@ -98,6 +98,19 @@ async function request<T>(
   return schema.parse(await response.json());
 }
 
+async function requestEmpty(
+  path: string,
+  init: { readonly method: string; readonly body?: unknown },
+) {
+  const response = await fetch(`${API_PREFIX}${path}`, {
+    method: init.method,
+    ...(init.body === undefined
+      ? {}
+      : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(init.body) }),
+  });
+  if (!response.ok) throw await failure(response);
+}
+
 export function workflowProblems(error: ApiError): readonly Problem[] {
   const parsed = z.array(problemSchema).safeParse(error.problems);
   return parsed.success ? parsed.data : [];
@@ -130,6 +143,15 @@ export const api = {
   listWorkflows: (): Promise<WorkflowSummary[]> => request("/workflows", z.array(summarySchema)),
   createWorkflow: (id: string, name: string): Promise<WorkflowSummary> =>
     request("/workflows", summarySchema, { method: "POST", body: { id, name } }),
+  renameWorkflow: (id: string, name: string): Promise<WorkflowSummary> =>
+    request(`/workflows/${encodeURIComponent(id)}`, summarySchema, {
+      method: "PATCH",
+      body: { name },
+    }),
+  deleteWorkflow: (id: string): Promise<void> =>
+    requestEmpty(`/workflows/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  listAllRuns: (limit: number): Promise<RunRecord[]> =>
+    request(`/runs?limit=${limit}`, z.array(runRecordSchema)),
   latest: (id: string) =>
     request(`/workflows/${encodeURIComponent(id)}/latest`, versionRecordSchema),
   version: (id: string, version: number) =>
