@@ -37,8 +37,8 @@ _usage:
 	@echo "  LIVE_STRICT=1 fails on a missing service. Tests call only local models."
 	@echo "  Use FAST=1 for the fast subset. Use COV=1 for coverage."
 	@echo "make fix: apply safe auto-fixes (format and lint fixes)."
-	@echo "make up: start the Docker services, the flow worker, and the flow-web dev server. Print the service URLs."
-	@echo "make down: stop the dev server, the flow worker, and all Docker services."
+	@echo "make up: start the Docker services and the flow worker. The API serves the built UI on port 3000. RELOAD=1 runs the Vite dev server on 3000 and the API on 3001."
+	@echo "make down: stop the flow worker and all Docker services."
 	@echo "make logs: follow Docker and flow worker logs."
 	@echo "Music profile: docker compose -p sosho --profile music up -d"
 	@echo "Override variables in local.mk (gitignored) or on the command line."
@@ -163,16 +163,22 @@ fix:
 	@if [ -n "$(TOML_FILES)" ]; then $(RUN) taplo fmt $(TOML_FILES); fi
 
 up:
-	$(RUN) $(COMPOSE) up -d
-	@if [ -f "$$HOME/.config/systemd/user/sosho-flow-worker.service" ]; then ./bin/flow-worker-service.sh restart; else ./bin/flow-worker-service.sh install; fi
-	@PATH="$(NODE_BIN):$$PATH" $(RUN) ./bin/flow-web.sh start
-	@echo "Sosho flow:  http://127.0.0.1:$(or $(SOSHO_FLOW_WEB_PORT),5173)"
-	@echo "Flow API:    http://127.0.0.1:$(or $(SOSHO_FLOW_PORT),3100)"
+	@if [ "$(RELOAD)" = "1" ]; then \
+		export SOSHO_ENGINE_PORT=3001; export SOSHO_WEB_PORT=3000; \
+		$(RUN) $(COMPOSE) up -d --wait; \
+		if [ -f "$$HOME/.config/systemd/user/sosho-flow-worker.service" ]; then ./bin/flow-worker-service.sh restart; else ./bin/flow-worker-service.sh install; fi; \
+		if [ "$$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://127.0.0.1:3000/)" != 200 ]; then SOSHO_ENGINE_PORT=3001 SOSHO_WEB_PORT=3000 PATH="$(NODE_BIN):$$PATH" $(RUN) ./run.sh start; else echo "Web dev server already running: http://127.0.0.1:3000/"; fi; \
+		echo "Sosho UI:    http://127.0.0.1:3000"; \
+	else \
+		if ! curl -s --max-time 2 http://127.0.0.1:3000/health | grep -q '"status"'; then SOSHO_WEB_PORT=3000 ./run.sh stop || true; fi; \
+		$(RUN) $(COMPOSE) up -d; \
+		if [ -f "$$HOME/.config/systemd/user/sosho-flow-worker.service" ]; then ./bin/flow-worker-service.sh restart; else ./bin/flow-worker-service.sh install; fi; \
+		echo "Sosho UI:    http://127.0.0.1:$(or $(SOSHO_ENGINE_PORT),3000)"; \
+	fi
 	@echo "Phoenix:     http://127.0.0.1:6006"
 	@echo "LiteLLM:     http://127.0.0.1:4000"
 
 down:
-	@./bin/flow-web.sh stop
 	@./bin/flow-worker-service.sh stop
 	$(RUN) $(COMPOSE) --profile music down
 
