@@ -32,6 +32,7 @@ This file lists open work only. Each item has one line. Items are grouped by are
 - Memory layer and self-improvement. The owner approves before work starts. The graph package is `packages/memory-graph`.
 - Live stack verification and the cutover from the legacy `packages/memory` to `packages/memory-graph`. The owner approves before work starts.
 - Memory nodes in flows. The node types in `packages/flow/src/sosho_flow/model.py` have no memory type. Workflow memory and global memory are not reachable from flows.
+- Memory tool names do not match. The pi extension registers `memory_save` and `memory_forget` in `.pi/extensions/memory`. The MCP server registers `memory_add` and `memory_archive` in `packages/memory/src/mcp.ts`. Pick one set of names.
 
 ## 5 Dev tools
 
