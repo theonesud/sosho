@@ -11,9 +11,8 @@ RUN := $(MISE) exec --
 COMPOSE := docker compose -p sosho
 
 LEGACY := legacy packages/memory packages/yue2 docker/Dockerfile.yue2-gateway .pi .agents/skills models
-LEGACY_DOCS := docs/usecases.md
 EXCL := $(foreach p,$(LEGACY),':(exclude)$(p)')
-EXCL_MD := $(EXCL) $(foreach p,$(LEGACY_DOCS),':(exclude)$(p)')
+EXCL_MD := $(EXCL)
 LS := git ls-files -co --exclude-standard
 EXISTS := while read -r f; do [ -f "$$f" ] && echo "$$f"; done; true
 

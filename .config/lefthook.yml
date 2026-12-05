@@ -16,7 +16,6 @@ x-legacy-docs: &legacy-docs
   - ".pi/**"
   - ".agents/skills/**"
   - "models/**"
-  - "docs/usecases.md"
 
 output:
   - failure

@@ -2,7 +2,12 @@
 
 ## 1 Scope
 
-1.1 This file is the single standard for Claude Code, pi, OpenCode, and Antigravity on this repository.
+1.1 This file is the single standard for these tools on this repository:
+
+- Claude Code
+- pi
+- OpenCode
+- Antigravity
 
 1.2 Tool adapter files add tool facts only. Adapter files never copy rules from this file.
 
@@ -55,13 +60,15 @@ CAUTION: Destructive and outward-facing actions are hard to undo.
 
 3.5 Ask the owner before you push, publish, or delete files outside the task scope.
 
+3.6 Ask the owner before you stop a shared Docker service. Ask the owner before you delete a Docker volume. Ask the owner before you bypass an install policy, for example a release-age block.
+
 ## 4 Work Procedure
 
 4.1 Orient. Read each file in section 6 whose "Read when" entry matches the task.
 
-4.2 Plan. List the files to change, the invariants to keep, and the checks to run.
+4.2 Plan. Before a task with more than one step, state the plan. The plan lists the files to change, the invariants to keep, and the checks to run.
 
-4.3 Implement. Make small diffs that stay on the task.
+4.3 Implement. Make small diffs that stay within the task scope. Section 9.1 defines the scope.
 
 4.4 Verify. Run the checks from section 5 and from each standard that applies.
 
@@ -70,18 +77,18 @@ CAUTION: Destructive and outward-facing actions are hard to undo.
 - Write output to the exact path that the user names. Follow the order that the user specifies.
 - Account for every item before you report a batch as complete. Compare the result with the source before you report a multi-item task as done.
 - Do not write more than 100 lines in one tool call. Write large tool output to a file. Read that file in parts.
-- Write a comment only if it is necessary. Pin each dependency to its newest stable exact version. Follow `docs/standards/code.md` sections 7 and 11. Exception: always use the latest version of pi and pi extensions.
+- Write a code comment only if it is necessary. Pin each dependency to its newest stable exact version. Follow `docs/standards/code.md` sections 7 and 11. Exception: always use the latest version of pi and pi extensions.
 
 4.6 Do work with more than one step one step at a time:
 
 - Finish, verify, and commit each step before you start the next step.
-- Before each commit, run `make test FAST=1`. It must exit 0.
+- Before each commit, run `make test FAST=1`. It must exit 0. Section 9.5 lists one exception.
 - If a subagent did the step, evaluate the result yourself. Do not trust the subagent report.
 - To evaluate, read the diff, compare it with the plan item by item, and run the checks again.
 
 ## 5 Verification
 
-5.1 After a change, run only the tests that cover the change. Run `make test` only at intervals, for example before you report a finished batch of work. The pre-push hook runs `make test-fast`.
+5.1 After a change, run only the tests that cover the change. Run `make test` only at intervals, for example before you report a finished batch of work. The pre-push hook runs `make test FAST=1`.
 
 5.2 Use these commands. Make is the entry point.
 
@@ -111,9 +118,12 @@ CAUTION: Destructive and outward-facing actions are hard to undo.
 | You edit a `.py` file | [docs/standards/python.md](docs/standards/python.md) |
 | You write or change a test | [docs/standards/testing.md](docs/standards/testing.md) |
 | You commit | [docs/standards/git.md](docs/standards/git.md) |
-| You edit code in `packages/flow` | [docs/node-design.md](docs/node-design.md), and [docs/flow-build-log.md](docs/flow-build-log.md) |
-| You edit code in `packages/flow-web` | [docs/node-design.md](docs/node-design.md), [docs/flow-build-log.md](docs/flow-build-log.md), [docs/web.md](docs/web.md), and `packages/flow-web/node_modules/@ui-sdk/react/docs/llms.txt` |
-| You edit `packages/memory-graph` or memory bridge code | [docs/memory.md](docs/memory.md) |
+| You need system context | [docs/architecture.md](docs/architecture.md) and [docs/product.md](docs/product.md) |
+| You plan or pick up work | [docs/todo.md](docs/todo.md) |
+| You edit code in `packages/flow` or `packages/flow-web` | [packages/flow/README.md](packages/flow/README.md) |
+| You edit code in `packages/flow-web` | [packages/flow-web/README.md](packages/flow-web/README.md) |
+| You edit code in `packages/flow-web` | `packages/flow-web/node_modules/@ui-sdk/react/docs/llms.txt` |
+| You edit `packages/memory-graph` or memory bridge code | [packages/memory-graph/README.md](packages/memory-graph/README.md) |
 
 6.1 Before you use ui-sdk, follow the `ui-sdk` skill if it is installed. Read `packages/flow-web/node_modules/@ui-sdk/react/docs/llms.txt`.
 
@@ -138,16 +148,27 @@ CAUTION: Destructive and outward-facing actions are hard to undo.
 - Send every model call through the LiteLLM proxy. Do not add direct access to a provider or to llama.cpp. Claude Code is the only exception. It calls Anthropic directly.
 - Run every chat model call as a pi session. Do not add a second call path beside pi.
 - Exception: calls to the `decision` and `embed` roles go directly to LiteLLM. They do not run in pi.
+- Local roles never fall back to a cloud model.
 - Build the backend first. Do not start the memory layer or self-improvement work until the owner approves it.
 
 8.2 Models and GPU:
 
-- Keep the `decision` and `embed` models on the CPU.
+- Keep the `decision` and `embed` models on the central processing unit (CPU). Do not use the graphics processing unit (GPU) for them. Their `n_gpu_layers` is 0 in `models.yaml`.
 - Edit model params in `models.yaml`. Run `make setup` or `uv run python bin/generate-model-config.py` to generate the derived files. `make test` checks that the derived files match `models.yaml`.
-- Serve the `local-uncensored` model with the `strata` service. It runs a custom build of RustingStrata, with the build in `docker/Dockerfile.strata`. The generator writes the tuned flags into `compose.yaml`. It is the only GPU user in the chat stack.
+- Serve the `local-uncensored` role with the `strata` service. The `strata` service runs a custom build of RustingStrata. The build file is `docker/Dockerfile.strata`. The generator writes the tuned flags into `compose.yaml`. The `strata` service is the only GPU user in the chat stack.
 - Let each idle model unload from memory.
-- Before you propose a change to the `local-uncensored` model or the GPU, read `models.yaml`, the `strata` service in `compose.yaml`, its git log, and `.agents/skills/local-inference-tuning/campaigns/qwen36-35b-a3b-heretic-q4km__rustingstrata__beast/PLAN.md`. The owner tuned these settings. That file is the record of the tuning.
-- Before you propose a change to the `decision` or `embed` models, read `models.yaml`, `docker/llama-models.ini`, its git log, and the current llama.cpp docs.
+- Before you propose a change to the `local-uncensored` role or the GPU, read these files and logs:
+  - `models.yaml`
+  - the `strata` service in `compose.yaml`
+  - the git log of these files
+  - `.agents/skills/local-inference-tuning/campaigns/qwen36-35b-a3b-heretic-q4km__rustingstrata__beast/PLAN.md`
+
+  The owner tuned these settings. The PLAN.md file records the tuning.
+- Before you propose a change to the `decision` or `embed` models, read these files and logs:
+  - `models.yaml`
+  - `docker/llama-models.ini`
+  - the git log of these files
+  - the current llama.cpp docs
 - Ask the owner before you run a benchmark.
 
 8.3 Tests:
@@ -156,3 +177,36 @@ CAUTION: Destructive and outward-facing actions are hard to undo.
 - Use only local models in tests. Do not use cloud roles or provider API keys.
 - Get the maximum coverage in the minimum time. Prefer fewer tests that check more behavior.
 - Keep the pre-push hook fast. Do not run GPU calls, model calls, or live stack tests in it.
+
+## 9 Work Style
+
+9.1 Scope. Change only what the owner asks. Do not change these parts unless the owner asks:
+
+- The UI shell. It is the sidebar with workflows and runs, the heads-up display (HUD), the bottom buttons, and the shortcuts.
+- The scripts.
+- The ports.
+- The docs.
+
+In a subagent brief, list the parts that must stay unchanged. Check the diff for changes outside the scope.
+
+9.2 Before a non-trivial task, state the plan. Ask the open questions. Wait for the answers. Ask only the decisions that belong to the owner. For other decisions, pick a sensible default. State the default.
+
+9.3 Number every question and every option. The owner answers by number.
+
+9.4 Explain in plain words. Use concrete terms. Avoid abstract terms.
+
+9.5 Push only when the owner asks. If `make test FAST=1` already passed on the same diff, do not run it again before the commit.
+
+9.6 A subagent runs only the tests that cover its change. Section 5.1 applies to each subagent.
+
+9.7 Unless the owner asks, do not propose `when` branches, loops, retry logic, or new node types.
+
+9.8 Keep docs at the current state only. Do not write history, dates of past changes, or decision logs. Write open work in `docs/todo.md` only.
+
+9.9 Check the current official docs for tool and config syntax. Do not rely on memory for syntax.
+
+9.10 When the owner is away, use few tokens. Write short briefs. Do not read the same file again.
+
+## 10 Limits
+
+10.1 Keep this file compact. Do not add architecture facts to this file. Put them in [docs/architecture.md](docs/architecture.md).
