@@ -2,16 +2,14 @@
 
 Purpose: Product specification, layout rules, and current state of `packages/flow-web`.
 
-Read when: You edit code in `packages/flow-web`. Also read `packages/flow-web/DESIGN.md` and `packages/flow-web/node_modules/@ui-sdk/react/docs/llms.txt`.
+Read when: You edit code in `packages/flow-web`. Also read `packages/flow-web/node_modules/@ui-sdk/react/docs/llms.txt`.
 
 ## 1 State and Commands
 
 - Date of this state: 2026-12-01. Branch: `refactor`.
 - Commit `ca6a7aa` holds the initial web application and the engine user interface support. The abbreviation UI means user interface in this guide.
 - Run `make test FAST=1` to check the web package.
-- Field problems have two sources. The required-field problems of every node come from its schema and the catalog, in `form/node-problems.ts`. They do not depend on an open card. The editor state in `state/field-problems.ts` holds only the problems that a mounted control knows: invalid JSON text, a rejected draft, an id clash, and the trigger form rows. Those clear on unmount, on delete, and on load. `workspace/problem-gate.ts` merges both sources. Save and Run read the merged result. The callout names the blocked nodes and has an "Open node" button. A required string or select that is empty is a problem. A new tool node has no tool, so it shows "Choose a tool." A schema pattern that JavaScript cannot compile is not checked in the browser. The engine checks it.
-- The trigger node is the only node kind that has full per-kind form treatment and owner verification. All other node kinds wait for per-kind forms.
-- Read [docs/workflow-refactor-plan.md](workflow-refactor-plan.md) for the structural condensation and defect repair plan.
+- Field problems have two sources. The required-field problems of every node come from its schema and the catalog. They do not depend on an open card. The editor state holds only the problems that a mounted control knows: invalid JSON text, a rejected draft, and an id clash. Those clear on unmount, on delete, and on load. Save and Run read the merged result of both sources. The callout names the blocked nodes and has an "Open node" button. A required string or select that is empty is a problem. A new tool node has no tool, so it shows "Choose a tool." A schema pattern that JavaScript cannot compile is not checked in the browser. The engine checks it.
 
 Use these commands to run or build the web application:
 
@@ -32,7 +30,7 @@ Use these commands to run or build the web application:
 - Use icon buttons with tooltips for actions.
 - Do not show internal identifiers to the owner. Show names.
 - Use only test workflows named `ui-test-*` during browser checks. Cancel active runs and delete `ui-test-*` workflows after the check. Never touch the owner's workflows.
-- Do not run workflows with `llm` or `agent` nodes in UI checks. Use `trigger`, `tool` with `echo` or `text_join`, `human`, `router`, and `wait`.
+- Do not run workflows with `agent` nodes in UI checks. Use `start`, `end`, `function`, and `human` nodes.
 
 ## 3 Layout and Behavior Specification
 
@@ -81,37 +79,17 @@ The heads-up display is a floating bar at the top center of the canvas:
 - An expanded card grows to fit its content and never scrolls. A wheel over the card pans the canvas vertically.
 - Selection supports Shift+click, Shift+drag box, `Ctrl+A`, and the Select tool toggle. Only a single selected node expands.
 - Clipboard supports `Ctrl+C`, `Ctrl+V`, and `Ctrl+D`. Copy writes to the system clipboard and to `localStorage` under `sosho.clipboard`. Paste assigns fresh node ids, preserves internal edges, and never creates edges to the existing graph.
-- A workflow has only one trigger node. Paste and duplicate skip a trigger node when the workflow already has one.
 - A "Shortcuts" glass text button at the bottom left opens the keyboard shortcut popover.
 - Errors:
   - A closed node with issues gets a thin red outline and a warning icon.
   - An open node marks the field with the error. A list at the top of the card holds only the issues that have no field.
   - The Advanced section opens once for each node when a problem appears in it. The editor state records the node id. It stays closed after the owner closes it, also after the card closes and opens again.
 
-## 4 Trigger Node Specification
-
-- Tint token: `--kind-trigger`.
-- The node id is internal and hidden.
-- The name defaults by mode: `Manual`, `Schedule`, `Webhook`, or `After workflow`.
-- Mode is a segmented control. Each mode shows only its own fields. Required fields end with ` *`.
-- There is no Advanced section. `queue`, `retry`, `timeout_seconds`, and `continue_on_error` do not appear.
-- Schedule mode uses `cron`:
-  - The UI edits a 5-field cron string and prepends `0 ` for seconds when it writes the 6-field engine cron string.
-  - A preview describes the schedule in words. "Next run" shows the next fire time from `GET /api/workflows/{id}/triggers`.
-  - The time zone is a Select with keyboard typeahead. It defaults to the browser zone.
-- Webhook mode uses `webhook`:
-  - Shows the webhook URL with Copy and Copy curl buttons.
-  - Shows a masked token with Show or Hide, Copy, and Regenerate with a confirmation dialog.
-- After workflow mode uses `workflow_finished`:
-  - Shows a source workflow Select and an `on_status` segmented control with `Succeeded`, `Failed`, and `Any`.
-- Every mode has a "Test input" JSON field stored in browser storage per workflow.
-- The `+` menu on a trigger node lists all node kinds except `trigger`.
-
-## 5 Flow Support for the UI
+## 4 Flow Support for the UI
 
 - `packages/flow/src/sosho_flow/api/ui.py` serves `packages/flow-web/dist`. `packages/flow/src/sosho_flow/api/auth.py` sets the `sosho_session` cookie for client hosts in `SOSHO_ENGINE_SESSION_CLIENT_HOSTS`. The cookie value is a hash-based message authentication code of `SOSHO_ENGINE_API_TOKEN`.
 - `DELETE /api/runs/{id}` deletes a finished run. `DELETE /api/workflows/{id}` deletes a workflow and its runs, or returns 409 if a run is active.
-- `POST /api/check` never returns 422 for a draft. Parse errors come back as `invalid_value` issues with `node` and `field`. The form shows them on the field. Save and run still return 422.
-- Triggers are always live. Each save validates and binds the non-manual triggers of the new version. Startup reconciliation in `packages/flow/src/sosho_flow/api/triggers.py` repairs bindings.
+- `POST /api/check` returns status 200 for a draft with parse errors. Each error is a problem with `code`, `message`, and `node`. Save and run still return 422.
+- Triggers are always live. Each save validates and binds the non-manual triggers of the new version. Startup reconciliation repairs bindings.
 - `GET /api/workflows/{id}/triggers` returns schedules, webhooks with URL and plain-text token, and followers of the latest version.
 - `POST /api/workflows/{id}/webhooks/{node_id}/token` rotates a webhook token.

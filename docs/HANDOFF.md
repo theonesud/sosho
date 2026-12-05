@@ -18,7 +18,7 @@ Work method: Claude Code acts as coordinator only. Sonnet subagents write code. 
 
 - Date of this state: 2026-11-28, evening. Branch `refactor`.
 - Commit `68e3a4b` (`229cd7e`) adds `packages/memory-graph` (`sosho-memory==0.1.0`).
-- Integration tests in `tests/integration/` (including the 7 live memory integration tests) wait for a live stack run with owner approval. Ask the owner before you run `make test`, commit, or push.
+- Integration tests in `tests/integration/` (including the 6 live memory integration tests) wait for a live stack run with owner approval. Ask the owner before you run `make test`, commit, or push.
 - `compose.yaml` services: `model-download`, `llama-cpp`, `strata`, `litellm`, and `flow-api`. The `music` profile adds the `yue2-*` services. The services `postgres`, `phoenix-db-init`, and `phoenix` are in the same file. The volume `sosho_postgres` holds the data of `postgres`.
 - `flow-api` listens on `127.0.0.1:3000`. It serves the built flow-web UI and the API on that port. The UI calls the API under the prefix `/api`. A browser on `127.0.0.1` gets a session cookie from the page. Other clients need the bearer token `SOSHO_ENGINE_API_TOKEN`. `GET /health` and the webhook route need no token. The variable `SOSHO_ENGINE_PORT` changes the host port.
 - `make up RELOAD=1` runs the Vite dev server on port 3000 and `flow-api` on port 3001. `./run.sh [start|stop|status|logs|build]` controls the dev server. The default port of `run.sh` is 5173 when `SOSHO_WEB_PORT` is not set.
@@ -26,7 +26,6 @@ Work method: Claude Code acts as coordinator only. Sonnet subagents write code. 
 - The DBOS system database `sosho_flow` lives on the `postgres` service. The database of the old engine stays there, unused. The host worker reaches `postgres` on `127.0.0.1:${SOSHO_POSTGRES_PORT:-5432}`.
 - The host worker runs as the systemd user service `sosho-flow-worker`.
 - The DBOS executor id of the API is `flow-api`. Each process needs its own executor id.
-- Each process needs its own executor id. With a shared id, one process can take over the pending runs of the other.
 - Phoenix at `http://127.0.0.1:6006` receives the traces. The pi extension sends the headers `traceparent` and `x-litellm-session-id` on each LiteLLM request. The LiteLLM span is a child of the pi span. A live run on 2026-11-27 verified the link. The LiteLLM `chat` span has the same trace id as the pi `LLM Call` span. It has `session.id` equal to the pi session id. The Phoenix sessions view groups the trace under that id. The local models have `model_info` with zero cost. The `chat` span has `litellm.cost.total` 0.0.
 
 ## 3 Flow summary
@@ -41,19 +40,8 @@ Read [docs/node-design.md](node-design.md) for the node types and [docs/flow-bui
 
 ## 4 Open Work
 
-### 0 Workflow Engine and Web Condensation and Defect Repair
-
-Execute [docs/workflow-refactor-plan.md](workflow-refactor-plan.md) first. It covers:
-
-- Condensing `packages/flow/src/sosho_flow` and `packages/flow-web/src` into domain modules.
-- The `/design-ref` showcase demo is removed. No source file names it.
-- Fixing the 14 defects in `packages/flow` and `packages/flow-web` from first principles.
-
 ### 1 Notes from 2026-11-26
 
-a) Prompt order change:
-   - `packages/flow/src/sosho_flow/agent_pi.py` sends node instructions in the first user message under `Instructions:`.
-   - `packages/flow/tests/test_flow_agent.py` and `packages/flow/tests/test_flow_agent_pi_live.py` match this format.
 b) Checkpoint experiment on old llama.cpp Qwen3.6 preset:
    - `strata` now serves `local-uncensored`. Prefix cache behavior on `strata` is per conversation.
 c) Facts found about the Qwen3.6 model:
@@ -71,15 +59,13 @@ d) Review the 155 tests outside the coverage set:
 
 The owner chose `agent` nodes with the `dokobot` skill for web search.
 
-Build the test workflow "daily research digest" on role `local-uncensored`. The workflow must use every node kind and every trigger mode:
+Build the test workflow "daily research digest" on role `local-uncensored`. The workflow must do these things:
 
-- A cron trigger and a webhook trigger.
-- A `map` over topics into a research subworkflow. Its `agent` nodes search the web.
-- A `router` quality check with a loop that revises weak sections.
-- A `join`.
-- A `human` approval.
-- A `wait` before publication.
-- A `workflow_finished` trigger that publishes.
+- Start on a cron schedule and on a webhook.
+- Search the web with `agent` nodes that use the `dokobot` skill.
+- Wait for a `human` approval before publication.
+
+Build it with the node types in `docs/node-design.md`.
 
 The owner must start host Chrome with the Dokobot extension first. The file `~/.dokobot/bridges.json` held `[]` on 2026-11-25. Not verified on 2026-11-26.
 
@@ -142,8 +128,7 @@ Decisions made by the owner on 2026-11-25 and 2026-11-26. Most rules are now in 
 - The tuning skill lives in `.agents/skills/local-inference-tuning/`. The owner decides the model and the engine. The skill does the rest.
 - Qwen sampling for precise coding: `temp` 0.6, `top-p` 0.95, `top-k` 20, `min-p` 0.0, `presence-penalty` 0.0, `repeat-penalty` 1.0. The prompt has no "reason in English" line.
 - All chat model calls run through pi. The exception is the `decision` and `embed` roles. They go directly to LiteLLM.
-- The optional node field `thinking` sets the pi `--thinking` level. Direct `llm` nodes reject it.
-- Tests use real pi and local models only. No cloud tests.
+- - Tests use real pi and local models only. No cloud tests.
 - Two test levels exist. See section 7.
 - Test speed prints by default. Coverage runs with `--cov` or with `make test COV=1`. A set cover summary is printed.
 - pi and the pi extensions always use the latest version.
@@ -174,14 +159,13 @@ When the list changes, edit every file that names these paths. See `Makefile`, `
   - Run `make test` before you report a finished batch.
   - Vale prints warnings only. Exit code 0 is required.
 - Coverage: `make test COV=1` runs checks and tests with coverage.
-- The marker `integration` marks each test that needs the live stack. The `live_stack` fixture adds the marker by itself.
-- A test that needs the live stack uses `live_api` or `live_host_api`. It skips when LiteLLM does not answer. Set `LIVE_STRICT=1` to fail instead.
+- The marker `integration` marks each test that needs the live stack.
+- A test that needs the live stack skips when LiteLLM does not answer. Set `LIVE_STRICT=1` to fail instead.
 - Flow tests are in `packages/flow/tests`. A second process runs the real worker and the real pi through `bin/pi-launcher.sh --raw`. There is no fake pi and no fake model.
 - All tests call only local models. Pi sessions use `local-uncensored`. Direct `llm` calls use `decision`. No test uses a cloud role.
 - The tests assert structure and behavior, not exact model text. Failures come from real sources: the role `no-such-role`, `timeout_seconds: 1`, `max_turns: 1`, a low stdout cap, and `PI_VERSION` with a version that does not exist.
 - The fault proxy is `packages/flow/tests/fault_proxy.py`. It returns status 400 for the first N requests. It forwards the rest to the real LiteLLM. For pi, the test sets the field `repo_root` of `HostSettings` to a temporary root. The root holds a copy of `.pi/models.json` that names the proxy.
 - The merged pi tests cover the normal run, the errors, and the limits. They run the real pi.
-- The fan-out test uses 2 items and 1 host slot. It sets `SOSHO_TEST_HOST_SLOTS`.
 - Integration tests are in `tests/integration/`. They need `make up`. A test skips a service that does not answer. Set `LIVE_STRICT=1` to fail instead.
 - `tests/integration/test_pi_launcher.py` runs the real launcher, the real pi, and the image `pi-sandbox:latest`. Each run sets `PI_SKIP_WARMUP=1` and a fresh stamp file in a temporary workspace. No test starts the daily image rebuild.
 - `packages/flow/tests/test_flow_agent_live.py` runs the real pi on `local-uncensored` through `flow-api` and the unit `sosho-flow-worker`.
@@ -200,10 +184,9 @@ When the list changes, edit every file that names these paths. See `Makefile`, `
 - Phoenix accepts OTLP only as protobuf. The extension uses `@opentelemetry/exporter-trace-otlp-proto`. The extension is silent on export errors. Set `PI_PHOENIX_DEBUG=1` to write them to stderr.
 - pi fires `before_provider_headers` before `before_provider_request`. The extension starts the `LLM Call` span in the headers hook, so that the `traceparent` header has the span id.
 - Each flow package version change changes the app version. The worker and `flow-api` must have the same app version. After a code change, rebuild `flow-api` and restart the worker with `make up`.
-- Run every pi probe with `</dev/null`. `pi -p` reads stdin when stdin is a pipe that stays open. It prints nothing until stdin closes. This is the probable cause of the two hung probes from 2026-11-25. Not verified for those runs. The engine uses `DEVNULL`.
+- Run every pi probe with `</dev/null`. `pi -p` reads stdin when stdin is a pipe that stays open. It prints nothing until stdin closes. This is the probable cause of the two hung probes from 2026-11-25. Not verified for those runs.
 - The worker can take any workflow from the DBOS internal queue. This happens after a recovery, a resume, a fork, or a cron start. The worker is not only for host work.
 - Saved versions with the old `agent` fields `tools` and `max_requests` do not load. The node models reject extra fields.
-- A `map` or `subworkflow` child run starts without a queue. Do not put it on a queue. A queued parent blocks its own queued children.
 - In pi JSON mode, a model error exits 0 with `stopReason` `error`. The worker fails the node.
 - `decision` is a direct role. Its model Qwen3-1.7B runs with `ctx-size` 16384 and `parallel` 4. Each slot has 4096 tokens.
 - The worker sets `SOSHO_PI_STATE=root` in the pi environment. The launcher then uses the root `.pi` state and the root npm cache for a work folder outside the repository. Without it, each work folder gets its own `.pi/.cache/npm`. The pi docs path in the system prompt then differs for each session, and the llama.cpp prompt prefix does not match.

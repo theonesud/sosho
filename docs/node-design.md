@@ -1,7 +1,7 @@
 # Workflow Core Design
 
 Date: 2026-12-04
-Status: approved design, not built.
+Status: approved design, built in `packages/flow` and `packages/flow-web`.
 
 ## 1 Purpose
 
@@ -22,10 +22,6 @@ Status: approved design, not built.
 - Join
 
 1.4 Add these features later as additions to the core.
-
-1.5 Build the new version in a separate folder next to the current version.
-
-1.6 Remove the old version after the new version works.
 
 ## 2 Values and Types
 
@@ -260,6 +256,3 @@ There are exactly six node types.
 | LiteLLM | not verified |
 | Local RustingStrata model | not verified |
 
-10.2 The build order is not decided.
-
-10.3 The folder names are not decided.
