@@ -58,8 +58,8 @@ def parse_repo(text: str) -> tuple[str, str]:
     raise NodeError(f"Input repo: {text!r} is not owner/name or a GitHub URL.")
 
 
-async def gh_reply(path: str, accept: str) -> Reply:
-    command = ["gh", "api", "-H", f"Accept: {accept}", path]
+async def gh_reply(path: str, accept: str, gh_path: str = "gh") -> Reply:
+    command = [gh_path, "api", "-H", f"Accept: {accept}", path]
     process = await asyncio.create_subprocess_exec(
         *command, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
     )
@@ -77,23 +77,32 @@ async def gh_reply(path: str, accept: str) -> Reply:
     return Reply(int(found.group(1)) if found else 500, text[:ERROR_CHARS])
 
 
-async def http_reply(path: str, accept: str) -> Reply:
+async def http_reply(path: str, accept: str, client: httpx.AsyncClient | None = None) -> Reply:
+    url = f"{API}/{path}"
+    headers = {"Accept": accept, "User-Agent": "sosho-flow"}
     try:
-        async with httpx.AsyncClient(timeout=20.0) as client:
-            response = await client.get(
-                f"{API}/{path}", headers={"Accept": accept, "User-Agent": "sosho-flow"}
-            )
+        if client is not None:
+            response = await client.get(url, headers=headers)
+        else:
+            async with httpx.AsyncClient(timeout=20.0) as own:
+                response = await own.get(url, headers=headers)
     except httpx.HTTPError as error:
         raise NodeError(f"The call to GitHub failed: {type(error).__name__}: {error}") from error
     return Reply(response.status_code, response.text)
 
 
-async def reply_for(path: str, accept: str) -> Reply:
-    if shutil.which("gh") is not None:
-        reply = await gh_reply(path, accept)
+async def reply_for(
+    path: str,
+    accept: str,
+    gh_path: str | None = None,
+    client: httpx.AsyncClient | None = None,
+) -> Reply:
+    found = gh_path if gh_path is not None else shutil.which("gh")
+    if found is not None:
+        reply = await gh_reply(path, accept, found)
         if reply.status != 401:
             return reply
-    return await http_reply(path, accept)
+    return await http_reply(path, accept, client)
 
 
 def check_reply(reply: Reply, what: str) -> None:

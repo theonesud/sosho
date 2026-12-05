@@ -24,7 +24,7 @@ text = "# Default bridge network: the update needs internet only, not the compos
 reason = "Moving the updater to sosho-net gives a network update step access to internal services."
 
 [[comment]]
-path = "tests/unit/test_configs.py"
+path = "tests/test_compose_safety.py"
 text = "# The output is not printed. It can hold values from .env."
 reason = "Printing the compose config output on failure leaks secret values into logs."
 

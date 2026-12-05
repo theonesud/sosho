@@ -36,6 +36,9 @@ class HostSettings(BaseSettings):
     direct_timeout_seconds: float = Field(
         default=120.0, gt=0.0, validation_alias=AliasChoices("SOSHO_FLOW_DIRECT_TIMEOUT_SECONDS")
     )
+    poll_seconds: float = Field(
+        default=1.0, ge=0.001, validation_alias=AliasChoices("SOSHO_FLOW_POLL_SECONDS")
+    )
     host_queue_concurrency: int = Field(
         default=8, ge=1, validation_alias=AliasChoices("SOSHO_FLOW_HOST_QUEUE_CONCURRENCY")
     )

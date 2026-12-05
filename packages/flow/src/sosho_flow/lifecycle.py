@@ -9,9 +9,12 @@ from sosho_flow.host_settings import HostSettings
 APP_NAME = "sosho-flow"
 
 
-async def register_host_queue(concurrency: int) -> None:
+async def register_host_queue(concurrency: int, polling_seconds: float = 1.0) -> None:
     await DBOS.register_queue_async(
-        HOST_QUEUE, worker_concurrency=concurrency, global_concurrency=concurrency
+        HOST_QUEUE,
+        worker_concurrency=concurrency,
+        global_concurrency=concurrency,
+        polling_interval_sec=polling_seconds,
     )
 
 
@@ -34,6 +37,7 @@ def dbos_config(settings: Settings | HostSettings) -> DBOSConfig:
         "executor_id": settings.executor_id,
         "log_level": "WARNING",
         "run_migrations": True,
+        "notification_listener_polling_interval_sec": settings.poll_seconds,
     }
 
 

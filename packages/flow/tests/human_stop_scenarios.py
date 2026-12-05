@@ -73,15 +73,17 @@ def reject_cancels_the_other_pending_request(client: TestClient) -> None:
     assert [e.status for e in events if e.node_id == "b"] == ["waiting", "not_run"]
 
 
-def claim_without_send(client: TestClient, request: HumanRequest, text: str) -> None:
+def model_a_crash_by_claiming_without_send(
+    client: TestClient, request: HumanRequest, text: str
+) -> None:
     values: Json = {"edit": text}
     assert flow_service.current().store.answer_request(request.id, "replied", values, utc_now())
 
 
 def lost_send_is_repaired_once(client: TestClient) -> None:
     run_id, asks = start_two(client, "human_e")
-    claim_without_send(client, asks["a"], "a!")
-    claim_without_send(client, asks["b"], "b!")
+    model_a_crash_by_claiming_without_send(client, asks["a"], "a!")
+    model_a_crash_by_claiming_without_send(client, asks["b"], "b!")
     assert client.get(f"/runs/{run_id}").json()["run"]["status"] == "running"
     assert run_in_app(client, lambda: repair_replies(run_id)) == 2
     detail = wait_finished(client, run_id)
@@ -93,7 +95,7 @@ def lost_send_is_repaired_once(client: TestClient) -> None:
 
 def same_reply_again_repairs_a_claimed_request(client: TestClient) -> None:
     run_id, asks = start_two(client, "human_f")
-    claim_without_send(client, asks["a"], "a!")
+    model_a_crash_by_claiming_without_send(client, asks["a"], "a!")
     url = f"/human/requests/{asks['a'].id}/reply"
     other: Json = {"values": {"edit": "zzz"}}
     assert client.post(url, json=other).status_code == 409

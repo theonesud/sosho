@@ -9,7 +9,6 @@ export interface FunctionSignature {
   readonly inputs: readonly Port[];
   readonly outputs: readonly Port[];
   readonly problems: readonly string[];
-  readonly templateSettings: readonly string[];
 }
 
 export interface WorkflowSignature {
@@ -152,12 +151,9 @@ function functionBase(
 ): { draft: Draft; texts: string[] } | DeriveResult {
   const sig = builtinSignature(item, settings) ?? resolver.fn(item, settings);
   if (!sig) return problem("unknown_function", `Library item ${item} was not found.`);
-  const texts = sig.templateSettings
-    .map((key) => settings[key])
-    .filter((value): value is string => typeof value === "string");
   return {
     draft: { inputs: [...sig.inputs], outputs: [...sig.outputs], conflicts: [...sig.problems] },
-    texts,
+    texts: [],
   };
 }
 

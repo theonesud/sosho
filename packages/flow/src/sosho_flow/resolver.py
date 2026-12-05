@@ -18,7 +18,6 @@ class FunctionSignature:
     inputs: list[Port]
     outputs: list[Port]
     problems: list[str] = field(default_factory=list[str])
-    template_settings: list[str] = field(default_factory=list[str])
 
 
 @dataclass(frozen=True)

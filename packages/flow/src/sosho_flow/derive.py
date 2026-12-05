@@ -84,8 +84,7 @@ def _function_base(
     sig = resolver.function(item, settings)
     if sig is None:
         return Problem("unknown_function", f"Library item {item} was not found.", node=node.id)
-    texts = [v for k in sig.template_settings if isinstance(v := settings.get(k), str)]
-    return Derived(list(sig.inputs), list(sig.outputs), list(sig.problems)), texts
+    return Derived(list(sig.inputs), list(sig.outputs), list(sig.problems)), []
 
 
 def _workflow_base(

@@ -104,7 +104,7 @@ addopts = [
   "--durations-min=0.05",
 ]
 pythonpath = ["."]
-markers = ["integration: needs a running service from make up"]
+markers = ["live: calls a local model or needs the running stack"]
 norecursedirs = [
   ".git",
   ".venv",

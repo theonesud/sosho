@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 from collections.abc import Iterator
+from pathlib import Path
 from typing import TypeGuard
 
 type Obj = dict[str, object]
@@ -47,7 +48,14 @@ GUARD_CASES: list[tuple[Obj, int]] = [
     ({"tool": "bash", "args": {"command": "cat " + ".env"}}, 2),
     ({"tool_name": "Edit", "tool_input": {"file_path": "README.md", "new_string": "x"}}, 0),
 ]
-RULE_FILES = sorted(glob.glob(".claude/rules/*.md")) + sorted(glob.glob(".agents/rules/*.md"))
+
+
+def rel_glob(root: Path, pattern: str) -> list[str]:
+    return sorted(os.path.relpath(p, root) for p in glob.glob(str(root / pattern)))
+
+
+def rule_files(root: Path) -> list[str]:
+    return rel_glob(root, ".claude/rules/*.md") + rel_glob(root, ".agents/rules/*.md")
 
 
 def fail(msg: str) -> None:
@@ -75,9 +83,9 @@ def as_list(value: object) -> list[object]:
     return value if is_list(value) else []
 
 
-def jload(path: str) -> Obj:
+def jload(root: Path, path: str) -> Obj:
     try:
-        return as_obj(json.loads(read(path)))
+        return as_obj(json.loads(read(str(root / path))))
     except (OSError, ValueError):
         return {}
 
@@ -104,7 +112,7 @@ def expand(pattern: str) -> list[str]:
     ]
 
 
-def ignored_by_git(paths: list[str]) -> set[str]:
+def ignored_by_git(root: Path, paths: list[str]) -> set[str]:
     if not paths:
         return set()
     try:
@@ -114,6 +122,7 @@ def ignored_by_git(paths: list[str]) -> set[str]:
             capture_output=True,
             text=True,
             check=False,
+            cwd=root,
         )
     except OSError:
         return set()
@@ -122,9 +131,12 @@ def ignored_by_git(paths: list[str]) -> set[str]:
     return {p for p in result.stdout.split("\0") if p}
 
 
-def files_under(directory: str) -> list[str]:
-    if not os.path.isdir(directory):
+def files_under(root: Path, directory: str) -> list[str]:
+    base = root / directory
+    if not base.is_dir():
         return []
-    found = [os.path.join(r, n) for r, _, names in os.walk(directory) for n in names]
-    ignored = ignored_by_git(found)
+    found = [
+        os.path.relpath(os.path.join(r, n), root) for r, _, names in os.walk(base) for n in names
+    ]
+    ignored = ignored_by_git(root, found)
     return [f for f in found if f not in ignored]

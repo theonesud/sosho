@@ -11,16 +11,19 @@ type RenameOutcome =
   | { readonly kind: "saved" }
   | { readonly kind: "failed"; readonly message: string };
 
-export async function submitRename(
-  draft: string,
-  name: string,
-  pending: boolean,
-  onRename: (name: string) => Promise<string | null>,
-): Promise<RenameOutcome> {
+type RenameDecision =
+  | { readonly kind: "busy" }
+  | { readonly kind: "cancel" }
+  | { readonly kind: "submit"; readonly name: string };
+
+export function decideRename(draft: string, name: string, pending: boolean): RenameDecision {
   if (pending) return { kind: "busy" };
   const next = draft.trim();
   if (next === "" || next === name) return { kind: "cancel" };
-  const failure = await onRename(next);
+  return { kind: "submit", name: next };
+}
+
+export function renameOutcome(failure: string | null): RenameOutcome {
   return failure === null ? { kind: "saved" } : { kind: "failed", message: failure };
 }
 
@@ -48,7 +51,9 @@ export function InlineRename({ name, label, variant, onRename, onClose }: Inline
   async function commit() {
     setError(null);
     setPending(true);
-    const outcome = await submitRename(draft, name, pending, onRename);
+    const decision = decideRename(draft, name, pending);
+    const outcome =
+      decision.kind === "submit" ? renameOutcome(await onRename(decision.name)) : decision;
     if (outcome.kind === "busy") return;
     if (outcome.kind === "failed") {
       setPending(false);

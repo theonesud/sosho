@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import json
 import os
 import uuid
@@ -105,6 +106,11 @@ def _reply(out: bytes, err: bytes, code: int | None) -> JsonValue:
     return reply.result
 
 
+def _stop(proc: asyncio.subprocess.Process) -> None:
+    with contextlib.suppress(ProcessLookupError):
+        proc.kill()
+
+
 async def run_in_container(
     box: Sandbox, source: str, function: str, inputs: dict[str, JsonValue]
 ) -> JsonValue:
@@ -123,11 +129,11 @@ async def run_in_container(
         out, err = await asyncio.wait_for(proc.communicate(request), box.seconds)
     except TimeoutError as error:
         await _kill(name)
-        proc.kill()
+        _stop(proc)
         await proc.wait()
         raise NodeError(f"The code ran longer than {box.seconds:g} seconds.") from error
     except asyncio.CancelledError:
         await _kill(name)
-        proc.kill()
+        _stop(proc)
         raise
     return _reply(out, err, proc.returncode)

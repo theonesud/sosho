@@ -1,8 +1,10 @@
 # Test Standard
 
-Purpose: Rules for all new tests.
+Purpose: How to place, write, mark, and run tests.
 
 Read when: You write or change a test.
+
+The test rules are in [AGENTS.md](../../AGENTS.md) section 8.3. This file gives the method.
 
 ## 1 Toolchain
 
@@ -13,67 +15,71 @@ Read when: You write or change a test.
 
 ## 2 Location and Names
 
-2.1 TypeScript: put the test beside the source file. Name it `<name>.test.ts`.
-2.2 Python: put tests in a `tests/` folder. Name each file `test_<name>.py`.
-2.3 Name each test for the behavior it proves.
+2.1 Put a package test in the package. The Python package tests are in `packages/flow/tests/`.
+2.2 Put a repo-wide Python test flat in `tests/`. Do not create subfolders such as `tests/unit` or `tests/integration`.
+2.3 Name a Python test file `test_<name>.py`.
+2.4 Put a TypeScript test beside its source file. Name it `<name>.test.ts`, or `<name>.test.tsx` in `packages/flow-web/src`.
+2.5 Vitest runs these paths only:
+- `packages/flow-web/src/**/*.test.{ts,tsx}`
+- `.pi/extensions/*/src/**/*.test.ts`
 
-## 3 Unit Tests
+2.6 Name each test for the behavior that it proves.
 
-3.1 A unit test must not use the network.
-3.2 A unit test must not call a real model.
-3.3 A unit test must not read the real clock or random numbers. Inject a fixed clock or seed.
-3.4 A unit test must not depend on another test or on test order.
-3.5 Use deterministic fixtures. Commit them next to the tests.
+## 3 Journey Tests
 
-## 4 Integration Tests
+3.1 Write a journey test for each user flow. A journey test has ordered steps in one test function.
+3.2 Put the step functions in a support module next to the test. The journey file in `packages/flow/tests/` uses this pattern.
+3.3 Check the result of each step before the next step starts.
+3.4 Do not write a second test that repeats the steps of another test.
 
-4.1 Mark each integration test. Use `describe.skipIf` or a Vitest project in TypeScript. Use `@pytest.mark.integration` in Python.
-4.2 Keep integration tests separate from unit tests. Put Python integration tests in `tests/integration/`.
-4.3 `make test` runs unit tests and integration tests. `make test FAST=1` runs only the tests that are not marked `integration`.
-4.3.1 Keep every test outside the `integration` marker free of model calls, GPU use, Docker, and live services. The pre-push hook runs `make test FAST=1` and must stay fast.
-4.4 If a service does not answer, the integration test skips with the reason. Set `LIVE_STRICT=1` to fail instead.
-4.5 A test must call only local models. Do not call a cloud model in a test.
-4.6 A test that needs a live service, a real model, or the real pi is an integration test.
+## 4 Live Tests
 
-## 5 Bug Fixes
+4.1 Mark a test with `@pytest.mark.live` only when it calls a local model or needs the running stack.
+4.2 Pytest runs with `--strict-markers`. An unknown marker fails the run.
+4.3 A `live` test fails when a service does not answer. It does not skip.
+4.4 `make test FAST=1` deselects the `live` tests with `-m "not live"`.
+4.5 `make test` starts the stack with `make up RELOAD=1`. Then it runs the `live` tests.
+4.6 The live journey files in `packages/flow/tests/` end with `_live.py`.
 
-5.1 Write a failing regression test first.
-5.2 Fix the code. Make the test pass.
+## 5 Cleanup
 
-## 6 Integrity
+5.1 A test that writes to a database deletes its own rows as its last step.
+5.2 Put the deletion in a `finally` block. The deletion then runs after a failure.
+5.3 Use `tmp_path` for every file that the test writes.
 
-CAUTION: A weak test hides a defect.
+## 6 Test Rule Checker
 
-6.1 Never weaken an assertion to pass a test.
-6.2 Never skip, disable, or delete a test to pass a check.
-6.3 If a test is wrong, fix the test and state the reason in the commit body.
+6.1 `bin/check-tests.py` checks the test rules. `make test` runs it. The post-edit hook runs it on each edited file.
+6.2 The checker uses these rule ids: `mock`, `skip`, `fallback`, `marker`, `browser`, `cloud`, and `location`.
+6.2.1 The `cloud` rule checks live Python files only.
 
-## 7 Commands
+6.3 A test that has a real need for an exception adds an entry to `.config/tests-allow.toml`.
+6.4 Each entry has the keys `path`, `rule`, and `reason`. Write the reason in plain words.
+6.5 The checker fails on a stale entry. Remove an entry when its test no longer needs it.
+6.6 The root `conftest.py` has allow-list entries for the `location` and `fallback` rules. It loads the coverage and timing report plugin.
+
+## 7 Fixing a Defect
+
+7.1 Write a failing regression test first.
+7.2 Fix the code. Then run the test again until it passes.
+7.3 If a test is wrong, fix the test. State the reason in the commit body.
+
+## 8 Recording the pi Stream
+
+8.1 `packages/flow/tests/record_pi_stream.py` records real pi output into `packages/flow/tests/golden/pi_stream.jsonl`.
+8.2 Only the owner runs this script. Agents do not run it.
+8.3 The steps in `packages/flow/tests/steps_agent.py` read the golden file as fixed input.
+
+## 9 Commands
 
 | Command | Purpose |
 | :--- | :--- |
-| `make test` | Run all checks, unit tests, and integration tests |
-| `make test FAST=1` | Run all checks and `pytest -m "not integration"`. The pre-push hook runs it |
-| `make test COV=1` | Run checks and tests with coverage |
-| `uv run pytest <path> --cov` | Run one test path with coverage |
+| `make test FAST=1` | Run all checks and all tests that are not marked `live`. No model call and no live stack. |
+| `make test` | Run `make up RELOAD=1`, then all checks and all tests. Claude Code asks the owner to confirm first. |
+| `make test COV=1` | Run checks and tests with coverage. |
+| `uv run pytest <path>` | Run one Python test file or folder. |
+| `pnpm exec vitest run <path>` | Run one Vitest file or folder. |
+| `pnpm exec vitest run --coverage` | Run Vitest with coverage. It uses `@vitest/coverage-v8`. |
 
-`make test` also runs the legacy `tsx` test scripts. They move to Vitest when their package passes review.
-
-## 8 Speed and Coverage
-
-8.1 Every pytest run prints the duration of each test that takes 0.05 seconds or more. It also prints a short table of tests sorted by duration.
-8.2 The table lists all tests if the run has 60 tests or fewer. Otherwise it lists the 40 slowest tests.
-8.3 Coverage is off by default. Add `--cov` to a pytest command, or use `make test COV=1`.
-8.4 If coverage is on, the run uses one context for each test. It prints the missing lines of each file.
-8.5 If coverage is on, the summary replaces the table with a greedy set cover over the lines that each test covers. The test with the most new lines for each second of test time comes first. The summary lists:
-
-- The tests in the cover, with their duration and the new lines that each adds.
-- The count and total duration of the tests outside the cover.
-- The tests outside the cover. It lists all if they are 80 or fewer. Otherwise it lists the 40 slowest.
-- The tests with no per-test data, because their work runs in a child process.
-
-8.6 Use the summary to find slow tests and tests outside the cover. Do not remove a test only because it is outside the cover.
-8.7 Coverage measures `packages/flow/src/sosho_flow`, `packages/memory-graph/src/sosho_memory`, and `bin`. The data file is `.cache/coverage/.coverage`. Git ignores it.
-8.8 Coverage also measures child processes of the tests. Their lines count in the file report. They do not count in the per-test cover, because the child process has no test context.
-8.9 Coverage makes a run slower. Tests that start many child processes are slower the most.
-8.10 Vitest tests live in packages/flow-web/src. Run `pnpm exec vitest run --coverage` for Vitest coverage. It uses `@vitest/coverage-v8` and measures `packages/flow-web/src`. The report goes to `.cache/coverage/vitest`.
+9.1 With `COV=1`, each test has its own coverage context. The run prints the missing lines of each file.
+9.2 Pytest prints the duration of each test that takes 0.05 seconds or more. It prints a table of the slowest tests at the end.

@@ -1,5 +1,5 @@
 import { useMemo, useSyncExternalStore } from "react";
-import { handleLocationChange, type NavGuard } from "./nav/guard";
+import { handleLocationChange, type Move, type NavGuard } from "./nav/guard";
 
 export type Route =
   | { readonly kind: "home"; readonly runId: string | null }
@@ -63,31 +63,25 @@ let guard: NavGuard | null = null;
 
 const emit = () => window.dispatchEvent(new Event(CHANGE_EVENT));
 
-function commit(url: string, replace: boolean): void {
-  if (replace) window.history.replaceState(null, "", url);
-  else window.history.pushState(null, "", url);
-  committed = url;
+export function applyMove(move: Move): void {
+  if (move.replace) window.history.replaceState(null, "", move.url);
+  else window.history.pushState(null, "", move.url);
+  committed = move.url;
   emit();
 }
 
 export function navigate(route: Route, options: { replace?: boolean } = {}): void {
-  const url = formatRoute(route);
-  const go = () => commit(url, options.replace === true);
-  if (options.replace || guard === null) go();
-  else guard.attempt(go);
+  const move = { url: formatRoute(route), replace: options.replace === true };
+  if (options.replace || guard === null || guard.attempt(move) === "go") applyMove(move);
 }
 
 export function installGuard(next: NavGuard): () => void {
   guard = next;
-  const onPop = () =>
-    handleLocationChange(next, committed, here(), {
-      restore: (url) => window.history.pushState(null, "", url),
-      apply: (url) => {
-        window.history.replaceState(null, "", url);
-        committed = url;
-        emit();
-      },
-    });
+  const onPop = () => {
+    const decision = handleLocationChange(next, committed, here());
+    if (decision.kind === "apply") applyMove(decision.move);
+    if (decision.kind === "restore") window.history.pushState(null, "", decision.url);
+  };
   window.addEventListener("popstate", onPop);
   return () => {
     guard = null;

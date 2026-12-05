@@ -25,7 +25,9 @@ from sosho_flow import service as flow_service
 from sosho_flow.api.app import create_app
 from sosho_flow.config import Settings
 from sosho_flow.value_types import ListType
+from sqlalchemy import Engine, text
 
+POLL_SECONDS = 0.01
 TOKEN = "t" * 24
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
 TEXT = TextType()
@@ -69,8 +71,14 @@ def flow_settings(token: str = TOKEN, **fields: object) -> Settings:
     return Settings.model_validate({"SOSHO_ENGINE_API_TOKEN": token, **fields})
 
 
-def make_client(folder: Path, skills: Path) -> TestClient:
-    settings = flow_settings(db_url=f"sqlite:///{folder / 'flow.sqlite'}", skills_dir=skills)
+def make_client(folder: Path, skills: Path, web_dist: Path) -> TestClient:
+    settings = flow_settings(
+        db_url=f"sqlite:///{folder / 'flow.sqlite'}",
+        skills_dir=skills,
+        runs_dir=folder / "runs",
+        web_dist=web_dist,
+        poll_seconds=POLL_SECONDS,
+    )
     return TestClient(create_app(flow_service.build(settings)), headers=AUTH)
 
 
@@ -141,3 +149,40 @@ def read_events(client: TestClient, run_id: str, last: int = 0) -> list[EventRec
     with client.stream("GET", f"/runs/{run_id}/events", headers=headers) as response:
         assert response.status_code == 200
         return parse_events("".join(response.iter_text()))
+
+
+FLOW_TABLES = (
+    "flow_workflows",
+    "flow_versions",
+    "flow_runs",
+    "flow_node_runs",
+    "flow_events",
+    "flow_human_requests",
+    "flow_catalog",
+    "flow_library",
+)
+DBOS_TABLES = ("workflow_status", "operation_outputs", "notifications")
+
+
+def leftover_rows(
+    engine: Engine, tables: tuple[str, ...] = FLOW_TABLES + DBOS_TABLES
+) -> dict[str, int]:
+    found: dict[str, int] = {}
+    with engine.connect() as conn:
+        for table in tables:
+            count = conn.execute(text(f"SELECT count(*) FROM {table}")).scalar_one()  # noqa: S608
+            if count:
+                found[table] = count
+    return found
+
+
+def delete_created_rows(client: TestClient) -> None:
+    for item in client.get("/workflows").json():
+        gone = client.delete(f"/workflows/{item['id']}")
+        assert gone.status_code == 204, f"{gone.status_code} {gone.text}"
+        assert client.get(f"/workflows/{item['id']}").status_code == 404
+    engine = flow_service.current().store.engine
+    with engine.begin() as conn:
+        conn.execute(text("DELETE FROM flow_library"))
+        conn.execute(text("DELETE FROM flow_catalog"))
+    assert leftover_rows(engine) == {}

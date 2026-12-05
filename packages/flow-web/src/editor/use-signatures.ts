@@ -26,7 +26,6 @@ export function signatureOfParse(parsed: CodeParse): FunctionSignature {
     inputs: parsed.inputs,
     outputs: parsed.outputs,
     problems: parsed.problems,
-    templateSettings: [],
   };
 }
 
@@ -61,7 +60,7 @@ async function loadFunction(key: string): Promise<FunctionSignature> {
   }
   const at = key.lastIndexOf("@");
   const item = await api.codeVersion(key.slice(CODE_PREFIX.length, at), Number(key.slice(at + 1)));
-  return { inputs: item.inputs, outputs: item.outputs, problems: [], templateSettings: [] };
+  return { inputs: item.inputs, outputs: item.outputs, problems: [] };
 }
 
 async function loadWorkflow(key: string): Promise<WorkflowSignature> {
@@ -125,7 +124,6 @@ export function useSignatures(
           inputs: found.example_inputs,
           outputs: found.example_outputs,
           problems: [],
-          templateSettings: [],
         };
       },
       workflow: (workflowId, version) => flows.get(`${workflowId}@${version}`) ?? null,

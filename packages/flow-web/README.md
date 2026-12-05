@@ -31,16 +31,9 @@ Run these commands from the repository root.
 - `pnpm --filter @sosho/flow-web build`: runs `tsc --noEmit`, then `vite build`. The output goes to `packages/flow-web/dist`.
 - `make test FAST=1`: runs the repository checks and the Vitest tests, including the tests in `packages/flow-web/src`.
 
-## Browser checks
+## Tests
 
-The browser checks in `e2e/` run through `playwright-core`. They need Google Chrome and a running stack. They are not part of `make test`.
-
-- `pnpm --filter @sosho/flow-web exec tsx e2e/run-view.ts`: serves synthetic runs through `page.route` and a local event stream.
-- `pnpm --filter @sosho/flow-web exec tsx e2e/sub-workflow.ts`: runs on the live `flow-api`. It makes workflows with the prefix `pw10_` and starts runs. It starts no model call.
-- `pnpm --filter @sosho/flow-web exec tsx e2e/shell.ts`: runs on the live `flow-api`. It makes workflows with the prefix `pw14_`, then checks routes, controls, shortcuts, and workflow management.
-- `pnpm --filter @sosho/flow-web exec tsx e2e/wire-drags.ts`: runs on the live `flow-api`. It makes one workflow with the prefix `pw13_` and drags five wires in a row. It starts no run and makes no model call.
-
-The live scripts delete the workflows that they make. They cancel an active run first. The deletion also runs after a failure. The browser base URL is `http://127.0.0.1:3000`. Set `FLOW_WEB_URL` to change it.
+The package has no browser tests. Its Vitest tests sit beside the source in `src/`. Run them with `make test FAST=1`. The test standard is in [docs/standards/testing.md](../../docs/standards/testing.md).
 
 ## Layout
 

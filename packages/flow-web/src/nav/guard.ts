@@ -1,18 +1,21 @@
-export type Go = () => void;
+export interface Move {
+  readonly url: string;
+  readonly replace: boolean;
+}
 
 export interface NavGuard {
   readonly setDirty: (value: boolean) => void;
   readonly isDirty: () => boolean;
-  readonly attempt: (go: Go) => boolean;
-  readonly held: () => Go | null;
-  readonly discard: () => void;
+  readonly attempt: (move: Move) => "go" | "held";
+  readonly held: () => Move | null;
+  readonly discard: () => Move | null;
   readonly stay: () => void;
   readonly subscribe: (listener: () => void) => () => void;
 }
 
 export function createGuard(): NavGuard {
   let dirty = false;
-  let pending: Go | null = null;
+  let pending: Move | null = null;
   const listeners = new Set<() => void>();
   const notify = () => {
     for (const listener of listeners) listener();
@@ -22,22 +25,19 @@ export function createGuard(): NavGuard {
       dirty = value;
     },
     isDirty: () => dirty,
-    attempt: (go) => {
-      if (!dirty) {
-        go();
-        return true;
-      }
-      pending = go;
+    attempt: (move) => {
+      if (!dirty) return "go";
+      pending = move;
       notify();
-      return false;
+      return "held";
     },
     held: () => pending,
     discard: () => {
-      const go = pending;
+      const move = pending;
       pending = null;
       dirty = false;
       notify();
-      go?.();
+      return move;
     },
     stay: () => {
       pending = null;
@@ -50,25 +50,22 @@ export function createGuard(): NavGuard {
   };
 }
 
-export interface LocationIo {
-  readonly restore: (url: string) => void;
-  readonly apply: (url: string) => void;
-}
+export type LocationDecision =
+  | { readonly kind: "ignore" }
+  | { readonly kind: "apply"; readonly move: Move }
+  | { readonly kind: "restore"; readonly url: string };
 
 export function handleLocationChange(
   guard: NavGuard,
   committed: string,
   next: string,
-  io: LocationIo,
-) {
-  if (next === committed) return;
-  if (!guard.isDirty()) return io.apply(next);
-  io.restore(committed);
-  guard.attempt(() => io.apply(next));
+): LocationDecision {
+  if (next === committed) return { kind: "ignore" };
+  const move = { url: next, replace: true };
+  if (guard.attempt(move) === "go") return { kind: "apply", move };
+  return { kind: "restore", url: committed };
 }
 
-export function unloadBlocked(guard: NavGuard, event: Pick<BeforeUnloadEvent, "preventDefault">) {
-  if (!guard.isDirty()) return false;
-  event.preventDefault();
-  return true;
+export function unloadBlocked(guard: NavGuard): boolean {
+  return guard.isDirty();
 }

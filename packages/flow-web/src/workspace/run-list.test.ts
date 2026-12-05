@@ -100,42 +100,79 @@ describe("run list window", () => {
   });
 });
 
-function memoryStore(): KeyValueStore & { readonly data: Map<string, string> } {
-  const data = new Map<string, string>();
-  return {
-    data,
-    getItem: (key) => data.get(key) ?? null,
-    setItem: (key, value) => void data.set(key, value),
-  };
-}
-
-describe("panel state", () => {
-  it("is open by default and remembers the choice", () => {
-    const store = memoryStore();
-    expect(readCollapsed(store)).toBe(false);
-    writeCollapsed(true, store);
-    expect(store.data.get(PANEL_KEY)).toBe("1");
-    expect(readCollapsed(store)).toBe(true);
-    expect(readCollapsed(null)).toBe(false);
+describe("J10 workspace run list", () => {
+  it("lists versions newest first and runs with waiting first, then newest first", () => {
+    const entries = [1, 3, 2].map((version) => ({ version, created_at: `t${version}` }));
+    expect(sortVersions(entries).map((entry) => entry.created_at)).toEqual(["t3", "t2", "t1"]);
+    const rows = runRows(
+      [
+        run("old", "done", "2026-12-04T09:00:00Z"),
+        run("new", "failed", "2026-12-04T11:00:00Z", "gone"),
+        run("hold", "running", "2026-12-04T08:00:00Z"),
+      ],
+      new Map([["w1", "Demo"]]),
+      new Set(["hold"]),
+    );
+    expect(rows.map((row) => row.runId)).toEqual(["hold", "new", "old"]);
+    expect(rows.map((row) => row.status)).toEqual(["waiting", "failed", "succeeded"]);
+    expect(rows.map((row) => row.name)).toEqual(["Demo", "Deleted workflow", "Demo"]);
   });
 
-  it("opens the next workflow after a delete, else the previous, else none", () => {
+  it("grows the window, refetches it whole, drops a late response, and keeps it when growing fails", () => {
+    const first = runWindowReducer(initialRunWindow(), {
+      type: "loaded",
+      generation: 0,
+      items: page(RUN_PAGE),
+    });
+    expect(hasMoreRuns(first)).toBe(true);
+    const growing = runWindowReducer(first, { type: "grow" });
+    expect(growing.limit).toBe(RUN_PAGE * 2);
+    expect(runWindowReducer(growing, { type: "loaded", generation: 0, items: page(2) })).toBe(
+      growing,
+    );
+    const failed = runWindowReducer(growing, {
+      type: "failed",
+      generation: growing.generation,
+      message: "down",
+    });
+    expect(failed.items).toHaveLength(RUN_PAGE);
+    expect(failed.limit).toBe(RUN_PAGE);
+    expect(failed.error).toBe("down");
+    const done = runWindowReducer(growing, {
+      type: "loaded",
+      generation: growing.generation,
+      items: page(RUN_PAGE + 3),
+    });
+    expect(done.items).toHaveLength(RUN_PAGE + 3);
+    expect(hasMoreRuns(done)).toBe(false);
+    let state = initialRunWindow();
+    for (let at = 0; at < 10; at += 1) state = runWindowReducer(state, { type: "grow" });
+    expect(state.limit).toBe(MAX_RUN_WINDOW);
+  });
+
+  it("remembers the panel choice and explains a delete", () => {
+    const data = new Map<string, string>();
+    const store: KeyValueStore = {
+      getItem: (key) => data.get(key) ?? null,
+      setItem: (key, value) => void data.set(key, value),
+    };
+    expect(readCollapsed(store)).toBe(false);
+    writeCollapsed(true, store);
+    expect(data.get(PANEL_KEY)).toBe("1");
+    expect(readCollapsed(store)).toBe(true);
+    expect(readCollapsed(null)).toBe(false);
+
     const items = [{ id: "a" }, { id: "b" }, { id: "c" }];
     expect(nextAfterDelete(items, "a")).toBe("b");
     expect(nextAfterDelete(items, "c")).toBe("b");
     expect(nextAfterDelete([{ id: "a" }], "a")).toBeNull();
-  });
-
-  it("explains a 409 delete failure", () => {
     const conflict = new ApiError(409, "conflict", "x", null, []);
     expect(deleteFailure(conflict)).toBe(
       "This workflow has an active run. Cancel the run, then delete the workflow.",
     );
     expect(deleteFailure(new Error("boom"))).toBe("boom");
   });
-});
 
-describe("waiting runs", () => {
   it("finds new waiting runs only after the first poll", () => {
     expect(newWaitingIds(null, ["a"])).toEqual([]);
     expect(newWaitingIds(new Set(["a"]), ["a", "b"])).toEqual(["b"]);

@@ -8,7 +8,6 @@ from sosho_flow.code_items import is_code_item
 from sosho_flow.errors import NodeError
 from sosho_flow.functions import LIBRARY
 from sosho_flow.model import FunctionNode, Node, NodeType
-from sosho_flow.render import render_text
 
 
 class Executor(Protocol):
@@ -36,11 +35,7 @@ class FunctionExecutor:
         item = LIBRARY.get(node.settings.item)
         if item is None:
             raise NodeError(f"Library item {node.settings.item} cannot run yet.")
-        settings = dict(node.settings.settings)
-        for key in item.signature(settings).template_settings:
-            if isinstance(text := settings.get(key), str):
-                settings[key] = render_text(text, inputs)
-        return await item.run(settings, inputs)
+        return await item.run(dict(node.settings.settings), inputs)
 
 
 class HumanExecutor:

@@ -52,7 +52,7 @@ async def serve(settings: HostSettings) -> None:
     DBOS(config=dbos_config(settings))
     DBOS.listen_queues([HOST_QUEUE])
     await asyncio.to_thread(DBOS.launch)
-    await register_host_queue(settings.host_queue_concurrency)
+    await register_host_queue(settings.host_queue_concurrency, settings.poll_seconds)
     logger.info(
         "flow worker started executor=%s app_version=%s queue=%s",
         settings.executor_id,

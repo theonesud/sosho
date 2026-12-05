@@ -63,35 +63,48 @@ def video_id(skills_dir: Path, url: str) -> str:
     return found
 
 
-def _fetch_sync(vid: str, language: str) -> list[Segment]:
+def transcript_error(vid: str, error: Exception) -> NodeError:
+    reason = REASONS.get(type(error).__name__)
+    lines = str(error).strip().splitlines()
+    detail = reason or f"{type(error).__name__}: {lines[0] if lines else 'no detail'}"
+    return NodeError(f"YouTube gave no transcript for {vid}: {detail}.")
 
+
+def _fetch_sync(vid: str, language: str, api: YouTubeTranscriptApi | None) -> list[Segment]:
     try:
-        fetched = YouTubeTranscriptApi().fetch(vid, languages=[language])
+        fetched = (api or YouTubeTranscriptApi()).fetch(vid, languages=[language])
     except Exception as error:
-        reason = REASONS.get(type(error).__name__)
-        lines = str(error).strip().splitlines()
-        detail = reason or f"{type(error).__name__}: {lines[0] if lines else 'no detail'}"
-        raise NodeError(f"YouTube gave no transcript for {vid}: {detail}.") from error
+        raise transcript_error(vid, error) from error
     return [Segment(start=float(item.start), text=item.text.strip()) for item in fetched]
 
 
-async def fetch_segments(vid: str, language: str) -> list[Segment]:
-    return await asyncio.to_thread(_fetch_sync, vid, language)
+async def fetch_segments(
+    vid: str, language: str, api: YouTubeTranscriptApi | None = None
+) -> list[Segment]:
+    return await asyncio.to_thread(_fetch_sync, vid, language, api)
 
 
-async def fetch_title(vid: str) -> str:
-    watch = quote(f"https://www.youtube.com/watch?v={vid}", safe="")
-    try:
-        async with httpx.AsyncClient(timeout=20.0) as client:
-            response = await client.get(f"{OEMBED}?url={watch}&format=json")
-    except httpx.HTTPError as error:
-        raise NodeError(f"The title of video {vid} could not be read: {error}") from error
+def read_title(vid: str, response: httpx.Response) -> str:
     if response.status_code != 200:
         raise NodeError(f"YouTube answered {response.status_code} for the title of video {vid}.")
     title = response.json().get("title")
     if not isinstance(title, str):
         raise NodeError(f"YouTube sent no title for video {vid}.")
     return title
+
+
+async def fetch_title(vid: str, client: httpx.AsyncClient | None = None) -> str:
+    watch = quote(f"https://www.youtube.com/watch?v={vid}", safe="")
+    url = f"{OEMBED}?url={watch}&format=json"
+    try:
+        if client is not None:
+            response = await client.get(url)
+        else:
+            async with httpx.AsyncClient(timeout=20.0) as own:
+                response = await own.get(url)
+    except httpx.HTTPError as error:
+        raise NodeError(f"The title of video {vid} could not be read: {error}") from error
+    return read_title(vid, response)
 
 
 class YoutubeTranscript(HostItem[YoutubeSettings]):

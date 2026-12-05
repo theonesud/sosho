@@ -88,21 +88,22 @@ CAUTION: Destructive and outward-facing actions are hard to undo.
 
 ## 5 Verification
 
-5.1 After a change, run only the tests that cover the change. Run `make test` only at intervals, for example before you report a finished batch of work. The pre-push hook runs `make test FAST=1`.
+5.1 After a change, run the tests that cover the change. Run `make test FAST=1` at any time. Run `make test` only when the owner asks or at the end of a big task list. The pre-push hook runs `make test FAST=1`.
 
 5.2 Use these commands. Make is the entry point.
 
 | Command | Purpose |
 | :--- | :--- |
 | `make setup` | Install tools, dependencies, and git hooks. Run it one time on each machine. |
-| `make test` | Run all checks and all tests, live tests included. It does not change files. |
-| `make test FAST=1` | Run all checks and the tests that are not marked `integration`. No model call, no live stack. It does not change files. |
+| `make test` | Run `make up RELOAD=1`, then all checks and all tests, including `live` tests. It does not change files. |
+| `make test FAST=1` | Run all checks and all tests that are not marked `live`. No model call, no live stack. It does not change files. |
 | `make fix` | Format and fix files. |
 
 5.3 These actions run automatically in every agent through its adapter file. Section 7 lists the adapter files.
 
 - Before each read, search, edit, write, or shell command, `bin/agent-guard.py` runs. It blocks access to secret files.
-- After each edit, `bin/agent-post-edit.sh` runs. Then `bin/agent-format.sh` formats the edited file.
+- After each edit, `bin/agent-post-edit.sh` runs. It runs `bin/check-tests.py` on the edited file. Then `bin/agent-format.sh` formats the edited file.
+- Before a full `make test`, `bin/agent-guard.py` asks the owner to confirm in Claude Code. In pi, OpenCode, and Antigravity, it blocks the command.
 - At pre-commit, the hook fixes and re-stages staged files. It also scans for secrets and warns on prose.
 - At commit-msg, the hook checks the Conventional Commits format.
 - At pre-push, the hook runs `make test FAST=1`.
@@ -173,10 +174,18 @@ CAUTION: Destructive and outward-facing actions are hard to undo.
 
 8.3 Tests:
 
-- Use the real pi in tests. Do not use a fake pi.
-- Use only local models in tests. Do not use cloud roles or provider API keys.
-- Get the maximum coverage in the minimum time. Prefer fewer tests that check more behavior.
-- Keep the pre-push hook fast. Do not run GPU calls, model calls, or live stack tests in it.
+1. Run `make test FAST=1` at any time. Run `make test` only when the owner asks or at the end of a big task list.
+2. Call only local models in a test. Do not call a cloud model in a test.
+3. Do not monkeypatch, mock, or fake a dependency. Use the real dependency.
+   - Pass a real dependency as an argument.
+   - Plain data and plain functions that return data are allowed.
+   - Spies and call recorders are not allowed.
+4. Do not skip a test. Do not add a fallback unless the test checks that fallback. A missing service fails the test.
+5. A test that writes to a database deletes its own rows as its last step.
+6. Put a package test in the package. Put a repo-wide test in `tests/`.
+7. Write user journey tests. Use few tests with ordered steps. Delete each duplicate, namesake, and always-passing test.
+8. Mark a test `live` only when it calls a model or needs the running stack.
+9. Do not write browser tests.
 
 ## 9 Work Style
 

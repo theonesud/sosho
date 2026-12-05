@@ -637,7 +637,7 @@
       }
     },
     {
-      "name": "function from library with template setting",
+      "name": "function from library",
       "node": {
         "id": "n1",
         "type": "function",
@@ -683,8 +683,7 @@
               "default": null
             }
           ],
-          "problems": ["bad setting"],
-          "template_settings": ["prompt"]
+          "problems": ["bad setting"]
         }
       },
       "workflows": [],
@@ -705,14 +704,6 @@
             },
             "required": false,
             "default": 2
-          },
-          {
-            "name": "who",
-            "type": {
-              "kind": "text"
-            },
-            "required": true,
-            "default": null
           }
         ],
         "outputs": [

@@ -212,6 +212,31 @@ def check_command(cmd: str, cwd: str) -> str | None:
     return reason
 
 
+DRY_RUN_FLAGS = ("--dry-run", "--just-print", "--recon")
+FULL_TEST_REASON = (
+    "Full make test runs the live stack and model calls. "
+    "Run it only when the owner asks or at the end of a big task list."
+)
+
+
+def is_full_make_test(args: list[str]) -> bool:
+    names = [os.path.basename(a) for a in args]
+    if "make" not in names:
+        return False
+    rest = args[names.index("make") + 1 :]
+    if "test" not in rest or "FAST=1" in args:
+        return False
+    flags = [a for a in rest if a.startswith("-")]
+    dry = any(a in DRY_RUN_FLAGS or re.fullmatch(r"-[A-Za-z]*n[A-Za-z]*", a) for a in flags)
+    return not dry
+
+
+def full_test_reason(cmd: str) -> str | None:
+    if any(is_full_make_test(args) for args in simple_commands(words_of(cmd))):
+        return FULL_TEST_REASON
+    return None
+
+
 def check_tool(tool: str, data: Obj) -> str | None:
     path = first_str(data, PATH_KEYS)
     if path and is_secret(path):
@@ -240,7 +265,18 @@ def main() -> int:
     data = tool_input(payload)
     tool = first_str(payload, TOOL_KEYS).lower()
     cwd = first_str(payload, ("cwd",)) or os.getcwd()
-    reason = check_tool(tool, data) or check_command(first_str(data, CMD_KEYS), cwd)
+    command = first_str(data, CMD_KEYS)
+    reason = check_tool(tool, data) or check_command(command, cwd)
+    if reason is None:
+        reason = full_test_reason(command)
+        if reason is not None and payload.get("hook_event_name") == "PreToolUse":
+            decision = {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "ask",
+                "permissionDecisionReason": reason,
+            }
+            sys.stdout.write(json.dumps({"hookSpecificOutput": decision}) + "\n")
+            return 0
     if reason is None:
         return 0
     sys.stderr.write("BLOCKED: " + reason + "\n")

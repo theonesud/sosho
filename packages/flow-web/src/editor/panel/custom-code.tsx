@@ -83,7 +83,6 @@ export function CustomCodeDialog({ open, initialCode, onOpenChange, onChoose }: 
           inputs: saved.inputs,
           outputs: saved.outputs,
           problems: [],
-          templateSettings: [],
         },
       });
       onOpenChange(false);

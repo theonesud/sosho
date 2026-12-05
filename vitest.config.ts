@@ -9,12 +9,12 @@ export default defineConfig({
       reportsDirectory: ".cache/coverage/vitest",
       reporter: ["text-summary", "json-summary"],
     },
+    include: ["packages/flow-web/src/**/*.test.{ts,tsx}", ".pi/extensions/*/src/**/*.test.ts"],
     exclude: [
       "**/node_modules/**",
       "**/dist/**",
       "packages/memory/**",
       "packages/yue2/**",
-      ".pi/**",
       ".agents/skills/**",
       "models/**",
     ],

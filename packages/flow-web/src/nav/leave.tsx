@@ -7,6 +7,7 @@ import {
   AlertDialogTitle,
 } from "@ui-sdk/react/alert-dialog";
 import { createContext, useContext, useEffect, useSyncExternalStore } from "react";
+import { applyMove } from "../route";
 import { createGuard, type NavGuard } from "./guard";
 
 export const GuardContext = createContext<NavGuard>(createGuard());
@@ -26,8 +27,9 @@ export function LeaveDialog({ guard }: { readonly guard: NavGuard }) {
       open={open}
       onOpenChange={(next, details) => {
         if (next) return;
-        if (details.returnValue === "discard") guard.discard();
-        else guard.stay();
+        if (details.returnValue !== "discard") return guard.stay();
+        const move = guard.discard();
+        if (move) applyMove(move);
       }}
     >
       <AlertDialogBackdrop />

@@ -50,8 +50,11 @@ def read_harvest(text: str) -> str:
     return body
 
 
-async def harvest(script: Path, target: str, screens: int, folder: Path) -> str:
-    if shutil.which("dokobot") is None:
+async def harvest(
+    script: Path, target: str, screens: int, folder: Path, dokobot: str | None = None
+) -> str:
+    found = dokobot if dokobot is not None else shutil.which("dokobot")
+    if found is None:
         raise NodeError(f"{LOGIN_MESSAGE}. The dokobot command is not on the PATH.")
     out = folder / "harvest.md"
     env = {"SOSHO_PERMANENT_DIR": str(folder), "SOSHO_SCRATCH_DIR": str(folder)}

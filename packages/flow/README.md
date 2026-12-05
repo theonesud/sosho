@@ -13,8 +13,8 @@ Install the package and its tools with `make setup`. It runs `uv sync --package 
 | `make up` | Start the Docker services and the flow worker. |
 | `make flow-seed` | Create the predefined workflows that do not exist. |
 | `make flow-code-image` | Build the image that runs custom Python code. |
-| `make test FAST=1` | Run all checks and the tests that are not marked `integration`. |
-| `make test` | Run all checks and all tests, live tests included. |
+| `make test FAST=1` | Run all checks and all tests that are not marked `live`. |
+| `make test` | Run `make up RELOAD=1`, then all checks and all tests, including `live` tests. |
 
 The process entry point is `python -m sosho_flow`. It accepts one of these commands:
 
@@ -285,4 +285,4 @@ Add a feature as a later addition to the core.
 
 ## Tests
 
-`make test FAST=1` runs the tests of this package. Tests marked `integration` need a running stack from `make up`. They do not run with `FAST=1`.
+The tests of this package are in `tests/`. Tests marked `live` call a local model or need the running stack from `make up`. `make test FAST=1` does not run them. The test standard is in [docs/standards/testing.md](../../docs/standards/testing.md).

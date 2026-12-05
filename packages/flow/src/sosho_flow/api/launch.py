@@ -25,7 +25,9 @@ async def launch(active: Service) -> None:
         DBOS(config=dbos_config(active.settings))
         DBOS.listen_queues(API_QUEUES)
         await asyncio.to_thread(DBOS.launch)
-        await register_host_queue(active.settings.host_queue_concurrency)
+        await register_host_queue(
+            active.settings.host_queue_concurrency, active.settings.poll_seconds
+        )
         await ticker.register_schedule()
         await repair_replies()
         stack.pop_all()

@@ -32,9 +32,10 @@ _usage:
 	@echo "make flow-code-image: build the locked image that runs custom Python code."
 	@echo "make flow-seed: create the predefined workflows that do not exist in flow-api."
 	@echo "make test: run every non-mutating check and test. Vale prints warnings only."
-	@echo "  Integration tests skip a service that does not answer. Run make up first."
-	@echo "  LIVE_STRICT=1 fails on a missing service. Tests call only local models."
-	@echo "  Use FAST=1 for the fast subset. Use COV=1 for coverage."
+	@echo "  Full make test runs make up RELOAD=1 first, then all checks and all tests."
+	@echo "  A live test fails when a service is missing. Tests call only local models."
+	@echo "  FAST=1 skips make up and the tests marked live. FAST accepts only empty or 1."
+	@echo "  Use COV=1 for coverage."
 	@echo "make fix: apply safe auto-fixes (format and lint fixes)."
 	@echo "make up: start the Docker services and the flow worker. The API serves the built UI on port 3000. RELOAD=1 runs the Vite dev server on 3000 and the API on 3001."
 	@echo "make down: stop the flow worker and all Docker services."
@@ -101,14 +102,21 @@ flow-seed:
 	@./bin/flow-seed.sh
 
 COVFLAG := $(if $(COV),--cov)
-PYTEST_SELECT := $(if $(FAST),-m "not integration",)
-LEGACY_TS_TESTS := packages/memory/test .pi/extensions/subagents/src
-EXT_TS_TESTS := .pi/extensions/phoenix/src
+PYTEST_SELECT := $(if $(filter 1,$(FAST)),-m "not live",)
 
 test:
+ifneq ($(FAST),)
+ifneq ($(FAST),1)
+	$(error FAST must be empty or 1. Got "$(FAST)")
+endif
+endif
+ifeq ($(FAST),)
+	@$(MAKE) --no-print-directory up RELOAD=1 || exit 1
+endif
 	@rc=0; \
 	echo "== agent docs"; ./bin/check-agent-docs.sh || rc=1; \
 	echo "== comments"; $(RUN) uv run python bin/check-comments.py $(ALL_FILES) || rc=1; \
+	echo "== test rules"; $(RUN) uv run python bin/check-tests.py $(ALL_FILES) || rc=1; \
 	echo "== file length"; $(RUN) uv run python bin/check-file-length.py $(ALL_FILES) || rc=1; \
 	echo "== biome"; $(RUN) pnpm exec biome check --no-errors-on-unmatched . || rc=1; \
 	echo "== tsc"; \
@@ -129,21 +137,9 @@ test:
 	if [ -z "$(TOML_FILES)" ]; then echo "NOTE: no in-scope TOML file. Skip taplo."; \
 	else $(RUN) taplo check --no-schema $(TOML_FILES) || rc=1; $(RUN) taplo fmt --check $(TOML_FILES) || rc=1; fi; \
 	echo "== vitest"; $(RUN) pnpm exec vitest run --passWithNoTests || rc=1; \
-	echo "== legacy tsx tests"; \
-	for d in $(LEGACY_TS_TESTS); do pkg=$$(dirname "$$d"); for f in $$d/*.test.ts; do \
-		if out=$$(PATH="$(NODE_BIN):$$PATH" $(RUN) pnpm --dir "$$pkg" exec tsx "$${f#"$$pkg"/}" 2>&1); then echo "ok   $$f"; \
-		else echo "FAIL $$f"; printf '%s\n' "$$out" | grep -m3 -E 'Error|assert' || true; rc=1; fi; \
-	done; done; \
-	echo "== extension tsx tests"; \
-	for d in $(EXT_TS_TESTS); do for f in $$d/*.test.ts; do \
-		if out=$$(PATH="$(NODE_BIN):$$PATH" $(RUN) pnpm exec tsx "$$f" 2>&1); then echo "ok   $$f"; \
-		else echo "FAIL $$f"; printf '%s\n' "$$out" | grep -m3 -E 'Error|assert' || true; rc=1; fi; \
-	done; done; \
 	echo "== pytest"; \
 	$(RUN) uv run pytest -q -rs $(PYTEST_SELECT) $(COVFLAG); t=$$?; \
 	if [ $$t -eq 5 ]; then echo "NOTE: no pytest tests found. Skip."; elif [ $$t -ne 0 ]; then rc=1; fi; \
-	echo "== pytest (yue2 gateway)"; \
-	$(RUN) uv run pytest -q -p no:cacheprovider packages/yue2/gateway/test_gateway.py || rc=1; \
 	if [ -z "$(FAST)" ]; then \
 		echo "== outdated dependencies (warnings only)"; \
 		$(RUN) pnpm outdated -r || true; \

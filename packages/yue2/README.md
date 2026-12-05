@@ -122,10 +122,4 @@ The gateway reads these environment variables. The values shown are the defaults
 
 ## Tests
 
-`make test` runs the gateway tests in `gateway/test_gateway.py`. To run them alone:
-
-```bash
-cd packages/yue2/gateway && pytest -q test_gateway.py
-```
-
-Use `./.venv/bin/pytest` when the gateway has a virtual environment.
+This package has no test files.

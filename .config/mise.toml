@@ -10,6 +10,7 @@ shfmt = "3.14.1"
 hadolint = "2.15.1"
 taplo = "0.10.0"
 vale = "3.27.0"
+gh = "2.106.1"
 
 [settings]
 pin = true

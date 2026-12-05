@@ -30,7 +30,9 @@ export function App() {
   useEffect(() => {
     const release = installGuard(guard);
     const onUnload = (event: BeforeUnloadEvent) => {
-      if (unloadBlocked(guard, event)) event.returnValue = "";
+      if (!unloadBlocked(guard)) return;
+      event.preventDefault();
+      event.returnValue = "";
     };
     window.addEventListener("beforeunload", onUnload);
     return () => {

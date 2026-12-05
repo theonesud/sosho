@@ -1,3 +1,6 @@
+from collections.abc import Callable
+from pathlib import Path
+
 from .common import fails, notes
 from .settings import (
     check_guard_smoke,
@@ -16,7 +19,7 @@ from .sources import (
     check_skills,
 )
 
-CHECKS = [
+CHECKS: list[Callable[[Path], None]] = [
     check_files_and_sizes,
     check_json_and_links,
     check_rule_parity,
@@ -32,8 +35,8 @@ CHECKS = [
 ]
 
 
-def run() -> tuple[int, list[str]]:
+def run(root: Path) -> tuple[int, list[str]]:
     for check in CHECKS:
-        check()
+        check(root)
     lines = [*notes, "\n".join(fails) if fails else "PASS: agent configuration is valid"]
     return (1 if fails else 0), lines

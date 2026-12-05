@@ -6,8 +6,6 @@ from pathlib import Path
 from dbos import DBOS, DBOSConfig
 from pydantic import JsonValue
 from sosho_flow import (
-    AgentNode,
-    AgentSettings,
     Derived,
     EndNode,
     EndSettings,
@@ -117,24 +115,6 @@ def failing_workflow() -> Workflow:
     return build("failing", nodes, wires)
 
 
-def parallel_workflow() -> Workflow:
-    nodes = [
-        start_node(Port(name="num", type=NUMBER)),
-        convert("slow", "number", "text"),
-        convert("fast", "number", "text"),
-        convert("goer", "text", "number"),
-        end_node(NamedType(name="s", type=TEXT), NamedType(name="g", type=NUMBER)),
-    ]
-    wires = [
-        wire("start", "num", "slow", "value"),
-        wire("start", "num", "fast", "value"),
-        wire("fast", "result", "goer", "value"),
-        wire("slow", "result", "end", "s"),
-        wire("goer", "result", "end", "g"),
-    ]
-    return build("parallel", nodes, wires)
-
-
 def optional_start_workflow() -> Workflow:
     item: dict[str, JsonValue] = {"item_type": {"kind": "text"}, "count": 2}
     nodes = [
@@ -144,6 +124,9 @@ def optional_start_workflow() -> Workflow:
     ]
     wires = [wire("start", "word", "pack", "item1"), wire("start", "note", "pack", "item2")]
     return build("optional", nodes, wires)
+
+
+POLL_SECONDS = 0.01
 
 
 @asynccontextmanager
@@ -160,25 +143,16 @@ async def flow_runtime(
         "application_version": "test",
         "log_level": "WARNING",
         "run_migrations": True,
+        "notification_listener_polling_interval_sec": POLL_SECONDS,
     }
     DBOS.destroy()
     DBOS(config=config)
     if listen_host:
         DBOS.listen_queues([HOST_QUEUE])
     await asyncio.to_thread(DBOS.launch)
-    await register_host_queue(4)
+    await register_host_queue(4, POLL_SECONDS)
     try:
         yield store
     finally:
         await asyncio.to_thread(DBOS.destroy)
         store.close()
-
-
-def agent_workflow() -> Workflow:
-    nodes = [
-        start_node(Port(name="topic", type=TEXT)),
-        AgentNode(id="writer", settings=AgentSettings(role="main", user_prompt="About {topic}")),
-        end_node(NamedType(name="answer", type=TEXT)),
-    ]
-    wires = [wire("start", "topic", "writer", "topic"), wire("writer", "answer", "end", "answer")]
-    return build("agent", nodes, wires)

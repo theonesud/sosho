@@ -16,7 +16,6 @@ const INVALID: FunctionSignature = {
   inputs: [],
   outputs: [],
   problems: ["The settings of this item are not valid."],
-  templateSettings: [],
 };
 
 function wellFormed(type: ValueType): boolean {
@@ -56,7 +55,7 @@ function makeList(settings: Readonly<Record<string, JsonValue>>): FunctionSignat
     required: true,
     default: null,
   };
-  return { inputs, outputs: [output], problems: [], templateSettings: [] };
+  return { inputs, outputs: [output], problems: [] };
 }
 
 function convertType(settings: Readonly<Record<string, JsonValue>>): FunctionSignature {
@@ -70,7 +69,6 @@ function convertType(settings: Readonly<Record<string, JsonValue>>): FunctionSig
     inputs: [{ name: "value", type: from, required: true, default: null }],
     outputs: [{ name: "result", type: to, required: true, default: null }],
     problems: [],
-    templateSettings: [],
   };
 }
 
@@ -84,7 +82,6 @@ function joinList(settings: Readonly<Record<string, JsonValue>>): FunctionSignat
     inputs: [{ name: "items", type: { kind: "list", item: TEXT }, required: true, default: null }],
     outputs: [{ name: "text", type: TEXT, required: true, default: null }],
     problems: [],
-    templateSettings: [],
   };
 }
 

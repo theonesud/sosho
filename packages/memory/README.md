@@ -11,10 +11,9 @@ Run these commands in `packages/memory`:
 | Command | Purpose |
 | :--- | :--- |
 | `npm run typecheck` | Check the types. |
-| `npm test` | Run the two test files in `test/`. |
 | `npm run mcp` | Start the MCP server on standard input and output. |
 
-`make test FAST=1` runs the same two test files from the repository root.
+This package has no test files.
 
 ## Files
 
@@ -26,7 +25,6 @@ Run these commands in `packages/memory`:
 - `src/redaction.ts`: secret redaction.
 - `src/mcp.ts`: MCP server.
 - `src/types.ts`: shared types.
-- `test/memory.test.ts` and `test/capture.test.ts`: unit tests.
 
 ## Scopes and storage
 

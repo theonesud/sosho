@@ -12,15 +12,15 @@ Run `make setup` one time on each machine.
 
 | Command | Purpose |
 | :--- | :--- |
-| `make test FAST=1` | Run the offline tests. No model call and no live stack. |
-| `make test` | Run all tests. The integration tests need the stack. Run `make up` first. |
+| `make test FAST=1` | Run all checks and all tests that are not marked `live`. This package has no test files. |
+| `make test` | Run all checks and all tests, including `live` tests. This package has no test files. |
 | `make memory-init` | Create the store and the scopes. Set `P=<project_id>` for a project scope. |
 | `make memory-preload INPUT=<path>` | Load the filtered ConceptNet spine and lateral edges. Set `P` for a project scope. |
 | `make memory-audit` | Print audit log entries. Set `S=<session_id>` or `TX=<transaction_id>`. |
 | `make memory-rollback` | Undo the mutations of one session or one transaction. Set `S` or `TX`, not both. |
 | `make memory-health` | Print node counts, edge counts, and orphan node counts. |
 
-The offline tests are in `packages/memory-graph/tests/`. The integration tests are in `tests/integration/test_memory_*.py` at the repository root. They use local `embed` and `decision` models. Integration tests skip a service that does not answer. Set `LIVE_STRICT=1` to fail instead.
+This package has no test files.
 
 ## Package layout
 

@@ -1,4 +1,3 @@
-from collections.abc import Callable
 from datetime import UTC, datetime
 
 from api_support import (
@@ -13,26 +12,9 @@ from api_support import (
     wait_attempt_done,
     wait_finished,
 )
-from code_scenarios import (
-    nodes_use_exact_versions_and_braces_make_no_inputs,
-    parse_does_not_save,
-    save_versions_list_read_and_catalog,
-)
 from dbos import DBOS
 from fastapi.testclient import TestClient
-from human_scenarios import (
-    reject_is_refused_when_not_allowed,
-    reject_stops_the_run_and_marks_unstarted_nodes_not_run,
-    reply_continues_the_run_and_a_rerun_asks_again,
-)
-from human_stop_scenarios import (
-    lost_send_is_repaired_once,
-    reject_cancels_the_other_pending_request,
-    request_that_opens_after_a_stop_is_not_opened,
-    same_reply_again_repairs_a_claimed_request,
-)
 from pydantic import TypeAdapter
-from rerun_scenarios import rerun_returns_at_once_streams_events_and_refuses_a_second
 from sosho_flow import RerunStarted, RunRecord, ScheduleMethod, WebhookMethod, ticker
 from sosho_flow import service as flow_service
 from sosho_flow.api.runs import RunRef
@@ -40,12 +22,6 @@ from sosho_flow.api.workflows import SaveResponse
 from sosho_flow.catalog import LibraryItem, Prompt, Role, Skill
 from sosho_flow.checks import Checked
 from sosho_flow.workflow_store import VersionRecord, WorkflowSummary
-from sub_scenarios import (
-    failures_name_the_inner_node_and_a_bad_sub_workflow_never_starts,
-    nested_runs_wire_outputs_stream_events_list_and_rerun,
-    reject_inside_stops_the_parent_and_cancels_other_sub_runs,
-    update_available_is_reported_by_save_and_check,
-)
 
 MINUTE = datetime(2026, 12, 4, 4, 30, tzinfo=UTC)
 LIBRARY = TypeAdapter(list[LibraryItem])
@@ -206,7 +182,9 @@ def webhook_starts_a_run_and_a_second_workflow_cannot_take_the_path(client: Test
     assert client.post("/hooks/incoming", json={"topic": "x"}).status_code == 409
     moved = list_workflow("rival", WebhookMethod(path="elsewhere"))
     assert SaveResponse.model_validate(save(client, moved, 1).json()).problems == []
-    assert client.post("/hooks/incoming", json={"topic": "x"}).status_code == 202
+    last = client.post("/hooks/incoming", json={"topic": "x"})
+    assert last.status_code == 202
+    assert wait_finished(client, RunRef.model_validate(last.json()).run_id).run.status == "done"
 
 
 async def tick() -> None:
@@ -233,25 +211,9 @@ def schedule_starts_a_due_run_once(client: TestClient) -> None:
     assert [e.status for e in events if e.node_id is None] == ["running", "done"]
 
 
-SCENARIOS: dict[str, Callable[[TestClient], None]] = {
-    "human_reply": reply_continues_the_run_and_a_rerun_asks_again,
-    "human_reject": reject_stops_the_run_and_marks_unstarted_nodes_not_run,
-    "human_refused": reject_is_refused_when_not_allowed,
-    "human_cancel": reject_cancels_the_other_pending_request,
-    "human_late": request_that_opens_after_a_stop_is_not_opened,
-    "sub_nested": nested_runs_wire_outputs_stream_events_list_and_rerun,
-    "sub_failure": failures_name_the_inner_node_and_a_bad_sub_workflow_never_starts,
-    "sub_reject": reject_inside_stops_the_parent_and_cancels_other_sub_runs,
-    "sub_update": update_available_is_reported_by_save_and_check,
-    "human_repair": lost_send_is_repaired_once,
-    "human_repair_again": same_reply_again_repairs_a_claimed_request,
-    "code_parse": parse_does_not_save,
-    "code_library": save_versions_list_read_and_catalog,
-    "code_nodes": nodes_use_exact_versions_and_braces_make_no_inputs,
-    "save": save_conflict_problems_and_check,
-    "catalog": catalog_lists_library_roles_skills_prompts_and_tools,
-    "rerun_async": rerun_returns_at_once_streams_events_and_refuses_a_second,
-    "run": run_streams_events_refuses_bad_input_and_reruns_a_node,
-    "webhook": webhook_starts_a_run_and_a_second_workflow_cannot_take_the_path,
-    "schedule": schedule_starts_a_due_run_once,
-}
+def prune_removes_only_finished_ticks_older_than_one_day(client: TestClient) -> None:
+    long_ago = datetime(2000, 1, 1, tzinfo=UTC)
+    far_ahead = datetime(2100, 1, 1, tzinfo=UTC)
+    assert run_in_app(client, lambda: ticker.prune_ticks(long_ago)) == 0
+    assert run_in_app(client, lambda: ticker.prune_ticks(far_ahead)) >= 1
+    assert run_in_app(client, lambda: ticker.prune_ticks(far_ahead)) == 0
