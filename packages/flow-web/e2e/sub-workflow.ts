@@ -2,7 +2,7 @@ import { chromium, type Locator, type Page } from "playwright-core";
 import { deleteMade } from "./cleanup";
 import { HUMAN_PORTS, humanWorkflow, LIST_PORTS, listWorkflow, shell, wrapper } from "./sub-data";
 
-const BASE = process.env.FLOW_WEB_URL ?? "http://127.0.0.1:5173";
+const BASE = process.env.FLOW_WEB_URL ?? "http://127.0.0.1:3000";
 const CHROME = process.env.CHROME_PATH ?? "/usr/bin/google-chrome";
 const OUT = process.env.SHOT_DIR ?? "/tmp/flow-web";
 const RUN = `pw10_${Date.now().toString(36)}`;
@@ -35,6 +35,7 @@ async function shot(page: Page, name: string): Promise<void> {
 async function call(page: Page, method: string, path: string, body?: unknown): Promise<unknown> {
   const response = await page.request.fetch(`${BASE}/api${path}`, {
     method,
+    headers: { Origin: BASE },
     ...(body === undefined ? {} : { data: body }),
   });
   require(response.ok(), `${method} ${path} gave ${response.status()} ${await response.text()}`);

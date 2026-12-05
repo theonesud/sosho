@@ -792,3 +792,35 @@ C. Test data.
 - The leftovers on the live database are in `/tmp/r1-cleanup.md`. All were deleted through the API. The panel lists only `uc_*` and `youtube_summary`. Screenshot: `/tmp/flow-web/r1-fix-panel.png`.
 
 D. Copy and paste of one wire. The old UI did not support it. `copySelection` in `f592672` copied nodes and the wires between them only. The behavior stays as it is.
+
+## Repair R2 Restore the dev setup and the port 3000
+
+The flow build changed the dev setup without a request. R2 restores the old behavior from commit `f592672`, with `flow-api` and `flow-web` in place of the old engine and web. The package version is 0.7.0. The code of `flow-api` changed, so the version changed.
+
+Changes:
+
+- Default mode. `make up` starts the compose services and the flow worker. `flow-api` serves the built UI and the API on `127.0.0.1:3000`. The code is in `packages/flow/src/sosho_flow/api/ui.py`, ported from `install_ui` of the old engine. `Dockerfile.flow` has a new `web` stage that builds `packages/flow-web` into `/web-dist`.
+- Routes. The UI owns `/`, `/w/{page}` and `/assets`. The API owns `/workflows`, `/runs`, `/catalog`, `/library`, `/human`, `/hooks`, `/check` and `/health`. No path is in both lists. A GET that finds no route and sends `Accept: text/html` gets the page, so a reload on a UI route works. A path under an API prefix still gives the JSON 404. The test `tests/test_flow_api_ui.py` checks this.
+- Prefix and session. The UI calls the API under `/api`. A middleware removes that prefix. The page sets the cookie `sosho_session` for a client on `127.0.0.1`, `::1`, `localhost` or the compose gateway. The cookie replaces the bearer token for that client. A write with the cookie needs an allowed origin. The bearer token still works for all clients.
+- Dev mode. `make up RELOAD=1` runs Vite on port 3000 and `flow-api` on port 3001. The Vite proxy points at port 3001. The Makefile branch is the old branch with the new service names.
+- `run.sh`. It is restored with the old commands `start`, `stop`, `status`, `logs` and `build`, and the old defaults: API port 3000 and Vite port 5173 when `SOSHO_WEB_PORT` is not set. It starts `flow-api` with compose, checks the token on `GET /workflows`, and checks the proxy on `/api/workflows`. `bin/flow-web.sh` is deleted. The entries for `run.sh` in `.config/comments-allow.toml` were already correct.
+- Names. `SOSHO_ENGINE_API_TOKEN` and `SOSHO_ENGINE_PORT` replace `SOSHO_FLOW_API_TOKEN` and `SOSHO_FLOW_PORT` in the flow settings, the worker settings, compose, flow-web, the scripts, the tests and the example secrets file. `SOSHO_FLOW_WEB_PORT` is now `SOSHO_WEB_PORT`. `bin/ensure-secrets.sh` and its test are back to the old version, with no copy of a token. The worker reads `SOSHO_ENGINE_PORT` to find the API for the version check. `SOSHO_FLOW_API_URL` still takes precedence.
+- Ports. Compose, the Dockerfile, the e2e scripts, the Vite config, `docs/HANDOFF.md` and the e2e README use port 3000. The Vite script `dev` has no fixed port. Older parts of this log keep the old numbers as history.
+- Unchanged: the strata image line, the worker unit PATH, and the UI shell.
+
+Limit: the systemd unit reads only the secrets file. In dev mode the worker version check uses port 3000 unless `SOSHO_ENGINE_PORT` is in that file. The old setup had the same limit.
+
+Adaptations to the old code:
+
+- Switch from dev mode to default mode. The old check read the status code of `GET /health` on port 3000. Vite answers every path with the page, so the code was 200 and the Vite server stayed. The Makefile now checks that the body of `/health` holds `"status"`.
+- Docker build. `tsc` in the `web` stage reads `packages/flow/tests/golden/derive_cases.json`. The stage copies that folder.
+- Session hosts. The compose gateway of `sosho-net` is `172.18.0.1` on this host. The list `SOSHO_FLOW_SESSION_CLIENT_HOSTS` has it and the old `172.19.0.1`.
+- e2e scripts. They call the API without a bearer token. They load the page first to get the cookie, and send an `Origin` header on writes. `cleanup.ts` now reports a failed list call, so the first error shows.
+
+Evidence:
+
+- Deploy. `docker compose -p sosho up -d --build flow-api` and `bin/flow-worker-service.sh restart`. `GET /health` gave `{"status":"ok","app_version":"0.7.0"}`. The worker log shows `app_version=0.7.0` and no version error. The unit file did not change.
+- Port 3000 gave the page (200) and a cookie. A reload on `/w/youtube_summary?v=1` gave the page. `GET /api/workflows` with no cookie gave 401.
+- Dev mode. `make up RELOAD=1` gave Vite on port 3000 (200), `flow-api` on port 3001 (`/health` 200), and `/api/workflows` through Vite 200. A stale Vite server of the old `bin/flow-web.sh` held port 5173 and blocked the start. It was stopped with `SOSHO_WEB_PORT=5173 ./run.sh stop`. Then `make up` put the default mode back.
+- e2e: `run-view.ts`, `shell.ts`, `sub-workflow.ts` and `wire-drags.ts` pass against port 3000.
+- Owner action: none. The secrets file already had `SOSHO_ENGINE_API_TOKEN`, because compose started without an error. Set `SOSHO_ENGINE_PORT` there only to change the host port.

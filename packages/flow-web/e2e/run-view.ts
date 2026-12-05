@@ -4,7 +4,7 @@ import { type Frame, type Scene, staticScene } from "./fixtures";
 import { frameScene } from "./frame-scene";
 import { liveScene, STEPS } from "./live-scene";
 
-const BASE = process.env.FLOW_WEB_URL ?? "http://127.0.0.1:5173";
+const BASE = process.env.FLOW_WEB_URL ?? "http://127.0.0.1:3000";
 const CHROME = process.env.CHROME_PATH ?? "/usr/bin/google-chrome";
 const OUT = process.env.SHOT_DIR ?? "/tmp/flow-web";
 const CORS = {

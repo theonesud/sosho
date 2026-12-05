@@ -2,13 +2,13 @@ import react from "@vitejs/plugin-react";
 import { defineConfig, type ProxyOptions } from "vite";
 import { API_PREFIX } from "./src/api/paths";
 
-const FLOW_PORT = process.env.SOSHO_FLOW_PORT || "3100";
+const FLOW_PORT = process.env.SOSHO_ENGINE_PORT || "3000";
 const FLOW_URL = process.env.SOSHO_FLOW_URL || `http://127.0.0.1:${FLOW_PORT}`;
 
 function flowProxy(): Record<string, ProxyOptions> {
-  const token = process.env.SOSHO_FLOW_API_TOKEN;
+  const token = process.env.SOSHO_ENGINE_API_TOKEN;
   if (!token) {
-    console.warn("SOSHO_FLOW_API_TOKEN is not set. Flow requests will return 401.");
+    console.warn("SOSHO_ENGINE_API_TOKEN is not set. Flow requests will return 401.");
   }
   const options: ProxyOptions = {
     target: FLOW_URL,

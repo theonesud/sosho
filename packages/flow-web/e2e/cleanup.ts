@@ -1,6 +1,6 @@
 import type { Page } from "playwright-core";
 
-const BASE = process.env.FLOW_WEB_URL ?? "http://127.0.0.1:5173";
+const BASE = process.env.FLOW_WEB_URL ?? "http://127.0.0.1:3000";
 const ATTEMPTS = 3;
 
 interface Listed {
@@ -8,12 +8,17 @@ interface Listed {
 }
 
 async function send(page: Page, method: string, path: string): Promise<number> {
-  const response = await page.request.fetch(`${BASE}/api${path}`, { method, data: {} });
+  const response = await page.request.fetch(`${BASE}/api${path}`, {
+    method,
+    data: {},
+    headers: { Origin: BASE },
+  });
   return response.status();
 }
 
 async function json<T>(page: Page, path: string): Promise<T> {
   const response = await page.request.fetch(`${BASE}/api${path}`);
+  if (!response.ok()) throw new Error(`GET ${path} gave ${response.status()}`);
   return (await response.json()) as T;
 }
 
