@@ -14,11 +14,6 @@ text = "# lefthook 2 reads `exclude` as a list of globs. A regex string has no e
 reason = "A lefthook defect makes a regex exclude silently do nothing, so a reader would think the files are excluded."
 
 [[comment]]
-path = ".config/lefthook.yml"
-text = "# Secrets scanning covers every path, legacy paths included."
-reason = "A reader would copy the legacy exclude list to gitleaks and stop the secret scan of legacy files."
-
-[[comment]]
 path = "docker/llama-models.ini"
 text = "# The router controls host, port, API key, and alias. Do not set them here."
 reason = "The llama.cpp preset format accepts these keys, but setting them breaks the router."

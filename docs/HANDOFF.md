@@ -140,7 +140,7 @@ Decisions made by the owner on 2026-11-25 and 2026-11-26. Most rules are now in 
 
 `make test` skips the legacy paths. The `LEGACY` variable in `Makefile:13` lists them:
 
-- `legacy`, which holds the retired graph service, the workflow engine, and Studio. Commit `bf66cd6` moved them.
+- `legacy`, which holds the retired scripts `bin/doctor.sh` and `bin/autotune.sh`, and the old Studio `PRODUCT.md`, `DESIGN.md`, and `.impeccable/`.
 - `packages/memory`
 - `packages/yue2`
 - `docker/Dockerfile.yue2-gateway`

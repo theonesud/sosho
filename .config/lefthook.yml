@@ -58,7 +58,6 @@ pre-commit:
       run: mise exec -- taplo fmt {staged_files}
       stage_fixed: true
     gitleaks:
-      # Secrets scanning covers every path, legacy paths included.
       run: mise exec -- gitleaks git --staged --no-banner --redact
     vale:
       glob: "*.md"

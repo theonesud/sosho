@@ -60,7 +60,6 @@ package-lock.json
 yarn.lock
 
 models/
-/legacy/models
 pi-codebase/
 yue2-data/
 yue2-test/
