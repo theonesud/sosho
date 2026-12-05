@@ -25,7 +25,7 @@ Work method: Claude Code acts as coordinator only. Sonnet subagents write code. 
 - Model params are centralized in `models.yaml`. Run `make setup` or `uv run python bin/generate-model-config.py` to generate `compose.yaml` strata command/env, `docker/llama-models.ini`, `docker/litellm.yaml`, `.pi/models.json`, `.pi/model-roles.json`, and `opencode.json`. `make test` checks that generated files match.
 - The DBOS system database `sosho_flow` lives on the `postgres` service. The database of the old engine stays there, unused. The host worker reaches `postgres` on `127.0.0.1:${SOSHO_POSTGRES_PORT:-5432}`.
 - The host worker runs as the systemd user service `sosho-flow-worker`.
-- The DBOS executor id of the API is `flow-api`. Each process needs its own executor id.
+- The DBOS executor id of the API is `flow-api`. Each process needs its own executor id. With a shared id, one process can take over the pending runs of the other.
 - Phoenix at `http://127.0.0.1:6006` receives the traces. The pi extension sends the headers `traceparent` and `x-litellm-session-id` on each LiteLLM request. The LiteLLM span is a child of the pi span. A live run on 2026-11-27 verified the link. The LiteLLM `chat` span has the same trace id as the pi `LLM Call` span. It has `session.id` equal to the pi session id. The Phoenix sessions view groups the trace under that id. The local models have `model_info` with zero cost. The `chat` span has `litellm.cost.total` 0.0.
 
 ## 3 Flow summary
@@ -128,7 +128,7 @@ Decisions made by the owner on 2026-11-25 and 2026-11-26. Most rules are now in 
 - The tuning skill lives in `.agents/skills/local-inference-tuning/`. The owner decides the model and the engine. The skill does the rest.
 - Qwen sampling for precise coding: `temp` 0.6, `top-p` 0.95, `top-k` 20, `min-p` 0.0, `presence-penalty` 0.0, `repeat-penalty` 1.0. The prompt has no "reason in English" line.
 - All chat model calls run through pi. The exception is the `decision` and `embed` roles. They go directly to LiteLLM.
-- - Tests use real pi and local models only. No cloud tests.
+- Tests use real pi and local models only. No cloud tests.
 - Two test levels exist. See section 7.
 - Test speed prints by default. Coverage runs with `--cov` or with `make test COV=1`. A set cover summary is printed.
 - pi and the pi extensions always use the latest version.

@@ -24,7 +24,7 @@ Use these commands to run or build the web application:
 - Use the fewest moving parts that do the most work.
 - `ui-sdk` is the only UI component library. `@dagrejs/dagre` is the only layout library. Use Zod for boundary validation.
 - Do not use icon packages or font packages. Draw icons as inline scalable vector graphics in `src/ui/primitives.tsx`.
-- Follow the "Graphite" design system in `packages/flow-web/DESIGN.md`. Use glass only on floating layers.
+- Use glass only on floating layers.
 - Give each interaction and state change a short transition from the motion tokens. Respect reduced motion. Text and item sizes must not jump on a state change.
 - Show a control only when the user can use it. Otherwise hide it and set `inert`.
 - Use icon buttons with tooltips for actions.
@@ -88,8 +88,5 @@ The heads-up display is a floating bar at the top center of the canvas:
 ## 4 Flow Support for the UI
 
 - `packages/flow/src/sosho_flow/api/ui.py` serves `packages/flow-web/dist`. `packages/flow/src/sosho_flow/api/auth.py` sets the `sosho_session` cookie for client hosts in `SOSHO_ENGINE_SESSION_CLIENT_HOSTS`. The cookie value is a hash-based message authentication code of `SOSHO_ENGINE_API_TOKEN`.
-- `DELETE /api/runs/{id}` deletes a finished run. `DELETE /api/workflows/{id}` deletes a workflow and its runs, or returns 409 if a run is active.
+- `DELETE /api/workflows/{id}` deletes a workflow and its runs, or returns 409 if a run is active.
 - `POST /api/check` returns status 200 for a draft with parse errors. Each error is a problem with `code`, `message`, and `node`. Save and run still return 422.
-- Triggers are always live. Each save validates and binds the non-manual triggers of the new version. Startup reconciliation repairs bindings.
-- `GET /api/workflows/{id}/triggers` returns schedules, webhooks with URL and plain-text token, and followers of the latest version.
-- `POST /api/workflows/{id}/webhooks/{node_id}/token` rotates a webhook token.
