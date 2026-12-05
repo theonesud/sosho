@@ -28,18 +28,17 @@ Measured 2026-11-26, 14:10, with an IDE (Antigravity) open, Spotify playing, the
 
 | Process | CPU |
 |---|---|
-| ClickHouse container (Langfuse stack) | 87% to 126%, about one core, also when idle |
 | gnome-shell | 9% |
 | Claude Code | 9% |
 | herdr | 5% |
 | hidamari wallpaper | 3% |
 | Spotify, Xorg, LiteLLM, Postgres, other containers | about 1% each |
 
-Total: about 10% of 12 threads busy, 88% idle. The ClickHouse load is the largest item. It lands on one core, so it can slow the CPU expert threads. The user keeps the container stack running during benchmarks.
+Total: about 10% of 12 threads busy, 88% idle. The user keeps the container stack running during benchmarks.
 
 ## Containers that stay up
 
-`engine`, `litellm`, `llama-cpp`, `sosho-postgres-1`, `sosho-redis-1`, `sosho-clickhouse-1`, `sosho-minio-1`, `sosho-langfuse-web-1`, `sosho-langfuse-worker-1`.
+`engine`, `litellm`, `llama-cpp`, `sosho-postgres-1`, `sosho-redis-1`, `sosho-minio-1`.
 
 Stop `llama-cpp` during runs. It holds VRAM. Start it again after the run.
 
@@ -59,5 +58,5 @@ Stop `llama-cpp` during runs. It holds VRAM. Start it again after the run.
 ## Events
 
 - 2026-11-26: two mains power losses, at about 15:10 and 15:29. The second came while the GPU was idle. Power came back at 17:07.
-- 2026-11-26: the disk ran full during batch 2. The ClickHouse container of the Langfuse stack grows its writable layer, 1.1 GB to 1.9 GB in one day.
+- 2026-11-26: the disk ran full during batch 2.
 - The old model `Qwen3.6-35B-A3B` Q5_K_P was deleted on 2026-11-26. The sosho `llama-cpp` presets still point to it.

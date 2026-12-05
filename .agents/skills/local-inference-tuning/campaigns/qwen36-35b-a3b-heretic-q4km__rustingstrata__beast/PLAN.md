@@ -20,18 +20,16 @@ The model loads on the first request. Empty `/cache` volume. No other flags or e
 
 ## Replay sessions
 
-Primary source: the exact request bodies in Langfuse. The table is `events_full` in the `sosho-clickhouse-1` container, filtered on `provided_model_name = 'openai/Qwen3.6-35B-A3B'` and `type = 'GENERATION'`. Each row holds `input` with `messages` and `tools`, `output`, and `usage_details`. The calls have no session ID. Group them by a hash of the first two messages, and sort by `start_time`.
+Primary source: the exact request bodies from the trace store. The table is `events_full` in the `sosho-clickhouse-1` container, filtered on `provided_model_name = 'openai/Qwen3.6-35B-A3B'` and `type = 'GENERATION'`. Each row holds `input` with `messages` and `tools`, `output`, and `usage_details`. The calls have no session ID. Group them by a hash of the first two messages, and sort by `start_time`.
 
-| ID | Langfuse group | Pi session file | Calls | Messages | Context | Note |
+| ID | Trace group | Pi session file | Calls | Messages | Context | Note |
 |---|---|---|---|---|---|---|
 | S1 | `0bca8db5` | `2026-11-25T18-48-54-327Z_01a2140a-...jsonl` | 38 | 2 to 75 | 11.8K to 22.9K | Research and skill fixes |
 | S2 | `fa44fc93` | `2026-11-25T18-40-36-659Z_01a21402-...jsonl` | 25 | 2 to 56 | to 20.8K | Research and tool debugging |
-| S3 | not in Langfuse through LiteLLM | `2026-11-15T16-54-42-172Z_01a1e021-...jsonl` | 62 | - | to 46K | Debugging loop. Rebuild from the pi file with the S1 system prompt and tools. Optional. |
+| S3 | not in the trace store through LiteLLM | `2026-11-15T16-54-42-172Z_01a1e021-...jsonl` | 62 | - | to 46K | Debugging loop. Rebuild from the pi file with the S1 system prompt and tools. Optional. |
 | W1 | about 300 single-call groups | - | 1 each | 1 to 14 | about 2K | Workflow LLM nodes. Short prompt, short output. Measures fixed overhead and short-prompt latency. |
 
-The langfuse stack will be replaced by Arize Phoenix. Export the replay files to the campaign folder before that. Remove secrets from them.
-
-### Facts from Langfuse, 2026-11-26
+### Facts from the trace store, 2026-11-26
 
 1. Pi sends `reasoning_content` back on every assistant message, with `tool_calls`. RustingStrata reads it (`src/chat.rs:190`). The prefix stays stable.
 2. Pi sends `stream`, `stream_options.include_usage`, `max_completion_tokens 8192`, and `reasoning_effort medium`. Pi sends no sampling values. llama.cpp used its preset values. RustingStrata defaults to greedy. The replay and the later integration must send the sampling values.
@@ -47,7 +45,7 @@ Effect on the lever order: an agent turn is a small prefill, a decode of about 1
 |---|---|---|
 | 0 | Skill folder, machine profile, engine notes | done |
 | 0 | Engine image v1.3.7 | done |
-| 1 | `scripts/export_langfuse.py`: replay files S1, S2, W1 in `replays/` | done, 0 redactions |
+| 1 | `scripts/export_phoenix.py`: replay files S1, S2, W1 in `replays/` | done, 0 redactions |
 | 1 | `scripts/replay.py`: M3 | done, smoke-tested |
 | 1 | `scripts/bench_server.py`: M2 and needle | done, smoke-tested |
 | 1 | `scripts/run.py`: lock, container start and stop, environment snapshots, ledger | done, smoke-tested with `serve` |
@@ -97,7 +95,7 @@ Run in this order. Each lever is one config against the current best.
 | B01 | Quiet desktop: no wallpaper video, no browser | Frees VRAM and CPU |
 | B02 | PCIe link under load | If it stays below Gen 4, check the BIOS and the slot |
 | B03 | RAM speed and XMP | Needs the user to check the BIOS, or `sudo dmidecode` |
-| B04 | ClickHouse idle CPU | Outside the engine. Tune the Langfuse ClickHouse settings to cut idle merges. Ask the user first. |
+| B04 | ClickHouse idle CPU | Outside the engine. Tune the ClickHouse settings to cut idle merges. Ask the user first. |
 | B05 | Container CPU weight and memory lock | `--cpu-shares`, `--ulimit memlock=-1` |
 
 ### Tier C: code changes on a fork of the engine

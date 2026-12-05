@@ -128,5 +128,5 @@ Run every script with `python3 -I`. `C` is the campaign folder name.
 1. The source is the LiteLLM `chat` span in Phoenix, on `http://127.0.0.1:6006`.
 2. The span holds the full request in `gen_ai.input.messages` only if LiteLLM runs with `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=span_only`. The default is `no_content`.
 3. Phoenix does not keep `reasoning_effort`, `stream`, or `stream_options`. The replay file holds `null` for `reasoning_effort`.
-4. A raw Langfuse ClickHouse archive of 3710 events exists in Native format with zstd, at `campaigns/qwen36-35b-a3b-heretic-q4km__rustingstrata__beast/replays/langfuse-archive-2026-11-26/`.
+4. A raw ClickHouse trace archive of 3710 events exists in Native format with zstd, at `campaigns/qwen36-35b-a3b-heretic-q4km__rustingstrata__beast/replays/langfuse-archive-2026-11-26/`.
 5. Reading the archive needs a ClickHouse server. Restore command, not verified: `zstd -dc <file> | clickhouse-client --query "INSERT INTO default.<table> FORMAT Native"`.

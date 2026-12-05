@@ -4,7 +4,6 @@ export type MemoryStatus = "active" | "superseded" | "archived" | "needs_review"
 
 export interface MemorySource {
   session_id?: string;
-  langfuse_trace_id?: string;
   note?: string;
 }
 
