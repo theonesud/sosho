@@ -733,3 +733,33 @@ The flow system is the only workflow system. The package version is 0.5.1.
 - Deploy. Version 0.5.1. `docker compose up -d --build flow-api` ran and the worker restarted. `/health` shows `0.5.1`. The worker journal shows `app_version=0.5.1`.
 - Run folders. `/tmp/polish-folders.md` lists 54 folders (47 run folders and 7 log folders) whose run id was not in `flow_runs`. They are deleted. The `_catalog` and `logs` folders and the folders of the one existing run stay. `tests/live_cleanup.py` now deletes the run folders and log folders of the runs that it deletes. FAST test: `tests/test_flow_live_cleanup.py`.
 - `join_list`. New data helper in `functions.py` and `derive/library.ts`. Input `items` (list of text), setting `separator` (default a newline), output `text`. FAST tests: `tests/test_flow_functions.py` and `derive/library.test.ts`. The demo "YouTube summary" is version 4. A Function step `join_list` turns `points` into text. The `write_file` content is `# {title}\n\n{points}`. One rerun with the role `local-uncensored`, run `30426805365342bcaa754a3c046e4e72`, ended `done`. `summary.md` holds "# Me at the zoo" and the four points.
+
+## Repair R1 Restore the old app shell
+
+The first flow-web build replaced the app shell without the owner asking. R1 restores the old shell from `packages/web` at commit `f592672`. Only the node and wire internals stay new.
+
+Restored parts:
+
+- Path routes `/` and `/w/:id?v=N&run=ID` and a not-found page. The extra `node` query parameter keeps deep links to a node.
+- Left panel with the Workflows and Runs tabs, collapse that survives a reload, a run list with a waiting badge, a 5 second poll, and a sound toggle with a chime.
+- Panel workflow management: New, Import, rename, duplicate, export, and delete with a confirm dialog.
+- HUD with rename, undo, redo, copy, paste, duplicate, delete, select all, select tool, run history, Add node, Save, and Run. Run starts at once when Start has no inputs. It opens the input form only when Start has inputs.
+- Bottom controls "Zoom in", "Zoom out", "Fit graph", and the Shortcuts popover. All old shortcuts work on the new nodes and wires. Undo and redo cover nodes, wires, settings, and fixed values.
+- Primitives `Hint` and `IconTip`. The separate list page, the pending indicator, and both old toolbars are removed.
+
+Backend routes added in `packages/flow` version 0.5.2: `PATCH /workflows/{id}` renames, `DELETE /workflows/{id}` deletes with its runs and refuses while a run is active, and `GET /runs` lists all runs. Four tests in `tests/test_flow_api_admin.py` cover them. The `flow-api` image is rebuilt and the worker is restarted.
+
+Evidence: e2e scripts `shell.ts`, `run-view.ts`, `sub-workflow.ts`, and `wire-drags.ts` pass against the live stack. Screenshots are in `/tmp/flow-web/r1-*.png`.
+
+Remaining differences from the old shell:
+
+- Version rows show no time. The versions API returns integers only.
+- Run mode has no Resume or Cancel. No cancel API exists, and reruns are per node.
+- Waiting runs come from pending human requests.
+- Run folders on the host stay after a workflow delete. The `flow-api` container is read-only and has no runs mount. Compose is not changed.
+- Copy and paste move nodes and the wires between them. A lone wire is not copied.
+- Two help rows differ: "Connect two dots" and "Add a node from the bar".
+- A Save button sits beside Run, because the old HUD had none.
+- Run deletion has no UI, as the owner decided.
+
+Open items: a runs mount for the `flow-api` container, and version timestamps in the versions API.

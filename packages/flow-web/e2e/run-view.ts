@@ -107,7 +107,7 @@ function require(ok: boolean, message: string): void {
 }
 
 async function liveCheck(page: Page, scene: Scene): Promise<void> {
-  await page.goto(`${BASE}/#/w/${scene.workflowId}/runs/${scene.runId}`);
+  await page.goto(`${BASE}/w/${scene.workflowId}?run=${scene.runId}`);
   const live = page.locator(".live");
   await live.waitFor();
   await shot(page, "live-1-working");
@@ -129,7 +129,7 @@ async function liveCheck(page: Page, scene: Scene): Promise<void> {
 }
 
 async function frameCheck(page: Page, scene: Scene): Promise<void> {
-  await page.goto(`${BASE}/#/w/${scene.workflowId}/runs/${scene.runId}`);
+  await page.goto(`${BASE}/w/${scene.workflowId}?run=${scene.runId}`);
   const live = page.locator('[data-path="sub/bot"] .live');
   await live.waitFor();
   await shot(page, "frame-live-1", "step10");
@@ -167,7 +167,7 @@ async function requireChipsClear(page: Page, where: string): Promise<void> {
 }
 
 async function staticCheck(page: Page, scene: Scene): Promise<void> {
-  await page.goto(`${BASE}/#/w/${scene.workflowId}/runs/${scene.runId}`);
+  await page.goto(`${BASE}/w/${scene.workflowId}?run=${scene.runId}`);
   const chips = page.locator(".wire-chip");
   await chips.first().waitFor();
   await wait(500);

@@ -61,8 +61,8 @@ function card(page: Page, path: string): Locator {
   return page.locator(`[data-node-card][data-path="${path}"]`);
 }
 
-async function open(page: Page, hash: string): Promise<void> {
-  await page.goto(`${BASE}/#${hash}`);
+async function open(page: Page, path: string): Promise<void> {
+  await page.goto(`${BASE}${path}`);
   await page.reload();
 }
 
@@ -112,7 +112,7 @@ async function buildParent(page: Page): Promise<string> {
 }
 
 async function save(page: Page): Promise<void> {
-  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.getByText(/Saved version \d+/).waitFor();
 }
 
@@ -120,8 +120,8 @@ async function runFromEditor(page: Page, topic: string): Promise<string> {
   await page.getByRole("button", { name: "Run", exact: true }).click();
   await page.getByRole("textbox", { name: "topic" }).fill(topic);
   await page.getByRole("button", { name: "Start run" }).click();
-  await page.waitForURL(/\/runs\//);
-  return decodeURIComponent(page.url().split("/runs/")[1] ?? "");
+  await page.waitForURL(/run=/);
+  return new URL(page.url()).searchParams.get("run") ?? "";
 }
 
 async function innerDone(page: Page, path: string, text: string): Promise<void> {
@@ -174,7 +174,7 @@ async function checkUpdate(page: Page, frameId: string): Promise<void> {
 
 async function checkOpen(page: Page, frameId: string): Promise<void> {
   await card(page, frameId).getByRole("button", { name: "Open" }).click();
-  await page.waitForURL(new RegExp(`#/w/${ID.list}$`));
+  await page.waitForURL(new RegExp(`/w/${ID.list}(\\?|$)`));
   await card(page, "lst").waitFor();
   await shot(page, "opened-source");
   await page.goBack();
@@ -182,7 +182,7 @@ async function checkOpen(page: Page, frameId: string): Promise<void> {
 }
 
 async function checkOldRuns(page: Page, frameId: string, first: string, second: string) {
-  await open(page, `/w/${ID.parent}/runs/${first}`);
+  await open(page, `/w/${ID.parent}?run=${first}`);
   const old = card(page, frameId);
   await old.getByText("v1", { exact: true }).waitFor();
   await card(page, `${frameId}/lst`).getByText("beta").first().waitFor();
@@ -191,7 +191,7 @@ async function checkOldRuns(page: Page, frameId: string, first: string, second: 
   await shot(page, "old-run-v1");
   await page.getByRole("button", { name: "Run history" }).click();
   await page.locator(".history-row", { hasText: "v4" }).first().click();
-  await page.waitForURL(new RegExp(`/runs/${second}`));
+  await page.waitForURL(new RegExp(`run=${second}`));
   await card(page, frameId).getByText("v2", { exact: true }).waitFor();
   await card(page, `${frameId}/lst`).getByText("gamma").first().waitFor();
   await shot(page, "run-v2-from-history");
@@ -207,12 +207,16 @@ async function checkHuman(page: Page): Promise<void> {
   );
   const topic = `ticket-${RUN}`;
   const rootRun = await startRun(page, ID.hparent, version, { topic });
-  await page.goto(`${BASE}/#/`);
-  await page.getByRole("button", { name: /pending request/ }).click();
-  await page.locator(".history-row", { hasText: `Approve ${topic}` }).click();
-  await page.waitForFunction(() => window.location.hash.includes("node=sub%2Fask"));
-  require(page.url().includes(rootRun), "the pending indicator did not open the root run");
+  await page.goto(`${BASE}/`);
+  await page.getByRole("tab", { name: /Runs/ }).click();
+  await page
+    .getByRole("status", { name: /wait.* for you/ })
+    .first()
+    .waitFor();
+  await page.locator(".wp-run", { hasText: ID.hparent }).first().click();
+  await page.waitForURL(new RegExp(`run=${rootRun}`));
   await card(page, "sub/ask").waitFor();
+  await card(page, "sub/ask").locator(".node-title").click();
   await page.locator('[data-node-card][data-path="sub/ask"][data-selected]').waitFor();
   await page.locator(".human-form").waitFor();
   await wait(600);
@@ -221,40 +225,50 @@ async function checkHuman(page: Page): Promise<void> {
   await page.getByRole("button", { name: "Submit" }).click();
   await page.locator('[data-node-card][data-path="sub"][data-status="done"]').waitFor();
   await page.locator('[data-node-card][data-path="sub/ask"][data-status="done"]').waitFor();
-  say("pending indicator opened the root run, selected sub/ask, and the form answered it");
+  say("the Runs tab opened the root run, sub/ask was selected, and the form answered it");
+}
+
+async function toParent(page: Page): Promise<void> {
+  await page.locator(`[data-group="${ID.parent}"] .wp-group-link`).click();
+  await page.waitForURL(new RegExp(`/w/${ID.parent}(\\?|$)`));
 }
 
 async function dirtyEditor(page: Page): Promise<void> {
-  await open(page, `/w/${ID.parent}`);
+  await open(page, `/w/${ID.list}`);
+  await card(page, "lst").waitFor();
+  await toParent(page);
   await card(page, "start").waitFor();
   await card(page, "start").locator(".node-title").click();
   await page.getByRole("textbox", { name: "Title" }).fill(`edited-${Date.now()}`);
-  await page.getByRole("button", { name: "Save" }).waitFor({ state: "visible" });
+  await page.getByRole("button", { name: "Save", exact: true }).waitFor({ state: "visible" });
 }
+
+const onParent = (page: Page) => new RegExp(`/w/${ID.parent}(\\?|$)`).test(page.url());
 
 async function checkLeaveGuard(page: Page): Promise<void> {
   await dirtyEditor(page);
   const dialog = page.getByRole("alertdialog");
-  await page.getByRole("button", { name: "All workflows" }).click();
+  const other = page.locator(`[data-group="${ID.list}"] .wp-group-link`);
+  await other.click();
   await dialog.getByText("Leave with unsaved changes?").waitFor();
   await wait(500);
   await shot(page, "fix-leave-dialog");
   await dialog.getByRole("button", { name: "Stay" }).click();
   await dialog.waitFor({ state: "hidden" });
-  require(page.url().endsWith(`#/w/${ID.parent}`), "Stay left the editor");
-  require(await page.getByRole("button", { name: "Save" }).isVisible(), "edits lost");
+  require(onParent(page), "Stay left the editor");
+  require(await page.getByRole("button", { name: "Save", exact: true }).isVisible(), "edits lost");
   await page.goBack();
   await dialog.getByText("Leave with unsaved changes?").waitFor();
-  require(page.url().endsWith(`#/w/${ID.parent}`), "the back button changed the URL");
+  require(onParent(page), "the back button changed the URL");
   await dialog.getByRole("button", { name: "Stay" }).click();
   await dialog.waitFor({ state: "hidden" });
-  await page.getByRole("button", { name: "All workflows" }).click();
+  await other.click();
   await dialog.getByRole("button", { name: "Discard changes" }).click();
-  await page.waitForURL(/#\/$/);
+  await page.waitForURL(new RegExp(`/w/${ID.list}(\\?|$)`));
   await dirtyEditor(page);
   await page.goBack();
   await dialog.getByRole("button", { name: "Discard changes" }).click();
-  await page.waitForFunction(() => !window.location.hash.includes("/w/"));
+  await page.waitForURL(new RegExp(`/w/${ID.list}(\\?|$)`));
   const second = await page.context().newPage();
   await second.goto(BASE);
   await dirtyEditor(second);
@@ -267,7 +281,7 @@ async function checkLeaveGuard(page: Page): Promise<void> {
   await wait(500);
   require(kind === "beforeunload", `the tab close gave "${kind}" instead of beforeunload`);
   await page.bringToFront();
-  say("back, browser back and tab close ask before they drop unsaved edits");
+  say("panel click, browser back and tab close ask before they drop unsaved edits");
 }
 
 async function checkBrokenFrames(page: Page): Promise<void> {
@@ -319,7 +333,7 @@ async function checkNesting(page: Page): Promise<void> {
   );
   const topic = `deep-${RUN}`;
   const runId = await startRun(page, ID.outer, version, { topic });
-  await open(page, `/w/${ID.outer}/runs/${runId}`);
+  await open(page, `/w/${ID.outer}?run=${runId}`);
   await innerDone(page, "sub/sub/lst", topic);
   await page.locator('[data-node-card][data-path="sub"][data-status="done"]').waitFor();
   await wait(500);

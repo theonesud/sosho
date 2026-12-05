@@ -59,7 +59,7 @@ async function main(): Promise<void> {
     };
     await call(page, "POST", "/workflows", { id: ID, name: ID });
     await call(page, "POST", `/workflows/${ID}/versions`, { workflow, base_version: 0 });
-    await page.goto(`${BASE}/#/w/${ID}`);
+    await page.goto(`${BASE}/w/${ID}`);
     await page.reload();
     await dot(page, "out", "start", "a1").waitFor();
     await page.waitForTimeout(700);
