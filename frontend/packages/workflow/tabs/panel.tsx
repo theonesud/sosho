@@ -469,16 +469,16 @@ function Versions(props: WorkflowGroupProps & { readonly rows: readonly VersionE
 function WorkflowGroup(props: WorkflowGroupProps) {
   const { item, expanded } = props;
   const groupRef = useRef<HTMLLIElement>(null);
-  useEffect(() => {
-    if (expanded) {
-      groupRef.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
-    }
-  }, [expanded]);
   const versions = useFetch(
     expanded ? () => api.versions(item.id) : null,
     `versions:${item.id}:${item.latest_version}`,
   );
   const rows = versions.data === null ? null : sortVersions(versions.data);
+  useEffect(() => {
+    if (expanded && rows !== null) {
+      groupRef.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+    }
+  }, [expanded, rows]);
   return (
     <li className="wp-group" data-group={item.id} ref={groupRef}>
       <Header {...props} />
