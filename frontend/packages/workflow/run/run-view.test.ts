@@ -323,10 +323,9 @@ describe("J8 run view", () => {
     expect(run).toEqual(["Zoom in", "Zoom out", "Reset zoom", "Fit all"]);
     expect(run).toContain("Fit all");
     const edit = helpRows(false);
-    expect(edit.find((entry) => entry.action === "Zoom in")?.group).toBe("View");
     const inputs = edit.flatMap((entry) => entry.keys);
     expect(inputs.some((keys) => /scroll|drag|click|pinch/i.test(keys))).toBe(false);
-    expect(edit.find((entry) => entry.action === "Copy")?.group).toBe("Edit");
+    expect(edit.map((entry) => entry.action).slice(0, 2)).toEqual(["Zoom in", "Zoom out"]);
     expect(new Set(edit.map((entry) => entry.action)).size).toBe(edit.length);
     expect(helpRows(false).length).toBeGreaterThan(run.length);
   });

@@ -8,7 +8,16 @@ import {
   useRef,
   useState,
 } from "react";
-import { easeStep, isTextTarget, prefersReducedMotion, wheelMove, zoomKey } from "./camera-input";
+import {
+  easeStep,
+  isTextTarget,
+  panelTiming,
+  prefersReducedMotion,
+  type Timing,
+  timedStep,
+  wheelMove,
+  zoomKey,
+} from "./camera-input";
 import type { Point, Rect, Scene } from "./scene";
 
 export interface View {
@@ -134,6 +143,7 @@ interface Motion {
   readonly current: RefObject<View>;
   readonly jump: (view: View) => void;
   readonly glide: (view: View) => void;
+  readonly tween: (view: View, timing: Timing) => void;
   readonly target: () => View;
 }
 
@@ -154,10 +164,32 @@ function useMotion(setView: (view: View) => void): Motion {
     },
     [cancel, setView],
   );
+  const timed = useRef(false);
+  const tween = useCallback(
+    (view: View, timing: Timing) => {
+      if (prefersReducedMotion() || timing.durationMs <= 0) return jump(view);
+      cancel();
+      timed.current = true;
+      target.current = view;
+      const from = current.current;
+      const start = performance.now();
+      const tick = (now: number) => {
+        const progress = Math.min((now - start) / timing.durationMs, 1);
+        const next = progress >= 1 ? view : timedStep(from, view, timing.ease(progress));
+        current.current = next;
+        setView(next);
+        frameId.current = progress >= 1 ? null : requestAnimationFrame(tick);
+      };
+      frameId.current = requestAnimationFrame(tick);
+    },
+    [cancel, jump, setView],
+  );
   const glide = useCallback(
     (view: View) => {
       target.current = view;
       if (prefersReducedMotion()) return jump(view);
+      if (frameId.current !== null && timed.current) cancel();
+      timed.current = false;
       if (frameId.current !== null) return;
       let last = performance.now();
       const tick = (now: number) => {
@@ -169,10 +201,13 @@ function useMotion(setView: (view: View) => void): Motion {
       };
       frameId.current = requestAnimationFrame(tick);
     },
-    [jump, setView],
+    [cancel, jump, setView],
   );
   useEffect(() => cancel, [cancel]);
-  return useMemo(() => ({ current, jump, glide, target: () => target.current }), [jump, glide]);
+  return useMemo(
+    () => ({ current, jump, glide, tween, target: () => target.current }),
+    [jump, glide, tween],
+  );
 }
 
 function useWheel(
@@ -257,6 +292,7 @@ export function useCamera(
   const motion = useMotion(setView);
   const moved = useRef(false);
   const fitted = useRef(false);
+  const lastPanel = useRef(panelOpen);
   const latest = useRef({ scene, panelOpen });
   latest.current = { scene, panelOpen };
   const pinned = useRef<{ path: string; rect: Rect } | null>(null);
@@ -275,6 +311,8 @@ export function useCamera(
   useLayoutEffect(() => {
     const size = frameSize(frame, panelOpen);
     if (!size || scene.nodes.size === 0) return;
+    const panelChanged = lastPanel.current !== panelOpen;
+    lastPanel.current = panelOpen;
     const anchor = pinned.current;
     pinned.current = null;
     const after = anchor ? scene.nodes.get(anchor.path)?.rect : undefined;
@@ -290,7 +328,10 @@ export function useCamera(
       fitted.current = true;
       motion.jump(fitView(scene.size, size, CANVAS_FIT_INSET));
     } else if (move === "refit") {
-      motion.jump(fitView(scene.size, size, CANVAS_FIT_INSET));
+      const target = fitView(scene.size, size, CANVAS_FIT_INSET);
+      const timing = panelChanged ? panelTiming(panelOpen) : null;
+      if (timing) motion.tween(target, timing);
+      else motion.jump(target);
     }
   }, [frame, scene, panelOpen, motion]);
 

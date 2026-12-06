@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { easeStep, viewSettled, wheelFactor, wheelMove, zoomKey } from "./camera-input";
+import {
+  bezierEase,
+  easeStep,
+  parseBezier,
+  parseDuration,
+  timedStep,
+  viewSettled,
+  wheelFactor,
+  wheelMove,
+  zoomKey,
+} from "./camera-input";
 
 const wheel = {
   deltaX: 0,
@@ -77,5 +87,27 @@ describe("canvas camera input", () => {
     expect(zoomKey({ ...ctrl, key: "a" })).toBeNull();
     expect(zoomKey({ ...ctrl, key: "=", altKey: true })).toBeNull();
     expect(zoomKey({ ...press, key: "=" })).toBeNull();
+  });
+});
+
+describe("canvas camera timing", () => {
+  it("reads motion tokens and eases on the same curve as the panel", () => {
+    expect(parseDuration("200ms")).toBe(200);
+    expect(parseDuration(" 0.2s ")).toBe(200);
+    expect(parseDuration("fast")).toBeNull();
+    expect(parseBezier("cubic-bezier(0.16, 1, 0.3, 1)")).toEqual([0.16, 1, 0.3, 1]);
+    expect(parseBezier("ease")).toBeNull();
+    const ease = bezierEase(0.16, 1, 0.3, 1);
+    expect(ease(0)).toBe(0);
+    expect(ease(1)).toBe(1);
+    expect(ease(0.5)).toBeGreaterThan(0.8);
+    expect(ease(0.25)).toBeLessThan(ease(0.5));
+    const linear = bezierEase(0, 0, 1, 1);
+    expect(linear(0.5)).toBeCloseTo(0.5, 3);
+    expect(timedStep({ x: 0, y: 0, k: 1 }, { x: 10, y: -10, k: 2 }, 0.5)).toEqual({
+      x: 5,
+      y: -5,
+      k: 1.5,
+    });
   });
 });

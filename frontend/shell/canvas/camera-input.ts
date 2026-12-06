@@ -86,3 +86,62 @@ export function isTextTarget(target: EventTarget | null): boolean {
 export function prefersReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
+
+export interface Timing {
+  readonly durationMs: number;
+  readonly ease: (progress: number) => number;
+}
+
+export function parseDuration(text: string): number | null {
+  const match = /^\s*(\d+(?:\.\d+)?)(ms|s)\s*$/.exec(text);
+  const value = match?.[1];
+  if (!match || value === undefined) return null;
+  return match[2] === "s" ? Number(value) * 1000 : Number(value);
+}
+
+export function parseBezier(text: string): readonly [number, number, number, number] | null {
+  const match = /^\s*cubic-bezier\(([^)]*)\)\s*$/.exec(text);
+  const parts = match?.[1]?.split(",").map((part) => Number(part.trim())) ?? [];
+  const [a, b, c, d] = parts;
+  if (parts.length !== 4 || [a, b, c, d].some((n) => n === undefined || Number.isNaN(n))) {
+    return null;
+  }
+  return a === undefined || b === undefined || c === undefined || d === undefined
+    ? null
+    : [a, b, c, d];
+}
+
+export function bezierEase(x1: number, y1: number, x2: number, y2: number) {
+  const axis = (p1: number, p2: number, s: number) =>
+    3 * (1 - s) ** 2 * s * p1 + 3 * (1 - s) * s ** 2 * p2 + s ** 3;
+  return (progress: number): number => {
+    if (progress <= 0) return 0;
+    if (progress >= 1) return 1;
+    let low = 0;
+    let high = 1;
+    for (let step = 0; step < 24; step += 1) {
+      const mid = (low + high) / 2;
+      if (axis(x1, x2, mid) < progress) low = mid;
+      else high = mid;
+    }
+    return axis(y1, y2, (low + high) / 2);
+  };
+}
+
+export function timedStep(from: View, to: View, eased: number): View {
+  return {
+    x: from.x + (to.x - from.x) * eased,
+    y: from.y + (to.y - from.y) * eased,
+    k: from.k + (to.k - from.k) * eased,
+  };
+}
+
+export function panelTiming(open: boolean): Timing | null {
+  const style = getComputedStyle(document.documentElement);
+  const duration = parseDuration(
+    style.getPropertyValue(open ? "--duration-enter" : "--duration-exit"),
+  );
+  const curve = parseBezier(style.getPropertyValue(open ? "--ease-out" : "--ease-in"));
+  if (duration === null || curve === null) return null;
+  return { durationMs: duration, ease: bezierEase(...curve) };
+}

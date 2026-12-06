@@ -4,26 +4,25 @@ interface WorkflowHelpRow extends HelpRow {
   readonly run: boolean;
 }
 
-const row = (
-  group: string,
-  action: string,
-  keys: readonly string[],
-  run: boolean,
-): WorkflowHelpRow => ({ group, action, keys, run });
+const row = (action: string, keys: readonly string[], run: boolean): WorkflowHelpRow => ({
+  action,
+  keys,
+  run,
+});
 
 const HELP_ROWS: readonly WorkflowHelpRow[] = [
-  row("View", "Zoom in", ["mod+="], true),
-  row("View", "Zoom out", ["mod+-"], true),
-  row("View", "Reset zoom", ["mod+0"], true),
-  row("View", "Fit all", ["shift+1"], true),
-  row("Edit", "Select all", ["mod+a"], false),
-  row("Edit", "Clear selection", ["escape"], false),
-  row("Edit", "Copy", ["mod+c"], false),
-  row("Edit", "Paste", ["mod+v"], false),
-  row("Edit", "Duplicate", ["mod+d"], false),
-  row("Edit", "Delete", ["delete", "Backspace"], false),
-  row("Edit", "Undo", ["mod+z"], false),
-  row("Edit", "Redo", ["mod+shift+z", "mod+y"], false),
+  row("Zoom in", ["mod+="], true),
+  row("Zoom out", ["mod+-"], true),
+  row("Reset zoom", ["mod+0"], true),
+  row("Fit all", ["shift+1"], true),
+  row("Select all", ["mod+a"], false),
+  row("Clear selection", ["escape"], false),
+  row("Copy", ["mod+c"], false),
+  row("Paste", ["mod+v"], false),
+  row("Duplicate", ["mod+d"], false),
+  row("Delete", ["delete", "Backspace"], false),
+  row("Undo", ["mod+z"], false),
+  row("Redo", ["mod+shift+z", "mod+y"], false),
 ];
 
 export function helpRows(runMode: boolean): readonly HelpRow[] {
