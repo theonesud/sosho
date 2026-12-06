@@ -1,9 +1,10 @@
+import { useState } from "react";
 import { Field, SelectField, SwitchField, TextField } from "../../../../shell/ui/controls";
-import { IconTip } from "../../../../shell/ui/primitives";
+import { Icon, IconTip } from "../../../../shell/ui/primitives";
 import { TypeKindSelect, TypeNested } from "../../forms/type-editor";
 import type { HumanField, NodeOf } from "../../model/schema/workflow";
-import { cleanName, sameType, TEXT } from "../../model/value-type";
-import { Section } from "./sections";
+import { cleanName, sameType, TEXT, typeLabel } from "../../model/value-type";
+import { ExpandableText, Section } from "./sections";
 
 type Props = {
   readonly node: NodeOf<"human">;
@@ -23,12 +24,16 @@ function FieldRow({
   field,
   at,
   node,
+  open,
+  onToggle,
   onChange,
   onRemove,
 }: {
   readonly field: HumanField;
   readonly at: number;
   readonly node: NodeOf<"human">;
+  readonly open: boolean;
+  readonly onToggle: () => void;
   readonly onChange: (field: HumanField) => void;
   readonly onRemove: () => void;
 }) {
@@ -42,50 +47,80 @@ function FieldRow({
     ...reusable.map((port) => ({ value: port.name, label: `Input ${port.name}` })),
   ];
   return (
-    <div className="item-card">
-      <div className="card-row">
-        <div className="value-row-field">
+    <div className="summary-item" data-open={open ? "" : undefined}>
+      <div className="summary-head">
+        <button type="button" className="summary-row" aria-expanded={open} onClick={onToggle}>
+          <Icon
+            name="chevronRight"
+            size={14}
+            className="summary-chevron"
+            data-open={open ? "" : undefined}
+          />
+          <span className="summary-name">{field.name}</span>
+          <span className="summary-meta">{typeLabel(field.type)}</span>
+          {field.prefill ? <span className="summary-tag">Prefill: {field.prefill}</span> : null}
+        </button>
+        <IconTip icon="x" label={`Remove ${label}`} onClick={onRemove} />
+      </div>
+      {open ? (
+        <div className="summary-body">
           <TextField
             label={`${label} name`}
             value={field.name}
             onChange={(name) => onChange({ ...field, name: cleanName(name) })}
           />
-        </div>
-        <IconTip icon="x" label={`Remove ${label}`} onClick={onRemove} />
-      </div>
-      <div className="card-grid">
-        <Field label="Type">
-          <TypeKindSelect
+          <div className="card-grid">
+            <Field label="Type">
+              <TypeKindSelect
+                type={field.type}
+                label={label}
+                onChange={(type) => onChange({ ...field, type, prefill: null })}
+              />
+            </Field>
+            <Field label="Prefill">
+              <SelectField
+                label={`${label} prefill`}
+                value={field.prefill ?? NO_PREFILL}
+                options={options}
+                onChange={(next) =>
+                  onChange({ ...field, prefill: next === NO_PREFILL ? null : next })
+                }
+              />
+            </Field>
+          </div>
+          <TypeNested
             type={field.type}
             label={label}
             onChange={(type) => onChange({ ...field, type, prefill: null })}
           />
-        </Field>
-        <Field label="Prefill">
-          <SelectField
-            label={`${label} prefill`}
-            value={field.prefill ?? NO_PREFILL}
-            options={options}
-            onChange={(next) => onChange({ ...field, prefill: next === NO_PREFILL ? null : next })}
-          />
-        </Field>
-      </div>
-      <TypeNested
-        type={field.type}
-        label={label}
-        onChange={(type) => onChange({ ...field, type, prefill: null })}
-      />
+        </div>
+      ) : null}
     </div>
   );
 }
 
 export function HumanPanel({ node, onChange }: Props) {
+  const [openIndex, setOpenIndex] = useState<number | null>(null);
   const { settings } = node;
   const setFields = (fields: readonly HumanField[]) =>
     onChange({ ...node, settings: { ...settings, fields: [...fields] } });
+  const removeField = (at: number) => {
+    setFields(settings.fields.filter((_, i) => i !== at));
+    if (openIndex === at) setOpenIndex(null);
+    else if (openIndex !== null && openIndex > at) setOpenIndex(openIndex - 1);
+  };
   return (
     <>
-      <Section title="Message">
+      <Section
+        title="Message"
+        action={
+          <ExpandableText
+            label="Message"
+            value={settings.message}
+            onChange={(message) => onChange({ ...node, settings: { ...settings, message } })}
+          />
+        }
+      >
         <TextField
           label="Message"
           value={settings.message}
@@ -100,27 +135,35 @@ export function HumanPanel({ node, onChange }: Props) {
           <IconTip
             icon="plus"
             label="Add form field"
-            onClick={() =>
+            onClick={() => {
               setFields([
                 ...settings.fields,
                 { name: freshName(settings.fields), type: TEXT, prefill: null },
-              ])
-            }
+              ]);
+              setOpenIndex(settings.fields.length);
+            }}
           />
         }
       >
-        {settings.fields.length === 0 ? <p className="muted">No form fields.</p> : null}
-        {settings.fields.map((field, at) => (
-          <FieldRow
-            // biome-ignore lint/suspicious/noArrayIndexKey: names are edited in place
-            key={at}
-            field={field}
-            at={at}
-            node={node}
-            onChange={(next) => setFields(settings.fields.map((f, i) => (i === at ? next : f)))}
-            onRemove={() => setFields(settings.fields.filter((_, i) => i !== at))}
-          />
-        ))}
+        {settings.fields.length === 0 ? (
+          <p className="muted">No form fields.</p>
+        ) : (
+          <div className="summary-list">
+            {settings.fields.map((field, at) => (
+              <FieldRow
+                // biome-ignore lint/suspicious/noArrayIndexKey: names are edited in place
+                key={at}
+                field={field}
+                at={at}
+                node={node}
+                open={openIndex === at}
+                onToggle={() => setOpenIndex(openIndex === at ? null : at)}
+                onChange={(next) => setFields(settings.fields.map((f, i) => (i === at ? next : f)))}
+                onRemove={() => removeField(at)}
+              />
+            ))}
+          </div>
+        )}
       </Section>
       <Section title="Behavior">
         <div className="behavior-card">

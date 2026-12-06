@@ -130,9 +130,19 @@ The palette pairs cool obsidian neutrals with high-contrast text and distinct OK
 
 ## Layout
 
-- **Left panel:** `15rem` wide, `3rem` collapsed rail, with Workflows and Runs tabs.
-- **Canvas:** Full-bleed vertical `TB` graph with `96px` vertical gap between ranks and `44px` horizontal gap between siblings.
-- **Right sidepanel:** Floating `23rem` inspector panel anchored at top-right when you select a node.
+### Container Hierarchy
+Every piece of information belongs to one container with one job:
+
+- **Left panel**, `15rem` wide and `3rem` collapsed rail: Navigation only. Lists workflows and runs.
+- **Top HUD**, glass bar: Document-level actions only. Holds workflow name, undo, redo, selection actions, save, and run.
+- **Canvas**, full-bleed vertical `TB` graph: Structure only, with `96px` vertical gap between ranks and `44px` horizontal gap between siblings.
+- **Right sidepanel**, `23rem` floating glass inspector: Node detail and edit surface for the selected node.
+- **Modal dialog**: Focused multi-line work that needs full width, such as custom Python code, expanded prompts, or delete confirmation.
+
+### Progressive Disclosure
+1. **Level 0, Canvas scan**: Read the flow top to bottom. Node color shows the role. Port pills show the data shape.
+2. **Level 1, Sidepanel scan**: Select a node to read its settings in two seconds. Repeatable lists show compact one-line summary rows. Wired inputs show read-only source pills. Primary choices sit directly in view.
+3. **Level 2, Active edit**: Click a summary row to open its form inline. Only one row stays open at a time inside a list. Nested type editors for `choice`, `list`, and `object` appear only when you select those types.
 
 ## Elevation & Depth
 
@@ -150,7 +160,22 @@ Surfaces are flat at rest. Depth separates only floating layers: HUD, right side
 
 - **Workflow list:** Plain text workflow rows with no background fill. Clicking a workflow opens its latest version and auto-closes any other workflow's version list.
 - **Minimal workflow nodes:** Tinted icon, title, and top input or bottom output port pills with generous padding. Configuration stays in the sidepanel.
-- **Hybrid scannable sidepanels:** Two-row header with type badge, delete and close bar, and click-to-edit title. Repeatable lists render compact one-line summary rows that expand inline on click. Primary controls stay directly editable, and wired inputs render as read-only pills.
+- **Hybrid scannable sidepanels:** Two-row header with type badge, delete and close bar, and click-to-edit title. Run mode uses the same tinted sidepanel with status header, live text or human reply form, collapsible input and output blocks, and attempt list.
+
+### Data-to-Control Grammar
+
+| Information type | Visual form | When it becomes a form |
+| :--- | :--- | :--- |
+| Node type | Tinted badge with icon and label | Never |
+| Node title | Heading text with pencil icon | On click on text or pencil |
+| Primary single choice | Direct dropdown or segmented control | Always ready |
+| Primary prose | Auto-grow textarea with expand-to-dialog icon | Always ready, or dialog on expand |
+| Repeatable structured items | One-line summary row in a unified list | On click on row, or on `+` add |
+| Wired input port | Read-only source pill in Wired bucket | Never while wired |
+| Unwired input port | Value card in Values bucket | Always ready |
+| Derived metadata | Tinted read-only pill or inline badge | Never |
+| Multi-line inline code | Dark monospace preview block | On `Edit code` dialog |
+| Binary behavior | Switch with short label | Always ready |
 
 ## Do's and Don'ts
 
@@ -158,6 +183,7 @@ Surfaces are flat at rest. Depth separates only floating layers: HUD, right side
 - **Do** keep workflow name rows free of background fills.
 - **Do** keep more space above section headings than below them.
 - **Do** tint secondary text on colored node panels toward the node hue.
+- **Do** group wired and unwired inputs into separate visual buckets.
 
 ### Don't:
 - **Do not** nest cards inside cards in sidepanel lists.

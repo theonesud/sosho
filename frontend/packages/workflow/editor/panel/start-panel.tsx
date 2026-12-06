@@ -1,9 +1,10 @@
+import { useState } from "react";
 import { Field, Segmented, SwitchField, TextField } from "../../../../shell/ui/controls";
-import { IconTip } from "../../../../shell/ui/primitives";
+import { Icon, IconTip } from "../../../../shell/ui/primitives";
 import { TypeKindSelect, TypeNested } from "../../forms/type-editor";
 import { ValueField } from "../../forms/value-field";
 import type { NodeOf, Port, StartMethod } from "../../model/schema/workflow";
-import { cleanName, TEXT } from "../../model/value-type";
+import { cleanName, TEXT, typeLabel } from "../../model/value-type";
 import { Section } from "./sections";
 
 type Props = {
@@ -27,57 +28,78 @@ function freshName(inputs: readonly Port[]): string {
 function InputRow({
   port,
   at,
+  open,
+  onToggle,
   onChange,
   onRemove,
 }: {
   readonly port: Port;
   readonly at: number;
+  readonly open: boolean;
+  readonly onToggle: () => void;
   readonly onChange: (port: Port) => void;
   readonly onRemove: () => void;
 }) {
   const label = `Workflow input ${at + 1}`;
   return (
-    <div className="item-card">
-      <div className="card-row">
-        <div className="value-row-field">
-          <TextField
-            label={`${label} name`}
-            value={port.name}
-            onChange={(name) => onChange({ ...port, name: cleanName(name) })}
+    <div className="summary-item" data-open={open ? "" : undefined}>
+      <div className="summary-head">
+        <button type="button" className="summary-row" aria-expanded={open} onClick={onToggle}>
+          <Icon
+            name="chevronRight"
+            size={14}
+            className="summary-chevron"
+            data-open={open ? "" : undefined}
           />
-        </div>
-        <div className="switch-row">
-          <SwitchField
-            label={`${label} required`}
-            checked={port.required}
-            onChange={(required) => onChange({ ...port, required })}
-          />
-          <span className="switch-tag">Req</span>
-        </div>
+          <span className="summary-name">{port.name}</span>
+          <span className="summary-meta">{typeLabel(port.type)}</span>
+          {port.required ? <span className="summary-tag">Required</span> : null}
+        </button>
         <IconTip icon="x" label={`Remove ${label}`} onClick={onRemove} />
       </div>
-      <div className="card-grid">
-        <Field label="Type">
-          <TypeKindSelect
+      {open ? (
+        <div className="summary-body">
+          <div className="card-row">
+            <div className="value-row-field">
+              <TextField
+                label={`${label} name`}
+                value={port.name}
+                onChange={(name) => onChange({ ...port, name: cleanName(name) })}
+              />
+            </div>
+            <div className="switch-row">
+              <SwitchField
+                label={`${label} required`}
+                checked={port.required}
+                onChange={(required) => onChange({ ...port, required })}
+              />
+              <span className="switch-tag">Req</span>
+            </div>
+          </div>
+          <div className="card-grid">
+            <Field label="Type">
+              <TypeKindSelect
+                type={port.type}
+                label={label}
+                onChange={(type) => onChange({ ...port, type, default: null })}
+              />
+            </Field>
+            <Field label="Default">
+              <ValueField
+                type={port.type}
+                value={port.default ?? undefined}
+                label={`${label} default`}
+                onChange={(value) => onChange({ ...port, default: value ?? null })}
+              />
+            </Field>
+          </div>
+          <TypeNested
             type={port.type}
             label={label}
             onChange={(type) => onChange({ ...port, type, default: null })}
           />
-        </Field>
-        <Field label="Default">
-          <ValueField
-            type={port.type}
-            value={port.default ?? undefined}
-            label={`${label} default`}
-            onChange={(value) => onChange({ ...port, default: value ?? null })}
-          />
-        </Field>
-      </div>
-      <TypeNested
-        type={port.type}
-        label={label}
-        onChange={(type) => onChange({ ...port, type, default: null })}
-      />
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -154,9 +176,15 @@ function nextMethod(kind: StartMethod["kind"]): StartMethod {
 }
 
 export function StartPanel({ node, onChange }: Props) {
+  const [openIndex, setOpenIndex] = useState<number | null>(null);
   const { inputs, method } = node.settings;
   const setInputs = (next: readonly Port[]) =>
     onChange({ ...node, settings: { ...node.settings, inputs: [...next] } });
+  const removeInput = (at: number) => {
+    setInputs(inputs.filter((_, i) => i !== at));
+    if (openIndex === at) setOpenIndex(null);
+    else if (openIndex !== null && openIndex > at) setOpenIndex(openIndex - 1);
+  };
   return (
     <>
       <Section
@@ -165,26 +193,34 @@ export function StartPanel({ node, onChange }: Props) {
           <IconTip
             icon="plus"
             label="Add workflow input"
-            onClick={() =>
+            onClick={() => {
               setInputs([
                 ...inputs,
                 { name: freshName(inputs), type: TEXT, required: true, default: null },
-              ])
-            }
+              ]);
+              setOpenIndex(inputs.length);
+            }}
           />
         }
       >
-        {inputs.length === 0 ? <p className="muted">No inputs yet.</p> : null}
-        {inputs.map((port, at) => (
-          <InputRow
-            // biome-ignore lint/suspicious/noArrayIndexKey: names are edited in place
-            key={at}
-            port={port}
-            at={at}
-            onChange={(next) => setInputs(inputs.map((p, i) => (i === at ? next : p)))}
-            onRemove={() => setInputs(inputs.filter((_, i) => i !== at))}
-          />
-        ))}
+        {inputs.length === 0 ? (
+          <p className="muted">No inputs yet.</p>
+        ) : (
+          <div className="summary-list">
+            {inputs.map((port, at) => (
+              <InputRow
+                // biome-ignore lint/suspicious/noArrayIndexKey: names are edited in place
+                key={at}
+                port={port}
+                at={at}
+                open={openIndex === at}
+                onToggle={() => setOpenIndex(openIndex === at ? null : at)}
+                onChange={(next) => setInputs(inputs.map((p, i) => (i === at ? next : p)))}
+                onRemove={() => removeInput(at)}
+              />
+            ))}
+          </div>
+        )}
       </Section>
       <Section title="Start method">
         <Segmented

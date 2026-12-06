@@ -1,9 +1,17 @@
-import type { ReactNode } from "react";
+import {
+  Dialog,
+  DialogBackdrop,
+  DialogClose,
+  DialogContent,
+  DialogTitle,
+} from "@ui-sdk/react/dialog";
+import { Textarea } from "@ui-sdk/react/textarea";
+import { type ReactNode, useState } from "react";
 import { Field, SelectField } from "../../../../shell/ui/controls";
 import { IconTip } from "../../../../shell/ui/primitives";
 import { ValueField } from "../../forms/value-field";
 import type { JsonValue } from "../../model/schema/json";
-import type { Wire, WorkflowNode } from "../../model/schema/workflow";
+import type { Port, Wire, WorkflowNode } from "../../model/schema/workflow";
 import { typeLabel } from "../../model/value-type";
 
 export function Section({
@@ -33,40 +41,102 @@ interface InputsProps {
   readonly onChange: (node: WorkflowNode) => void;
 }
 
+export function ExpandableText({
+  label,
+  value,
+  mono = false,
+  onChange,
+}: {
+  readonly label: string;
+  readonly value: string;
+  readonly mono?: boolean;
+  readonly onChange: (value: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <IconTip icon="expand" label={`Expand ${label}`} onClick={() => setOpen(true)} />
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogBackdrop />
+        <DialogContent className="text-expand-dialog">
+          <DialogTitle>{label}</DialogTitle>
+          <Textarea
+            aria-label={label}
+            value={value}
+            rows={14}
+            spellCheck={false}
+            className={mono ? "mono" : ""}
+            onValueChange={onChange}
+          />
+          <div className="dialog-actions">
+            <DialogClose>Done</DialogClose>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+function WiredBucket({
+  items,
+  labelOf,
+}: {
+  readonly items: readonly { readonly port: Port; readonly wire: Wire }[];
+  readonly labelOf: (nodeId: string) => string;
+}) {
+  return (
+    <div className="input-bucket">
+      <span className="bucket-label">Wired</span>
+      <div className="wired-list">
+        {items.map(({ port, wire }) => (
+          <div className="wired-row" key={port.name}>
+            <span className="port-card-name">{port.name}</span>
+            <span className="port-card-type">{typeLabel(port.type)}</span>
+            <span className="wired-pill">
+              From {labelOf(wire.from_node)}, {wire.from_port}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function InputValues({ node, wires, labelOf, onChange }: InputsProps) {
   if (node.inputs.length === 0) return null;
   const setFixed = (name: string, value: JsonValue | undefined) => {
     const rest = Object.fromEntries(Object.entries(node.fixed).filter(([key]) => key !== name));
     onChange({ ...node, fixed: value === undefined ? rest : { ...rest, [name]: value } });
   };
+  const wired: { readonly port: Port; readonly wire: Wire }[] = [];
+  const unwired: Port[] = [];
+  for (const port of node.inputs) {
+    const wire = wires.find((w) => w.to_node === node.id && w.to_port === port.name);
+    if (wire) wired.push({ port, wire });
+    else unwired.push(port);
+  }
   return (
     <Section title="Inputs">
-      {node.inputs.map((port) => {
-        const wire = wires.find((w) => w.to_node === node.id && w.to_port === port.name);
-        const value = node.fixed[port.name];
-        const hint =
-          port.default !== null && wire === undefined
-            ? `Default: ${JSON.stringify(port.default)}`
-            : null;
-        return (
-          <div className="port-card" key={port.name}>
-            <div className="port-card-head">
-              <span className="port-card-name">{port.name}</span>
-              <span className="port-card-type">{typeLabel(port.type)}</span>
-              {wire === undefined && value !== undefined ? (
-                <IconTip
-                  icon="x"
-                  label={`Clear value of ${port.name}`}
-                  onClick={() => setFixed(port.name, undefined)}
-                />
-              ) : null}
-            </div>
-            {wire ? (
-              <span className="wired-pill">
-                From {labelOf(wire.from_node)}, {wire.from_port}
-              </span>
-            ) : (
-              <>
+      {wired.length > 0 ? <WiredBucket items={wired} labelOf={labelOf} /> : null}
+      {unwired.length > 0 ? (
+        <div className="input-bucket">
+          {wired.length > 0 ? <span className="bucket-label">Values</span> : null}
+          {unwired.map((port) => {
+            const value = node.fixed[port.name];
+            const hint = port.default !== null ? `Default: ${JSON.stringify(port.default)}` : null;
+            return (
+              <div className="port-card" key={port.name}>
+                <div className="port-card-head">
+                  <span className="port-card-name">{port.name}</span>
+                  <span className="port-card-type">{typeLabel(port.type)}</span>
+                  {value === undefined ? null : (
+                    <IconTip
+                      icon="x"
+                      label={`Clear value of ${port.name}`}
+                      onClick={() => setFixed(port.name, undefined)}
+                    />
+                  )}
+                </div>
                 <ValueField
                   type={port.type}
                   value={value}
@@ -75,11 +145,11 @@ export function InputValues({ node, wires, labelOf, onChange }: InputsProps) {
                   onChange={(next) => setFixed(port.name, next)}
                 />
                 {hint ? <span className="field-hint">{hint}</span> : null}
-              </>
-            )}
-          </div>
-        );
-      })}
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
     </Section>
   );
 }

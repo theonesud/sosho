@@ -32,6 +32,7 @@ export function EndPanel({ node, onChange }: Props) {
         label="Workflow output"
         addLabel="Add output"
         hideAdd
+        collapsible
         emptyLabel="No outputs yet."
         onChange={(next) => onChange({ ...node, settings: { outputs: [...next] } })}
       />

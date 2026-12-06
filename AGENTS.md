@@ -123,6 +123,7 @@ CAUTION: Destructive and outward-facing actions are hard to undo.
 | You plan or pick up work | [docs/todo.md](docs/todo.md) |
 | You edit code in `backend/packages/workflow` | [backend/packages/workflow/README.md](backend/packages/workflow/README.md) |
 | You edit code in `frontend/` | [frontend/README.md](frontend/README.md) |
+| You edit code in `frontend/` | [docs/design.md](docs/design.md) |
 | You edit code in `frontend/` | `frontend/node_modules/@ui-sdk/react/docs/llms.txt` |
 | You edit `packages/memory-graph` or memory bridge code | [packages/memory-graph/README.md](packages/memory-graph/README.md) |
 | You add a package, move code between folders, or add an import across folders | [docs/architecture.md](docs/architecture.md) section "Code structure" |

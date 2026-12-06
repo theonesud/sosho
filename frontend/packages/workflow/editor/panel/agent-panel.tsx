@@ -5,7 +5,7 @@ import type { NodeOf } from "../../model/schema/workflow";
 import { TEXT } from "../../model/value-type";
 import { useCatalog } from "../catalog";
 import { basedOnLabel } from "./based-on";
-import { ChipPicker, Section } from "./sections";
+import { ChipPicker, ExpandableText, Section } from "./sections";
 
 type Props = {
   readonly node: NodeOf<"agent">;
@@ -35,20 +35,29 @@ export function AgentPanel({ node, onChange }: Props) {
         <div className="field">
           <div className="field-head">
             <span className="field-label">System prompt</span>
-            <SelectField
-              label="Prebuilt system prompt"
-              value={null}
-              options={catalog.prompts.map((prompt) => ({
-                value: prompt.name,
-                label: prompt.name,
-              }))}
-              placeholder="Use template"
-              onChange={(name) => {
-                const picked = catalog.prompts.find((prompt) => prompt.name === name);
-                if (!picked) return;
-                set({ system_prompt: picked.text, prompt_base: picked.name });
-              }}
-            />
+            <div className="field-actions">
+              <SelectField
+                label="Prebuilt system prompt"
+                value={null}
+                options={catalog.prompts.map((prompt) => ({
+                  value: prompt.name,
+                  label: prompt.name,
+                }))}
+                placeholder="Use template"
+                onChange={(name) => {
+                  const picked = catalog.prompts.find((prompt) => prompt.name === name);
+                  if (!picked) return;
+                  set({ system_prompt: picked.text, prompt_base: picked.name });
+                }}
+              />
+              <ExpandableText
+                label="System prompt"
+                value={settings.system_prompt}
+                onChange={(next) =>
+                  set({ system_prompt: next, ...(next === "" ? { prompt_base: null } : {}) })
+                }
+              />
+            </div>
           </div>
           {basedOn ? <span className="based-on">{basedOn}</span> : null}
           <TextField
@@ -60,14 +69,22 @@ export function AgentPanel({ node, onChange }: Props) {
             }
           />
         </div>
-        <Field label="User prompt">
+        <div className="field">
+          <div className="field-head">
+            <span className="field-label">User prompt</span>
+            <ExpandableText
+              label="User prompt"
+              value={settings.user_prompt}
+              onChange={(next) => set({ user_prompt: next })}
+            />
+          </div>
           <TextField
             label="User prompt"
             value={settings.user_prompt}
             multiline
             onChange={(next) => set({ user_prompt: next })}
           />
-        </Field>
+        </div>
         {node.inputs.length > 0 ? (
           <div className="prompt-vars">
             <span className="field-hint">Detected inputs:</span>
@@ -126,6 +143,7 @@ export function AgentPanel({ node, onChange }: Props) {
           label="Output field"
           addLabel="Add output field"
           hideAdd
+          collapsible
           onChange={(fields) => set({ output_fields: [...fields] })}
         />
       </Section>
