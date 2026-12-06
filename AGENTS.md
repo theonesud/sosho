@@ -102,14 +102,14 @@ CAUTION: Destructive and outward-facing actions are hard to undo.
 5.3 These actions run automatically in every agent through its adapter file. Section 7 lists the adapter files.
 
 - Before each read, search, edit, write, or shell command, `bin/agent-guard.py` runs. It blocks access to secret files.
-- After each edit, `bin/agent-post-edit.sh` runs. It runs `bin/check-tests.py` on the edited file. Then `bin/agent-format.sh` formats the edited file.
+- After each edit, `bin/agent-post-edit.sh` runs. It runs `bin/check-tests.py` on the edited file, and reminds you to check layout and interaction states after frontend UI edits. Then `bin/agent-format.sh` formats the edited file.
 - Before a full `make test`, `bin/agent-guard.py` asks the owner to confirm in Claude Code. In pi, OpenCode, and Antigravity, it blocks the command.
 - At pre-commit, the hook fixes and re-stages staged files. It also scans for secrets and warns on prose.
 - At commit-msg, the hook checks the Conventional Commits format.
 - At pre-push, the hook runs `make test FAST=1`.
 
 5.4 The hooks must pass. Never use `--no-verify`.
-5.5 After a change in `frontend/` that alters layout, styles, or visible controls, inspect the live UI at `http://127.0.0.1:3000` with the `playwright` MCP server. Follow [docs/standards/design.md](docs/standards/design.md) sections 3 to 5. Use `playwright` MCP for visual inspection only. Do not write browser tests.
+5.5 After a change in `frontend/` that alters layout, styles, or visible controls, inspect both layout and interaction states at `http://127.0.0.1:3000` with the `playwright` MCP server. Follow [docs/standards/design.md](docs/standards/design.md) sections 3 to 6. Use `playwright` MCP for visual inspection only. Do not write browser tests.
 
 ## 6 Reference Index
 

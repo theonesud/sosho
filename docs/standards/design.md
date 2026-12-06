@@ -28,6 +28,9 @@ Read when: You edit a `.css` file, a frontend component, or a design token.
 2.13 **Compound Control Harmony:** Step `--recess` upward on Function panels and tint `NumberInput` steppers, `.prefix-field` tags, `SegmentedControl` thumbs, and `.code-preview` blocks from `--node-head` or `--recess`.
 2.14 **Context-Scoped Textarea Height:** Apply `min-height: 4.5rem` only to primary prose prompt and message fields; keep `port-card` and list textareas at `var(--control-height)`.
 2.15 **Overlay Clearance:** Center bottom notices in the open canvas when the right sidepanel is open, keep `InlineRename` save buttons `secondary`, and stop wire arrowheads outside dot cutout halos.
+2.16 **Focus-Visible Floor:** Keep a visible `--focus-ring` border and halo (`>= 3:1` contrast) on every interactive control, including inside `.panel[data-type]`.
+2.17 **Camera HUD Clearance and Scroll-Safe Overlays:** Reserve `76px` top inset and `56px` bottom inset on graph fit so top nodes never sit behind the HUD. Never call `scrollIntoView` while a `[role="menu"]` is open, and scroll new summary rows into view.
+2.18 **Zero Console Warnings and Pinned Card Parity:** Set `aria-label` on every port or icon tooltip trigger, and call `details.cancel()` in `Select` `onValueChange` for non-value trigger options. Give `.pinned` wire cards floating glass, a copy button, and no duplicate hover tooltip.
 
 ## 3 Playwright Model Context Protocol Setup Across All Agents
 
@@ -44,7 +47,9 @@ Read when: You edit a `.css` file, a frontend component, or a design token.
 
 ## 4 Mandatory Visual Verification Procedure
 
-After any change in `frontend/` that alters layout, styles, or visible controls, run this procedure:
+After any change in `frontend/` that alters layout, styles, or visible controls, run both static layout checks and interaction-state checks:
+
+### 4.1 Static Layout Matrix
 
 1. Confirm the local stack serves `http://127.0.0.1:3000`. If not running, start it with `make up` or `make up RELOAD=1`.
 2. Call `browser_resize` to `1440` by `900`. Test `1280` by `720` also when you change the HUD, sidebar, or panel layout.
@@ -60,6 +65,18 @@ After any change in `frontend/` that alters layout, styles, or visible controls,
    - `07-runs-tab.png`: Runs sidebar tab open
    - `08-run-mode.png`: Active or completed run canvas
    - `09-run-panel.png`: Run mode right sidepanel open
+
+### 4.2 Mandatory Interaction-State Verification Matrix
+
+Exercise and screenshot every affected interaction category with `browser_hover`, `browser_click`, `browser_press_key`, `browser_drag`, and `browser_take_screenshot`:
+
+- **Hover states:** Sidebar workflow and version rows (`...` reveal and quiet tint), HUD name pencil reveal, panel header delete quiet-to-red hover, and canvas node, dot, or wire hover.
+- **Keyboard focus-visible:** Tab across HUD, sidebar, inspector inputs, selects, summary rows, and `Escape` dismiss.
+- **Menus, popovers, and dialogs:** Row `...` overflow menu (hover and scroll safety), `Add node` menu, `Run history` popover (empty and populated), open `Select` dropdown, `Delete` AlertDialog, `StartDialog`, `ExpandableText` dialog, `CustomCodeDialog`, and `Leave with unsaved changes` AlertDialog.
+- **Inline edit and dynamic rows:** HUD inline rename, sidebar inline rename, `+` summary row creation (scrolls new row into view), and dirty HUD (`Undo`, `Save`, `Save and run`).
+- **Canvas gestures:** Wire selection midpoint delete badge, broken wire badge, wire drag (`data-dragging` valid target dot glow and `.wire-draft`), `Select tool` active state, `Select all` multi-node halo, expanded `Workflow` frame, and `Fit graph` HUD clearance.
+- **Run mode interactions:** Wire chip hover vs `.pinned` value card (glass, copy, no duplicate tooltip), `RunPanel` copy feedback, and `Rerun this node` hover.
+
 6. Run the automated DOM edge-case audit from section 6 with `browser_evaluate`.
 7. Read every captured image with your file reader tool. Check every item in section 5.
 8. Call `browser_close` when finished.
@@ -74,6 +91,7 @@ After any change in `frontend/` that alters layout, styles, or visible controls,
 - Matching height (`36px`), radius (`10px`), and baseline on bottom-left and bottom-right canvas controls
 - Quiet ghost delete icon in panel header at rest; red highlight only on hover or focus
 - Clear scroll fade masks on scrollable sidebar and inspector lists
+- Crisp `:focus-visible` rings on tinted panels, zero HUD overlap after `Fit graph`, and zero `@ui-sdk` console warnings
 - Readable contrast (`>= 4.5:1` body text, `>= 3:1` borders and icons) and zero console errors
 
 ## 6 Automated Playwright DOM Edge-Case Audit
@@ -84,11 +102,12 @@ Run this `browser_evaluate` check during visual verification to catch pixel-leve
 () => {
   const nodeOverflows = [...document.querySelectorAll(".node")].flatMap((n) => {
     const r = n.getBoundingClientRect();
+    const scale = n.offsetWidth ? r.width / n.offsetWidth : 1;
     const cs = getComputedStyle(n);
-    const bt = parseFloat(cs.borderTopWidth);
-    const bb = parseFloat(cs.borderBottomWidth);
-    const bl = parseFloat(cs.borderLeftWidth);
-    const br = parseFloat(cs.borderRightWidth);
+    const bt = parseFloat(cs.borderTopWidth) * scale;
+    const bb = parseFloat(cs.borderBottomWidth) * scale;
+    const bl = parseFloat(cs.borderLeftWidth) * scale;
+    const br = parseFloat(cs.borderRightWidth) * scale;
     return [...n.children]
       .filter((c) => !c.classList.contains("dot"))
       .map((c) => {
@@ -104,6 +123,16 @@ Run this `browser_evaluate` check during visual verification to catch pixel-leve
       })
       .filter((x) => x.top > 0.5 || x.bottom > 0.5 || x.left > 0.5 || x.right > 0.5);
   });
+  const hud = document.querySelector(".hud");
+  const hudRect = hud ? hud.getBoundingClientRect() : null;
+  const hudOverlaps = hudRect
+    ? [...document.querySelectorAll(".canvas > .node")]
+        .filter((n) => {
+          const r = n.getBoundingClientRect();
+          return r.right > hudRect.left && r.left < hudRect.right && r.bottom > hudRect.top && r.top < hudRect.bottom;
+        })
+        .map((n) => n.getAttribute("aria-label"))
+    : [];
   const truncatedPorts = [...document.querySelectorAll(".port-name")]
     .filter((p) => p.scrollWidth > p.clientWidth)
     .map((p) => p.textContent);
@@ -113,6 +142,7 @@ Run this `browser_evaluate` check during visual verification to catch pixel-leve
   ].filter((el) => getComputedStyle(el).visibility !== "hidden" && el.getBoundingClientRect().width > 0).length;
   return {
     nodeOverflows,
+    hudOverlaps,
     truncatedPorts,
     asideScrollLeft: aside ? aside.scrollLeft : 0,
     primaryOutsideDialog,
@@ -120,4 +150,4 @@ Run this `browser_evaluate` check during visual verification to catch pixel-leve
 }
 ```
 
-Pass criteria: `nodeOverflows` is empty, `truncatedPorts` is empty, `asideScrollLeft === 0`, and `primaryOutsideDialog <= 1`.
+Pass criteria: `nodeOverflows` is empty, `hudOverlaps` is empty, `truncatedPorts` is empty, `asideScrollLeft === 0`, and `primaryOutsideDialog <= 1`.

@@ -235,6 +235,15 @@ Bundle all fonts locally with `@fontsource-variable/inter`, `@fontsource-variabl
 
 Keep transitions between `110ms` and `240ms` with `cubic-bezier(0.16, 1, 0.3, 1)` to convey state changes only. Honor `prefers-reduced-motion` and `prefers-reduced-transparency`.
 
+### 6.1 Interaction States and Micro-Craft
+
+- **Focus-Visible Floor:** Every interactive control (`button`, `input`, `textarea`, `select-trigger`, `switch`, `.summary-row`, `.wp-link`, `.hud-name-view`) keeps a visible `--focus-ring` border and halo (`>= 3:1` contrast) even inside `.panel[data-type]` scopes. Panel border rules never overwrite focus border color.
+- **Hover and Cursor Clarity:** Keep workflow list name rows flat at rest. Apply a quiet translucent fill (`color-mix(in oklch, var(--text-1) 5%, transparent)`) on hover or focus-visible. Use `cursor: pointer` on clickable triggers such as `.hud-name-view`.
+- **Scroll-Safe Overlays and Dynamic Rows:** Never run `scrollIntoView` on unrelated re-renders or while a `[role="menu"]` is open. Scroll each new collapsible row into view inside `.panel-body`. Reserve `padding-bottom: var(--space-5)` on `.wp-list` so the last item clears the bottom scroll fade mask.
+- **Camera HUD Clearance:** Initial fit and `Fit graph` reserve `76px` top inset for the HUD and `56px` bottom inset for canvas controls. Top nodes and expanded frames never sit behind the HUD.
+- **Dialog and Run-Overlay Ergonomics:** Give `.code-dialog` textareas `min-height: 14rem` and monospace font. Give `.pinned` wire value cards floating glass (`--float`, `--backdrop-float`, `--specular-top`), a copy button, `Node · port → Node · port` header format, and no duplicate hover tooltip while pinned.
+- **Zero Console Warnings:** Provide `aria-label` on every port or icon tooltip trigger. Call `details.cancel()` in `Select` `onValueChange` for non-value trigger options such as `Create custom`.
+
 ## 7 Data-to-Control Grammar
 
 | Information type | Visual form | When it becomes a form |
@@ -257,7 +266,7 @@ Keep transitions between `110ms` and `240ms` with `cubic-bezier(0.16, 1, 0.3, 1)
 - Keep more space above section headings (`16px`) than below them (`8px`).
 - Use `--recess` and hue-mixed borders inside tinted panels.
 - Keep `Run` as the single `--primary` button in a viewport.
-- Verify every layout or CSS edit with Playwright MCP screenshots at `1440x900` and `1280x720`.
+- Verify both static layouts and interactive states with Playwright MCP screenshots at `1440x900` and `1280x720`.
 
 ### Do not
 

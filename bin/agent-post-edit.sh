@@ -47,3 +47,10 @@ case "$REL" in
     fi
     ;;
 esac
+
+case "$REL" in
+  frontend/*.test.ts | frontend/*.test.tsx) ;;
+  frontend/*.css | frontend/*.tsx | frontend/*.ts)
+    printf '%s\n' "Reminder: Verify layout and interaction states in Playwright MCP per docs/standards/design.md sections 4 to 6." >&2
+    ;;
+esac

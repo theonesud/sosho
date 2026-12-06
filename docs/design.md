@@ -146,5 +146,5 @@ Do:
 - Keep more space above section headings (`16px`) than below them (`8px`).
 - Use `--recess` and hue-mixed borders inside tinted panels.
 - Keep `Run` as the single `--primary` button in a viewport.
-- Verify every layout or CSS edit with Playwright MCP screenshots at `1440x900` and `1280x720`.
+- Verify both static layouts and interactive states with Playwright MCP screenshots at `1440x900` and `1280x720`.
 Full: .impeccable/design-full.md (read a section when you need its detail)

@@ -70,9 +70,12 @@
       { "name": "The Specular Edge Rule", "body": "Apply a 1px top inner highlight on node cards and floating chrome.", "section": "elevation" },
       { "name": "The Concentric Radius Rule", "body": "Set outerRadius = innerRadius + padding across floating containers.", "section": "elevation" },
       { "name": "The Box-Model Border Rule", "body": "Reserve vertical border thickness in fixed-height nodes so child strips never cover outer borders.", "section": "elevation" },
-      { "name": "The Clip-Not-Hidden Rule", "body": "Use overflow: clip on non-scrolling shells so scrollIntoView never shifts rail controls.", "section": "elevation" }
+      { "name": "The Clip-Not-Hidden Rule", "body": "Use overflow: clip on non-scrolling shells so scrollIntoView never shifts rail controls.", "section": "elevation" },
+      { "name": "The Focus-Visible Floor Rule", "body": "Keep a visible focus-ring border and halo on every interactive control, including inside tinted panels.", "section": "motion" },
+      { "name": "The Camera HUD Clearance Rule", "body": "Reserve 76px top inset and 56px bottom inset on graph fit so nodes never sit behind the HUD.", "section": "layout" },
+      { "name": "The Scroll-Safe Overlay Rule", "body": "Never run scrollIntoView while a menu is open, and scroll new summary rows into view.", "section": "motion" }
     ],
-    "dos": ["Keep workflow name rows free of background fill.", "Use --recess inside tinted panels.", "Keep Run as the sole primary CTA.", "Run the automated Playwright DOM audit after UI edits."],
-    "donts": ["Never place opaque grey boxes inside colored panels.", "Never leave dead layout gaps for hidden hover controls.", "Never let fixed-height children overlap outer borders.", "Never display internal identifiers in the UI."]
+    "dos": ["Keep workflow name rows free of background fill.", "Use --recess inside tinted panels.", "Keep Run as the sole primary CTA.", "Verify static layouts, interaction states, and DOM audit in Playwright MCP with zero console warnings."],
+    "donts": ["Never place opaque grey boxes inside colored panels.", "Never leave dead layout gaps for hidden hover controls.", "Never let fixed-height children overlap outer borders.", "Never display internal identifiers in the UI.", "Never allow focus rings to vanish or @ui-sdk console warnings to fire."]
   }
 }
