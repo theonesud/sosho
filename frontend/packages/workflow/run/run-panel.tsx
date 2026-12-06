@@ -2,7 +2,9 @@ import { Button } from "@ui-sdk/react/button";
 import { useState } from "react";
 import { FloatingPanel } from "../../../shell/inspector/floating-panel";
 import { Callout } from "../../../shell/ui/callout";
+import { Icon, IconTip } from "../../../shell/ui/primitives";
 import { Section } from "../editor/panel/sections";
+import { TYPE_ICONS } from "../model/node-icons";
 import type { JsonValue } from "../model/schema/json";
 import type { HumanRequest, NodeRun } from "../model/schema/run";
 import type { WorkflowNode } from "../model/schema/workflow";
@@ -10,6 +12,15 @@ import { nodeLabel } from "../model/workflow-ops";
 import type { Attempt, NodeStatus } from "../parts/run-state";
 import { formatCost, formatDuration, STATUS_LABELS, valueText } from "../parts/values";
 import { HumanForm } from "./human-form";
+
+const TYPE_LABELS: Record<WorkflowNode["type"], string> = {
+  start: "Start",
+  end: "End",
+  agent: "Agent",
+  function: "Function",
+  human: "Human",
+  workflow: "Workflow",
+};
 
 const ERROR_TITLES: Readonly<Partial<Record<NodeStatus, string>>> = {
   failed: "This node failed.",
@@ -36,6 +47,27 @@ interface Props {
   readonly onClose: () => void;
 }
 
+function CopyValue({ label, text }: { readonly label: string; readonly text: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <IconTip
+      icon={copied ? "tick" : "copy"}
+      label={copied ? `Copied ${label}` : `Copy ${label}`}
+      onClick={() => {
+        void navigator.clipboard?.writeText(text);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1200);
+      }}
+    />
+  );
+}
+
+function isProse(text: string): boolean {
+  const trimmed = text.trim();
+  if (trimmed === "" || trimmed.startsWith("{") || trimmed.startsWith("[")) return false;
+  return trimmed.length > 120 || trimmed.includes("\n");
+}
+
 function Values({
   title,
   values,
@@ -47,12 +79,18 @@ function Values({
   if (names.length === 0) return null;
   return (
     <Section title={title}>
-      {names.map((name) => (
-        <div className="field" key={name}>
-          <span className="field-label">{name}</span>
-          <pre className="value-pre">{valueText(values[name] ?? null)}</pre>
-        </div>
-      ))}
+      {names.map((name) => {
+        const text = valueText(values[name] ?? null);
+        return (
+          <div className="field" key={name}>
+            <div className="field-head">
+              <span className="field-label">{name}</span>
+              <CopyValue label={name} text={text} />
+            </div>
+            <pre className={isProse(text) ? "value-pre prose" : "value-pre"}>{text}</pre>
+          </div>
+        );
+      })}
     </Section>
   );
 }
@@ -85,8 +123,10 @@ function AttemptList({
               <span className="status-dot" data-status={item.status} />
               <span>Attempt {item.attempt}</span>
               <span className="muted">{STATUS_LABELS[item.status]}</span>
-              <span className="muted">{formatDuration(item.startedAt, item.finishedAt, now)}</span>
-              {cost ? <span className="muted">{cost}</span> : null}
+              <span className="attempt-meta">
+                <span>{formatDuration(item.startedAt, item.finishedAt, now)}</span>
+                {cost ? <span>{cost}</span> : null}
+              </span>
             </button>
           </li>
         );
@@ -104,6 +144,12 @@ function AttemptView({
   readonly run: NodeRun | undefined;
   readonly node: WorkflowNode;
 }) {
+  const duplicateAnswer =
+    attempt.steps.length === 0 &&
+    attempt.text.trim() !== "" &&
+    attempt.text === String(attempt.outputs.answer ?? "");
+  const showAgent =
+    node.type === "agent" && (attempt.steps.length > 0 || (attempt.text && !duplicateAnswer));
   return (
     <>
       {attempt.error ? (
@@ -111,15 +157,22 @@ function AttemptView({
           {attempt.error}
         </Callout>
       ) : null}
-      {node.type === "agent" && (attempt.steps.length > 0 || attempt.text) ? (
-        <Section title="Agent">
+      {showAgent ? (
+        <Section
+          title="Agent"
+          action={attempt.text ? <CopyValue label="agent output" text={attempt.text} /> : undefined}
+        >
           {attempt.steps.map((line, at) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: step lines repeat
             <span className="step-line" key={at}>
               {line}
             </span>
           ))}
-          {attempt.text ? <pre className="value-pre">{attempt.text}</pre> : null}
+          {attempt.text ? (
+            <pre className={isProse(attempt.text) ? "value-pre prose" : "value-pre"}>
+              {attempt.text}
+            </pre>
+          ) : null}
         </Section>
       ) : null}
       <Values title="Inputs" values={run?.inputs ?? {}} />
@@ -138,14 +191,19 @@ export function RunPanel(props: Props) {
       label="Node run"
       nodeType={node.type}
       onClose={props.onClose}
-      title={
-        <div className="panel-title">
-          <strong>{nodeLabel(node)}</strong>
-          <span className="muted">
-            <span className="status-dot" data-status={status} /> {STATUS_LABELS[status]}
+      badge={
+        <>
+          <span className="panel-type-badge">
+            <Icon name={TYPE_ICONS[node.type]} size={14} />
+            <span>{TYPE_LABELS[node.type]}</span>
           </span>
-        </div>
+          <span className="panel-status-pill">
+            <span className="status-dot" data-status={status} />
+            <span>{STATUS_LABELS[status]}</span>
+          </span>
+        </>
       }
+      title={<span className="panel-title-text">{nodeLabel(node)}</span>}
     >
       {request ? (
         <Section title="Waiting for an answer">
@@ -178,9 +236,17 @@ export function RunPanel(props: Props) {
         </Section>
       ) : null}
       {canRerun ? (
-        <Button data-variant="ghost" disabled={status === "running"} onClick={props.onRerun}>
-          Rerun this node
-        </Button>
+        <div className="panel-section">
+          <Button
+            data-variant="secondary"
+            className="rerun-btn"
+            disabled={status === "running"}
+            onClick={props.onRerun}
+          >
+            <Icon name="refresh" size={14} />
+            Rerun this node
+          </Button>
+        </div>
       ) : null}
     </FloatingPanel>
   );

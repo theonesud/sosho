@@ -93,7 +93,7 @@ function WiredBucket({
             <span className="port-card-name">{port.name}</span>
             <span className="port-card-type">{typeLabel(port.type)}</span>
             <span className="wired-pill">
-              From {labelOf(wire.from_node)}, {wire.from_port}
+              {labelOf(wire.from_node)} → <span className="mono">{wire.from_port}</span>
             </span>
           </div>
         ))}

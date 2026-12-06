@@ -32,7 +32,7 @@
   .panel-slot {
     position: absolute;
     z-index: var(--z-sticky);
-    top: 4rem;
+    top: 4.5rem;
     right: var(--space-3);
     bottom: var(--space-3);
     width: 23rem;
@@ -49,6 +49,7 @@
     display: flex;
     flex-direction: column;
     overflow: hidden;
+    &.float { box-shadow: var(--specular-top), var(--shadow-float); }
     &[data-type] {
       --panel-muted: color-mix(in oklch, var(--node-accent) 24%, var(--text-3));
       background: color-mix(in oklch, var(--node-bg) 90%, transparent);
@@ -60,6 +61,33 @@
       }
       & .based-on { color: var(--node-accent); }
       & :is(.field-hint, .muted, .port-card-type, .summary-meta) { color: var(--panel-muted); }
+      & :is(
+        [data-slot="input"],
+        [data-slot="textarea"],
+        [data-slot="select-trigger"],
+        [data-slot="combobox-input"],
+        [data-slot="number-input-control"],
+        [data-slot="segmented-control"]
+      ) {
+        background: var(--recess);
+        border-color: color-mix(in oklch, var(--node-accent) 18%, var(--input-border));
+        &:hover:not([data-disabled]) {
+          border-color: color-mix(in oklch, var(--node-accent) 36%, var(--input-border-hover));
+        }
+      }
+      & [data-slot="segmented-control-indicator"] {
+        background: color-mix(in oklch, var(--node-accent) 20%, var(--surface-2));
+        box-shadow: var(--specular-top);
+      }
+      & .wired-pill {
+        background: color-mix(in oklch, var(--node-accent) 12%, transparent);
+        border: 1px solid color-mix(in oklch, var(--node-accent) 22%, transparent);
+        color: var(--text-1);
+      }
+      & .value-pre {
+        background: var(--recess);
+        border: 1px solid var(--line-1);
+      }
     }
   }
 
@@ -76,7 +104,7 @@
     justify-content: space-between;
     gap: var(--space-2);
   }
-  .panel-badge-slot { display: flex; align-items: center; min-width: 0; }
+  .panel-badge-slot { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
   .panel-type-badge {
     display: inline-flex;
     align-items: center;
@@ -89,6 +117,17 @@
     font-weight: var(--weight-semibold);
   }
   .panel-actions { display: flex; gap: var(--space-1); }
+  .panel-actions [data-variant="danger"] {
+    border-color: transparent;
+    background: transparent;
+    color: var(--panel-muted, var(--text-3));
+    &:hover:not([data-disabled]),
+    &:focus-visible {
+      color: var(--status-failed);
+      background: color-mix(in oklch, var(--status-failed) 14%, transparent);
+      border-color: color-mix(in oklch, var(--status-failed) 45%, transparent);
+    }
+  }
   .panel-title-row { min-width: 0; }
   .panel-title-view { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
   .panel-title-btn {
@@ -118,11 +157,13 @@
   .panel-body {
     flex: 1;
     overflow-y: auto;
-    padding: var(--space-3);
+    padding: var(--space-3) var(--space-3) var(--space-4);
     display: grid;
     gap: var(--space-4);
     align-content: start;
+    mask-image: linear-gradient(to bottom, transparent, #000 10px, #000 calc(100% - 14px), transparent);
   }
+  .panel-body [data-slot="textarea"] { min-height: 4.5rem; }
 
   .panel-section { display: grid; gap: var(--space-2); align-content: start; }
   .panel-section + .panel-section {
@@ -134,7 +175,9 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2);
+    min-height: 1.5rem;
   }
+  .panel-section-head [data-slot="button"][data-icon] { width: 1.5rem; height: 1.5rem; }
   .panel-section-title {
     margin: 0;
     font-size: var(--text-xs);
@@ -313,6 +356,11 @@
     background: color-mix(in oklch, var(--bg) 45%, transparent);
   }
   .behavior-copy { display: grid; gap: 2px; }
+  .behavior-card .field-label {
+    color: var(--text-1);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-medium);
+  }
 
   .add-row {
     display: inline-flex;

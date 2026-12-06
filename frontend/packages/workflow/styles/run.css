@@ -187,6 +187,24 @@
     &:hover { background: var(--surface-3); }
     &[data-picked], &[data-current] { background: var(--accent-soft); }
   }
+  .panel-status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    font-size: var(--text-xs);
+    color: var(--panel-muted, var(--text-2));
+  }
+  .attempt-meta {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    color: var(--panel-muted, var(--text-3));
+    font-variant-numeric: tabular-nums;
+  }
+  .rerun-btn { width: 100%; }
   [data-slot="popover-content"].history { padding: var(--space-2); min-width: 20rem; max-height: 24rem; overflow-y: auto; display: grid; gap: var(--space-2); }
   .popover-title { margin: 0; font-size: var(--text-sm); }
 }
