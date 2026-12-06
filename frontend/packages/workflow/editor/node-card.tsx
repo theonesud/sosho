@@ -6,13 +6,14 @@ import { type Marks, portMarkId } from "../model/problems";
 import type { WorkflowNode } from "../model/schema/workflow";
 import { previewValue } from "../model/value-type";
 import { nodeLabel } from "../model/workflow-ops";
+import { type FrameActions, FrameControls, FrameMessage } from "../parts/frame-controls";
 import {
-  type FrameActions,
-  FrameControls,
-  FrameMessage,
-  frameColumns,
-} from "../parts/frame-controls";
-import { BODY_PAD, HEADER_HEIGHT, type NodeLayout, ROW_HEIGHT } from "../scene/layout";
+  HEADER_HEIGHT,
+  type NodeLayout,
+  PILL_GAP,
+  type PortSlot,
+  STRIP_PAD,
+} from "../scene/layout";
 import type { Row } from "../scene/rows";
 
 export interface NodeCardProps {
@@ -55,21 +56,44 @@ function MarkBadge({
   );
 }
 
-function InputRow({
+function InputPill({
   node,
   row,
+  slot,
   marks,
   wired,
 }: {
   readonly node: WorkflowNode;
   readonly row: Row;
+  readonly slot: PortSlot | undefined;
   readonly marks: Marks;
   readonly wired: boolean;
 }) {
   const issues = marks.inputs.get(portMarkId(node.id, row.path));
   const fixed = node.fixed[row.path];
+  const tip = (
+    <span className="mark-text">
+      <span>
+        {row.name} ({row.label})
+      </span>
+      {fixed === undefined ? null : <span>Value: {previewValue(fixed)}</span>}
+      {issues?.map((message) => (
+        <span key={message}>{message}</span>
+      ))}
+    </span>
+  );
   return (
-    <div className="port in" data-marked={issues ? "" : undefined} style={{ height: ROW_HEIGHT }}>
+    <Hint
+      side="top"
+      label={tip}
+      render={
+        <div
+          className="port-pill in"
+          data-marked={issues ? "" : undefined}
+          style={slot ? { width: slot.width } : undefined}
+        />
+      }
+    >
       <span
         className="dot"
         data-dot="in"
@@ -78,31 +102,47 @@ function InputRow({
         data-filled={fixed !== undefined || wired ? "" : undefined}
       />
       <span className="port-name">{row.name}</span>
-      <span className="port-type">{row.label}</span>
-      {fixed === undefined ? null : <span className="port-value">{previewValue(fixed)}</span>}
-      {issues ? <MarkBadge messages={issues} label={`Problem with input ${row.name}`} /> : null}
-    </div>
+      {issues ? <Icon name="danger" size={12} className="mark" /> : null}
+    </Hint>
   );
 }
 
-interface OutputRowProps {
+interface OutputPillProps {
   readonly wired: boolean;
   readonly node: WorkflowNode;
   readonly row: Row;
+  readonly slot: PortSlot | undefined;
   readonly marks: Marks;
   readonly onToggle: (path: string) => void;
   readonly onWireStart: (path: string, event: ReactPointerEvent) => void;
 }
 
-function OutputRow({ node, row, marks, wired, onToggle, onWireStart }: OutputRowProps) {
+function OutputPill({ node, row, slot, marks, wired, onToggle, onWireStart }: OutputPillProps) {
   const issues = marks.outputs.get(portMarkId(node.id, row.path));
+  const tip = (
+    <span className="mark-text">
+      <span>
+        {row.name} ({row.label})
+      </span>
+      {issues?.map((message) => (
+        <span key={message}>{message}</span>
+      ))}
+    </span>
+  );
   return (
-    <div
-      className="port out"
-      data-marked={issues ? "" : undefined}
-      style={{ height: ROW_HEIGHT, paddingRight: row.depth * 12 }}
+    <Hint
+      side="bottom"
+      label={tip}
+      render={
+        <div
+          className="port-pill out"
+          data-marked={issues ? "" : undefined}
+          style={slot ? { width: slot.width } : undefined}
+        />
+      }
     >
-      {issues ? <MarkBadge messages={issues} label={`Problem with output ${row.name}`} /> : null}
+      {issues ? <Icon name="danger" size={12} className="mark" /> : null}
+      <span className="port-name">{row.name}</span>
       {row.expandable && !row.forced ? (
         <button
           type="button"
@@ -119,8 +159,6 @@ function OutputRow({ node, row, marks, wired, onToggle, onWireStart }: OutputRow
           <Icon name="chevronRight" size={12} />
         </button>
       ) : null}
-      <span className="port-type">{row.label}</span>
-      <span className="port-name">{row.name}</span>
       <span
         className="dot"
         data-dot="out"
@@ -129,7 +167,7 @@ function OutputRow({ node, row, marks, wired, onToggle, onWireStart }: OutputRow
         data-filled={wired ? "" : undefined}
         onPointerDown={(event) => onWireStart(row.path, event)}
       />
-    </div>
+    </Hint>
   );
 }
 
@@ -148,6 +186,22 @@ export function NodeCard({
 }: NodeCardProps) {
   const issues = marks.nodes.get(node.id);
   const framed = layout.frame?.expanded === true;
+  const stripStyle = { gap: PILL_GAP, padding: `0 ${STRIP_PAD}px` };
+  const topStrip =
+    layout.inputs.length === 0 ? undefined : (
+      <div className="port-strip ins" style={{ ...stripStyle, height: layout.inHeight }}>
+        {layout.inputs.map((row, index) => (
+          <InputPill
+            key={row.path}
+            node={node}
+            row={row}
+            slot={layout.inputSlots[index]}
+            marks={marks}
+            wired={wired.has(`in:${node.id}:${row.path}`)}
+          />
+        ))}
+      </div>
+    );
   return (
     <NodeShell
       path={layout.path}
@@ -162,6 +216,7 @@ export function NodeCard({
         "data-marked": issues ? "" : undefined,
       }}
       chip={<Icon name={TYPE_ICONS[node.type]} size={14} />}
+      top={topStrip}
       extras={
         <>
           {update !== null ? <span className="node-note">update available</span> : null}
@@ -173,32 +228,19 @@ export function NodeCard({
       }
       onSelect={onSelect}
     >
-      <div
-        className="node-body"
-        data-frame={framed ? "" : undefined}
-        style={{
-          padding: `${BODY_PAD}px 0`,
-          ...(framed && layout.frame ? frameColumns(layout.frame) : {}),
-        }}
-      >
-        <div className="ports ins">
-          {layout.inputs.map((row) => (
-            <InputRow
-              key={row.path}
-              node={node}
-              row={row}
-              marks={marks}
-              wired={wired.has(`in:${node.id}:${row.path}`)}
-            />
-          ))}
+      {framed ? (
+        <div className="frame-body">
+          {layout.frame ? <FrameMessage frame={layout.frame} /> : null}
         </div>
-        {framed && layout.frame ? <FrameMessage frame={layout.frame} /> : null}
-        <div className="ports outs">
-          {layout.outputs.map((row) => (
-            <OutputRow
+      ) : null}
+      {layout.outputs.length === 0 ? null : (
+        <div className="port-strip outs" style={{ ...stripStyle, height: layout.outHeight }}>
+          {layout.outputs.map((row, index) => (
+            <OutputPill
               key={row.path}
               node={node}
               row={row}
+              slot={layout.outputSlots[index]}
               marks={marks}
               wired={wired.has(`out:${node.id}:${row.path}`)}
               onToggle={onToggle}
@@ -206,7 +248,7 @@ export function NodeCard({
             />
           ))}
         </div>
-      </div>
+      )}
     </NodeShell>
   );
 }

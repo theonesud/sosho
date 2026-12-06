@@ -15,6 +15,7 @@ interface NodeShellProps {
   readonly attrs?: NodeAttrs;
   readonly chip: ReactNode;
   readonly extras: ReactNode;
+  readonly top?: ReactNode;
   readonly onSelect: (additive: boolean) => void;
   readonly children: ReactNode;
 }
@@ -31,6 +32,7 @@ export function NodeShell({
   attrs,
   chip,
   extras,
+  top,
   onSelect,
   children,
 }: NodeShellProps) {
@@ -57,6 +59,7 @@ export function NodeShell({
         onSelect(event.shiftKey);
       }}
     >
+      {top}
       <div className="node-head" style={{ height: headerHeight }}>
         <span className="node-chip" data-type={kind}>
           {chip}

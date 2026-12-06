@@ -39,6 +39,8 @@
     position: absolute;
     left: 0;
     top: 0;
+    display: flex;
+    flex-direction: column;
     border: 1px solid var(--line-2);
     border-radius: var(--radius-2);
     background: var(--surface-1);
@@ -53,16 +55,13 @@
     background: transparent;
     border-width: 2px;
     &[data-selected] { border-color: var(--focus-ring); }
-    & > .node-head { background: var(--accent-soft); border-radius: var(--radius-2) var(--radius-2) 0 0; }
+    & > .node-head { background: var(--accent-soft); }
   }
-  .node-body[data-frame] {
-    display: grid;
-    column-gap: 0;
-    & .ports.outs { grid-column: 3; }
-    & .frame-lead { grid-column: 1 / -1; }
-    & .port-name { overflow: visible; text-overflow: clip; }
-    & .ports.ins { grid-column: 1; }
-    & .frame-message { grid-column: 2; }
+  .frame-body {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
   }
   .frame-message {
     display: flex;
@@ -92,9 +91,12 @@
     display: flex;
     align-items: center;
     gap: var(--space-2);
+    flex: none;
     padding: 0 var(--space-3);
-    border-bottom: 1px solid var(--line-1);
   }
+  .node:has(.port-strip.ins) > .node-head { border-top: 1px solid var(--line-1); }
+  .node:has(.port-strip.outs) > .node-head,
+  .node[data-frame] > .node-head { border-bottom: 1px solid var(--line-1); }
 
   .node-chip {
     display: grid;
@@ -126,39 +128,42 @@
 
   .node-note { font-size: var(--text-xs); color: var(--status-waiting); white-space: nowrap; }
 
-  .node-body { display: grid; grid-template-columns: 1fr 1fr; column-gap: var(--space-2); }
-  .ports { min-width: 0; }
-
-  .port {
-    position: relative;
+  .port-strip {
     display: flex;
     align-items: center;
-    gap: var(--space-2);
-    min-width: 0;
+    justify-content: center;
+    flex: none;
+    background: color-mix(in oklch, var(--bg) 35%, transparent);
+    &.ins { border-radius: var(--radius-2) var(--radius-2) 0 0; }
+    &.outs { border-radius: 0 0 var(--radius-2) var(--radius-2); }
+  }
+
+  .port-pill {
+    position: relative;
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1);
+    height: 22px;
+    padding: 0 6px;
+    border: 1px solid var(--line-1);
+    border-radius: var(--radius-1);
+    background: color-mix(in oklch, var(--surface-2) 65%, transparent);
     font-size: var(--text-xs);
-    &.in { padding-left: var(--space-3); }
-    &.out { padding-left: var(--space-1); justify-content: flex-end; }
+    min-width: 0;
+    &[data-marked] { border-color: color-mix(in oklch, var(--status-failed) 70%, transparent); }
     &[data-marked] .port-name { color: var(--status-failed); }
   }
 
   .port-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-1); }
-  .port-type { color: var(--text-3); white-space: nowrap; }
-  .port-value {
-    margin-left: auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: var(--accent-text);
-    max-width: 5rem;
-  }
-  .port.out .port-name { padding-right: var(--space-3); }
 
   .port-expand {
     display: grid;
     place-items: center;
-    width: 1.25rem;
-    height: 1.25rem;
+    flex: none;
+    width: 1.125rem;
+    height: 1.125rem;
     padding: 0;
     border: 0;
     border-radius: var(--radius-1);
@@ -172,16 +177,16 @@
 
   .dot {
     position: absolute;
-    top: 50%;
+    left: 50%;
     width: 10px;
     height: 10px;
-    translate: 0 -50%;
+    translate: -50% 0;
     border: 2px solid var(--edge);
     border-radius: var(--radius-round);
     background: var(--surface-1);
     transition: var(--transition-interactive), scale var(--duration-fast) var(--ease-out);
-    &[data-dot="in"] { left: -6px; }
-    &[data-dot="out"] { right: -6px; cursor: crosshair; }
+    &[data-dot="in"] { top: -8px; }
+    &[data-dot="out"] { bottom: -8px; cursor: crosshair; }
     &[data-filled] { background: var(--accent); border-color: var(--accent); }
     &::after { content: ""; position: absolute; inset: -8px; border-radius: var(--radius-round); }
     &:hover { border-color: var(--accent); scale: 1.3; }

@@ -28,7 +28,7 @@ import {
   wireLabel,
   wireValue,
 } from "../parts/values";
-import { layoutGraph, NODE_WIDTH, type NodeShape, type Rect } from "../scene/layout";
+import { layoutGraph, type NodeShape, type Rect, wireEnds } from "../scene/layout";
 import {
   CHIP_HEIGHT,
   chipWidth,
@@ -202,16 +202,14 @@ describe("J8 run view", () => {
       ["f/", inner.wires],
     ] as const;
     const spots = wires.flatMap(([prefix, list]) =>
-      list.map((wire) => {
-        const from = layout.nodes.get(`${prefix}${wire.from_node}`);
-        const to = layout.nodes.get(`${prefix}${wire.to_node}`);
-        return spot(
-          `${prefix}${wire.from_node}.${wire.to_node}`,
-          text,
-          { x: (from?.rect.x ?? 0) + NODE_WIDTH, y: (from?.rect.y ?? 0) + 60 },
-          { x: to?.rect.x ?? 0, y: (to?.rect.y ?? 0) + 60 },
-          [...labelObstacles(layout, prefix)],
-        );
+      list.flatMap((wire) => {
+        const ends = wireEnds(layout, wire, prefix);
+        if (!ends) return [];
+        return [
+          spot(`${prefix}${wire.from_node}.${wire.to_node}`, text, ends.from, ends.to, [
+            ...labelObstacles(layout, prefix),
+          ]),
+        ];
       }),
     );
     const placed = placeLabels(spots);

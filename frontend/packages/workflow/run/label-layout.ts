@@ -51,14 +51,13 @@ export function labelObstacles(layout: GraphLayout, prefix: string): readonly Re
       result.push(rect);
       continue;
     }
-    const left = frame.inCol + FRAME_RING;
-    const right = frame.outCol + FRAME_RING;
-    const top = HEADER_HEIGHT + node.lead;
+    const top = node.inHeight + HEADER_HEIGHT + node.lead;
+    const bottom = node.outHeight + FRAME_RING;
     result.push(
       { x: rect.x, y: rect.y, width: rect.width, height: top },
-      { x: rect.x, y: rect.y, width: left, height: rect.height },
-      { x: rect.x + rect.width - right, y: rect.y, width: right, height: rect.height },
-      { x: rect.x, y: rect.y + rect.height - FRAME_RING, width: rect.width, height: FRAME_RING },
+      { x: rect.x, y: rect.y, width: FRAME_RING, height: rect.height },
+      { x: rect.x + rect.width - FRAME_RING, y: rect.y, width: FRAME_RING, height: rect.height },
+      { x: rect.x, y: rect.y + rect.height - bottom, width: rect.width, height: bottom },
     );
   }
   return result;

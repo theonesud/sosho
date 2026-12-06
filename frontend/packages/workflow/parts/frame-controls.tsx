@@ -1,5 +1,4 @@
 import { Button } from "@ui-sdk/react/button";
-import type { CSSProperties } from "react";
 import { Hint, IconTip } from "../../../shell/ui/primitives";
 import type { FrameInfo } from "../scene/layout";
 
@@ -35,10 +34,6 @@ function OpenButton({ frame, actions }: Props) {
       {button}
     </Hint>
   );
-}
-
-export function frameColumns(frame: FrameInfo): CSSProperties {
-  return { gridTemplateColumns: `${frame.inCol}px 1fr ${frame.outCol}px` };
 }
 
 export function FrameMessage({ frame }: { readonly frame: FrameInfo }) {

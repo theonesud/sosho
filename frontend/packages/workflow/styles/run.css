@@ -34,10 +34,7 @@
     & .node-head { padding-right: var(--space-1); gap: var(--space-2); }
   }
 
-  .node-body.stacked { display: block; }
-  .node-body.stacked[data-frame] { display: grid; }
-  .node-body.stacked .port.in { padding-right: var(--space-3); }
-  .node-body.stacked .port.out { padding-right: var(--space-3); }
+  .run-body { display: flex; flex-direction: column; gap: 4px; flex: 1; min-height: 0; }
   .out-group { margin-bottom: 4px; }
 
   .preview {

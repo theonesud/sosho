@@ -5,17 +5,24 @@ import { inputRows, outputRows, type Row, wiredPaths } from "./rows";
 
 export const NODE_WIDTH = 248;
 export const HEADER_HEIGHT = 40;
-export const ROW_HEIGHT = 26;
+export const STRIP_HEIGHT = 28;
+export const PILL_GAP = 6;
+export const STRIP_PAD = 12;
+export const PILL_PAD = 16;
+export const MIN_PILL_WIDTH = 56;
 export const BODY_PAD = 8;
-export const MIN_PORT_COL = 96;
 const CHAR_WIDTH = 7.4;
-const PORT_CHROME = 44;
-const EXPAND_CHROME = 22;
+const EXPAND_CHROME = 18;
 const MESSAGE_WIDTH = 288;
 const MESSAGE_HEIGHT = 124;
 export const FRAME_GAP = 12;
 const MAX_DEPTH = 8;
 const NO_PATHS: ReadonlySet<string> = new Set();
+
+export interface PortSlot {
+  readonly width: number;
+  readonly center: number;
+}
 
 export interface NodeShape {
   readonly lead: number;
@@ -33,8 +40,6 @@ export interface FrameInfo {
   readonly version: number;
   readonly expanded: boolean;
   readonly problem: FrameProblem | null;
-  readonly inCol: number;
-  readonly outCol: number;
 }
 
 export interface NodeLayout {
@@ -43,8 +48,10 @@ export interface NodeLayout {
   readonly rect: Rect;
   readonly inputs: readonly Row[];
   readonly outputs: readonly Row[];
-  readonly inputTops: readonly number[];
-  readonly outputTops: readonly number[];
+  readonly inputSlots: readonly PortSlot[];
+  readonly outputSlots: readonly PortSlot[];
+  readonly inHeight: number;
+  readonly outHeight: number;
   readonly lead: number;
   readonly stacked: boolean;
   readonly frame: FrameInfo | null;
@@ -83,38 +90,34 @@ export interface LayoutOptions {
   readonly frames?: FrameContext;
 }
 
-function nodeHeight(content: number): number {
-  return HEADER_HEIGHT + BODY_PAD * 2 + Math.max(content, ROW_HEIGHT);
+function pillWidth(row: Row): number {
+  const extra = row.expandable && !row.forced ? EXPAND_CHROME : 0;
+  return Math.max(MIN_PILL_WIDTH, Math.ceil(row.name.length * CHAR_WIDTH + PILL_PAD + extra));
 }
 
-interface Body {
-  readonly inputTops: readonly number[];
-  readonly outputTops: readonly number[];
-  readonly content: number;
+function stripWidth(rows: readonly Row[]): number {
+  if (rows.length === 0) return 0;
+  const pills = rows.reduce((sum, row) => sum + pillWidth(row), 0);
+  return STRIP_PAD * 2 + pills + PILL_GAP * (rows.length - 1);
 }
 
-function sideBySide(inputs: readonly Row[], outputs: readonly Row[]): Body {
-  const tops = (rows: readonly Row[]) => rows.map((_, at) => at * ROW_HEIGHT);
-  return {
-    inputTops: tops(inputs),
-    outputTops: tops(outputs),
-    content: Math.max(inputs.length, outputs.length) * ROW_HEIGHT,
-  };
-}
-
-function stack(inputs: readonly Row[], outputs: readonly Row[], shape: NodeShape): Body {
-  let top = shape.lead;
-  const inputTops = inputs.map(() => {
-    const at = top;
-    top += ROW_HEIGHT;
-    return at;
+function layoutSlots(rows: readonly Row[], nodeWidth: number): readonly PortSlot[] {
+  if (rows.length === 0) return [];
+  const widths = rows.map(pillWidth);
+  const total = widths.reduce((sum, w) => sum + w, 0) + PILL_GAP * (rows.length - 1);
+  let x = (nodeWidth - total) / 2;
+  return widths.map((width) => {
+    const center = x + width / 2;
+    x += width + PILL_GAP;
+    return { width, center };
   });
-  const outputTops = outputs.map((row) => {
-    const at = top;
-    top += ROW_HEIGHT + (shape.outputExtra.get(row.path) ?? 0);
-    return at;
-  });
-  return { inputTops, outputTops, content: top };
+}
+
+function shapeExtra(shape: NodeShape | undefined): number {
+  if (!shape) return 0;
+  let total = shape.lead;
+  for (const extra of shape.outputExtra.values()) total += extra;
+  return total > 0 ? BODY_PAD * 2 + total : 0;
 }
 
 interface Entry {
@@ -160,15 +163,6 @@ interface Target {
   readonly workflow: Workflow | null;
 }
 
-function columnWidth(rows: readonly Row[]): number {
-  const widest = rows.reduce((most, row) => {
-    const extra = row.expandable ? EXPAND_CHROME : 0;
-    const text = (row.name.length + row.label.length) * CHAR_WIDTH;
-    return Math.max(most, text + PORT_CHROME + extra + row.depth * 12);
-  }, 0);
-  return Math.max(MIN_PORT_COL, Math.ceil(widest));
-}
-
 function problemOf(kind: FrameProblem["kind"], ref: string, detail: string): FrameProblem {
   if (kind === "cycle") {
     return {
@@ -180,12 +174,7 @@ function problemOf(kind: FrameProblem["kind"], ref: string, detail: string): Fra
   return { kind, title: "This workflow version could not be loaded", reason: `${ref}: ${detail}` };
 }
 
-function frameTarget(
-  node: WorkflowNode,
-  where: Where,
-  ctx: Context,
-  cols: { readonly inCol: number; readonly outCol: number },
-): Target | null {
+function frameTarget(node: WorkflowNode, where: Where, ctx: Context): Target | null {
   const frames = ctx.options.frames;
   if (!frames || node.type !== "workflow" || where.depth >= MAX_DEPTH) return null;
   const { workflow_id: workflowId, version } = node.settings;
@@ -193,7 +182,7 @@ function frameTarget(
   const found = frames.resolve(workflowId, version);
   const expanded = !frames.collapsed.has(where.path);
   const make = (problem: FrameProblem | null, workflow: Workflow | null): Target => ({
-    info: { workflowId, version, expanded: expanded || problem !== null, problem, ...cols },
+    info: { workflowId, version, expanded: expanded || problem !== null, problem },
     ref,
     workflow,
   });
@@ -205,19 +194,6 @@ function frameTarget(
   return make(null, found);
 }
 
-function sizeFrame(base: Omit<NodeLayout, "rect" | "inputTops" | "outputTops">, block: Block) {
-  const { inputs, outputs, lead } = base;
-  const ports = Math.max(inputs.length, outputs.length) * ROW_HEIGHT;
-  const at = (_: Row, index: number) => lead + index * ROW_HEIGHT;
-  const cols = (base.frame?.inCol ?? MIN_PORT_COL) + (base.frame?.outCol ?? MIN_PORT_COL);
-  return {
-    width: Math.max(NODE_WIDTH, cols + 2 * FRAME_GAP + block.width),
-    height: nodeHeight(lead + Math.max(ports, block.height)),
-    inputTops: inputs.map(at),
-    outputTops: outputs.map(at),
-  };
-}
-
 function sizeNode(node: WorkflowNode, where: Where, ctx: Context): Sized {
   const { workflow, path, depth } = where;
   const inputs = inputRows(node);
@@ -225,28 +201,59 @@ function sizeNode(node: WorkflowNode, where: Where, ctx: Context): Sized {
   const outputs = outputRows(node, ctx.open.get(path) ?? NO_PATHS, forced);
   const shape = ctx.options.shape?.(path, node);
   const lead = shape?.lead ?? 0;
-  const cols = { inCol: columnWidth(inputs), outCol: columnWidth(outputs) };
-  const target = frameTarget(node, where, ctx, cols);
+  const inHeight = inputs.length > 0 ? STRIP_HEIGHT : 0;
+  const outHeight = outputs.length > 0 ? STRIP_HEIGHT : 0;
+  const target = frameTarget(node, where, ctx);
   const frame = target?.info ?? null;
-  const base = { path, depth, inputs, outputs, lead, stacked: shape !== undefined, frame };
+  const baseWidth = Math.max(NODE_WIDTH, stripWidth(inputs), stripWidth(outputs));
   if (target?.info.expanded) {
     const trail = [...where.trail, target.ref];
     const block: Block = target.workflow
       ? placeScope(target.workflow, `${path}/`, depth + 1, trail, ctx)
       : { width: MESSAGE_WIDTH, height: MESSAGE_HEIGHT, entries: [] };
-    const { width, height, inputTops, outputTops } = sizeFrame(base, block);
-    const dx = cols.inCol + FRAME_GAP;
-    const dy = HEADER_HEIGHT + BODY_PAD + lead;
+    const width = Math.max(baseWidth, block.width + 2 * FRAME_GAP);
+    const height =
+      inHeight + HEADER_HEIGHT + lead + FRAME_GAP + block.height + FRAME_GAP + outHeight;
+    const dx = (width - block.width) / 2;
+    const dy = inHeight + HEADER_HEIGHT + lead + FRAME_GAP;
     return {
       width,
       height,
-      layout: { ...base, inputTops, outputTops },
+      layout: {
+        path,
+        depth,
+        inputs,
+        outputs,
+        inputSlots: layoutSlots(inputs, width),
+        outputSlots: layoutSlots(outputs, width),
+        inHeight,
+        outHeight,
+        lead,
+        stacked: shape !== undefined,
+        frame,
+      },
       inner: { block, dx, dy },
     };
   }
-  const body = shape ? stack(inputs, outputs, shape) : sideBySide(inputs, outputs);
-  const layout = { ...base, inputTops: body.inputTops, outputTops: body.outputTops };
-  return { width: NODE_WIDTH, height: nodeHeight(body.content), layout, inner: null };
+  const height = inHeight + HEADER_HEIGHT + shapeExtra(shape) + outHeight;
+  return {
+    width: baseWidth,
+    height,
+    layout: {
+      path,
+      depth,
+      inputs,
+      outputs,
+      inputSlots: layoutSlots(inputs, baseWidth),
+      outputSlots: layoutSlots(outputs, baseWidth),
+      inHeight,
+      outHeight,
+      lead,
+      stacked: shape !== undefined,
+      frame,
+    },
+    inner: null,
+  };
 }
 
 function shifted(entry: Entry, dx: number, dy: number): Entry {
@@ -259,9 +266,9 @@ function newGraph(depth: number) {
   const root = depth === 0;
   const graph = new dagre.graphlib.Graph();
   graph.setGraph({
-    rankdir: "LR",
-    nodesep: 32,
-    ranksep: root ? 120 : 110,
+    rankdir: "TB",
+    nodesep: 36,
+    ranksep: root ? 88 : 72,
     marginx: root ? 48 : 20,
     marginy: root ? 48 : 20,
   });
@@ -330,10 +337,6 @@ export function layoutGraph(
   };
 }
 
-function rowY(layout: NodeLayout, top: number): number {
-  return layout.rect.y + HEADER_HEIGHT + BODY_PAD + top + ROW_HEIGHT / 2;
-}
-
 export function dotPoint(
   layout: GraphLayout,
   nodeId: string,
@@ -345,9 +348,13 @@ export function dotPoint(
   const rows = side === "in" ? node.inputs : node.outputs;
   const index = rows.findIndex((row) => row.path === path);
   if (index < 0) return null;
-  const x = side === "in" ? node.rect.x : node.rect.x + node.rect.width;
-  const tops = side === "in" ? node.inputTops : node.outputTops;
-  return { x, y: rowY(node, tops[index] ?? 0) };
+  const slots = side === "in" ? node.inputSlots : node.outputSlots;
+  const slot = slots[index];
+  if (!slot) return null;
+  return {
+    x: node.rect.x + slot.center,
+    y: side === "in" ? node.rect.y : node.rect.y + node.rect.height,
+  };
 }
 
 export interface WireEnds {
@@ -358,8 +365,8 @@ export interface WireEnds {
 
 function headerPoint(node: NodeLayout, side: "in" | "out"): Point {
   return {
-    x: side === "in" ? node.rect.x : node.rect.x + node.rect.width,
-    y: node.rect.y + HEADER_HEIGHT / 2,
+    x: node.rect.x + node.rect.width / 2,
+    y: side === "in" ? node.rect.y : node.rect.y + node.rect.height,
   };
 }
 

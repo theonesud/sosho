@@ -7,15 +7,10 @@ import type { Usage } from "../model/schema/run";
 import type { WorkflowNode } from "../model/schema/workflow";
 import { previewValue } from "../model/value-type";
 import { nodeLabel } from "../model/workflow-ops";
-import {
-  type FrameActions,
-  FrameControls,
-  FrameMessage,
-  frameColumns,
-} from "../parts/frame-controls";
+import { type FrameActions, FrameControls, FrameMessage } from "../parts/frame-controls";
 import type { Attempt, NodeStatus } from "../parts/run-state";
 import { formatCost, formatDuration, STATUS_LABELS, valueText } from "../parts/values";
-import { BODY_PAD, HEADER_HEIGHT, type NodeLayout, ROW_HEIGHT } from "../scene/layout";
+import { BODY_PAD, HEADER_HEIGHT, type NodeLayout, PILL_GAP, STRIP_PAD } from "../scene/layout";
 import { expandKey, LIVE_HEIGHT, leadBlock } from "./shape";
 import { ValueBlock } from "./value-block";
 
@@ -126,57 +121,99 @@ function HeaderExtras(props: RunNodeProps) {
   );
 }
 
-function InRows(props: RunNodeProps) {
+function InStrip(props: RunNodeProps) {
   const { node, layout, wired, inputValue } = props;
-  return layout.inputs.map((row) => {
-    const value = inputValue(row.path);
-    return (
-      <div className="port in" key={row.path} style={{ height: ROW_HEIGHT }}>
-        <span
-          className="dot"
-          data-dot="in"
-          data-node={node.id}
-          data-port={row.path}
-          data-filled={
-            wired.has(`in:${node.id}:${row.path}`) || value !== undefined ? "" : undefined
-          }
-        />
-        <span className="port-name">{row.name}</span>
-        <span className="port-type">{row.label}</span>
-        {value === undefined ? null : <span className="port-value">{previewValue(value)}</span>}
-      </div>
-    );
-  });
+  if (layout.inputs.length === 0) return null;
+  return (
+    <div
+      className="port-strip ins"
+      style={{ gap: PILL_GAP, padding: `0 ${STRIP_PAD}px`, height: layout.inHeight }}
+    >
+      {layout.inputs.map((row, index) => {
+        const value = inputValue(row.path);
+        const slot = layout.inputSlots[index];
+        return (
+          <Hint
+            key={row.path}
+            side="top"
+            label={
+              <span className="mark-text">
+                <span>
+                  {row.name} ({row.label})
+                </span>
+                {value === undefined ? null : <span>Value: {previewValue(value)}</span>}
+              </span>
+            }
+            render={
+              <div className="port-pill in" style={slot ? { width: slot.width } : undefined} />
+            }
+          >
+            <span
+              className="dot"
+              data-dot="in"
+              data-node={node.id}
+              data-port={row.path}
+              data-filled={
+                wired.has(`in:${node.id}:${row.path}`) || value !== undefined ? "" : undefined
+              }
+            />
+            <span className="port-name">{row.name}</span>
+          </Hint>
+        );
+      })}
+    </div>
+  );
 }
 
-function OutRows(props: RunNodeProps) {
-  const { node, layout, attempt, expanded, wired, onToggle } = props;
-  const framed = layout.frame?.expanded === true;
+function OutStrip(props: RunNodeProps) {
+  const { node, layout, wired } = props;
+  if (layout.outputs.length === 0) return null;
+  return (
+    <div
+      className="port-strip outs"
+      style={{ gap: PILL_GAP, padding: `0 ${STRIP_PAD}px`, height: layout.outHeight }}
+    >
+      {layout.outputs.map((row, index) => {
+        const slot = layout.outputSlots[index];
+        return (
+          <Hint
+            key={row.path}
+            side="bottom"
+            label={`${row.name} (${row.label})`}
+            render={
+              <div className="port-pill out" style={slot ? { width: slot.width } : undefined} />
+            }
+          >
+            <span className="port-name">{row.name}</span>
+            <span
+              className="dot"
+              data-dot="out"
+              data-node={node.id}
+              data-port={row.path}
+              data-filled={wired.has(`out:${node.id}:${row.path}`) ? "" : undefined}
+            />
+          </Hint>
+        );
+      })}
+    </div>
+  );
+}
+
+function OutBlocks(props: RunNodeProps) {
+  const { node, layout, attempt, expanded, onToggle } = props;
+  if (layout.frame?.expanded || attempt?.status !== "done") return null;
   return layout.outputs.map((row) => {
-    const value = row.depth === 0 ? attempt?.outputs[row.path] : undefined;
+    const value = row.depth === 0 ? attempt.outputs[row.path] : undefined;
+    if (value === undefined) return null;
     const key = expandKey(node.id, row.path);
-    const shown = !framed && attempt?.status === "done" && value !== undefined;
     return (
       <div className="out-group" key={row.path}>
-        <div className="port out" style={{ height: ROW_HEIGHT, paddingRight: row.depth * 12 }}>
-          <span className="port-type">{row.label}</span>
-          <span className="port-name">{row.name}</span>
-          <span
-            className="dot"
-            data-dot="out"
-            data-node={node.id}
-            data-port={row.path}
-            data-filled={wired.has(`out:${node.id}:${row.path}`) ? "" : undefined}
-          />
-        </div>
-        {shown ? (
-          <ValueBlock
-            text={valueText(value)}
-            label={`Value of ${row.name}`}
-            expanded={expanded.has(key)}
-            onToggle={() => onToggle(key)}
-          />
-        ) : null}
+        <ValueBlock
+          text={valueText(value)}
+          label={`Value of ${row.name}`}
+          expanded={expanded.has(key)}
+          onToggle={() => onToggle(key)}
+        />
       </div>
     );
   });
@@ -185,6 +222,11 @@ function OutRows(props: RunNodeProps) {
 export function RunNode(props: RunNodeProps) {
   const { node, layout, status, selected, onSelect } = props;
   const framed = layout.frame?.expanded === true;
+  const hasLead = leadBlock(node, props.attempt) !== null;
+  const hasOutputs =
+    !framed &&
+    props.attempt?.status === "done" &&
+    layout.outputs.some((row) => row.depth === 0 && props.attempt?.outputs[row.path] !== undefined);
   return (
     <NodeShell
       path={layout.path}
@@ -197,36 +239,24 @@ export function RunNode(props: RunNodeProps) {
       className="run-node"
       attrs={{ "data-run": props.runId ?? undefined, "data-status": status }}
       chip={<Icon name={TYPE_ICONS[node.type]} size={14} />}
+      top={<InStrip {...props} />}
       extras={<HeaderExtras {...props} />}
       onSelect={() => onSelect()}
     >
       {framed ? (
-        <div
-          className="node-body stacked"
-          data-frame=""
-          style={{
-            padding: `${BODY_PAD}px 0`,
-            ...(layout.frame ? frameColumns(layout.frame) : {}),
-          }}
-        >
+        <div className="frame-body" style={hasLead ? { paddingTop: BODY_PAD } : undefined}>
           <div className="frame-lead">
             <Lead {...props} />
           </div>
-          <div className="ports ins">
-            <InRows {...props} />
-          </div>
           {layout.frame ? <FrameMessage frame={layout.frame} /> : null}
-          <div className="ports outs">
-            <OutRows {...props} />
-          </div>
         </div>
-      ) : (
-        <div className="node-body stacked" style={{ padding: `${BODY_PAD}px 0` }}>
+      ) : hasLead || hasOutputs ? (
+        <div className="run-body" style={{ padding: `${BODY_PAD}px 0` }}>
           <Lead {...props} />
-          <InRows {...props} />
-          <OutRows {...props} />
+          <OutBlocks {...props} />
         </div>
-      )}
+      ) : null}
+      <OutStrip {...props} />
     </NodeShell>
   );
 }

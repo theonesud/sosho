@@ -11,7 +11,15 @@ import {
 } from "../model/test-support";
 import { pendingUpdate, switchVersion } from "../model/workflow-ops";
 import { initialState, isDirty, reduce } from "../parts/editor-state";
-import { dotPoint, type GraphLayout, layoutGraph, NODE_WIDTH, type Rect, wireEnds } from "./layout";
+import {
+  dotPoint,
+  type GraphLayout,
+  HEADER_HEIGHT,
+  layoutGraph,
+  NODE_WIDTH,
+  type Rect,
+  wireEnds,
+} from "./layout";
 import { missingRefs, subKey } from "./subs";
 
 const SIG = { inputs: [], outputs: [] };
@@ -89,9 +97,7 @@ describe("J5 frames and sub-workflows", () => {
     expect(inside(rect(layout, "f/deep"), rect(layout, "f"))).toBe(true);
     expect(inside(rect(layout, "f/deep/start"), rect(layout, "f/deep"))).toBe(true);
     expect(inside(rect(layout, "f/deep/end"), rect(layout, "f"))).toBe(true);
-    expect(rect(layout, "f/deep/start").x).toBeGreaterThan(
-      rect(layout, "f").x + (layout.nodes.get("f")?.frame?.inCol ?? 0),
-    );
+    expect(rect(layout, "f/deep/start").y).toBeGreaterThan(rect(layout, "f").y + HEADER_HEIGHT);
     expect(layout.nodes.get("f/deep")?.depth).toBe(1);
     expect(layout.nodes.get("f/deep/start")?.depth).toBe(2);
     expect(layout.scopes.map((scope) => scope.prefix)).toEqual(["", "f/", "f/deep/"]);
@@ -101,16 +107,16 @@ describe("J5 frames and sub-workflows", () => {
     expect(paths.indexOf("f/deep/end")).toBeLessThan(paths.indexOf("end"));
   });
 
-  it("maps frame inputs and outputs to dots on the left and right frame edges", () => {
+  it("maps frame inputs and outputs to dots on the top and bottom frame edges", () => {
     const layout = laid();
     const frame = layout.nodes.get("f");
     expect(frame?.inputs.map((row) => row.name)).toEqual(["topic"]);
     expect(frame?.outputs.map((row) => row.name)).toEqual(["topic"]);
-    const left = dotPoint(layout, "f", "in", "topic");
-    const right = dotPoint(layout, "f", "out", "topic");
+    const top = dotPoint(layout, "f", "in", "topic");
+    const bottom = dotPoint(layout, "f", "out", "topic");
     const box = rect(layout, "f");
-    expect(left?.x).toBe(box.x);
-    expect(right?.x).toBe(box.x + box.width);
+    expect(top?.y).toBe(box.y);
+    expect(bottom?.y).toBe(box.y + box.height);
     const outer = wireEnds(layout, {
       from_node: "start",
       from_port: "topic",
@@ -118,14 +124,14 @@ describe("J5 frames and sub-workflows", () => {
       to_port: "topic",
     });
     expect(outer?.dangling).toBe(false);
-    expect(outer?.to).toEqual(left);
+    expect(outer?.to).toEqual(top);
     const inner = wireEnds(
       layout,
       { from_node: "start", from_port: "topic", to_node: "deep", to_port: "topic" },
       "f/",
     );
     expect(inner?.dangling).toBe(false);
-    expect(inner?.from.x).toBeGreaterThan(box.x);
+    expect(inner?.from.y).toBeGreaterThan(box.y);
   });
 
   it("collapses a frame to a compact node and lays out again without inner nodes", () => {
@@ -171,21 +177,18 @@ describe("J5 frames and sub-workflows", () => {
     expect(problem?.reason).toContain("Version 1 was not found.");
   });
 
-  it("makes the frame port columns wide enough for long names and types", () => {
+  it("makes the frame wide enough for long port names", () => {
     const long = subWorkflow("long", ["a_very_long_port_name_here"], ["another_long_output_name"]);
     const node = workflowNode("f", "long", 1, signatureOfWorkflow(long));
     const wide = layoutGraph(makeWorkflow([node]), new Map(), {
       frames: { resolve: () => long, collapsed: new Set() },
     });
-    const info = wide.nodes.get("f")?.frame;
-    expect(info?.inCol).toBeGreaterThanOrEqual(("a_very_long_port_name_here".length + 4) * 7);
-    expect(info?.outCol).toBeGreaterThanOrEqual(("another_long_output_name".length + 4) * 7);
     const box = wide.nodes.get("f")?.rect;
     const start = wide.nodes.get("f/start")?.rect;
-    expect(start && box && start.x >= box.x + (info?.inCol ?? 0)).toBe(true);
-    expect(start && box && start.x + start.width <= box.x + box.width - (info?.outCol ?? 0)).toBe(
-      true,
-    );
+    expect(box?.width).toBeGreaterThan(NODE_WIDTH);
+    expect(start && box && start.y >= box.y + HEADER_HEIGHT).toBe(true);
+    expect(start && box && start.x >= box.x).toBe(true);
+    expect(start && box && start.x + start.width <= box.x + box.width).toBe(true);
   });
 
   it("lists the sub-workflow versions that are not loaded yet", () => {

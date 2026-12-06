@@ -139,7 +139,7 @@ describe("J1 editor build", () => {
     const closed = layoutGraph(withPorts(), new Map());
     const source = closed.nodes.get("s")?.rect;
     const target = closed.nodes.get("e")?.rect;
-    expect(source && target && target.x >= source.x + source.width).toBe(true);
+    expect(source && target && target.y >= source.y + source.height).toBe(true);
     expect(source?.width).toBe(NODE_WIDTH);
     const open = layoutGraph(withPorts(), new Map([["s", new Set(["doc", "doc.meta"])]]));
     expect(open.nodes.get("s")?.outputs.map((row) => row.path)).toEqual([
@@ -149,12 +149,12 @@ describe("J1 editor build", () => {
       "doc.meta",
       "doc.meta.id",
     ]);
-    expect(
-      (open.nodes.get("s")?.rect.height ?? 0) > (closed.nodes.get("s")?.rect.height ?? 0),
-    ).toBe(true);
+    expect((open.nodes.get("s")?.rect.width ?? 0) > (closed.nodes.get("s")?.rect.width ?? 0)).toBe(
+      true,
+    );
     const first = dotPoint(open, "s", "out", "doc.title");
     const second = dotPoint(open, "s", "out", "doc.meta.id");
-    expect(first && second && second.y > first.y).toBe(true);
+    expect(first && second && second.x > first.x).toBe(true);
 
     const base = withPorts();
     const dangling = { from_node: "s", from_port: "doc.title", to_node: "e", to_port: "gone" };
