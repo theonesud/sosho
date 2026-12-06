@@ -1,7 +1,7 @@
 import { type ReactNode, useMemo } from "react";
 import { CanvasHost } from "../../../shell/canvas/canvas-host";
 import { HelpBox } from "../../../shell/canvas/help-box";
-import type { CanvasInteractions } from "../../../shell/canvas/scene";
+import type { CanvasInteractions, ContextRequest } from "../../../shell/canvas/scene";
 import { mergeSelection } from "../../../shell/canvas/select-mode";
 import type { Marks } from "../model/problems";
 import type { NodeUpdate, Workflow } from "../model/schema/workflow";
@@ -22,6 +22,8 @@ interface Props {
   readonly updates: Readonly<Record<string, NodeUpdate>>;
   readonly dispatch: (action: EditorAction) => void;
   readonly view?: RunView;
+  readonly onContext?: (request: ContextRequest) => void;
+  readonly onDismiss?: () => void;
   readonly openBlock: string | null;
   readonly onOpen: (workflowId: string) => void;
   readonly onToggleFrame: (path: string) => void;
@@ -36,10 +38,15 @@ export interface RunView {
   readonly badges: ReactNode;
 }
 
+const noContext = () => undefined;
+const noDismiss = () => undefined;
+
 function interactionsOf(props: Props): CanvasInteractions | null {
   const { selection, dispatch } = props;
   if (props.view) return null;
   return {
+    onContext: props.onContext ?? noContext,
+    onDismiss: props.onDismiss ?? noDismiss,
     onBox: (ids, additive) =>
       dispatch({
         type: "select-nodes",

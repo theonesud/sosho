@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ContextRequest } from "../../../shell/canvas/scene";
 import { useLeaveGuard } from "../../../shell/frame/leave-dialog";
 import { navigate } from "../../../shell/frame/router";
 import { Hud } from "../../../shell/hud/hud";
@@ -8,6 +9,7 @@ import { PageState } from "../../../shell/ui/page-state";
 import { api } from "../api/client";
 import type { LibraryItem, NodeType, WorkflowNode } from "../model/schema/workflow";
 import { newNode, nodeLabel } from "../model/workflow-ops";
+import { resolveTarget, selectionForTarget } from "../parts/context-menu";
 import { useEditing } from "../parts/editing";
 import { RunHistory } from "../parts/history";
 import { HudTools } from "../parts/hud-tools";
@@ -16,6 +18,7 @@ import { useCollapse } from "../parts/use-collapse";
 import { useSubs } from "../parts/use-subs";
 import { layoutGraph } from "../scene/layout";
 import { Canvas } from "./canvas";
+import { CanvasMenu, type CanvasMenuState } from "./canvas-menu";
 import { type Catalog, CatalogContext } from "./catalog";
 import { AddNodeMenu, SaveButton } from "./hud-parts";
 import { NodePanel } from "./panel/panel";
@@ -108,6 +111,15 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
     return version;
   };
   const edit = useEditing({ state, dispatch, editable: true, notify: props.notify, newId: nodeId });
+  const [menu, setMenu] = useState<CanvasMenuState | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  const openMenu = (request: ContextRequest) => {
+    const nodeIds = new Set(state.workflow.nodes.map((node) => node.id));
+    const target = resolveTarget(request.target, nodeIds);
+    const selection = selectionForTarget(target, state.selection);
+    if (selection) dispatch({ type: "select", selection });
+    setMenu({ x: request.x, y: request.y, target });
+  };
   const problemCount = state.problems.length;
   return (
     <CatalogContext.Provider value={catalog}>
@@ -172,7 +184,10 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
           openBlock={dirty ? OPEN_BLOCK : null}
           onOpen={onOpenWorkflow}
           onToggleFrame={collapse.toggle}
+          onContext={openMenu}
+          onDismiss={closeMenu}
         />
+        <CanvasMenu menu={menu} edit={edit} onAdd={add} onClose={closeMenu} />
         <div className="panel-slot" data-open={selected ? "" : undefined} inert={!selected}>
           {shown ? (
             <NodePanel

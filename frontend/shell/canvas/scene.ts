@@ -44,7 +44,20 @@ export interface Scene {
   readonly size: { readonly width: number; readonly height: number };
 }
 
+export type ContextTarget =
+  | { readonly kind: "canvas" }
+  | { readonly kind: "node"; readonly id: string }
+  | { readonly kind: "wire"; readonly id: string };
+
+export interface ContextRequest {
+  readonly x: number;
+  readonly y: number;
+  readonly target: ContextTarget;
+}
+
 export interface CanvasInteractions {
+  readonly onContext: (request: ContextRequest) => void;
+  readonly onDismiss: () => void;
   readonly onBox: (ids: readonly string[], additive: boolean) => void;
   readonly onConnect: (from: AnchorRef, to: AnchorRef) => void;
 }

@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -105,6 +106,14 @@ export function layoutMove(state: {
   return state.moved ? "keep" : "refit";
 }
 
+export interface CameraHooks {
+  readonly onContext: (
+    point: { readonly x: number; readonly y: number },
+    target: EventTarget | null,
+  ) => void;
+  readonly onDismiss: () => void;
+}
+
 export interface Camera {
   readonly view: View;
   readonly panning: boolean;
@@ -163,19 +172,21 @@ function useMotion(setView: (view: View) => void): Motion {
     [jump, setView],
   );
   useEffect(() => cancel, [cancel]);
-  return { current, jump, glide, target: () => target.current };
+  return useMemo(() => ({ current, jump, glide, target: () => target.current }), [jump, glide]);
 }
 
 function useWheel(
   frame: RefObject<HTMLDivElement | null>,
   motion: Motion,
   moved: RefObject<boolean>,
+  hooks: RefObject<CameraHooks>,
 ) {
   useEffect(() => {
     const element = frame.current;
     if (!element) return;
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
+      hooks.current.onDismiss();
       const rect = element.getBoundingClientRect();
       const at = { x: event.clientX - rect.left, y: event.clientY - rect.top };
       const move = wheelMove(event);
@@ -187,37 +198,51 @@ function useWheel(
     };
     element.addEventListener("wheel", onWheel, { passive: false });
     return () => element.removeEventListener("wheel", onWheel);
-  }, [frame, motion, moved]);
+  }, [frame, motion, moved, hooks]);
 }
 
-function usePan(motion: Motion, moved: RefObject<boolean>, setPanning: (on: boolean) => void) {
+function usePan(
+  motion: Motion,
+  moved: RefObject<boolean>,
+  setPanning: (on: boolean) => void,
+  hooks: RefObject<CameraHooks>,
+) {
   return useCallback(
     (event: ReactPointerEvent) => {
       if (event.button === 1) event.preventDefault();
       const origin = motion.current.current;
       const startX = event.clientX;
       const startY = event.clientY;
+      const button = event.button;
+      const pressTarget = event.target;
       let active = false;
       const move = (next: PointerEvent) => {
         const dx = next.clientX - startX;
         const dy = next.clientY - startY;
         if (!active && !panStarted(dx, dy)) return;
+        if (!active) hooks.current.onDismiss();
         active = true;
         moved.current = true;
         setPanning(true);
         motion.jump(panView(origin, dx, dy));
       };
-      const end = () => {
+      const stop = () => {
         window.removeEventListener("pointermove", move);
         window.removeEventListener("pointerup", end);
-        window.removeEventListener("pointercancel", end);
+        window.removeEventListener("pointercancel", stop);
         setPanning(false);
+      };
+      const end = (up: PointerEvent) => {
+        stop();
+        if (button === 2 && !active) {
+          hooks.current.onContext({ x: up.clientX, y: up.clientY }, pressTarget);
+        }
       };
       window.addEventListener("pointermove", move);
       window.addEventListener("pointerup", end);
-      window.addEventListener("pointercancel", end);
+      window.addEventListener("pointercancel", stop);
     },
-    [motion, moved, setPanning],
+    [motion, moved, setPanning, hooks],
   );
 }
 
@@ -225,6 +250,7 @@ export function useCamera(
   frame: RefObject<HTMLDivElement | null>,
   scene: Scene,
   panelOpen: boolean,
+  hooks: RefObject<CameraHooks>,
 ): Camera {
   const [view, setView] = useState<View>({ x: 0, y: 0, k: 1 });
   const [panning, setPanning] = useState(false);
@@ -268,8 +294,8 @@ export function useCamera(
     }
   }, [frame, scene, panelOpen, motion]);
 
-  useWheel(frame, motion, moved);
-  const onPointerDown = usePan(motion, moved, setPanning);
+  useWheel(frame, motion, moved, hooks);
+  const onPointerDown = usePan(motion, moved, setPanning, hooks);
 
   const zoomBy = useCallback(
     (factor: number) => {

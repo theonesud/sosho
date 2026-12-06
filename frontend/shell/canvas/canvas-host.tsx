@@ -7,8 +7,9 @@ import {
 import { IconTip } from "../ui/primitives";
 import { DROP_RADIUS, dotNear } from "./anchors";
 import { useBoxSelect, useSpaceHeld } from "./box-select";
-import { toWorld, useCamera } from "./camera";
+import { type CameraHooks, toWorld, useCamera } from "./camera";
 import { isTextTarget } from "./camera-input";
+import { contextTargetOf } from "./context-target";
 import { EdgeLayer } from "./edge-layer";
 import type { CanvasInteractions, Scene } from "./scene";
 import { boxAdditive } from "./select-mode";
@@ -73,13 +74,16 @@ function useGestures(
     if (source) wire.start(source.node, source.port, event);
   };
   const onPointerDown = (event: ReactPointerEvent) => {
-    if (event.target instanceof Element && event.target.closest("[data-node-card],[data-no-pan]"))
-      return;
-    if (event.button === 0 && !space.current) {
-      if (interactions !== null) startBox(event);
+    interactionsRef.current?.onDismiss();
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest("[data-no-pan]")) return;
+    if (event.button === 1 || event.button === 2) {
+      if (!isTextTarget(target)) camera.onPointerDown(event);
       return;
     }
-    if (event.button === 0 || event.button === 1 || event.button === 2) camera.onPointerDown(event);
+    if (event.button !== 0 || target?.closest("[data-node-card]")) return;
+    if (space.current) camera.onPointerDown(event);
+    else if (interactions !== null) startBox(event);
   };
   return { box, wire, onPointerDownCapture, onPointerDown };
 }
@@ -97,7 +101,13 @@ function ZoomBar({ camera }: { readonly camera: Camera }) {
 export function CanvasHost(props: CanvasHostProps) {
   const { scene, interactions, onClear } = props;
   const frame = useRef<HTMLDivElement>(null);
-  const camera = useCamera(frame, scene, props.panelOpen);
+  const latestInteractions = useLatest(interactions);
+  const hooks = useRef<CameraHooks>({
+    onContext: (point, target) =>
+      latestInteractions.current?.onContext({ ...point, target: contextTargetOf(target) }),
+    onDismiss: () => latestInteractions.current?.onDismiss(),
+  });
+  const camera = useCamera(frame, scene, props.panelOpen, hooks);
   const { box, wire, onPointerDownCapture, onPointerDown } = useGestures(
     frame,
     scene,

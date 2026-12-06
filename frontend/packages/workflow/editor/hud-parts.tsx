@@ -5,13 +5,20 @@ import { Icon, IconTip, Reveal } from "../../../shell/ui/primitives";
 import type { NodeType } from "../model/schema/workflow";
 import { NODE_TYPE_LABELS } from "../model/workflow-ops";
 
-const ORDER: readonly NodeType[] = ["start", "end", "agent", "function", "human", "workflow"];
+export const NODE_TYPE_ORDER: readonly NodeType[] = [
+  "start",
+  "end",
+  "agent",
+  "function",
+  "human",
+  "workflow",
+];
 
 export function AddNodeMenu({ onAdd }: { readonly onAdd: (type: NodeType) => void }) {
   return (
     <Menu
       onAction={(value) => {
-        const type = ORDER.find((entry) => entry === value);
+        const type = NODE_TYPE_ORDER.find((entry) => entry === value);
         if (type) onAdd(type);
       }}
     >
@@ -28,7 +35,7 @@ export function AddNodeMenu({ onAdd }: { readonly onAdd: (type: NodeType) => voi
         <TooltipContent side="bottom">Add node</TooltipContent>
       </Tooltip>
       <MenuContent>
-        {ORDER.map((type) => (
+        {NODE_TYPE_ORDER.map((type) => (
           <MenuItem key={type} value={type}>
             {NODE_TYPE_LABELS[type]}
           </MenuItem>
