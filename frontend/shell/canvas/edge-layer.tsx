@@ -29,17 +29,10 @@ interface EdgeLayerProps {
   readonly scene: Scene;
   readonly selectedEdge: string | null;
   readonly markedEdges: ReadonlySet<string>;
-  readonly draft: Draft | null;
   readonly onSelectEdge: (id: string) => void;
 }
 
-export function EdgeLayer({
-  scene,
-  selectedEdge,
-  markedEdges,
-  draft,
-  onSelectEdge,
-}: EdgeLayerProps) {
+export function EdgeLayer({ scene, selectedEdge, markedEdges, onSelectEdge }: EdgeLayerProps) {
   return (
     <svg
       className="wires"
@@ -69,7 +62,7 @@ export function EdgeLayer({
         </marker>
       </defs>
       {scene.edges.map((edge) => {
-        const path = wirePath(edge.from, edge.to);
+        const path = wirePath(edge.from, edge.to, edge);
         const broken = !edge.inner && (markedEdges.has(edge.id) || edge.dangling);
         return (
           <g key={edge.id} className="wire-group" data-wire={edge.id}>
@@ -88,6 +81,24 @@ export function EdgeLayer({
           </g>
         );
       })}
+    </svg>
+  );
+}
+
+export function DraftLayer({
+  scene,
+  draft,
+}: {
+  readonly scene: Scene;
+  readonly draft: Draft | null;
+}) {
+  return (
+    <svg
+      className="wires"
+      width={scene.bounds.width}
+      height={scene.bounds.height}
+      aria-hidden="true"
+    >
       {draft ? <path className="wire wire-draft" d={wirePath(draft.from, draft.at)} /> : null}
     </svg>
   );

@@ -1,6 +1,7 @@
 import dagre from "@dagrejs/dagre";
 import type { Point, Rect } from "../../../shell/canvas/scene";
 import type { Wire, Workflow, WorkflowNode } from "../model/schema/workflow";
+import { type Route, type Routes, routeKey, shiftRoute, viaPoints } from "./routes";
 import { inputRows, outputRows, type Row, wiredPaths } from "./rows";
 
 export const NODE_WIDTH = 264;
@@ -76,6 +77,7 @@ export interface GraphLayout {
   readonly nodes: ReadonlyMap<string, NodeLayout>;
   readonly order: readonly Placement[];
   readonly scopes: readonly Scope[];
+  readonly routes: Routes;
   readonly width: number;
   readonly height: number;
 }
@@ -132,6 +134,7 @@ interface Block {
   readonly width: number;
   readonly height: number;
   readonly entries: readonly Entry[];
+  readonly routes: readonly (readonly [string, Route])[];
 }
 
 interface Inner {
@@ -213,7 +216,7 @@ function sizeNode(node: WorkflowNode, where: Where, ctx: Context): Sized {
     const trail = [...where.trail, target.ref];
     const block: Block = target.workflow
       ? placeScope(target.workflow, `${path}/`, depth + 1, trail, ctx)
-      : { width: MESSAGE_WIDTH, height: MESSAGE_HEIGHT, entries: [] };
+      : { width: MESSAGE_WIDTH, height: MESSAGE_HEIGHT, entries: [], routes: [] };
     const width = Math.max(baseWidth, block.width + 2 * FRAME_GAP);
     const height =
       inHeight +
@@ -309,6 +312,8 @@ function placeScope(
   }
   dagre.layout(graph);
   const entries: Entry[] = [];
+  const routes: (readonly [string, Route])[] = [];
+  const rects = new Map<string, Rect>();
   for (const node of workflow.nodes) {
     const found = sized.get(node.id);
     if (!found) continue;
@@ -320,15 +325,33 @@ function placeScope(
       height: placed.height,
     };
     const { path } = found.layout;
+    rects.set(node.id, rect);
     entries.push({ placement: { path, node, scope, depth }, layout: { ...found.layout, rect } });
     for (const entry of found.inner?.block.entries ?? []) {
       entries.push(
         shifted(entry, rect.x + (found.inner?.dx ?? 0), rect.y + (found.inner?.dy ?? 0)),
       );
     }
+    for (const [key, route] of found.inner?.block.routes ?? []) {
+      routes.push([
+        key,
+        shiftRoute(route, rect.x + (found.inner?.dx ?? 0), rect.y + (found.inner?.dy ?? 0)),
+      ]);
+    }
+  }
+  for (const wire of workflow.wires) {
+    const fromRect = rects.get(wire.from_node);
+    const toRect = rects.get(wire.to_node);
+    if (!fromRect || !toRect || wire.from_node === wire.to_node) continue;
+    const points = graph.edge(wire.from_node, wire.to_node)?.points;
+    if (!points || points.length <= 3) continue;
+    routes.push([
+      routeKey(`${prefix}${wire.from_node}`, `${prefix}${wire.to_node}`),
+      { points: points.map((p: Point) => ({ x: p.x, y: p.y })), fromRect, toRect },
+    ]);
   }
   const size = graph.graph();
-  return { width: size.width ?? 0, height: size.height ?? 0, entries };
+  return { width: size.width ?? 0, height: size.height ?? 0, entries, routes };
 }
 
 export function layoutGraph(
@@ -342,6 +365,7 @@ export function layoutGraph(
     nodes: new Map(block.entries.map((entry) => [entry.placement.path, entry.layout])),
     order: block.entries.map((entry) => entry.placement),
     scopes: ctx.scopes,
+    routes: new Map(block.routes),
     width: block.width,
     height: block.height,
   };
@@ -370,6 +394,10 @@ export function dotPoint(
 export interface WireEnds {
   readonly from: Point;
   readonly to: Point;
+  readonly via: readonly Point[];
+  readonly blend: number;
+  readonly fromBox: Rect;
+  readonly toBox: Rect;
   readonly dangling: boolean;
 }
 
@@ -388,9 +416,16 @@ export function wireEnds(layout: GraphLayout, wire: Wire, prefix = ""): WireEnds
   if (!source || !target) return null;
   const fromDot = dotPoint(layout, fromId, "out", wire.from_port);
   const toDot = dotPoint(layout, toId, "in", wire.to_port);
+  const from = fromDot ?? headerPoint(source, "out");
+  const to = toDot ?? headerPoint(target, "in");
+  const routed = viaPoints(layout.routes, fromId, toId, source.rect, target.rect, from, to);
   return {
-    from: fromDot ?? headerPoint(source, "out"),
-    to: toDot ?? headerPoint(target, "in"),
+    from,
+    to,
+    via: routed.via,
+    blend: routed.blend,
+    fromBox: source.rect,
+    toBox: target.rect,
     dangling: fromDot === null || toDot === null,
   };
 }

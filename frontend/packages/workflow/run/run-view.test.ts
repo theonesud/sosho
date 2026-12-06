@@ -165,7 +165,7 @@ describe("J8 run view", () => {
         expect(apart).toBe(true);
       }
     }
-    expect(placed.get("far")).toEqual({ x: 400, y: 100 });
+    expect(placed.get("far")).toEqual({ x: 492, y: 100 });
     const pair = [
       spot("a", "one", { x: 0, y: 0 }, { x: 100, y: 0 }),
       spot("b", "two", { x: 0, y: 0 }, { x: 100, y: 0 }),

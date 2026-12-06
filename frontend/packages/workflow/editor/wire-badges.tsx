@@ -1,3 +1,4 @@
+import { wirePoint } from "../../../shell/canvas/scene";
 import { Hint, Icon, IconTip } from "../../../shell/ui/primitives";
 import type { Marks } from "../model/problems";
 import type { Workflow } from "../model/schema/workflow";
@@ -20,7 +21,7 @@ export function WireBadges({ workflow, layout, marks, selection, dispatch }: Pro
     if (!ends) return null;
     const issues = marks.wires.get(id);
     const selected = selection.kind === "wire" && selection.id === id;
-    const mid = { x: (ends.from.x + ends.to.x) / 2, y: (ends.from.y + ends.to.y) / 2 };
+    const mid = wirePoint(ends.from, ends.to, 0.5, ends);
     if (!issues && !selected && !ends.dangling) return null;
     const messages = issues ?? ["This wire has no matching dot. Save to see the reason."];
     return (

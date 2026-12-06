@@ -10,7 +10,7 @@ import { useBoxSelect, useSpaceHeld } from "./box-select";
 import { type CameraHooks, toWorld, useCamera } from "./camera";
 import { isTextTarget } from "./camera-input";
 import { contextTargetOf } from "./context-target";
-import { EdgeLayer } from "./edge-layer";
+import { DraftLayer, EdgeLayer } from "./edge-layer";
 import type { CanvasInteractions, Scene } from "./scene";
 import { boxAdditive } from "./select-mode";
 import { dragTarget, type MoveNodes, useNodeDrag } from "./use-node-drag";
@@ -180,10 +180,10 @@ export function CanvasHost(props: CanvasHostProps) {
           scene={scene}
           selectedEdge={props.selectedEdge}
           markedEdges={props.markedEdges}
-          draft={wire.draft}
           onSelectEdge={props.onSelectEdge}
         />
         {props.children({ startWire: wire.start, pin: camera.pin })}
+        <DraftLayer scene={scene} draft={wire.draft} />
         {props.overlay}
       </div>
       {box ? (

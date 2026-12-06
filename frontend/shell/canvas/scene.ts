@@ -20,6 +20,10 @@ export interface SceneEdge {
   readonly id: string;
   readonly from: Point;
   readonly to: Point;
+  readonly via: readonly Point[];
+  readonly blend: number;
+  readonly fromBox: Rect;
+  readonly toBox: Rect;
   readonly selectable: boolean;
   readonly inner: boolean;
   readonly dangling: boolean;
@@ -62,22 +66,4 @@ export interface CanvasInteractions {
   readonly onConnect: (from: AnchorRef, to: AnchorRef) => void;
 }
 
-function wireReach(from: Point, to: Point): number {
-  return Math.max(40, Math.abs(to.y - from.y) / 2);
-}
-
-export function wirePath(from: Point, to: Point): string {
-  const reach = wireReach(from, to);
-  return `M ${from.x} ${from.y} C ${from.x} ${from.y + reach}, ${to.x} ${to.y - reach}, ${to.x} ${to.y}`;
-}
-
-export function wirePoint(from: Point, to: Point, t: number): Point {
-  const reach = wireReach(from, to);
-  const u = 1 - t;
-  const blend = (a: number, b: number, c: number, d: number) =>
-    u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * c + t * t * t * d;
-  return {
-    x: blend(from.x, from.x, to.x, to.x),
-    y: blend(from.y, from.y + reach, to.y - reach, to.y),
-  };
-}
+export { wirePath, wirePoint } from "./wire-curve";

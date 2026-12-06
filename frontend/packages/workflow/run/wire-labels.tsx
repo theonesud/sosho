@@ -1,10 +1,11 @@
 import { Fragment, useEffect, useState } from "react";
+import { wirePoint } from "../../../shell/canvas/scene";
 import { Hint, IconTip } from "../../../shell/ui/primitives";
 import type { JsonValue } from "../model/schema/json";
 import type { Wire } from "../model/schema/workflow";
 import { wireKey } from "../model/workflow-ops";
 import { tooltipText, valueText, wireLabel, wireValue } from "../parts/values";
-import { type GraphLayout, type Point, type Rect, wireEnds } from "../scene/layout";
+import { type GraphLayout, type Rect, type WireEnds, wireEnds } from "../scene/layout";
 import { labelObstacles, placeLabels } from "./label-layout";
 import type { LabelScope } from "./scope-view";
 
@@ -27,7 +28,7 @@ interface Placed {
   readonly value: JsonValue;
   readonly text: string;
   readonly bottom: number;
-  readonly ends: { readonly from: Point; readonly to: Point };
+  readonly ends: WireEnds;
   readonly blocked: readonly Rect[];
 }
 
@@ -48,18 +49,24 @@ function placedLabels(scopes: readonly LabelScope[], layout: GraphLayout): reado
         wire,
         prefix,
         id: `${prefix}${wireKey(wire)}`,
-        x: (ends.from.x + ends.to.x) / 2,
-        y: (ends.from.y + ends.to.y) / 2,
+        ...wirePoint(ends.from, ends.to, 0.5, ends),
         value,
         text: wireLabel(value),
         bottom,
-        ends: { from: ends.from, to: ends.to },
+        ends,
         blocked,
       });
     }
   }
   const spots = placeLabels(
-    raw.map((item) => ({ id: item.id, ...item.ends, text: item.text, blocked: item.blocked })),
+    raw.map((item) => ({
+      id: item.id,
+      from: item.ends.from,
+      to: item.ends.to,
+      shape: item.ends,
+      text: item.text,
+      blocked: item.blocked,
+    })),
   );
   return raw.map((item) => ({ ...item, ...(spots.get(item.id) ?? { x: item.x, y: item.y }) }));
 }

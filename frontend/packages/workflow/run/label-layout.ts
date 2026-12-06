@@ -1,4 +1,5 @@
 import { wirePoint } from "../../../shell/canvas/scene";
+import type { WireShape } from "../../../shell/canvas/wire-curve";
 import { type GraphLayout, HEADER_HEIGHT, type Point, type Rect } from "../scene/layout";
 
 export const CHIP_HEIGHT = 22;
@@ -14,6 +15,7 @@ export interface LabelSpot {
   readonly id: string;
   readonly from: Point;
   readonly to: Point;
+  readonly shape?: WireShape;
   readonly text: string;
   readonly blocked: readonly Rect[];
 }
@@ -69,10 +71,10 @@ function free(box: Box, placed: readonly Box[], blocked: readonly Rect[]): boole
 
 function choose(spot: LabelSpot, width: number, placed: readonly Box[]): Point {
   for (const t of STEPS) {
-    const at = wirePoint(spot.from, spot.to, t);
+    const at = wirePoint(spot.from, spot.to, t, spot.shape);
     if (free({ ...at, width }, placed, spot.blocked)) return at;
   }
-  const middle = wirePoint(spot.from, spot.to, 0.5);
+  const middle = wirePoint(spot.from, spot.to, 0.5, spot.shape);
   let y = middle.y;
   for (let shift = 0; shift < MAX_SHIFTS; shift += 1) {
     if (free({ x: middle.x, y, width }, placed, spot.blocked)) break;
@@ -82,7 +84,7 @@ function choose(spot: LabelSpot, width: number, placed: readonly Box[]): Point {
 }
 
 export function placeLabels(spots: readonly LabelSpot[]): ReadonlyMap<string, Point> {
-  const key = (spot: LabelSpot) => wirePoint(spot.from, spot.to, 0.5);
+  const key = (spot: LabelSpot) => wirePoint(spot.from, spot.to, 0.5, spot.shape);
   const ordered = [...spots].sort(
     (a, b) => key(a).y - key(b).y || key(a).x - key(b).x || a.id.localeCompare(b.id),
   );
