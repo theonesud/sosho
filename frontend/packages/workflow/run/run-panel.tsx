@@ -136,6 +136,7 @@ export function RunPanel(props: Props) {
   return (
     <FloatingPanel
       label="Node run"
+      nodeType={node.type}
       onClose={props.onClose}
       title={
         <div className="panel-title">

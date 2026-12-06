@@ -53,6 +53,7 @@ export function NodePanel(props: Props) {
   return (
     <FloatingPanel
       label="Node settings"
+      nodeType={node.type}
       onClose={props.onClose}
       title={
         <Field label="Title">

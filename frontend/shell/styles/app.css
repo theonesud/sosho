@@ -49,6 +49,10 @@
     display: flex;
     flex-direction: column;
     overflow: hidden;
+    &[data-type] {
+      background: color-mix(in oklch, var(--node-bg) 90%, transparent);
+      border-color: var(--node-border);
+    }
   }
 
   .panel-head {
