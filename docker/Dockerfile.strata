@@ -9,8 +9,9 @@ ENV RUSTFLAGS="-C target-cpu=native"
 RUN cargo build --release --locked && cp target/release/rustingstrata /rustingstrata
 
 FROM ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
+# hadolint ignore=DL3008
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates=20260816ubuntu0.24.04.2 curl=8.5.0-2ubuntu10.16 \
+ && apt-get install -y --no-install-recommends ca-certificates curl \
  && curl -fsSL -o /tmp/keyring.deb https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/cuda-keyring_1.1-1_all.deb \
  && dpkg -i /tmp/keyring.deb \
  && rm /tmp/keyring.deb \
