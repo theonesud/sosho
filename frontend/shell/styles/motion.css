@@ -325,14 +325,18 @@
     transition:
       height var(--duration-collapse) var(--ease-in),
       border-color var(--duration-fast) var(--ease-out),
-      outline-color var(--duration-fast) var(--ease-out);
+      outline-color var(--duration-fast) var(--ease-out),
+      scale var(--duration-base) var(--ease-out),
+      box-shadow var(--duration-base) var(--ease-out);
     animation: enter-fade var(--duration-enter) var(--ease-out) backwards;
 
     &[data-frame] {
       transition:
         height var(--duration-expand) var(--ease-out),
         border-color var(--duration-fast) var(--ease-out),
-        outline-color var(--duration-fast) var(--ease-out);
+        outline-color var(--duration-fast) var(--ease-out),
+        scale var(--duration-base) var(--ease-out),
+        box-shadow var(--duration-base) var(--ease-out);
     }
   }
 

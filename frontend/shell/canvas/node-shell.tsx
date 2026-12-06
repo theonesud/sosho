@@ -68,6 +68,7 @@ export function NodeShell({
         <button
           type="button"
           className="node-title"
+          data-drag-ok=""
           onClick={(event) => {
             event.stopPropagation();
             onSelect(clickMode(event));

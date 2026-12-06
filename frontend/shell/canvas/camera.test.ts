@@ -77,7 +77,7 @@ describe("canvas camera", () => {
       ]),
       edges: [],
       anchors: [],
-      size: { width: 100, height: 100 },
+      bounds: { x: 0, y: 0, width: 100, height: 100 },
     };
     expect(nodesInBox(scene, { x: 8, y: 8 }, { x: -5, y: -5 })).toEqual(["a"]);
     expect(nodesInBox(scene, { x: -5, y: -5 }, { x: 60, y: 20 })).toEqual(["a", "b"]);

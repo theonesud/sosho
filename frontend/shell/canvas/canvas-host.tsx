@@ -13,6 +13,7 @@ import { contextTargetOf } from "./context-target";
 import { EdgeLayer } from "./edge-layer";
 import type { CanvasInteractions, Scene } from "./scene";
 import { boxAdditive } from "./select-mode";
+import { dragTarget, type MoveNode, useNodeDrag } from "./use-node-drag";
 import { useWireDrag } from "./use-wire-drag";
 
 export interface CanvasApi {
@@ -28,6 +29,7 @@ interface CanvasHostProps {
   readonly markedEdges: ReadonlySet<string>;
   readonly onSelectEdge: (id: string) => void;
   readonly onClear: () => void;
+  readonly onMoveNode: MoveNode | null;
   readonly overlay: ReactNode;
   readonly help: ReactNode;
   readonly children: (api: CanvasApi) => ReactNode;
@@ -46,6 +48,7 @@ function useGestures(
   scene: Scene,
   interactions: CanvasInteractions | null,
   camera: Camera,
+  onMoveNode: MoveNode | null,
 ) {
   const viewRef = useLatest(camera.view);
   const sceneRef = useLatest(scene);
@@ -62,6 +65,15 @@ function useGestures(
     view: viewRef,
     scene: sceneRef,
     interactions: interactionsRef,
+  });
+
+  const moveRef = useLatest(onMoveNode);
+  const startNode = useNodeDrag({
+    frame,
+    view: viewRef,
+    scene: sceneRef,
+    move: moveRef,
+    onBegin: camera.hold,
   });
 
   const onPointerDownCapture = (event: ReactPointerEvent) => {
@@ -81,7 +93,12 @@ function useGestures(
       if (!isTextTarget(target)) camera.onPointerDown(event);
       return;
     }
-    if (event.button !== 0 || target?.closest("[data-node-card]")) return;
+    if (event.button === 0 && target?.closest("[data-node-card]")) {
+      const card = dragTarget(target);
+      if (card && !space.current) startNode(event, card);
+      return;
+    }
+    if (event.button !== 0) return;
     if (space.current) camera.onPointerDown(event);
     else if (interactions !== null) startBox(event);
     else camera.onPointerDown(event);
@@ -114,6 +131,7 @@ export function CanvasHost(props: CanvasHostProps) {
     scene,
     interactions,
     camera,
+    props.onMoveNode,
   );
 
   return (

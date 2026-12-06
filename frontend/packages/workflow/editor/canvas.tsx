@@ -3,6 +3,7 @@ import { CanvasHost } from "../../../shell/canvas/canvas-host";
 import { HelpBox } from "../../../shell/canvas/help-box";
 import type { CanvasInteractions, ContextRequest } from "../../../shell/canvas/scene";
 import { mergeSelection } from "../../../shell/canvas/select-mode";
+import type { MoveNode } from "../../../shell/canvas/use-node-drag";
 import type { Marks } from "../model/problems";
 import type { NodeUpdate, Workflow } from "../model/schema/workflow";
 import { type EditorAction, type Selection, selectedIds } from "../parts/editor-state";
@@ -26,6 +27,7 @@ interface Props {
   readonly onOpenNode?: (id: string) => void;
   readonly onContext?: (request: ContextRequest) => void;
   readonly onDismiss?: () => void;
+  readonly onMoveNode: MoveNode;
   readonly openBlock: string | null;
   readonly onOpen: (workflowId: string) => void;
   readonly onToggleFrame: (path: string) => void;
@@ -70,7 +72,8 @@ function interactionsOf(props: Props): CanvasInteractions | null {
 export function Canvas(props: Props) {
   const { workflow, layout, marks, selection, dispatch, view } = props;
   const scene = useMemo(() => sceneOf(layout), [layout]);
-  const wired = useMemo(() => wiredKeys(layout), [layout]);
+  const { scopes } = layout;
+  const wired = useMemo(() => wiredKeys(scopes), [scopes]);
   const markedEdges = useMemo(() => new Set(marks.wires.keys()), [marks.wires]);
   const interactions = interactionsOf(props);
   return (
@@ -82,6 +85,7 @@ export function Canvas(props: Props) {
       markedEdges={markedEdges}
       onSelectEdge={(id) => dispatch({ type: "select", selection: { kind: "wire", id } })}
       onClear={() => dispatch({ type: "select", selection: { kind: "none" } })}
+      onMoveNode={props.onMoveNode}
       overlay={
         view ? (
           view.badges

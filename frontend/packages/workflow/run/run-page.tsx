@@ -21,6 +21,7 @@ import { useCollapse } from "../parts/use-collapse";
 import { useSubs } from "../parts/use-subs";
 import { wireValue } from "../parts/values";
 import { type NodeLayout, type Placement, wiredKeys } from "../scene/layout";
+import { useNodePositions } from "../scene/use-node-positions";
 import { RunBar } from "./run-bar";
 import { RunNode } from "./run-node";
 import { type RerunNotice, RunPanel } from "./run-panel";
@@ -171,7 +172,8 @@ function RunBody({
   );
   const subs = useSubs(workflow);
   const collapse = useCollapse();
-  const layout = useRunLayout(workflow, state, expanded, subs, collapse.collapsed);
+  const runLayout = useRunLayout(workflow, state, expanded, subs, collapse.collapsed);
+  const { layout, move } = useNodePositions(runLayout, `${target.workflowId}@${target.version}`);
   const dispatch = useCallback((action: EditorAction) => {
     if (action.type === "select") setSelection(action.selection);
   }, []);
@@ -182,7 +184,8 @@ function RunBody({
     },
     [layout],
   );
-  const wired = useMemo(() => wiredKeys(layout), [layout]);
+  const { scopes } = layout;
+  const wired = useMemo(() => wiredKeys(scopes), [scopes]);
   const pinned = selection.kind === "wire" ? selection.id : null;
   const place =
     selection.kind === "node" ? layout.order.find((item) => item.path === selection.id) : undefined;
@@ -331,6 +334,7 @@ function RunBody({
         openBlock={null}
         onOpen={onOpenWorkflow}
         onToggleFrame={collapse.toggle}
+        onMoveNode={move}
       />
       <div className="panel-slot" data-open={picked ? "" : undefined} inert={!picked}>
         {picked && place ? (

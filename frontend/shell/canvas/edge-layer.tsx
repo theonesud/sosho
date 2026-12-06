@@ -41,7 +41,12 @@ export function EdgeLayer({
   onSelectEdge,
 }: EdgeLayerProps) {
   return (
-    <svg className="wires" width={scene.size.width} height={scene.size.height} aria-label="Wires">
+    <svg
+      className="wires"
+      width={scene.bounds.width}
+      height={scene.bounds.height}
+      aria-label="Wires"
+    >
       <title>Wires</title>
       <defs>
         <marker

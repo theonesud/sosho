@@ -95,6 +95,18 @@
       box-shadow: var(--specular-top), 0 0 0 3px color-mix(in oklch, var(--node-accent) 22%, transparent);
     }
     &[data-marked] { border-color: color-mix(in oklch, var(--status-failed) 70%, transparent); }
+    &[data-lifted] {
+      scale: var(--lift-scale);
+      z-index: 1;
+      box-shadow: var(--specular-top), var(--shadow-float);
+    }
+    &[data-lifted][data-selected] {
+      box-shadow: var(--specular-top), var(--shadow-float), 0 0 0 3px color-mix(in oklch, var(--node-accent) 22%, transparent);
+    }
+  }
+  .canvas[data-moving] {
+    user-select: none;
+    &, & * { cursor: grabbing; }
   }
 
   .node[data-frame] {

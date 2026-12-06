@@ -49,7 +49,12 @@ function clamp(k: number): number {
 }
 
 export function fitView(
-  content: { readonly width: number; readonly height: number },
+  content: {
+    readonly x?: number;
+    readonly y?: number;
+    readonly width: number;
+    readonly height: number;
+  },
   frame: { readonly width: number; readonly height: number },
   inset: FitInset = ZERO_INSET,
 ): View {
@@ -59,8 +64,8 @@ export function fitView(
   const k = clamp(Math.min(availW / content.width, availH / content.height, FIT_MAX_ZOOM));
   return {
     k,
-    x: inset.left + (availW - content.width * k) / 2,
-    y: inset.top + (availH - content.height * k) / 2,
+    x: inset.left + (availW - content.width * k) / 2 - (content.x ?? 0) * k,
+    y: inset.top + (availH - content.height * k) / 2 - (content.y ?? 0) * k,
   };
 }
 
@@ -97,6 +102,39 @@ export function panView(origin: View, dx: number, dy: number): View {
   return { ...origin, x: origin.x + dx, y: origin.y + dy };
 }
 
+export interface FrameQueue<T> {
+  readonly push: (value: T) => void;
+  readonly flush: () => void;
+  readonly cancel: () => void;
+}
+
+export function frameQueue<T>(apply: (value: T) => void): FrameQueue<T> {
+  let pending: { readonly value: T } | null = null;
+  let id: number | null = null;
+  const run = () => {
+    id = null;
+    const next = pending;
+    pending = null;
+    if (next) apply(next.value);
+  };
+  const cancel = () => {
+    if (id !== null) cancelAnimationFrame(id);
+    id = null;
+    pending = null;
+  };
+  return {
+    push: (value) => {
+      pending = { value };
+      if (id === null) id = requestAnimationFrame(run);
+    },
+    flush: () => {
+      if (id !== null) cancelAnimationFrame(id);
+      run();
+    },
+    cancel,
+  };
+}
+
 export const panStarted = (dx: number, dy: number): boolean => Math.hypot(dx, dy) >= PAN_THRESHOLD;
 
 export function frameDims(clientWidth: number, clientHeight: number, panelOpen: boolean) {
@@ -130,6 +168,7 @@ export interface Camera {
   readonly onPointerDown: (event: ReactPointerEvent) => void;
   readonly fit: () => void;
   readonly pin: (path: string) => void;
+  readonly hold: () => void;
   readonly zoomIn: () => void;
   readonly zoomOut: () => void;
 }
@@ -252,6 +291,7 @@ function usePan(
       const button = event.button;
       const pressTarget = event.target;
       let active = false;
+      const queue = frameQueue((at: Point) => motion.jump(panView(origin, at.x, at.y)));
       const move = (next: PointerEvent) => {
         const dx = next.clientX - startX;
         const dy = next.clientY - startY;
@@ -260,9 +300,10 @@ function usePan(
         active = true;
         moved.current = true;
         setPanning(true);
-        motion.jump(panView(origin, dx, dy));
+        queue.push({ x: dx, y: dy });
       };
       const stop = () => {
+        queue.flush();
         window.removeEventListener("pointermove", move);
         window.removeEventListener("pointerup", end);
         window.removeEventListener("pointercancel", stop);
@@ -302,11 +343,15 @@ export function useCamera(
     pinned.current = rect ? { path, rect } : null;
   }, []);
 
+  const hold = useCallback(() => {
+    moved.current = true;
+  }, []);
+
   const fit = useCallback(() => {
     const size = frameSize(frame, latest.current.panelOpen);
     if (!size) return;
     moved.current = false;
-    const target = fitView(latest.current.scene.size, size, CANVAS_FIT_INSET);
+    const target = fitView(latest.current.scene.bounds, size, CANVAS_FIT_INSET);
     const timing = tweenTiming();
     if (timing) motion.tween(target, timing);
     else motion.jump(target);
@@ -330,9 +375,9 @@ export function useCamera(
       motion.jump(anchorView(motion.current.current, anchor.rect, after));
     } else if (move === "fit-first") {
       fitted.current = true;
-      motion.jump(fitView(scene.size, size, CANVAS_FIT_INSET));
+      motion.jump(fitView(scene.bounds, size, CANVAS_FIT_INSET));
     } else if (move === "refit") {
-      const target = fitView(scene.size, size, CANVAS_FIT_INSET);
+      const target = fitView(scene.bounds, size, CANVAS_FIT_INSET);
       const timing = panelChanged ? panelTiming(panelOpen) : null;
       if (timing) motion.tween(target, timing);
       else motion.jump(target);
@@ -357,7 +402,7 @@ export function useCamera(
   const zoomIn = useCallback(() => zoomBy(ZOOM_IN), [zoomBy]);
   const zoomOut = useCallback(() => zoomBy(ZOOM_OUT), [zoomBy]);
   useZoomKeys({ zoomIn, zoomOut, fit, reset: () => zoomBy(1 / motion.target().k) });
-  return { view, panning, onPointerDown, fit, pin, zoomIn, zoomOut };
+  return { view, panning, onPointerDown, fit, pin, hold, zoomIn, zoomOut };
 }
 
 interface ZoomKeyActions {

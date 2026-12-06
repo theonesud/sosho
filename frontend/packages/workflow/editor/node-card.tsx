@@ -1,4 +1,4 @@
-import type { PointerEvent as ReactPointerEvent } from "react";
+import { memo, type PointerEvent as ReactPointerEvent } from "react";
 import { NodeShell } from "../../../shell/canvas/node-shell";
 import type { SelectMode } from "../../../shell/canvas/select-mode";
 import { Hint, Icon } from "../../../shell/ui/primitives";
@@ -176,7 +176,7 @@ function OutputPill({ node, row, slot, marks, wired, onToggle, onWireStart }: Ou
   );
 }
 
-export function NodeCard({
+export const NodeCard = memo(function NodeCard({
   node,
   layout,
   selected,
@@ -256,4 +256,4 @@ export function NodeCard({
       )}
     </NodeShell>
   );
-}
+});

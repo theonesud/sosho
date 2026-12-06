@@ -1,11 +1,11 @@
-import type { PointerEvent as ReactPointerEvent } from "react";
-import { mergeSelection } from "../../../shell/canvas/select-mode";
+import { memo, type PointerEvent as ReactPointerEvent, useMemo, useRef } from "react";
+import { mergeSelection, type SelectMode } from "../../../shell/canvas/select-mode";
 import type { Marks } from "../model/problems";
 import type { NodeUpdate } from "../model/schema/workflow";
 import { pendingUpdate, switchVersion, withPathId } from "../model/workflow-ops";
 import { type EditorAction, type Selection, selectedIds } from "../parts/editor-state";
 import type { FrameActions } from "../parts/frame-controls";
-import type { GraphLayout, Placement } from "../scene/layout";
+import type { GraphLayout, NodeLayout, Placement } from "../scene/layout";
 import type { RunView } from "./canvas";
 import { NodeCard } from "./node-card";
 import { nodeRules } from "./read-only";
@@ -25,65 +25,129 @@ export interface NodesProps {
   readonly onWireStart: (nodeId: string, path: string, event: ReactPointerEvent) => void;
 }
 
-function actionsFor(place: Placement, props: NodesProps): FrameActions | null {
-  const frame = props.layout.nodes.get(place.path)?.frame;
+interface Handlers {
+  readonly select: (place: Placement, mode: SelectMode) => void;
+  readonly toggleOpen: (path: string, port: string) => void;
+  readonly wireStart: (place: Placement, port: string, event: ReactPointerEvent) => void;
+  readonly open: (workflowId: string) => void;
+  readonly toggleFrame: (path: string) => void;
+  readonly patch: (id: string, version: number) => void;
+}
+
+function actionsFor(
+  place: Placement,
+  frame: NodeLayout["frame"] | undefined,
+  update: NodeUpdate | undefined,
+  openBlock: string | null,
+  handlers: Handlers,
+): FrameActions | null {
   if (!frame) return null;
   const rules = nodeRules(place.depth);
-  const id = place.node.id;
   return {
-    update: !rules.canSwitch ? null : pendingUpdate(place.node, props.updates[id]),
-    openBlock: props.openBlock,
-    onOpen: props.onOpen,
-    onSwitch: !rules.canSwitch
-      ? null
-      : (version) =>
-          props.dispatch({
-            type: "patch",
-            nodeId: id,
-            change: (node) => switchVersion(node, version),
-          }),
-    onToggle: () => props.onToggleFrame(place.path),
+    update: !rules.canSwitch ? null : pendingUpdate(place.node, update),
+    openBlock,
+    onOpen: handlers.open,
+    onSwitch: !rules.canSwitch ? null : (version) => handlers.patch(place.node.id, version),
+    onToggle: () => handlers.toggleFrame(place.path),
   };
 }
 
+interface PlacedProps {
+  readonly place: Placement;
+  readonly layout: NodeLayout;
+  readonly selected: boolean;
+  readonly marks: Marks;
+  readonly update: NodeUpdate | undefined;
+  readonly wired: ReadonlySet<string>;
+  readonly openBlock: string | null;
+  readonly handlers: Handlers;
+}
+
+const PlacedNode = memo(function PlacedNode(props: PlacedProps) {
+  const { place, layout, handlers, update } = props;
+  const rules = nodeRules(place.depth);
+  const inner = rules.readOnly;
+  const node = inner ? withPathId(place.node, place.path) : place.node;
+  const actions = useMemo(
+    () => actionsFor(place, layout.frame, update, props.openBlock, handlers),
+    [place, layout.frame, update, props.openBlock, handlers],
+  );
+  return (
+    <NodeCard
+      node={node}
+      layout={layout}
+      selected={props.selected}
+      marks={inner ? NO_MARKS : props.marks}
+      update={inner ? null : pendingUpdate(place.node, update)}
+      readOnly={inner}
+      actions={actions}
+      wired={props.wired}
+      onSelect={(mode) => handlers.select(place, mode)}
+      onToggle={(path) => handlers.toggleOpen(place.path, path)}
+      onWireStart={(path, event) => handlers.wireStart(place, path, event)}
+    />
+  );
+});
+
+function useHandlers(props: NodesProps): Handlers {
+  const latest = useRef(props);
+  latest.current = props;
+  return useMemo(
+    () => ({
+      select: (place, mode) => {
+        const { selection, dispatch, onOpenNode } = latest.current;
+        if (!nodeRules(place.depth).selectable) return;
+        if (mode === "toggle") dispatch({ type: "toggle-node", id: place.path });
+        else if (mode === "add")
+          dispatch({
+            type: "select-nodes",
+            ids: mergeSelection(selectedIds(selection), [place.path], true),
+          });
+        else {
+          dispatch({ type: "select", selection: { kind: "node", id: place.path } });
+          onOpenNode?.(place.path);
+        }
+      },
+      toggleOpen: (nodeId, path) => latest.current.dispatch({ type: "toggle-open", nodeId, path }),
+      wireStart: (place, port, event) => {
+        if (nodeRules(place.depth).canWire) latest.current.onWireStart(place.path, port, event);
+      },
+      open: (workflowId) => latest.current.onOpen(workflowId),
+      toggleFrame: (path) => latest.current.onToggleFrame(path),
+      patch: (id, version) =>
+        latest.current.dispatch({
+          type: "patch",
+          nodeId: id,
+          change: (node) => switchVersion(node, version),
+        }),
+    }),
+    [],
+  );
+}
+
 export function CanvasNodes(props: NodesProps) {
-  const { layout, marks, selection, view, dispatch } = props;
+  const { layout, marks, selection, view } = props;
+  const handlers = useHandlers(props);
+  const chosen = new Set(selectedIds(selection));
   return layout.order.map((place) => {
     const nodeLayout = layout.nodes.get(place.path);
     if (!nodeLayout) return null;
-    const actions = actionsFor(place, props);
-    if (view) return view.renderNode(place, nodeLayout, actions);
-    const rules = nodeRules(place.depth);
-    const inner = rules.readOnly;
-    const node = inner ? withPathId(place.node, place.path) : place.node;
+    const update = props.updates[place.node.id];
+    if (view) {
+      const actions = actionsFor(place, nodeLayout.frame, update, props.openBlock, handlers);
+      return view.renderNode(place, nodeLayout, actions);
+    }
     return (
-      <NodeCard
+      <PlacedNode
         key={place.path}
-        node={node}
+        place={place}
         layout={nodeLayout}
-        selected={selectedIds(selection).includes(place.path)}
-        marks={inner ? NO_MARKS : marks}
-        update={inner ? null : pendingUpdate(place.node, props.updates[place.node.id])}
-        readOnly={inner}
-        actions={actions}
+        selected={chosen.has(place.path)}
+        marks={marks}
+        update={update}
         wired={props.wired}
-        onSelect={(mode) => {
-          if (!rules.selectable) return;
-          if (mode === "toggle") dispatch({ type: "toggle-node", id: place.path });
-          else if (mode === "add")
-            dispatch({
-              type: "select-nodes",
-              ids: mergeSelection(selectedIds(selection), [place.path], true),
-            });
-          else {
-            dispatch({ type: "select", selection: { kind: "node", id: place.path } });
-            props.onOpenNode?.(place.path);
-          }
-        }}
-        onToggle={(path) => dispatch({ type: "toggle-open", nodeId: place.path, path })}
-        onWireStart={(path, event) => {
-          if (rules.canWire) props.onWireStart(place.path, path, event);
-        }}
+        openBlock={props.openBlock}
+        handlers={handlers}
       />
     );
   });

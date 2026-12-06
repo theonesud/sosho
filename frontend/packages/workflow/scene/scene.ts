@@ -1,6 +1,6 @@
-import type { Scene, SceneAnchor, SceneEdge, SceneNode } from "../../../shell/canvas/scene";
+import type { Rect, Scene, SceneAnchor, SceneEdge, SceneNode } from "../../../shell/canvas/scene";
 import { wireKey } from "../model/workflow-ops";
-import { dotPoint, type GraphLayout, wireEnds } from "./layout";
+import { dotPoint, type GraphLayout, ROOT_MARGIN, wireEnds } from "./layout";
 
 function nodesOf(layout: GraphLayout): ReadonlyMap<string, SceneNode> {
   const nodes = new Map<string, SceneNode>();
@@ -45,11 +45,21 @@ function edgesOf(layout: GraphLayout): readonly SceneEdge[] {
   );
 }
 
+function boundsOf(layout: GraphLayout): Rect {
+  const rects = [...layout.nodes.values()].map((node) => node.rect);
+  if (rects.length === 0) return { x: 0, y: 0, width: layout.width, height: layout.height };
+  const left = Math.min(...rects.map((rect) => rect.x)) - ROOT_MARGIN;
+  const top = Math.min(...rects.map((rect) => rect.y)) - ROOT_MARGIN;
+  const right = Math.max(...rects.map((rect) => rect.x + rect.width)) + ROOT_MARGIN;
+  const bottom = Math.max(...rects.map((rect) => rect.y + rect.height)) + ROOT_MARGIN;
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
 export function sceneOf(layout: GraphLayout): Scene {
   return {
     nodes: nodesOf(layout),
     edges: edgesOf(layout),
     anchors: anchorsOf(layout),
-    size: { width: layout.width, height: layout.height },
+    bounds: boundsOf(layout),
   };
 }

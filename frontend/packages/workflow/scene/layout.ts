@@ -16,6 +16,7 @@ const EXPAND_CHROME = 18;
 const MESSAGE_WIDTH = 288;
 const MESSAGE_HEIGHT = 124;
 export const FRAME_GAP = 16;
+export const ROOT_MARGIN = 56;
 export const NODE_BORDER_Y = 2;
 export const FRAME_BORDER_Y = 4;
 const MAX_DEPTH = 8;
@@ -278,8 +279,8 @@ function newGraph(depth: number) {
     rankdir: "TB",
     nodesep: 44,
     ranksep: root ? 96 : 80,
-    marginx: root ? 56 : 24,
-    marginy: root ? 56 : 24,
+    marginx: root ? ROOT_MARGIN : 24,
+    marginy: root ? ROOT_MARGIN : 24,
   });
   graph.setDefaultEdgeLabel(() => ({}));
   return graph;
@@ -394,9 +395,9 @@ export function wireEnds(layout: GraphLayout, wire: Wire, prefix = ""): WireEnds
   };
 }
 
-export function wiredKeys(layout: GraphLayout): ReadonlySet<string> {
+export function wiredKeys(scopes: readonly Scope[]): ReadonlySet<string> {
   return new Set(
-    layout.scopes.flatMap((scope) =>
+    scopes.flatMap((scope) =>
       scope.workflow.wires.flatMap((wire) => [
         `in:${scope.prefix}${wire.to_node}:${wire.to_port}`,
         `out:${scope.prefix}${wire.from_node}:${wire.from_port}`,

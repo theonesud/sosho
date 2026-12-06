@@ -5,7 +5,7 @@ import {
   useState,
 } from "react";
 import { DROP_RADIUS, dropTarget } from "./anchors";
-import { toWorld, type View } from "./camera";
+import { frameQueue, toWorld, type View } from "./camera";
 import type { Draft } from "./edge-layer";
 import type { AnchorRef, CanvasInteractions, Scene } from "./scene";
 
@@ -43,9 +43,10 @@ export function useWireDrag({ frame, view, scene, interactions }: Options) {
       const place = (clientX: number, clientY: number) =>
         toWorld(view.current, box.getBoundingClientRect(), clientX, clientY);
       setDrag({ node: nodeId, port, at: place(event.clientX, event.clientY) });
-      const move = (next: PointerEvent) =>
-        setDrag({ node: nodeId, port, at: place(next.clientX, next.clientY) });
+      const queue = frameQueue((at: Drag["at"]) => setDrag({ node: nodeId, port, at }));
+      const move = (next: PointerEvent) => queue.push(place(next.clientX, next.clientY));
       const stop = () => {
+        queue.cancel();
         window.removeEventListener("pointermove", move);
         window.removeEventListener("pointerup", end);
         window.removeEventListener("pointercancel", stop);

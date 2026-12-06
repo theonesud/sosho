@@ -41,7 +41,7 @@ export interface Scene {
   readonly nodes: ReadonlyMap<string, SceneNode>;
   readonly edges: readonly SceneEdge[];
   readonly anchors: readonly SceneAnchor[];
-  readonly size: { readonly width: number; readonly height: number };
+  readonly bounds: Rect;
 }
 
 export type ContextTarget =
