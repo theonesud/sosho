@@ -5,7 +5,7 @@ import {
   useState,
 } from "react";
 import { DROP_RADIUS, dropTarget } from "./anchors";
-import { type EdgeScroll, frameQueue, toWorld, type View } from "./camera";
+import { type EdgeScroll, frameQueue, panStarted, toWorld, type View } from "./camera";
 import type { Draft } from "./edge-layer";
 import type { AnchorRef, CanvasInteractions, Scene } from "./scene";
 
@@ -48,16 +48,24 @@ export function useWireDrag({ frame, view, scene, interactions, edgeScroll, onSc
       let pointer = { x: event.clientX, y: event.clientY };
       const show = () => setDrag({ node: nodeId, port, at: place(pointer.x, pointer.y) });
       const queue = frameQueue(show);
-      const stopScroll = edgeScroll(
-        () => pointer,
-        () => {
-          onScroll();
-          queue.cancel();
-          show();
-        },
-      );
+      const origin = pointer;
+      let stopScroll = () => {};
+      let scrolling = false;
+      const beginScroll = () =>
+        edgeScroll(
+          () => pointer,
+          () => {
+            onScroll();
+            queue.cancel();
+            show();
+          },
+        );
       const move = (next: PointerEvent) => {
         pointer = { x: next.clientX, y: next.clientY };
+        if (!scrolling && panStarted(pointer.x - origin.x, pointer.y - origin.y)) {
+          scrolling = true;
+          stopScroll = beginScroll();
+        }
         queue.push(pointer);
       };
       const stop = () => {

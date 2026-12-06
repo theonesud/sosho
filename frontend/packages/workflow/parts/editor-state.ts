@@ -5,6 +5,7 @@ import {
   EMPTY_HISTORY,
   type History,
   pushed,
+  type Snapshot,
   stepBack,
   stepForward,
 } from "../model/history";
@@ -25,6 +26,7 @@ import {
   syncPorts,
   wireKey,
 } from "../model/workflow-ops";
+import { keepNodes, NO_OVERRIDES, type Overrides, samePositions } from "../scene/positions";
 
 export type Selection =
   | { readonly kind: "none" }
@@ -40,6 +42,7 @@ export type SaveStatus =
 
 export interface EditorState extends History {
   readonly workflow: Workflow;
+  readonly positions: Overrides;
   readonly baseVersion: number;
   readonly openedVersion: number;
   readonly coalesce: string | null;
@@ -62,6 +65,8 @@ export type EditorAction =
   | { readonly type: "add-node"; readonly node: WorkflowNode }
   | { readonly type: "wire"; readonly wire: Wire }
   | { readonly type: "delete-selection" }
+  | { readonly type: "move"; readonly positions: Overrides }
+  | { readonly type: "move-commit"; readonly from: Overrides }
   | { readonly type: "select"; readonly selection: Selection }
   | { readonly type: "toggle-node"; readonly id: string }
   | { readonly type: "select-nodes"; readonly ids: readonly string[] }
@@ -98,6 +103,7 @@ export function initialState(
   return {
     ...EMPTY_HISTORY,
     workflow,
+    positions: NO_OVERRIDES,
     baseVersion,
     openedVersion,
     coalesce: null,
@@ -115,6 +121,16 @@ export function isDirty(state: EditorState): boolean {
   return workflowJson(state.workflow) !== state.savedJson;
 }
 
+function snapshotOf(state: EditorState): Snapshot {
+  return { workflow: state.workflow, positions: state.positions };
+}
+
+function movedCommit(state: EditorState, from: Overrides): EditorState {
+  if (samePositions(from, state.positions)) return state;
+  const before = { workflow: state.workflow, positions: from };
+  return { ...state, ...pushed(state, before), coalesce: null };
+}
+
 function edited(
   state: EditorState,
   workflow: Workflow,
@@ -125,8 +141,17 @@ function edited(
   if (workflowJson(synced) === workflowJson(state.workflow)) return state;
   const problems = nodeIds.reduce(withoutNodeProblems, state.problems);
   const merge = coalesce !== null && state.coalesce === coalesce;
-  const history = merge ? { past: state.past, future: [] } : pushed(state, state.workflow);
-  return { ...state, ...history, coalesce, workflow: synced, problems, status: { kind: "idle" } };
+  const history = merge ? { past: state.past, future: [] } : pushed(state, snapshotOf(state));
+  const positions = keepNodes(state.positions, new Set(synced.nodes.map((node) => node.id)));
+  return {
+    ...state,
+    ...history,
+    coalesce,
+    workflow: synced,
+    positions,
+    problems,
+    status: { kind: "idle" },
+  };
 }
 
 function withSelection(state: EditorState, ids: readonly string[]): EditorState {
@@ -147,9 +172,9 @@ function toggledNode(state: EditorState, id: string): EditorState {
 }
 
 function travel(state: EditorState, step: typeof stepBack): EditorState {
-  const moved = step(state, state.workflow);
+  const moved = step(state, snapshotOf(state));
   if (!moved) return state;
-  const workflow = syncPorts(moved.workflow, state.resolver);
+  const workflow = syncPorts(moved.snapshot.workflow, state.resolver);
   const changed = changedNodeIds(state.workflow, workflow);
   const alive = new Set(workflow.nodes.map((node) => node.id));
   const base = {
@@ -157,6 +182,7 @@ function travel(state: EditorState, step: typeof stepBack): EditorState {
     ...moved.history,
     coalesce: null,
     workflow,
+    positions: moved.snapshot.positions,
     problems: changed.reduce(withoutNodeProblems, state.problems),
     status: { kind: "idle" } as const,
   };
@@ -223,6 +249,10 @@ export function reduce(state: EditorState, action: EditorAction): EditorState {
       ]);
     case "delete-selection":
       return deleted(state);
+    case "move":
+      return { ...state, positions: action.positions };
+    case "move-commit":
+      return movedCommit(state, action.from);
     case "select":
       return { ...state, selection: action.selection };
     case "toggle-node":

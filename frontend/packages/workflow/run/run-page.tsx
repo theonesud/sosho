@@ -21,7 +21,7 @@ import { useCollapse } from "../parts/use-collapse";
 import { useSubs } from "../parts/use-subs";
 import { wireValue } from "../parts/values";
 import { type NodeLayout, type Placement, wiredKeys } from "../scene/layout";
-import { useNodePositions } from "../scene/use-node-positions";
+import { useNodePositions, useScopedPositions } from "../scene/use-node-positions";
 import { RunBar } from "./run-bar";
 import { RunNode } from "./run-node";
 import { type RerunNotice, RunPanel } from "./run-panel";
@@ -173,7 +173,8 @@ function RunBody({
   const subs = useSubs(workflow);
   const collapse = useCollapse();
   const runLayout = useRunLayout(workflow, state, expanded, subs, collapse.collapsed);
-  const { layout, move } = useNodePositions(runLayout, `${target.workflowId}@${target.version}`);
+  const positions = useScopedPositions(`${target.workflowId}@${target.version}`);
+  const { layout, moves } = useNodePositions(runLayout, positions);
   const dispatch = useCallback((action: EditorAction) => {
     if (action.type === "select") setSelection(action.selection);
   }, []);
@@ -334,7 +335,7 @@ function RunBody({
         openBlock={null}
         onOpen={onOpenWorkflow}
         onToggleFrame={collapse.toggle}
-        onMoveNode={move}
+        onMoveNode={moves}
       />
       <div className="panel-slot" data-open={picked ? "" : undefined} inert={!picked}>
         {picked && place ? (

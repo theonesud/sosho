@@ -6,11 +6,11 @@ import { subWorkflow, workflowNode } from "../model/test-support";
 import { type GraphLayout, layoutGraph, type Rect, ROOT_MARGIN } from "./layout";
 import {
   applyOverrides,
+  keepNodes,
   moveGroup,
   moveNode,
   NO_OVERRIDES,
-  nextScope,
-  pruneOverrides,
+  samePositions,
 } from "./positions";
 import { sceneOf } from "./scene";
 
@@ -96,25 +96,15 @@ it("keeps manual positions across edits, moves frame children with the frame, an
   expect(rect(followed, "f/start").x - rect(followed, "f").x).toBe(relativeBefore.x - frame.x);
 
   const afterEdit = laid(false);
-  const kept = pruneOverrides(overrides, afterEdit);
-  expect([...kept.keys()].sort()).toEqual(["f", "f/start", "start"]);
+  const ids = new Set(afterEdit.order.filter((place) => place.scope === 0).map((p) => p.path));
+  const kept = keepNodes(overrides, ids);
+  expect(kept).toBe(overrides);
   expect(rect(applyOverrides(afterEdit, kept), "start")).toMatchObject({ x: 700, y: 500 });
-  expect(pruneOverrides(kept, afterEdit)).toBe(kept);
 
-  const withoutStart = { ...root(false), nodes: root(false).nodes.filter((n) => n.id !== "start") };
-  const gone = layoutGraph(withoutStart, new Map(), {
-    frames: { resolve: () => INNER, collapsed: new Set() },
-  });
-  expect([...pruneOverrides(kept, gone).keys()]).not.toContain("start");
-
-  const opened = nextScope(null, "root", 3, null);
-  expect(nextScope(opened, "root", 3, null)).toBe(opened);
-  expect(nextScope(opened, "root", 4, 4).id).toBe(opened.id);
-  expect(nextScope(opened, "root", 2, 4).id).not.toBe(opened.id);
-  expect(nextScope(opened, "other", 3, 3).id).not.toBe(opened.id);
-
-  const collapsed = laid(false, ["f"]);
-  expect([...pruneOverrides(kept, collapsed).keys()]).toContain("f/start");
+  const survivors = keepNodes(overrides, new Set(["f"]));
+  expect([...survivors.keys()].sort()).toEqual(["f", "f/start"]);
+  expect(samePositions(survivors, overrides)).toBe(false);
+  expect(samePositions(overrides, new Map(overrides))).toBe(true);
 });
 
 it("moves a selected group by one delta, moves frame children only with their frame, and clamps", () => {

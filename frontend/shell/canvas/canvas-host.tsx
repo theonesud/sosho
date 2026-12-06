@@ -13,7 +13,7 @@ import { contextTargetOf } from "./context-target";
 import { EdgeLayer } from "./edge-layer";
 import type { CanvasInteractions, Scene } from "./scene";
 import { boxAdditive } from "./select-mode";
-import { dragTarget, type MoveNode, useNodeDrag } from "./use-node-drag";
+import { dragTarget, type MoveNodes, useNodeDrag } from "./use-node-drag";
 import { useWireDrag } from "./use-wire-drag";
 
 export interface CanvasApi {
@@ -29,7 +29,7 @@ interface CanvasHostProps {
   readonly markedEdges: ReadonlySet<string>;
   readonly onSelectEdge: (id: string) => void;
   readonly onClear: () => void;
-  readonly onMoveNode: MoveNode | null;
+  readonly onMoveNode: MoveNodes | null;
   readonly selectedNodes: readonly string[];
   readonly overlay: ReactNode;
   readonly help: ReactNode;
@@ -49,7 +49,7 @@ function useGestures(
   scene: Scene,
   interactions: CanvasInteractions | null,
   camera: Camera,
-  onMoveNode: MoveNode | null,
+  onMoveNode: MoveNodes | null,
   selectedNodes: readonly string[],
 ) {
   const viewRef = camera.live;

@@ -1,39 +1,58 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Point } from "../../../shell/canvas/scene";
+import { useMemo, useRef, useState } from "react";
+import type { MoveNodes } from "../../../shell/canvas/use-node-drag";
 import type { GraphLayout } from "./layout";
-import {
-  applyOverrides,
-  moveGroup,
-  NO_OVERRIDES,
-  type Overrides,
-  pruneOverrides,
-} from "./positions";
+import { applyOverrides, moveGroup, NO_OVERRIDES, type Overrides } from "./positions";
+
+export interface PositionStore {
+  readonly overrides: Overrides;
+  readonly set: (next: Overrides) => void;
+  readonly commit: (from: Overrides) => void;
+}
 
 interface Held {
   readonly scope: string;
   readonly overrides: Overrides;
 }
 
-export function useNodePositions(base: GraphLayout, scope: string) {
+export function useScopedPositions(scope: string): PositionStore {
   const [held, setHeld] = useState<Held>({ scope, overrides: NO_OVERRIDES });
   const overrides = held.scope === scope ? held.overrides : NO_OVERRIDES;
-  const layout = useMemo(() => applyOverrides(base, overrides), [base, overrides]);
-  const latest = useRef(layout);
-  latest.current = layout;
-  useEffect(() => {
-    setHeld((current) => {
-      if (current.scope !== scope) return { scope, overrides: NO_OVERRIDES };
-      const kept = pruneOverrides(current.overrides, base);
-      return kept === current.overrides ? current : { scope, overrides: kept };
-    });
-  }, [base, scope]);
-  const move = useCallback(
-    (origins: ReadonlyMap<string, Point>, delta: Point) =>
-      setHeld((current) => {
-        const from = current.scope === scope ? current.overrides : NO_OVERRIDES;
-        return { scope, overrides: moveGroup(latest.current, from, origins, delta) };
-      }),
-    [scope],
+  return useMemo(
+    () => ({
+      overrides,
+      set: (next) => setHeld({ scope, overrides: next }),
+      commit: () => undefined,
+    }),
+    [scope, overrides],
   );
-  return { layout, move };
+}
+
+export function useNodePositions(base: GraphLayout, store: PositionStore) {
+  const layout = useMemo(() => applyOverrides(base, store.overrides), [base, store.overrides]);
+  const latest = useRef({ layout, store });
+  latest.current = { layout, store };
+  const start = useRef<Overrides | null>(null);
+  const moves = useMemo<MoveNodes>(
+    () => ({
+      begin: () => {
+        start.current = latest.current.store.overrides;
+      },
+      move: (origins, delta) => {
+        const { layout: current, store: target } = latest.current;
+        target.set(moveGroup(current, target.overrides, origins, delta));
+      },
+      commit: () => {
+        const from = start.current;
+        start.current = null;
+        if (from) latest.current.store.commit(from);
+      },
+      cancel: () => {
+        const from = start.current;
+        start.current = null;
+        if (from) latest.current.store.set(from);
+      },
+    }),
+    [],
+  );
+  return { layout, moves };
 }

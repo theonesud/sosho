@@ -18,7 +18,7 @@ import { RunControl } from "../parts/start-dialog";
 import { useCollapse } from "../parts/use-collapse";
 import { useSubs } from "../parts/use-subs";
 import { layoutGraph } from "../scene/layout";
-import { nextScope, type PositionScope } from "../scene/positions";
+import type { Overrides } from "../scene/positions";
 import { useNodePositions } from "../scene/use-node-positions";
 import { Canvas } from "./canvas";
 import { CanvasMenu, type CanvasMenuState } from "./canvas-menu";
@@ -72,17 +72,15 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
       }),
     [state.workflow, state.open, subs.resolve, subs.failed, collapse.collapsed],
   );
-  const savedVersion = useRef<number | null>(null);
-  const scopeRef = useRef<PositionScope | null>(null);
-  const positionScope = nextScope(
-    scopeRef.current,
-    workflowId,
-    props.version,
-    savedVersion.current,
+  const positions = useMemo(
+    () => ({
+      overrides: state.positions,
+      set: (next: Overrides) => dispatch({ type: "move", positions: next }),
+      commit: (from: Overrides) => dispatch({ type: "move-commit", from }),
+    }),
+    [state.positions, dispatch],
   );
-  scopeRef.current = positionScope;
-  if (positionScope.version === savedVersion.current) savedVersion.current = null;
-  const { layout, move } = useNodePositions(dagreLayout, positionScope.id);
+  const { layout, moves } = useNodePositions(dagreLayout, positions);
   const dirty = editor.dirty;
   useLeaveGuard(dirty);
   const { selection } = state;
@@ -120,7 +118,6 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
     if (version !== null) {
       setSavedNote(true);
       props.onSaved();
-      savedVersion.current = version;
       navigate(
         { kind: "workflow", id: workflowId, version, runId: null, node: null },
         { replace: true },
@@ -206,7 +203,7 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
           onOpenNode={setPanelId}
           onContext={openMenu}
           onDismiss={closeMenu}
-          onMoveNode={move}
+          onMoveNode={moves}
         />
         <CanvasMenu menu={menu} edit={edit} onAdd={add} onClose={closeMenu} />
         <div className="panel-slot" data-open={selected ? "" : undefined} inert={!selected}>

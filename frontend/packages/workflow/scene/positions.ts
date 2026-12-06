@@ -107,37 +107,16 @@ export function moveGroup(
   return next;
 }
 
-function hidden(layout: GraphLayout, path: string): boolean {
-  let walk = path;
-  while (!layout.nodes.has(walk)) {
-    const cut = walk.lastIndexOf("/");
-    if (cut < 0) return false;
-    walk = walk.slice(0, cut);
-  }
-  const frame = layout.nodes.get(walk)?.frame;
-  return walk !== path && frame?.expanded === false;
-}
-
-export function pruneOverrides(overrides: Overrides, layout: GraphLayout): Overrides {
-  const kept = [...overrides].filter(([path]) => layout.nodes.has(path) || hidden(layout, path));
+export function keepNodes(overrides: Overrides, ids: ReadonlySet<string>): Overrides {
+  const kept = [...overrides].filter(([path]) => ids.has(path.split("/")[0] ?? path));
   return kept.length === overrides.size ? overrides : new Map(kept);
 }
 
-export interface PositionScope {
-  readonly id: string;
-  readonly workflowId: string;
-  readonly version: number | null;
-}
-
-export function nextScope(
-  current: PositionScope | null,
-  workflowId: string,
-  version: number | null,
-  saved: number | null,
-): PositionScope {
-  if (current && current.workflowId === workflowId) {
-    if (current.version === version) return current;
-    if (saved !== null && version === saved) return { ...current, version };
+export function samePositions(left: Overrides, right: Overrides): boolean {
+  if (left.size !== right.size) return false;
+  for (const [path, at] of left) {
+    const other = right.get(path);
+    if (!other || other.x !== at.x || other.y !== at.y) return false;
   }
-  return { id: `${workflowId}@${version}`, workflowId, version };
+  return true;
 }

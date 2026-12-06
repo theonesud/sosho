@@ -2,13 +2,18 @@ import { type PointerEvent as ReactPointerEvent, type RefObject, useCallback } f
 import { type EdgeScroll, frameQueue, panStarted, toWorld, type View } from "./camera";
 import type { Point, Scene } from "./scene";
 
-export type MoveNode = (origins: ReadonlyMap<string, Point>, delta: Point) => void;
+export interface MoveNodes {
+  readonly begin: () => void;
+  readonly move: (origins: ReadonlyMap<string, Point>, delta: Point) => void;
+  readonly commit: () => void;
+  readonly cancel: () => void;
+}
 
 interface Options {
   readonly frame: RefObject<HTMLDivElement | null>;
   readonly view: RefObject<View>;
   readonly scene: RefObject<Scene>;
-  readonly move: RefObject<MoveNode | null>;
+  readonly move: RefObject<MoveNodes | null>;
   readonly selected: RefObject<readonly string[]>;
   readonly edgeScroll: EdgeScroll;
   readonly onBegin: () => void;
@@ -69,7 +74,7 @@ export function useNodeDrag({ frame, view, scene, move, selected, edgeScroll, on
       let stopScroll = () => {};
       const apply = () => {
         const now = place(pointer);
-        move.current?.(origins, { x: now.x - startWorld.x, y: now.y - startWorld.y });
+        move.current?.move(origins, { x: now.x - startWorld.x, y: now.y - startWorld.y });
       };
       const queue = frameQueue(apply);
       const onMove = (next: PointerEvent) => {
@@ -83,6 +88,7 @@ export function useNodeDrag({ frame, view, scene, move, selected, edgeScroll, on
           for (const lifted of cardsOf(box, origins.keys())) lifted.dataset.lifted = "";
           box.setAttribute("data-moving", "");
           onBegin();
+          move.current?.begin();
           stopScroll = edgeScroll(
             () => pointer,
             () => {
@@ -93,22 +99,33 @@ export function useNodeDrag({ frame, view, scene, move, selected, edgeScroll, on
         }
         queue.push(pointer);
       };
-      const stop = () => {
+      const finish = (outcome: "commit" | "cancel") => {
         queue.flush();
         stopScroll();
         window.removeEventListener("pointermove", onMove);
         window.removeEventListener("pointerup", end);
-        window.removeEventListener("pointercancel", stop);
+        window.removeEventListener("pointercancel", abort);
+        window.removeEventListener("keydown", onKey, true);
         for (const lifted of cardsOf(box, origins.keys())) delete lifted.dataset.lifted;
         box.removeAttribute("data-moving");
+        if (active) move.current?.[outcome]();
       };
       const end = () => {
-        stop();
+        finish("commit");
         if (active) swallowNextClick();
+      };
+      const abort = () => finish("cancel");
+      const onKey = (press: KeyboardEvent) => {
+        if (press.key !== "Escape" || !active) return;
+        press.stopPropagation();
+        queue.cancel();
+        finish("cancel");
+        swallowNextClick();
       };
       window.addEventListener("pointermove", onMove);
       window.addEventListener("pointerup", end);
-      window.addEventListener("pointercancel", stop);
+      window.addEventListener("pointercancel", abort);
+      window.addEventListener("keydown", onKey, true);
     },
     [frame, view, scene, move, selected, edgeScroll, onBegin],
   );
