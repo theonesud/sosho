@@ -43,17 +43,38 @@ export function EdgeLayer({
   return (
     <svg className="wires" width={scene.size.width} height={scene.size.height} aria-label="Wires">
       <title>Wires</title>
+      <defs>
+        <marker
+          id="wire-arrow"
+          viewBox="0 0 8 8"
+          refX="7"
+          refY="4"
+          markerWidth="6"
+          markerHeight="6"
+          orient="auto"
+        >
+          <path
+            d="M1 1.5L6.5 4L1 6.5"
+            fill="none"
+            stroke="context-stroke"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </marker>
+      </defs>
       {scene.edges.map((edge) => {
         const path = wirePath(edge.from, edge.to);
         const broken = !edge.inner && (markedEdges.has(edge.id) || edge.dangling);
         return (
-          <g key={edge.id} data-wire={edge.id}>
+          <g key={edge.id} className="wire-group" data-wire={edge.id}>
             {edge.selectable ? (
               <EdgeHit path={path} onSelect={() => onSelectEdge(edge.id)} />
             ) : null}
             <path
               className="wire"
               d={path}
+              markerEnd="url(#wire-arrow)"
               data-broken={broken ? "" : undefined}
               data-selected={selectedEdge === edge.id ? "" : undefined}
               data-dangling={edge.dangling ? "" : undefined}
