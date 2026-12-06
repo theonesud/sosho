@@ -3,19 +3,19 @@ import type { Point, Rect } from "../../../shell/canvas/scene";
 import type { Wire, Workflow, WorkflowNode } from "../model/schema/workflow";
 import { inputRows, outputRows, type Row, wiredPaths } from "./rows";
 
-export const NODE_WIDTH = 248;
-export const HEADER_HEIGHT = 40;
-export const STRIP_HEIGHT = 28;
-export const PILL_GAP = 6;
-export const STRIP_PAD = 12;
-export const PILL_PAD = 16;
-export const MIN_PILL_WIDTH = 56;
+export const NODE_WIDTH = 264;
+export const HEADER_HEIGHT = 48;
+export const STRIP_HEIGHT = 34;
+export const PILL_GAP = 8;
+export const STRIP_PAD = 16;
+export const PILL_PAD = 20;
+export const MIN_PILL_WIDTH = 64;
 export const BODY_PAD = 8;
 const CHAR_WIDTH = 7.4;
 const EXPAND_CHROME = 18;
 const MESSAGE_WIDTH = 288;
 const MESSAGE_HEIGHT = 124;
-export const FRAME_GAP = 12;
+export const FRAME_GAP = 16;
 const MAX_DEPTH = 8;
 const NO_PATHS: ReadonlySet<string> = new Set();
 
@@ -267,10 +267,10 @@ function newGraph(depth: number) {
   const graph = new dagre.graphlib.Graph();
   graph.setGraph({
     rankdir: "TB",
-    nodesep: 36,
-    ranksep: root ? 88 : 72,
-    marginx: root ? 48 : 20,
-    marginy: root ? 48 : 20,
+    nodesep: 44,
+    ranksep: root ? 96 : 80,
+    marginx: root ? 56 : 24,
+    marginy: root ? 56 : 24,
   });
   graph.setDefaultEdgeLabel(() => ({}));
   return graph;
