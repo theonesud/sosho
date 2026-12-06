@@ -59,10 +59,13 @@ export function WorkflowPanel({ node, workflowId, update, onChange }: Props) {
         />
       </Field>
       {settings.workflow_id === "" ? null : (
-        <Field
-          label="Version"
-          hint={picked ? `Latest is ${picked.latest_version ?? "none"}.` : undefined}
-        >
+        <div className="field">
+          <div className="field-head">
+            <span className="field-label">Version</span>
+            {picked?.latest_version !== null && picked?.latest_version !== undefined ? (
+              <span className="latest-badge">Latest: v{picked.latest_version}</span>
+            ) : null}
+          </div>
           <SelectField
             label="Version"
             value={settings.version === 0 ? null : String(settings.version)}
@@ -74,7 +77,7 @@ export function WorkflowPanel({ node, workflowId, update, onChange }: Props) {
               onChange({ ...node, settings: { ...settings, version: Number(next) } })
             }
           />
-        </Field>
+        </div>
       )}
       {latest !== null ? (
         <div className="update-note">

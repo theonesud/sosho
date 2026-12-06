@@ -1,6 +1,8 @@
 import { Field, SelectField, TextField } from "../../../../shell/ui/controls";
-import { NamedTypeList } from "../../forms/type-editor";
+import { IconTip } from "../../../../shell/ui/primitives";
+import { freshNamedType, NamedTypeList } from "../../forms/type-editor";
 import type { NodeOf } from "../../model/schema/workflow";
+import { TEXT } from "../../model/value-type";
 import { useCatalog } from "../catalog";
 import { basedOnLabel } from "./based-on";
 import { ChipPicker, Section } from "./sections";
@@ -30,23 +32,25 @@ export function AgentPanel({ node, onChange }: Props) {
         </Field>
       </Section>
       <Section title="Prompts">
-        <Field
-          label="System prompt"
-          hint={
-            basedOn ? <span className="based-on">{basedOn}</span> : "Each {name} makes an input."
-          }
-        >
-          <SelectField
-            label="Prebuilt system prompt"
-            value={null}
-            options={catalog.prompts.map((prompt) => ({ value: prompt.name, label: prompt.name }))}
-            placeholder="Start from a prebuilt prompt"
-            onChange={(name) => {
-              const picked = catalog.prompts.find((prompt) => prompt.name === name);
-              if (!picked) return;
-              set({ system_prompt: picked.text, prompt_base: picked.name });
-            }}
-          />
+        <div className="field">
+          <div className="field-head">
+            <span className="field-label">System prompt</span>
+            <SelectField
+              label="Prebuilt system prompt"
+              value={null}
+              options={catalog.prompts.map((prompt) => ({
+                value: prompt.name,
+                label: prompt.name,
+              }))}
+              placeholder="Use template"
+              onChange={(name) => {
+                const picked = catalog.prompts.find((prompt) => prompt.name === name);
+                if (!picked) return;
+                set({ system_prompt: picked.text, prompt_base: picked.name });
+              }}
+            />
+          </div>
+          {basedOn ? <span className="based-on">{basedOn}</span> : null}
           <TextField
             label="System prompt"
             value={settings.system_prompt}
@@ -55,8 +59,8 @@ export function AgentPanel({ node, onChange }: Props) {
               set({ system_prompt: next, ...(next === "" ? { prompt_base: null } : {}) })
             }
           />
-        </Field>
-        <Field label="User prompt" hint="Each {name} makes an input.">
+        </div>
+        <Field label="User prompt">
           <TextField
             label="User prompt"
             value={settings.user_prompt}
@@ -64,6 +68,18 @@ export function AgentPanel({ node, onChange }: Props) {
             onChange={(next) => set({ user_prompt: next })}
           />
         </Field>
+        {node.inputs.length > 0 ? (
+          <div className="prompt-vars">
+            <span className="field-hint">Detected inputs:</span>
+            {node.inputs.map((port) => (
+              <span className="var-pill" key={port.name}>
+                {`{${port.name}}`}
+              </span>
+            ))}
+          </div>
+        ) : (
+          <span className="field-hint">Each {"{name}"} makes an input.</span>
+        )}
       </Section>
       <Section title="Skills and tools">
         <ChipPicker
@@ -81,7 +97,23 @@ export function AgentPanel({ node, onChange }: Props) {
           onChange={(tools) => set({ tools: [...tools] })}
         />
       </Section>
-      <Section title="Output fields">
+      <Section
+        title="Output fields"
+        action={
+          <IconTip
+            icon="plus"
+            label="Add output field"
+            onClick={() =>
+              set({
+                output_fields: [
+                  ...settings.output_fields,
+                  { name: freshNamedType(settings.output_fields), type: TEXT },
+                ],
+              })
+            }
+          />
+        }
+      >
         {settings.output_fields.length === 0 ? (
           <p className="muted">
             {settings.role === "decision"
@@ -93,6 +125,7 @@ export function AgentPanel({ node, onChange }: Props) {
           items={settings.output_fields}
           label="Output field"
           addLabel="Add output field"
+          hideAdd
           onChange={(fields) => set({ output_fields: [...fields] })}
         />
       </Section>

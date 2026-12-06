@@ -4,6 +4,7 @@ import { IconTip } from "../ui/primitives";
 interface FloatingPanelProps {
   readonly label: string;
   readonly nodeType?: string;
+  readonly badge?: ReactNode;
   readonly title: ReactNode;
   readonly actions?: ReactNode;
   readonly onClose: () => void;
@@ -13,6 +14,7 @@ interface FloatingPanelProps {
 export function FloatingPanel({
   label,
   nodeType,
+  badge,
   title,
   actions,
   onClose,
@@ -21,11 +23,14 @@ export function FloatingPanel({
   return (
     <aside className="panel float" aria-label={label} data-type={nodeType}>
       <header className="panel-head">
-        {title}
-        <div className="panel-actions">
-          {actions}
-          <IconTip icon="x" label="Close panel" onClick={onClose} />
+        <div className="panel-bar">
+          <div className="panel-badge-slot">{badge}</div>
+          <div className="panel-actions">
+            {actions}
+            <IconTip icon="x" label="Close panel" onClick={onClose} />
+          </div>
         </div>
+        <div className="panel-title-row">{title}</div>
       </header>
       <div className="panel-body">{children}</div>
     </aside>

@@ -1,6 +1,6 @@
 import { Field, Segmented, SwitchField, TextField } from "../../../../shell/ui/controls";
-import { Icon, IconTip } from "../../../../shell/ui/primitives";
-import { TypeEditor } from "../../forms/type-editor";
+import { IconTip } from "../../../../shell/ui/primitives";
+import { TypeKindSelect, TypeNested } from "../../forms/type-editor";
 import { ValueField } from "../../forms/value-field";
 import type { NodeOf, Port, StartMethod } from "../../model/schema/workflow";
 import { cleanName, TEXT } from "../../model/value-type";
@@ -37,8 +37,8 @@ function InputRow({
 }) {
   const label = `Workflow input ${at + 1}`;
   return (
-    <div className="named-row">
-      <div className="value-row">
+    <div className="item-card">
+      <div className="card-row">
         <div className="value-row-field">
           <TextField
             label={`${label} name`}
@@ -46,29 +46,38 @@ function InputRow({
             onChange={(name) => onChange({ ...port, name: cleanName(name) })}
           />
         </div>
+        <div className="switch-row">
+          <SwitchField
+            label={`${label} required`}
+            checked={port.required}
+            onChange={(required) => onChange({ ...port, required })}
+          />
+          <span className="switch-tag">Req</span>
+        </div>
         <IconTip icon="x" label={`Remove ${label}`} onClick={onRemove} />
       </div>
-      <TypeEditor
+      <div className="card-grid">
+        <Field label="Type">
+          <TypeKindSelect
+            type={port.type}
+            label={label}
+            onChange={(type) => onChange({ ...port, type, default: null })}
+          />
+        </Field>
+        <Field label="Default">
+          <ValueField
+            type={port.type}
+            value={port.default ?? undefined}
+            label={`${label} default`}
+            onChange={(value) => onChange({ ...port, default: value ?? null })}
+          />
+        </Field>
+      </div>
+      <TypeNested
         type={port.type}
         label={label}
         onChange={(type) => onChange({ ...port, type, default: null })}
       />
-      <Field label="Default">
-        <ValueField
-          type={port.type}
-          value={port.default ?? undefined}
-          label={`${label} default`}
-          onChange={(value) => onChange({ ...port, default: value ?? null })}
-        />
-      </Field>
-      <div className="switch-row">
-        <SwitchField
-          label={`${label} required`}
-          checked={port.required}
-          onChange={(required) => onChange({ ...port, required })}
-        />
-        <span>Required</span>
-      </div>
     </div>
   );
 }
@@ -82,19 +91,24 @@ function MethodFields({
   readonly inputs: readonly Port[];
   readonly onChange: (method: StartMethod) => void;
 }) {
+  if (method.kind === "manual") {
+    return <p className="muted">Starts when you click Run.</p>;
+  }
   if (method.kind === "webhook") {
     return (
       <Field label="Webhook path">
-        <TextField
-          label="Webhook path"
-          value={method.path}
-          mono
-          onChange={(path) => onChange({ kind: "webhook", path: cleanName(path) })}
-        />
+        <div className="prefix-field">
+          <span className="prefix-tag">/webhook/</span>
+          <TextField
+            label="Webhook path"
+            value={method.path}
+            mono
+            onChange={(path) => onChange({ kind: "webhook", path: cleanName(path) })}
+          />
+        </div>
       </Field>
     );
   }
-  if (method.kind !== "schedule") return null;
   return (
     <>
       <Field label="Cron" hint="Five fields, in UTC.">
@@ -106,24 +120,29 @@ function MethodFields({
           onChange={(cron) => onChange({ ...method, cron })}
         />
       </Field>
-      {inputs.map((port) => (
-        <Field key={port.name} label={`Scheduled value of ${port.name}`}>
-          <ValueField
-            type={port.type}
-            value={method.values[port.name]}
-            label={`Scheduled value of ${port.name}`}
-            onChange={(value) => {
-              const rest = Object.fromEntries(
-                Object.entries(method.values).filter(([name]) => name !== port.name),
-              );
-              onChange({
-                ...method,
-                values: value === undefined ? rest : { ...rest, [port.name]: value },
-              });
-            }}
-          />
-        </Field>
-      ))}
+      {inputs.length > 0 ? (
+        <div className="sub-group">
+          <span className="field-label">Scheduled values</span>
+          {inputs.map((port) => (
+            <Field key={port.name} label={port.name}>
+              <ValueField
+                type={port.type}
+                value={method.values[port.name]}
+                label={`Scheduled value of ${port.name}`}
+                onChange={(value) => {
+                  const rest = Object.fromEntries(
+                    Object.entries(method.values).filter(([name]) => name !== port.name),
+                  );
+                  onChange({
+                    ...method,
+                    values: value === undefined ? rest : { ...rest, [port.name]: value },
+                  });
+                }}
+              />
+            </Field>
+          ))}
+        </div>
+      ) : null}
     </>
   );
 }
@@ -140,7 +159,22 @@ export function StartPanel({ node, onChange }: Props) {
     onChange({ ...node, settings: { ...node.settings, inputs: [...next] } });
   return (
     <>
-      <Section title="Workflow inputs">
+      <Section
+        title="Workflow inputs"
+        action={
+          <IconTip
+            icon="plus"
+            label="Add workflow input"
+            onClick={() =>
+              setInputs([
+                ...inputs,
+                { name: freshName(inputs), type: TEXT, required: true, default: null },
+              ])
+            }
+          />
+        }
+      >
+        {inputs.length === 0 ? <p className="muted">No inputs yet.</p> : null}
         {inputs.map((port, at) => (
           <InputRow
             // biome-ignore lint/suspicious/noArrayIndexKey: names are edited in place
@@ -151,19 +185,6 @@ export function StartPanel({ node, onChange }: Props) {
             onRemove={() => setInputs(inputs.filter((_, i) => i !== at))}
           />
         ))}
-        <button
-          type="button"
-          className="add-row"
-          onClick={() =>
-            setInputs([
-              ...inputs,
-              { name: freshName(inputs), type: TEXT, required: true, default: null },
-            ])
-          }
-        >
-          <Icon name="plus" size={14} />
-          <span>Add input</span>
-        </button>
       </Section>
       <Section title="Start method">
         <Segmented

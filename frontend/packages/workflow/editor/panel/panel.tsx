@@ -1,8 +1,11 @@
+import { Input } from "@ui-sdk/react/input";
+import { useEffect, useState } from "react";
 import { FloatingPanel } from "../../../../shell/inspector/floating-panel";
-import { Field, TextField } from "../../../../shell/ui/controls";
-import { IconTip } from "../../../../shell/ui/primitives";
+import { Icon, IconTip } from "../../../../shell/ui/primitives";
 import type { FunctionSignature } from "../../model/derive/derive";
+import { TYPE_ICONS } from "../../model/node-icons";
 import type { NodeUpdate, Wire, WorkflowNode } from "../../model/schema/workflow";
+import { nodeLabel } from "../../model/workflow-ops";
 import { AgentPanel } from "./agent-panel";
 import { EndPanel } from "./end-panel";
 import { FunctionPanel } from "./function-panel";
@@ -48,6 +51,81 @@ function Settings(props: Props) {
   }
 }
 
+const TYPE_LABELS: Record<WorkflowNode["type"], string> = {
+  start: "Start",
+  end: "End",
+  agent: "Agent",
+  function: "Function",
+  human: "Human",
+  workflow: "Workflow",
+};
+
+function PanelTitle({
+  title,
+  fallback,
+  onCommit,
+}: {
+  readonly title: string;
+  readonly fallback: string;
+  readonly onCommit: (title: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(title);
+
+  useEffect(() => {
+    setDraft(title);
+  }, [title]);
+
+  if (editing) {
+    return (
+      <Input
+        aria-label="Title"
+        className="panel-title-input"
+        autoFocus
+        value={draft}
+        spellCheck={false}
+        autoComplete="off"
+        onValueChange={setDraft}
+        onBlur={() => {
+          setEditing(false);
+          if (draft !== title) onCommit(draft);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            setEditing(false);
+            if (draft !== title) onCommit(draft);
+          } else if (event.key === "Escape") {
+            setDraft(title);
+            setEditing(false);
+          }
+        }}
+      />
+    );
+  }
+  return (
+    <div className="panel-title-view">
+      <button
+        type="button"
+        className="panel-title-btn"
+        onClick={() => {
+          setDraft(title);
+          setEditing(true);
+        }}
+      >
+        <span className="panel-title-text">{title || fallback}</span>
+      </button>
+      <IconTip
+        icon="pencil"
+        label="Edit title"
+        onClick={() => {
+          setDraft(title);
+          setEditing(true);
+        }}
+      />
+    </div>
+  );
+}
+
 export function NodePanel(props: Props) {
   const { node, onChange } = props;
   return (
@@ -55,14 +133,19 @@ export function NodePanel(props: Props) {
       label="Node settings"
       nodeType={node.type}
       onClose={props.onClose}
+      badge={
+        <span className="panel-type-badge">
+          <Icon name={TYPE_ICONS[node.type]} size={14} />
+          <span>{TYPE_LABELS[node.type]}</span>
+        </span>
+      }
       title={
-        <Field label="Title">
-          <TextField
-            label="Title"
-            value={node.title}
-            onChange={(title) => onChange({ ...node, title })}
-          />
-        </Field>
+        <PanelTitle
+          key={node.id}
+          title={node.title}
+          fallback={nodeLabel(node)}
+          onCommit={(title) => onChange({ ...node, title })}
+        />
       }
       actions={<IconTip icon="trash" label="Delete node" danger onClick={props.onDelete} />}
     >

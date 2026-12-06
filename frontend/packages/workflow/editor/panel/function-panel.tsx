@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Field, SelectField } from "../../../../shell/ui/controls";
 import { SchemaForm } from "../../forms/schema-form";
 import type { FunctionSignature } from "../../model/derive/derive";
+import { isJsonObject } from "../../model/schema/json";
 import type { NodeOf } from "../../model/schema/workflow";
 import { libraryLabel, useCatalog } from "../catalog";
 import { functionKey } from "../use-signatures";
@@ -23,6 +24,13 @@ export function FunctionPanel({ node, onChange, onSignature }: Props) {
   const { item, settings } = node.settings;
   const found = catalog.library.find((entry) => entry.id === item);
   const inline = item === "code:inline";
+  const inlineCode = inline && typeof settings.code === "string" ? settings.code : "";
+  const preview = inlineCode.split("\n").slice(0, 5).join("\n");
+  const hasSettings =
+    found !== undefined &&
+    !inline &&
+    isJsonObject(found.settings_schema.properties) &&
+    Object.keys(found.settings_schema.properties).length > 0;
   const choose = (choice: CodeChoice) => {
     const key = functionKey(choice.item, choice.settings);
     if (key) onSignature(key, choice.signature);
@@ -57,9 +65,16 @@ export function FunctionPanel({ node, onChange, onSignature }: Props) {
             }}
           />
         </Field>
-        {inline ? <Button onClick={() => setCreating(true)}>Edit custom code</Button> : null}
+        {inline ? (
+          <div className="code-preview-card">
+            {preview ? <pre className="code-preview">{preview}</pre> : null}
+            <Button data-variant="secondary" onClick={() => setCreating(true)}>
+              Edit code
+            </Button>
+          </div>
+        ) : null}
       </Section>
-      {found && !inline ? (
+      {hasSettings ? (
         <Section title="Settings">
           <SchemaForm
             schema={found.settings_schema}
@@ -70,7 +85,7 @@ export function FunctionPanel({ node, onChange, onSignature }: Props) {
       ) : null}
       <CustomCodeDialog
         open={creating}
-        initialCode={inline && typeof settings.code === "string" ? settings.code : ""}
+        initialCode={inlineCode}
         onOpenChange={setCreating}
         onChoose={choose}
       />

@@ -343,7 +343,7 @@
     }
   }
 
-  .named-row, .value-row, .chip, .add-row { animation: enter-fade var(--duration-enter) var(--ease-out) backwards; }
+  .item-card, .port-card, .value-row, .chip, .add-row { animation: enter-fade var(--duration-enter) var(--ease-out) backwards; }
   .add-row { transition: var(--transition-interactive); }
   .notices > * { animation: enter-up var(--duration-enter) var(--ease-out) backwards; }
   .dot { transition: var(--transition-interactive), scale var(--duration-fast) var(--ease-out); }

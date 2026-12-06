@@ -4,17 +4,23 @@ import { IconTip } from "../../../../shell/ui/primitives";
 import { ValueField } from "../../forms/value-field";
 import type { JsonValue } from "../../model/schema/json";
 import type { Wire, WorkflowNode } from "../../model/schema/workflow";
+import { typeLabel } from "../../model/value-type";
 
 export function Section({
   title,
+  action,
   children,
 }: {
   readonly title: string;
+  readonly action?: ReactNode;
   readonly children: ReactNode;
 }) {
   return (
     <section className="panel-section">
-      <h4 className="panel-section-title">{title}</h4>
+      <div className="panel-section-head">
+        <h4 className="panel-section-title">{title}</h4>
+        {action}
+      </div>
       {children}
     </section>
   );
@@ -43,32 +49,35 @@ export function InputValues({ node, wires, labelOf, onChange }: InputsProps) {
             ? `Default: ${JSON.stringify(port.default)}`
             : null;
         return (
-          <Field key={port.name} label={port.name} hint={hint}>
+          <div className="port-card" key={port.name}>
+            <div className="port-card-head">
+              <span className="port-card-name">{port.name}</span>
+              <span className="port-card-type">{typeLabel(port.type)}</span>
+              {wire === undefined && value !== undefined ? (
+                <IconTip
+                  icon="x"
+                  label={`Clear value of ${port.name}`}
+                  onClick={() => setFixed(port.name, undefined)}
+                />
+              ) : null}
+            </div>
             {wire ? (
-              <span className="wired-note">
+              <span className="wired-pill">
                 From {labelOf(wire.from_node)}, {wire.from_port}
               </span>
             ) : (
-              <div className="value-row">
-                <div className="value-row-field">
-                  <ValueField
-                    type={port.type}
-                    value={value}
-                    label={`Value of ${port.name}`}
-                    multiline
-                    onChange={(next) => setFixed(port.name, next)}
-                  />
-                </div>
-                {value === undefined ? null : (
-                  <IconTip
-                    icon="x"
-                    label={`Clear value of ${port.name}`}
-                    onClick={() => setFixed(port.name, undefined)}
-                  />
-                )}
-              </div>
+              <>
+                <ValueField
+                  type={port.type}
+                  value={value}
+                  label={`Value of ${port.name}`}
+                  multiline
+                  onChange={(next) => setFixed(port.name, next)}
+                />
+                {hint ? <span className="field-hint">{hint}</span> : null}
+              </>
             )}
-          </Field>
+          </div>
         );
       })}
     </Section>

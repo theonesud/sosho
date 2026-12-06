@@ -49,44 +49,61 @@ function ChoiceOptions({
   );
 }
 
+export function TypeKindSelect({ type, label, onChange }: TypeProps) {
+  return (
+    <SelectField
+      label={`${label} type`}
+      value={type.kind}
+      options={TYPE_KINDS.map((entry) => ({ value: entry.kind, label: entry.label }))}
+      onChange={(next) => {
+        const kind = TYPE_KINDS.find((entry) => entry.kind === next)?.kind;
+        if (kind && kind !== type.kind) onChange(typeOfKind(kind));
+      }}
+    />
+  );
+}
+
+export function TypeNested({ type, label, onChange }: TypeProps) {
+  if (type.kind === "choice") {
+    return (
+      <ChoiceOptions
+        options={type.options}
+        label={label}
+        onChange={(options) => onChange({ kind: "choice", options })}
+      />
+    );
+  }
+  if (type.kind === "list") {
+    return (
+      <div className="type-nested">
+        <TypeEditor
+          type={type.item}
+          label={`${label} item`}
+          onChange={(item) => onChange({ kind: "list", item })}
+        />
+      </div>
+    );
+  }
+  if (type.kind === "object") {
+    return (
+      <div className="type-nested">
+        <NamedTypeList
+          items={type.fields}
+          label={`${label} field`}
+          addLabel="Add field"
+          onChange={(fields) => onChange({ kind: "object", fields })}
+        />
+      </div>
+    );
+  }
+  return null;
+}
+
 export function TypeEditor({ type, label, onChange }: TypeProps) {
   return (
     <div className="type-editor">
-      <SelectField
-        label={`${label} type`}
-        value={type.kind}
-        options={TYPE_KINDS.map((entry) => ({ value: entry.kind, label: entry.label }))}
-        onChange={(next) => {
-          const kind = TYPE_KINDS.find((entry) => entry.kind === next)?.kind;
-          if (kind && kind !== type.kind) onChange(typeOfKind(kind));
-        }}
-      />
-      {type.kind === "choice" ? (
-        <ChoiceOptions
-          options={type.options}
-          label={label}
-          onChange={(options) => onChange({ kind: "choice", options })}
-        />
-      ) : null}
-      {type.kind === "list" ? (
-        <div className="type-nested">
-          <TypeEditor
-            type={type.item}
-            label={`${label} item`}
-            onChange={(item) => onChange({ kind: "list", item })}
-          />
-        </div>
-      ) : null}
-      {type.kind === "object" ? (
-        <div className="type-nested">
-          <NamedTypeList
-            items={type.fields}
-            label={`${label} field`}
-            addLabel="Add field"
-            onChange={(fields) => onChange({ kind: "object", fields })}
-          />
-        </div>
-      ) : null}
+      <TypeKindSelect type={type} label={label} onChange={onChange} />
+      <TypeNested type={type} label={label} onChange={onChange} />
     </div>
   );
 }
@@ -95,25 +112,35 @@ interface ListProps {
   readonly items: readonly NamedType[];
   readonly label: string;
   readonly addLabel: string;
+  readonly hideAdd?: boolean;
+  readonly emptyLabel?: string;
   readonly onChange: (items: readonly NamedType[]) => void;
 }
 
-function freshName(items: readonly NamedType[]): string {
+export function freshNamedType(items: readonly NamedType[]): string {
   const taken = new Set(items.map((item) => item.name));
   let at = 1;
   while (taken.has(at === 1 ? "field" : `field${at}`)) at += 1;
   return at === 1 ? "field" : `field${at}`;
 }
 
-export function NamedTypeList({ items, label, addLabel, onChange }: ListProps) {
+export function NamedTypeList({
+  items,
+  label,
+  addLabel,
+  hideAdd = false,
+  emptyLabel,
+  onChange,
+}: ListProps) {
   const replace = (at: number, next: NamedType) =>
     onChange(items.map((item, index) => (index === at ? next : item)));
   return (
     <div className="named-list">
+      {items.length === 0 && emptyLabel ? <p className="muted">{emptyLabel}</p> : null}
       {items.map((item, at) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: items are edited by position
-        <div className="named-row" key={at}>
-          <div className="value-row">
+        <div className="item-card" key={at}>
+          <div className="card-row">
             <div className="value-row-field">
               <TextField
                 label={`${label} ${at + 1} name`}
@@ -134,14 +161,16 @@ export function NamedTypeList({ items, label, addLabel, onChange }: ListProps) {
           />
         </div>
       ))}
-      <button
-        type="button"
-        className="add-row"
-        onClick={() => onChange([...items, { name: freshName(items), type: TEXT }])}
-      >
-        <Icon name="plus" size={14} />
-        <span>{addLabel}</span>
-      </button>
+      {hideAdd ? null : (
+        <button
+          type="button"
+          className="add-row"
+          onClick={() => onChange([...items, { name: freshNamedType(items), type: TEXT }])}
+        >
+          <Icon name="plus" size={14} />
+          <span>{addLabel}</span>
+        </button>
+      )}
     </div>
   );
 }

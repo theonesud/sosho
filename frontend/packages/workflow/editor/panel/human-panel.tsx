@@ -1,6 +1,6 @@
 import { Field, SelectField, SwitchField, TextField } from "../../../../shell/ui/controls";
-import { Icon, IconTip } from "../../../../shell/ui/primitives";
-import { TypeEditor } from "../../forms/type-editor";
+import { IconTip } from "../../../../shell/ui/primitives";
+import { TypeKindSelect, TypeNested } from "../../forms/type-editor";
 import type { HumanField, NodeOf } from "../../model/schema/workflow";
 import { cleanName, sameType, TEXT } from "../../model/value-type";
 import { Section } from "./sections";
@@ -42,8 +42,8 @@ function FieldRow({
     ...reusable.map((port) => ({ value: port.name, label: `Input ${port.name}` })),
   ];
   return (
-    <div className="named-row">
-      <div className="value-row">
+    <div className="item-card">
+      <div className="card-row">
         <div className="value-row-field">
           <TextField
             label={`${label} name`}
@@ -53,19 +53,28 @@ function FieldRow({
         </div>
         <IconTip icon="x" label={`Remove ${label}`} onClick={onRemove} />
       </div>
-      <TypeEditor
+      <div className="card-grid">
+        <Field label="Type">
+          <TypeKindSelect
+            type={field.type}
+            label={label}
+            onChange={(type) => onChange({ ...field, type, prefill: null })}
+          />
+        </Field>
+        <Field label="Prefill">
+          <SelectField
+            label={`${label} prefill`}
+            value={field.prefill ?? NO_PREFILL}
+            options={options}
+            onChange={(next) => onChange({ ...field, prefill: next === NO_PREFILL ? null : next })}
+          />
+        </Field>
+      </div>
+      <TypeNested
         type={field.type}
         label={label}
         onChange={(type) => onChange({ ...field, type, prefill: null })}
       />
-      <Field label="Prefill">
-        <SelectField
-          label={`${label} prefill`}
-          value={field.prefill ?? NO_PREFILL}
-          options={options}
-          onChange={(next) => onChange({ ...field, prefill: next === NO_PREFILL ? null : next })}
-        />
-      </Field>
     </div>
   );
 }
@@ -85,7 +94,22 @@ export function HumanPanel({ node, onChange }: Props) {
         />
         <p className="muted">Each {"{name}"} makes an input.</p>
       </Section>
-      <Section title="Form fields">
+      <Section
+        title="Form fields"
+        action={
+          <IconTip
+            icon="plus"
+            label="Add form field"
+            onClick={() =>
+              setFields([
+                ...settings.fields,
+                { name: freshName(settings.fields), type: TEXT, prefill: null },
+              ])
+            }
+          />
+        }
+      >
+        {settings.fields.length === 0 ? <p className="muted">No form fields.</p> : null}
         {settings.fields.map((field, at) => (
           <FieldRow
             // biome-ignore lint/suspicious/noArrayIndexKey: names are edited in place
@@ -97,22 +121,13 @@ export function HumanPanel({ node, onChange }: Props) {
             onRemove={() => setFields(settings.fields.filter((_, i) => i !== at))}
           />
         ))}
-        <button
-          type="button"
-          className="add-row"
-          onClick={() =>
-            setFields([
-              ...settings.fields,
-              { name: freshName(settings.fields), type: TEXT, prefill: null },
-            ])
-          }
-        >
-          <Icon name="plus" size={14} />
-          <span>Add form field</span>
-        </button>
       </Section>
-      <Section title="Reject">
-        <div className="switch-row">
+      <Section title="Behavior">
+        <div className="behavior-card">
+          <div className="behavior-copy">
+            <span className="field-label">Allow reject</span>
+            <span className="field-hint">Lets the human stop the run.</span>
+          </div>
           <SwitchField
             label="Allow reject"
             checked={settings.allow_reject}
@@ -120,7 +135,6 @@ export function HumanPanel({ node, onChange }: Props) {
               onChange({ ...node, settings: { ...settings, allow_reject } })
             }
           />
-          <span>Allow reject</span>
         </div>
       </Section>
     </>
