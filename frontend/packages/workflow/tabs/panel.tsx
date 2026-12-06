@@ -126,7 +126,7 @@ export function WorkflowsPane() {
   return (
     <>
       <div className="wp-head">
-        <Button data-variant="primary" onClick={actions.createNew} disabled={actions.busy}>
+        <Button data-variant="secondary" onClick={actions.createNew} disabled={actions.busy}>
           <Icon name="plus" />
           New
         </Button>
@@ -372,6 +372,7 @@ function Header(props: WorkflowGroupProps) {
           />
         }
       >
+        <Icon name="chevronRight" size={12} className="wp-chevron" />
         <span className="wp-name">{item.name}</span>
       </TooltipTrigger>
       <RowMenu
@@ -467,13 +468,19 @@ function Versions(props: WorkflowGroupProps & { readonly rows: readonly VersionE
 
 function WorkflowGroup(props: WorkflowGroupProps) {
   const { item, expanded } = props;
+  const groupRef = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (expanded) {
+      groupRef.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+    }
+  }, [expanded]);
   const versions = useFetch(
     expanded ? () => api.versions(item.id) : null,
     `versions:${item.id}:${item.latest_version}`,
   );
   const rows = versions.data === null ? null : sortVersions(versions.data);
   return (
-    <li className="wp-group" data-group={item.id}>
+    <li className="wp-group" data-group={item.id} ref={groupRef}>
       <Header {...props} />
       {!expanded ? null : rows === null ? (
         versions.error === null ? (

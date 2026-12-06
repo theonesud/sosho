@@ -1,3 +1,4 @@
+import { Separator } from "@ui-sdk/react/separator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
 import { type ReactNode, useState } from "react";
 import { Hint, Icon } from "../ui/primitives";
@@ -45,6 +46,7 @@ export function Hud(props: HudProps) {
             render={<span className="hud-dirty" role="img" aria-label="Unsaved changes" />}
           />
         ) : null}
+        <Separator orientation="vertical" />
         {props.lead}
         {props.tools}
         {props.actions}

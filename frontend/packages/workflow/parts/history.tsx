@@ -1,4 +1,6 @@
+import { Button } from "@ui-sdk/react/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/react/popover";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
 import { useEffect, useState } from "react";
 import { Icon } from "../../../shell/ui/primitives";
 import { api } from "../api/client";
@@ -47,14 +49,25 @@ export function RunHistory({ workflowId, currentRunId, disabled, onOpen }: Props
   }, [open, workflowId]);
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        data-variant="ghost"
-        data-icon=""
-        aria-label="Run history"
-        disabled={disabled}
-      >
-        <Icon name="history" />
-      </PopoverTrigger>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <PopoverTrigger
+              render={
+                <Button
+                  data-variant="ghost"
+                  data-icon=""
+                  aria-label="Run history"
+                  disabled={disabled}
+                />
+              }
+            />
+          }
+        >
+          <Icon name="history" />
+        </TooltipTrigger>
+        <TooltipContent side="bottom">Run history</TooltipContent>
+      </Tooltip>
       <PopoverContent className="history">
         <h3 className="popover-title">Runs</h3>
         {listing.kind === "loading" ? <p className="muted">Loading</p> : null}

@@ -1,7 +1,7 @@
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { type ComponentType, useState } from "react";
 import type { SidebarTab } from "../package";
-import { IconTip } from "../ui/primitives";
+import { Icon, IconTip } from "../ui/primitives";
 
 interface SidebarProps {
   readonly tabs: readonly SidebarTab[];
@@ -62,7 +62,9 @@ export function Sidebar({ tabs, collapsed, onCollapsedChange, Footer }: SidebarP
       <div className="wp-full" inert={collapsed}>
         <div className="wp-top">
           <a className="brand" href="/">
-            <span className="brand-mark" aria-hidden="true" />
+            <span className="brand-mark" aria-hidden="true">
+              <Icon name="workflow" size={13} />
+            </span>
             Sosho
           </a>
           <IconTip
