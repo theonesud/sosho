@@ -21,6 +21,7 @@ export interface NodesProps {
   readonly dispatch: (action: EditorAction) => void;
   readonly onOpen: (workflowId: string) => void;
   readonly onToggleFrame: (path: string) => void;
+  readonly onOpenNode?: ((id: string) => void) | undefined;
   readonly onWireStart: (nodeId: string, path: string, event: ReactPointerEvent) => void;
 }
 
@@ -74,7 +75,10 @@ export function CanvasNodes(props: NodesProps) {
               type: "select-nodes",
               ids: mergeSelection(selectedIds(selection), [place.path], true),
             });
-          else dispatch({ type: "select", selection: { kind: "node", id: place.path } });
+          else {
+            dispatch({ type: "select", selection: { kind: "node", id: place.path } });
+            props.onOpenNode?.(place.path);
+          }
         }}
         onToggle={(path) => dispatch({ type: "toggle-open", nodeId: place.path, path })}
         onWireStart={(path, event) => {

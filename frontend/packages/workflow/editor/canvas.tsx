@@ -22,6 +22,8 @@ interface Props {
   readonly updates: Readonly<Record<string, NodeUpdate>>;
   readonly dispatch: (action: EditorAction) => void;
   readonly view?: RunView;
+  readonly panelOpen?: boolean;
+  readonly onOpenNode?: (id: string) => void;
   readonly onContext?: (request: ContextRequest) => void;
   readonly onDismiss?: () => void;
   readonly openBlock: string | null;
@@ -75,7 +77,7 @@ export function Canvas(props: Props) {
     <CanvasHost
       scene={scene}
       interactions={interactions}
-      panelOpen={selection.kind === "node"}
+      panelOpen={props.panelOpen ?? selection.kind === "node"}
       selectedEdge={selection.kind === "wire" ? selection.id : null}
       markedEdges={markedEdges}
       onSelectEdge={(id) => dispatch({ type: "select", selection: { kind: "wire", id } })}
@@ -110,6 +112,7 @@ export function Canvas(props: Props) {
             api.pin(path);
             props.onToggleFrame(path);
           }}
+          onOpenNode={props.onOpenNode}
           onWireStart={api.startWire}
         />
       )}

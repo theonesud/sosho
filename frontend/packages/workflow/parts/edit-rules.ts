@@ -1,9 +1,17 @@
-import { copyText, hasNodes } from "../model/clipboard";
+import { copyText, hasNodes, skippedTypes } from "../model/clipboard";
+import type { Workflow } from "../model/schema/workflow";
 import type { EditorAction, EditorState } from "./editor-state";
 import { selectedIds } from "./editor-state";
 import type { Shortcut } from "./shortcuts";
 
 export const NOTHING_TO_PASTE = "Nothing to paste. The clipboard holds no nodes.";
+
+export function skippedNote(workflow: Workflow, text: string): string | null {
+  const skipped = skippedTypes(workflow, text);
+  if (skipped.length === 0) return null;
+  const names = [...new Set(skipped)].map((type) => (type === "start" ? "Start" : "End"));
+  return `Skipped ${names.join(" and ")}. A workflow has one of each.`;
+}
 
 export const countLabel = (count: number): string => (count === 1 ? "1 node" : `${count} nodes`);
 

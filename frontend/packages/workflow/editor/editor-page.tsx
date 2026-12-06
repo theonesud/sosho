@@ -13,6 +13,7 @@ import { resolveTarget, selectionForTarget } from "../parts/context-menu";
 import { useEditing } from "../parts/editing";
 import { RunHistory } from "../parts/history";
 import { HudTools } from "../parts/hud-tools";
+import { openPanelId } from "../parts/panel-target";
 import { RunControl } from "../parts/start-dialog";
 import { useCollapse } from "../parts/use-collapse";
 import { useSubs } from "../parts/use-subs";
@@ -72,10 +73,13 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
   const dirty = editor.dirty;
   useLeaveGuard(dirty);
   const { selection } = state;
+  const [panelId, setPanelId] = useState<string | null>(null);
+  const shownId = openPanelId(selection, panelId);
+  useEffect(() => {
+    if (panelId !== null && shownId === null) setPanelId(null);
+  }, [panelId, shownId]);
   const selected: WorkflowNode | undefined =
-    selection.kind === "node"
-      ? state.workflow.nodes.find((node) => node.id === selection.id)
-      : undefined;
+    shownId === null ? undefined : state.workflow.nodes.find((node) => node.id === shownId);
   const lastSelected = useRef<WorkflowNode | undefined>(undefined);
   if (selected) lastSelected.current = selected;
   const shown = selected ?? lastSelected.current;
@@ -184,6 +188,8 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
           openBlock={dirty ? OPEN_BLOCK : null}
           onOpen={onOpenWorkflow}
           onToggleFrame={collapse.toggle}
+          panelOpen={selected !== undefined}
+          onOpenNode={setPanelId}
           onContext={openMenu}
           onDismiss={closeMenu}
         />

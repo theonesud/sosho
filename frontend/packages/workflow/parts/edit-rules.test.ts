@@ -8,6 +8,7 @@ import {
   pasteAction,
   pasteDecision,
   selectionText,
+  skippedNote,
 } from "./edit-rules";
 import { initialState, reduce } from "./editor-state";
 
@@ -61,5 +62,22 @@ describe("J14 edit shortcuts and clipboard rules", () => {
     const newId = () => "n1";
     expect(pasteAction("plain", newId)).toBe(NOTHING_TO_PASTE);
     expect(pasteAction(text ?? "", newId)).toEqual({ type: "paste", text, newId });
+  });
+
+  it("names the Start and End nodes that a paste skips, and many plain nodes copy whole", () => {
+    const all = copyText(WORKFLOW, ["s", "a", "b"]);
+    expect(skippedNote(WORKFLOW, all)).toBe("Skipped Start. A workflow has one of each.");
+    expect(skippedNote(WORKFLOW, copyText(WORKFLOW, ["a", "b"]))).toBeNull();
+    expect(skippedNote(WORKFLOW, "not json")).toBeNull();
+    let ids = 0;
+    const newId = () => `c${++ids}`;
+    const action = pasteAction(all, newId);
+    expect(typeof action === "string").toBe(false);
+    const state = reduce(initialState(WORKFLOW, 1, NO_LOOKUP, 1), {
+      type: "paste",
+      text: all,
+      newId,
+    });
+    expect(state.workflow.nodes.map((node) => node.id)).toEqual(["s", "a", "b", "c1", "c2"]);
   });
 });

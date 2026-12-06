@@ -8,6 +8,7 @@ import {
   pasteAction,
   pasteDecision,
   selectionText,
+  skippedNote,
 } from "./edit-rules";
 import { type EditorAction, type EditorState, selectedIds } from "./editor-state";
 import { clipboardAllowed, isFormTarget, isTypingTarget, resolveShortcut } from "./shortcuts";
@@ -43,10 +44,12 @@ function useCommands(options: Options) {
   return useMemo(() => {
     const textOf = () => selectionText(latest.current.state);
     const pasteText = (text: string) => {
-      const { dispatch, notify, newId } = latest.current;
+      const { dispatch, notify, newId, state } = latest.current;
       const result = pasteAction(text, newId);
       if (typeof result === "string") return notify(result);
       dispatch(result);
+      const skipped = skippedNote(state.workflow, text);
+      if (skipped) notify(skipped);
     };
     return {
       textOf,
@@ -69,8 +72,12 @@ function useCommands(options: Options) {
         pasteText(text);
       },
       duplicate: () => {
-        const { dispatch, editable, newId } = latest.current;
-        if (editable) dispatch({ type: "duplicate", newId });
+        const { dispatch, editable, newId, notify, state } = latest.current;
+        if (!editable) return;
+        dispatch({ type: "duplicate", newId });
+        const text = selectionText(state);
+        const skipped = text === null ? null : skippedNote(state.workflow, text);
+        if (skipped) notify(skipped);
       },
     };
   }, []);

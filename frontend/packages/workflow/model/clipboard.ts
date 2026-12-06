@@ -42,6 +42,22 @@ function allowed(
   return true;
 }
 
+function parsedClip(text: string) {
+  try {
+    const parsed = clipSchema.safeParse(JSON.parse(text));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+export function skippedTypes(workflow: Workflow, text: string): readonly WorkflowNode["type"][] {
+  const clip = parsedClip(text);
+  if (!clip) return [];
+  const taken = new Set<WorkflowNode["type"]>();
+  return clip.nodes.filter((node) => !allowed(workflow, node, taken)).map((node) => node.type);
+}
+
 export function pasteInto(workflow: Workflow, text: string, newId: () => string): Pasted | null {
   let raw: unknown;
   try {

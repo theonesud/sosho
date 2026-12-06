@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type HudState, hudVisibility } from "../parts/hud-tools";
+import { type HudState, hudHistory } from "../parts/hud-tools";
 import { clipboardAllowed, resolveShortcut } from "../parts/shortcuts";
 
 const press = (name: string, extra: Partial<Record<string, boolean>> = {}) => ({
@@ -42,23 +42,19 @@ describe("J3 editor keyboard and HUD", () => {
     expect(clipboardAllowed(locked)).toBe(false);
   });
 
-  it("shows the history icons only when a step exists", () => {
-    expect(hudVisibility(idle)).toEqual({ undo: false, redo: false, history: false });
-    expect(hudVisibility({ ...idle, canUndo: true })).toEqual({
-      undo: true,
-      redo: false,
-      history: true,
+  it("shows both history buttons while editing and disables the one with no step", () => {
+    expect(hudHistory(idle)).toEqual({ show: true, undoDisabled: true, redoDisabled: true });
+    expect(hudHistory({ ...idle, canUndo: true })).toEqual({
+      show: true,
+      undoDisabled: false,
+      redoDisabled: true,
     });
-    expect(hudVisibility({ ...idle, canRedo: true })).toMatchObject({ redo: true, history: true });
+    expect(hudHistory({ ...idle, canRedo: true })).toMatchObject({ redoDisabled: false });
   });
 
-  it("hides every history icon in run mode and on a read-only view", () => {
+  it("hides the history buttons in run mode and on a read-only view", () => {
     const busy = { ...idle, canUndo: true, canRedo: true };
-    for (const state of [
-      { ...busy, runMode: true },
-      { ...busy, editable: false },
-    ]) {
-      expect(Object.values(hudVisibility(state)).every((on) => !on)).toBe(true);
-    }
+    expect(hudHistory({ ...busy, runMode: true }).show).toBe(false);
+    expect(hudHistory({ ...busy, editable: false }).show).toBe(false);
   });
 });
