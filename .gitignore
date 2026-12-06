@@ -93,3 +93,4 @@ coverage/
 .claude/settings.local.json
 .cache/
 /frontend/.claude/
+/frontend/.agents/

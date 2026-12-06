@@ -1,3 +1,6 @@
+import "@fontsource-variable/inter";
+import "@fontsource-variable/jetbrains-mono";
+import "@fontsource-variable/source-serif-4";
 import "@ui-sdk/core/web.css";
 import "./shell/styles/tokens.css";
 import "./shell/styles/base.css";

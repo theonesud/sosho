@@ -106,6 +106,7 @@
   [data-slot="segmented-control-indicator"] {
     background: var(--surface-3);
     border-radius: calc(var(--radius-2) - 2px);
+    box-shadow: var(--specular-top);
   }
 
   [data-slot="segmented-control-item"] {
@@ -125,11 +126,11 @@
   [data-slot="token-input-host"],
   [data-slot="command-input"] {
     background: var(--bg);
-    border: 1px solid var(--edge);
+    border: 1px solid var(--input-border);
     border-radius: var(--radius-1);
     color: var(--text-1);
 
-    &:hover:not([data-disabled]) { border-color: var(--text-3); }
+    &:hover:not([data-disabled]) { border-color: var(--input-border-hover); }
 
     &:focus-within,
     &:focus-visible,
