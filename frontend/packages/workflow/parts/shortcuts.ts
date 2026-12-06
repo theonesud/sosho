@@ -1,4 +1,4 @@
-export type Shortcut = "undo" | "redo" | "delete" | "escape" | "selectAll" | "duplicate";
+export type Shortcut = "undo" | "redo" | "delete" | "escape" | "selectAll" | "duplicate" | "tidy";
 
 export interface KeyInput {
   readonly key: string;
@@ -36,6 +36,7 @@ export function resolveShortcut(input: KeyInput, context: ShortcutContext): Shor
   if (modifier && letter === "y" && !input.shiftKey) return "redo";
   if (modifier && !input.shiftKey && letter === "a") return "selectAll";
   if (modifier && !input.shiftKey && letter === "d") return "duplicate";
+  if (!modifier && !input.shiftKey && letter === "t") return "tidy";
   if (!modifier && (input.key === "Delete" || input.key === "Backspace")) return "delete";
   return null;
 }

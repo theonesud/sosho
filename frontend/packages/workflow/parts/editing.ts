@@ -19,6 +19,8 @@ export interface EditApi {
   readonly canDelete: boolean;
   readonly selectedCount: number;
   readonly nodeCount: number;
+  readonly canTidy: boolean;
+  readonly tidy: () => void;
   readonly copy: () => Promise<void>;
   readonly paste: () => void;
   readonly duplicate: () => void;
@@ -139,6 +141,8 @@ export function useEditing(options: Options): EditApi {
     canDelete: state.selection.kind !== "none",
     selectedCount: selectedIds(state.selection).length,
     nodeCount: state.workflow.nodes.length,
+    canTidy: state.positions.size > 0,
+    tidy: () => dispatch({ type: "tidy" }),
     copy: commands.copy,
     paste: commands.paste,
     duplicate: commands.duplicate,

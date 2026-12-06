@@ -53,6 +53,8 @@ export function keyDecision(
       return { kind: "dispatch", action: { type: "select-all" }, prevent: true };
     case "duplicate":
       return { kind: "duplicate" };
+    case "tidy":
+      return { kind: "dispatch", action: { type: "tidy" }, prevent: true };
     case null:
       return { kind: "none" };
   }

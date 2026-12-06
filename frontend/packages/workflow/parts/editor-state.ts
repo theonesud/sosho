@@ -67,6 +67,7 @@ export type EditorAction =
   | { readonly type: "delete-selection" }
   | { readonly type: "move"; readonly positions: Overrides }
   | { readonly type: "move-commit"; readonly from: Overrides }
+  | { readonly type: "tidy" }
   | { readonly type: "select"; readonly selection: Selection }
   | { readonly type: "toggle-node"; readonly id: string }
   | { readonly type: "select-nodes"; readonly ids: readonly string[] }
@@ -253,6 +254,10 @@ export function reduce(state: EditorState, action: EditorAction): EditorState {
       return { ...state, positions: action.positions };
     case "move-commit":
       return movedCommit(state, action.from);
+    case "tidy":
+      return state.positions.size === 0
+        ? state
+        : movedCommit({ ...state, positions: NO_OVERRIDES }, state.positions);
     case "select":
       return { ...state, selection: action.selection };
     case "toggle-node":

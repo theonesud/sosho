@@ -40,6 +40,7 @@ function run(value: string, edit: EditApi, onAdd: (type: NodeType) => void) {
     delete: edit.deleteSelected,
     "delete-wire": edit.deleteSelected,
     "select-all": edit.selectAll,
+    tidy: edit.tidy,
   };
   actions[value]?.();
 }
@@ -52,6 +53,7 @@ export function CanvasMenu({ menu, edit, onAdd, onClose }: Props) {
         canDelete: edit.canDelete,
         selectedCount: edit.selectedCount,
         nodeCount: edit.nodeCount,
+        canTidy: edit.canTidy,
       })
     : [];
   return (

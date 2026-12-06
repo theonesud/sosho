@@ -21,6 +21,7 @@ const HELP_ROWS: readonly WorkflowHelpRow[] = [
   row("Paste", ["mod+v"], false),
   row("Duplicate", ["mod+d"], false),
   row("Delete", ["delete", "Backspace"], false),
+  row("Tidy layout", ["t"], false),
   row("Undo", ["mod+z"], false),
   row("Redo", ["mod+shift+z", "mod+y"], false),
 ];

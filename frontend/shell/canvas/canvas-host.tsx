@@ -23,6 +23,8 @@ export interface CanvasApi {
 
 interface CanvasHostProps {
   readonly scene: Scene;
+  readonly fitScene: Scene;
+  readonly glide: boolean;
   readonly interactions: CanvasInteractions | null;
   readonly panelOpen: boolean;
   readonly selectedEdge: string | null;
@@ -132,7 +134,8 @@ export function CanvasHost(props: CanvasHostProps) {
       latestInteractions.current?.onContext({ ...point, target: contextTargetOf(target) }),
     onDismiss: () => latestInteractions.current?.onDismiss(),
   });
-  const camera = useCamera(frame, scene, props.panelOpen, hooks);
+  const glideRef = useLatest(props.glide);
+  const camera = useCamera(frame, props.fitScene, props.panelOpen, hooks, glideRef);
   const { box, wire, onPointerDownCapture, onPointerDown } = useGestures(
     frame,
     scene,

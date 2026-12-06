@@ -7,7 +7,8 @@ export type ContextCommand =
   | "duplicate"
   | "delete"
   | "delete-wire"
-  | "select-all";
+  | "select-all"
+  | "tidy";
 
 export type ContextEntry =
   | {
@@ -26,6 +27,7 @@ export interface ContextState {
   readonly canDelete: boolean;
   readonly selectedCount: number;
   readonly nodeCount: number;
+  readonly canTidy: boolean;
 }
 
 const SEPARATOR: ContextEntry = { kind: "separator", id: "separator" };
@@ -64,6 +66,7 @@ export function contextEntries(
     { kind: "new-node" },
     SEPARATOR,
     command("select-all", "Select all", "mod+a", state.nodeCount === 0 || allSelected),
+    command("tidy", "Tidy layout", "t", !state.canTidy),
   ];
 }
 

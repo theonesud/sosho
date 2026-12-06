@@ -23,6 +23,10 @@ describe("J3 editor keyboard and HUD", () => {
     expect(resolveShortcut(press("Escape"), form)).toBeNull();
     expect(resolveShortcut(press("z", { ctrlKey: true }), form)).toBeNull();
     expect(resolveShortcut(press("Delete"), form)).toBeNull();
+    expect(resolveShortcut(press("t"), form)).toBeNull();
+    expect(resolveShortcut(press("t"), open)).toBe("tidy");
+    expect(resolveShortcut(press("t"), locked)).toBeNull();
+    expect(resolveShortcut(press("t", { ctrlKey: true }), open)).toBeNull();
     expect(resolveShortcut(press("Escape"), open)).toBe("escape");
     expect(resolveShortcut(press("Escape"), locked)).toBe("escape");
   });

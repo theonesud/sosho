@@ -5,6 +5,7 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
+  useReducer,
   useRef,
   useState,
 } from "react";
@@ -374,11 +375,65 @@ function useEdgeScroll(
   );
 }
 
+export interface Tweened<T> {
+  readonly value: T;
+  readonly glide: boolean;
+}
+
+export function useTweened<T>(
+  target: T,
+  mix: (from: T, to: T, t: number) => T,
+  same: (a: T, b: T) => boolean,
+  hold: boolean,
+  epoch: string,
+): Tweened<T> {
+  const shown = useRef(target);
+  const goal = useRef(target);
+  const seen = useRef(epoch);
+  const frameId = useRef<number | null>(null);
+  const [, redraw] = useReducer((count: number) => count + 1, 0);
+  const changed = goal.current !== target;
+  const instant = hold || seen.current !== epoch || (changed && same(shown.current, target));
+  const timing = changed && !instant && !prefersReducedMotion() ? tweenTiming() : null;
+  const glide = timing !== null && timing.durationMs > 0;
+  const plan = useRef(timing);
+  plan.current = glide ? timing : null;
+  const value = changed ? (glide ? mix(shown.current, target, 0) : target) : shown.current;
+  useLayoutEffect(() => {
+    if (frameId.current !== null) cancelAnimationFrame(frameId.current);
+    frameId.current = null;
+    seen.current = epoch;
+    goal.current = target;
+    const active = plan.current;
+    if (!active) {
+      shown.current = target;
+      return;
+    }
+    const from = shown.current;
+    const start = performance.now();
+    const tick = (now: number) => {
+      const progress = Math.min((now - start) / active.durationMs, 1);
+      shown.current = progress >= 1 ? target : mix(from, target, active.ease(progress));
+      redraw();
+      frameId.current = progress >= 1 ? null : requestAnimationFrame(tick);
+    };
+    frameId.current = requestAnimationFrame(tick);
+  }, [target, epoch, mix]);
+  useEffect(
+    () => () => {
+      if (frameId.current !== null) cancelAnimationFrame(frameId.current);
+    },
+    [],
+  );
+  return { value, glide };
+}
+
 export function useCamera(
   frame: RefObject<HTMLDivElement | null>,
   scene: Scene,
   panelOpen: boolean,
   hooks: RefObject<CameraHooks>,
+  glide: RefObject<boolean>,
 ): Camera {
   const [view, setView] = useState<View>({ x: 0, y: 0, k: 1 });
   const [panning, setPanning] = useState(false);
@@ -429,11 +484,11 @@ export function useCamera(
       motion.jump(fitView(scene.bounds, size, CANVAS_FIT_INSET));
     } else if (move === "refit") {
       const target = fitView(scene.bounds, size, CANVAS_FIT_INSET);
-      const timing = panelChanged ? panelTiming(panelOpen) : null;
+      const timing = panelChanged ? panelTiming(panelOpen) : glide.current ? tweenTiming() : null;
       if (timing) motion.tween(target, timing);
       else motion.jump(target);
     }
-  }, [frame, scene, panelOpen, motion]);
+  }, [frame, scene, panelOpen, motion, glide]);
 
   useWheel(frame, motion, moved, hooks);
   const onPointerDown = usePan(motion, moved, setPanning, hooks);

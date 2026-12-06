@@ -36,6 +36,10 @@ describe("J14 edit shortcuts and clipboard rules", () => {
       prevent: true,
     });
     expect(keyDecision("duplicate", state, false)).toEqual({ kind: "duplicate" });
+    expect(keyDecision("tidy", state, false)).toMatchObject({
+      action: { type: "tidy" },
+      prevent: true,
+    });
 
     state = reduce(state, { type: "select-nodes", ids: ["a", "b"] });
     expect(copiedText(state)).toBe("Copied 2 nodes.");

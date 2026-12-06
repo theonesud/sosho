@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { contextEntries, resolveTarget, selectionForTarget } from "./context-menu";
 
-const idle = { canPaste: false, canDelete: false, selectedCount: 0, nodeCount: 3 };
+const idle = { canPaste: false, canDelete: false, selectedCount: 0, nodeCount: 3, canTidy: false };
 
 function enabled(entries: ReturnType<typeof contextEntries>): Record<string, boolean> {
   const result: Record<string, boolean> = {};
@@ -19,14 +19,17 @@ describe("canvas context menu", () => {
       "new-node",
       "separator",
       "command",
+      "command",
     ]);
-    expect(enabled(canvas)).toEqual({ paste: false, "select-all": true });
+    expect(enabled(canvas)).toEqual({ paste: false, "select-all": true, tidy: false });
+    expect(enabled(contextEntries({ kind: "canvas" }, { ...idle, canTidy: true })).tidy).toBe(true);
     expect(enabled(contextEntries({ kind: "canvas" }, { ...idle, canPaste: true })).paste).toBe(
       true,
     );
     expect(enabled(contextEntries({ kind: "canvas" }, { ...idle, selectedCount: 3 }))).toEqual({
       paste: false,
       "select-all": false,
+      tidy: false,
     });
     expect(
       enabled(contextEntries({ kind: "canvas" }, { ...idle, nodeCount: 0 }))["select-all"],

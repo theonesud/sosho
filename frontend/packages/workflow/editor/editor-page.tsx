@@ -80,7 +80,11 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
     }),
     [state.positions, dispatch],
   );
-  const { layout, moves } = useNodePositions(dagreLayout, positions);
+  const { layout, settled, glide, moves } = useNodePositions(
+    dagreLayout,
+    positions,
+    `${workflowId}:${state.openedVersion}`,
+  );
   const dirty = editor.dirty;
   useLeaveGuard(dirty);
   const { selection } = state;
@@ -192,6 +196,8 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
         <Canvas
           workflow={state.workflow}
           layout={layout}
+          settled={settled}
+          glide={glide}
           marks={marks}
           selection={state.selection}
           updates={state.updates}

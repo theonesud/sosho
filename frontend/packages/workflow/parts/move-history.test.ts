@@ -112,3 +112,19 @@ it("keeps edits and moves in one ordered history, without dirtying the workflow"
   expect(reopened.positions.size).toBe(0);
   expect(reopened.past).toHaveLength(0);
 });
+
+it("tidy clears every manual position as one undo entry and does not dirty the workflow", () => {
+  const start = base();
+  const moved = run(start, ...dragged(start.positions, 30, 2));
+  expect(moved.positions.size).toBe(1);
+
+  const tidy = run(moved, { type: "tidy" });
+  expect(tidy.positions.size).toBe(0);
+  expect(tidy.past).toHaveLength(2);
+  expect(isDirty(tidy)).toBe(false);
+  expect(run(tidy, { type: "tidy" })).toBe(tidy);
+
+  const back = run(tidy, { type: "undo" });
+  expect(back.positions.get("a")).toEqual({ x: at.x + 60, y: at.y });
+  expect(run(back, { type: "redo" }).positions.size).toBe(0);
+});

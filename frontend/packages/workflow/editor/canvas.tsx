@@ -18,6 +18,8 @@ import { WireBadges } from "./wire-badges";
 interface Props {
   readonly workflow: Workflow;
   readonly layout: GraphLayout;
+  readonly settled: GraphLayout;
+  readonly glide: boolean;
   readonly marks: Marks;
   readonly selection: Selection;
   readonly updates: Readonly<Record<string, NodeUpdate>>;
@@ -72,6 +74,8 @@ function interactionsOf(props: Props): CanvasInteractions | null {
 export function Canvas(props: Props) {
   const { workflow, layout, marks, selection, dispatch, view } = props;
   const scene = useMemo(() => sceneOf(layout), [layout]);
+  const { settled } = props;
+  const fitScene = useMemo(() => sceneOf(settled), [settled]);
   const { scopes } = layout;
   const wired = useMemo(() => wiredKeys(scopes), [scopes]);
   const markedEdges = useMemo(() => new Set(marks.wires.keys()), [marks.wires]);
@@ -79,6 +83,8 @@ export function Canvas(props: Props) {
   return (
     <CanvasHost
       scene={scene}
+      fitScene={fitScene}
+      glide={props.glide}
       interactions={interactions}
       panelOpen={props.panelOpen ?? selection.kind === "node"}
       selectedEdge={selection.kind === "wire" ? selection.id : null}

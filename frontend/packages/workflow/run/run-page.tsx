@@ -173,8 +173,9 @@ function RunBody({
   const subs = useSubs(workflow);
   const collapse = useCollapse();
   const runLayout = useRunLayout(workflow, state, expanded, subs, collapse.collapsed);
-  const positions = useScopedPositions(`${target.workflowId}@${target.version}`);
-  const { layout, moves } = useNodePositions(runLayout, positions);
+  const scope = `${target.workflowId}@${target.version}`;
+  const positions = useScopedPositions(scope);
+  const { layout, settled, glide, moves } = useNodePositions(runLayout, positions, scope);
   const dispatch = useCallback((action: EditorAction) => {
     if (action.type === "select") setSelection(action.selection);
   }, []);
@@ -327,6 +328,8 @@ function RunBody({
       <Canvas
         workflow={workflow}
         layout={layout}
+        settled={settled}
+        glide={glide}
         marks={NO_MARKS}
         selection={selection}
         updates={NO_UPDATES}
