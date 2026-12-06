@@ -8,6 +8,12 @@ import {
 } from "@ui-sdk/react/alert-dialog";
 import { Button } from "@ui-sdk/react/button";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
+import {
+  createTooltipController,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@ui-sdk/react/tooltip";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { navigate } from "../../../shell/frame/router";
 import { InlineRename } from "../../../shell/hud/inline-rename";
@@ -115,6 +121,7 @@ export function WorkflowsPane() {
   const { list, items, route, actions, workflowId } = useWorkspace();
   const fileInput = useRef<HTMLInputElement | null>(null);
   const deletion = useDeleteWorkflow(actions.remove);
+  const [tooltip] = useState(() => createTooltipController<string>());
   const view = { ...list, ...(items === null ? {} : { data: items }) } as typeof list;
   return (
     <>
@@ -143,12 +150,13 @@ export function WorkflowsPane() {
           }}
         />
       </div>
-      <div className="wp-list">
+      <div className="wp-list" onScroll={() => tooltip.close()}>
         <WorkflowTree
           list={view}
           activeId={workflowId}
           openedVersion={route.kind === "workflow" ? route.version : null}
           busy={actions.busy}
+          tooltip={tooltip}
           onRetry={list.refetch}
           onDuplicate={actions.duplicate}
           onRename={actions.renameById}
@@ -184,10 +192,13 @@ export function RunsPane({ active }: { readonly active: boolean }) {
   );
 }
 
+type NameTooltip = ReturnType<typeof createTooltipController<string>>;
+
 interface WorkflowTreeProps extends GroupActions {
   readonly list: FetchState<readonly WorkflowSummary[]>;
   readonly activeId: string | null;
   readonly openedVersion: number | null;
+  readonly tooltip: NameTooltip;
   readonly onRetry: () => void;
   readonly onExportVersion?: (id: string, version: number) => void;
 }
@@ -205,8 +216,40 @@ function Skeletons() {
 }
 
 function WorkflowTree(props: WorkflowTreeProps) {
-  const { list, activeId, openedVersion, onRetry } = props;
+  const { list, activeId, openedVersion, tooltip, onRetry } = props;
   const [renaming, setRenaming] = useState<string | null>(null);
+  const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() =>
+    activeId ? new Set([activeId]) : new Set(),
+  );
+  const prevActiveId = useRef(activeId);
+  useEffect(() => {
+    if (activeId === prevActiveId.current) return;
+    prevActiveId.current = activeId;
+    if (activeId !== null) {
+      setExpandedIds((prev) => (prev.has(activeId) ? prev : new Set([...prev, activeId])));
+    }
+  }, [activeId]);
+
+  const handleToggle = (item: WorkflowSummary) => {
+    tooltip.close();
+    if (item.id === activeId && expandedIds.has(item.id)) {
+      setExpandedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(item.id);
+        return next;
+      });
+      return;
+    }
+    setExpandedIds((prev) => (prev.has(item.id) ? prev : new Set([...prev, item.id])));
+    navigate({
+      kind: "workflow",
+      id: item.id,
+      version: item.latest_version,
+      runId: null,
+      node: null,
+    });
+  };
+
   if (list.status === "error" && list.data === null) {
     return (
       <div className="stack-tight">
@@ -228,23 +271,40 @@ function WorkflowTree(props: WorkflowTreeProps) {
     );
   }
   return (
-    <ul className="wp-groups" aria-label="Workflows">
-      {list.data.map((item) => (
-        <WorkflowGroup
-          key={item.id}
-          item={item}
-          activeId={activeId}
-          openedVersion={openedVersion}
-          renaming={renaming === item.id}
-          onRenameStart={setRenaming}
-          busy={props.busy}
-          onDuplicate={props.onDuplicate}
-          onRename={props.onRename}
-          onDelete={props.onDelete}
-          {...(props.onExportVersion ? { onExportVersion: props.onExportVersion } : {})}
-        />
-      ))}
-    </ul>
+    <>
+      <ul className="wp-groups" aria-label="Workflows">
+        {list.data.map((item) => (
+          <WorkflowGroup
+            key={item.id}
+            item={item}
+            activeId={activeId}
+            openedVersion={openedVersion}
+            expanded={expandedIds.has(item.id)}
+            renaming={renaming === item.id}
+            tooltip={tooltip}
+            onToggle={handleToggle}
+            onRenameStart={setRenaming}
+            busy={props.busy}
+            onDuplicate={props.onDuplicate}
+            onRename={props.onRename}
+            onDelete={props.onDelete}
+            {...(props.onExportVersion ? { onExportVersion: props.onExportVersion } : {})}
+          />
+        ))}
+      </ul>
+      <Tooltip
+        controller={tooltip}
+        onOpenChange={(open, details) => {
+          if (!open) return;
+          const target = details.event?.target;
+          if (!(target instanceof Element)) return;
+          const span = target.closest(".wp-group-link")?.querySelector(".wp-name");
+          if (span && span.scrollWidth <= span.clientWidth) details.cancel();
+        }}
+      >
+        <TooltipContent<string> side="right">{(state) => state.payload}</TooltipContent>
+      </Tooltip>
+    </>
   );
 }
 
@@ -260,7 +320,10 @@ interface WorkflowGroupProps extends GroupActions {
   readonly item: WorkflowSummary;
   readonly activeId: string | null;
   readonly openedVersion: number | null;
+  readonly expanded: boolean;
   readonly renaming: boolean;
+  readonly tooltip: NameTooltip;
+  readonly onToggle: (item: WorkflowSummary) => void;
   readonly onRenameStart: (id: string | null) => void;
 }
 
@@ -279,8 +342,8 @@ function openOnClick(id: string, version: number | null) {
   };
 }
 
-function Header(props: WorkflowGroupProps & { readonly empty: boolean }) {
-  const { item, activeId, openedVersion, busy, empty, renaming } = props;
+function Header(props: WorkflowGroupProps) {
+  const { item, activeId, busy, expanded, renaming, tooltip, onToggle } = props;
   const active = item.id === activeId;
   if (renaming) {
     return (
@@ -296,24 +359,29 @@ function Header(props: WorkflowGroupProps & { readonly empty: boolean }) {
     );
   }
   const latest = item.latest_version;
-  const current = empty && active && openedVersion === null;
+  const current = latest === null && active;
   return (
     <div className="wp-group-head" data-active={active ? "" : undefined}>
-      <Hint
-        label={item.name}
-        side="right"
+      <TooltipTrigger
+        controller={tooltip}
+        payload={item.name}
         render={
           <a
             className="nav-link wp-link wp-group-link"
             data-open={current ? "" : undefined}
-            href={hrefOf(item.id, null)}
+            href={hrefOf(item.id, latest)}
             aria-current={current ? "true" : undefined}
-            onClick={openOnClick(item.id, null)}
+            aria-expanded={expanded}
+            onClick={(event) => {
+              if (!plainClick(event)) return;
+              event.preventDefault();
+              onToggle(item);
+            }}
           />
         }
       >
         <span className="wp-name">{item.name}</span>
-      </Hint>
+      </TooltipTrigger>
       <RowMenu
         label={item.name}
         items={[
@@ -338,29 +406,36 @@ interface VersionRowProps {
   readonly entry: VersionEntry;
   readonly current: boolean;
   readonly busy: boolean;
+  readonly tooltip: NameTooltip;
   readonly onDuplicate: (source: DuplicateSource) => void;
   readonly onExport: (id: string, version: number) => void;
 }
 
-function VersionRow({ item, entry, current, busy, onDuplicate, onExport }: VersionRowProps) {
+function VersionRow({
+  item,
+  entry,
+  current,
+  busy,
+  tooltip,
+  onDuplicate,
+  onExport,
+}: VersionRowProps) {
+  const click = openOnClick(item.id, entry.version);
   return (
     <li className="wp-item" data-row="version">
-      <Hint
-        label={`${item.name} v${entry.version}, saved ${formatTimestamp(entry.created_at)}`}
-        side="right"
-        render={
-          <a
-            className="nav-link wp-link"
-            data-open={current ? "" : undefined}
-            href={hrefOf(item.id, entry.version)}
-            aria-current={current ? "true" : undefined}
-            onClick={openOnClick(item.id, entry.version)}
-          />
-        }
+      <a
+        className="nav-link wp-link"
+        data-open={current ? "" : undefined}
+        href={hrefOf(item.id, entry.version)}
+        aria-current={current ? "true" : undefined}
+        onClick={(event) => {
+          tooltip.close();
+          click(event);
+        }}
       >
         <span className="wp-name">v{entry.version}</span>
         <span className="wp-version">{formatTimestamp(entry.created_at)}</span>
-      </Hint>
+      </a>
       <RowMenu
         label={`${item.name} v${entry.version}`}
         items={[
@@ -378,7 +453,8 @@ function VersionRow({ item, entry, current, busy, onDuplicate, onExport }: Versi
 }
 
 function Versions(props: WorkflowGroupProps & { readonly rows: readonly VersionEntry[] }) {
-  const { item, activeId, openedVersion, busy, onDuplicate, rows } = props;
+  const { item, activeId, openedVersion, busy, tooltip, onDuplicate, rows } = props;
+  const effectiveVersion = openedVersion ?? item.latest_version;
   return (
     <ul className="wp-versions" aria-label={`${item.name} versions`}>
       {rows.map((entry) => (
@@ -386,8 +462,9 @@ function Versions(props: WorkflowGroupProps & { readonly rows: readonly VersionE
           key={entry.version}
           item={item}
           entry={entry}
-          current={item.id === activeId && entry.version === openedVersion}
+          current={item.id === activeId && entry.version === effectiveVersion}
           busy={busy}
+          tooltip={tooltip}
           onDuplicate={onDuplicate}
           onExport={(id, version) => props.onExportVersion?.(id, version)}
         />
@@ -397,16 +474,16 @@ function Versions(props: WorkflowGroupProps & { readonly rows: readonly VersionE
 }
 
 function WorkflowGroup(props: WorkflowGroupProps) {
-  const { item } = props;
+  const { item, expanded } = props;
   const versions = useFetch(
-    () => api.versions(item.id),
+    expanded ? () => api.versions(item.id) : null,
     `versions:${item.id}:${item.latest_version}`,
   );
   const rows = versions.data === null ? null : sortVersions(versions.data);
   return (
     <li className="wp-group" data-group={item.id}>
-      <Header {...props} empty={rows !== null && rows.length === 0} />
-      {rows === null ? (
+      <Header {...props} />
+      {!expanded ? null : rows === null ? (
         versions.error === null ? (
           <span className="skeleton wp-versions-skeleton" data-width="2" />
         ) : (

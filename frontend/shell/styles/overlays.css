@@ -39,6 +39,7 @@
     border-radius: var(--radius-2);
     color: var(--text-1);
     z-index: var(--z-popup);
+    pointer-events: none;
   }
 
   [data-slot="toast-region"] { z-index: var(--z-toast); }
