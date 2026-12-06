@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-06T12:06:00+05:30",
+  "title": "Design System: Sosho",
+  "extensions": {
+    "colorMeta": {
+      "accent": { "role": "primary", "displayName": "Workbench Indigo", "canonical": "oklch(0.72 0.13 265)", "tonalRamp": ["oklch(0.22 0.05 265)", "oklch(0.38 0.09 265)", "oklch(0.55 0.12 265)", "oklch(0.72 0.13 265)", "oklch(0.82 0.1 265)", "oklch(0.92 0.04 265)"] },
+      "canvas-bg": { "role": "neutral", "displayName": "Obsidian Slate", "canonical": "oklch(0.145 0.006 260)", "tonalRamp": ["oklch(0.11 0.005 260)", "oklch(0.145 0.006 260)", "oklch(0.18 0.007 260)", "oklch(0.215 0.008 260)", "oklch(0.265 0.009 260)"] }
+    },
+    "typographyMeta": {
+      "title": { "displayName": "Title", "purpose": "Panel titles and workflow names." },
+      "body": { "displayName": "Body", "purpose": "Controls, descriptions, and form values." },
+      "label": { "displayName": "Label", "purpose": "Section headers, badges, and port pills." },
+      "mono": { "displayName": "Mono", "purpose": "Cron, webhook paths, code, and variable pills." }
+    },
+    "shadows": [
+      { "name": "shadow-float", "value": "0 12px 32px -8px oklch(0 0 0 / 0.6), 0 2px 6px oklch(0 0 0 / 0.35)", "purpose": "Floating HUD, right sidepanel, and popups." }
+    ],
+    "motion": [
+      { "name": "ease-out", "value": "cubic-bezier(0.16, 1, 0.3, 1)", "purpose": "Interactive state changes and panel slides." }
+    ],
+    "breakpoints": [
+      { "name": "hud-compact", "value": "58rem" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "High-contrast primary action button.",
+      "html": "<button class=\"ds-btn-primary\">Run</button>",
+      "css": ".ds-btn-primary { height: 2rem; padding: 0 0.75rem; border-radius: var(--radius-1); background: var(--primary); color: var(--on-primary); font-weight: 500; border: 1px solid var(--primary); } .ds-btn-primary:hover { background: var(--primary-hover); }"
+    },
+    {
+      "name": "Workflow Node Card",
+      "kind": "card",
+      "refersTo": "node-card",
+      "description": "Minimal vertical node with tinted icon, title, and top/bottom port pills.",
+      "html": "<div class=\"ds-node\"><div class=\"ds-node-head\">Agent</div></div>",
+      "css": ".ds-node { border: 1px solid var(--node-blue-border); border-radius: var(--radius-2); background: var(--node-blue-bg); color: var(--text-1); } .ds-node-head { padding: 0 1rem; height: 3rem; display: flex; align-items: center; font-weight: 600; }"
+    },
+    {
+      "name": "Hybrid Summary Row",
+      "kind": "card",
+      "refersTo": "summary-row",
+      "description": "Compact summary row that expands to an inline form on click.",
+      "html": "<button class=\"ds-summary\"><span>topic</span><span>Text</span></button>",
+      "css": ".ds-summary { display: flex; justify-content: space-between; width: 100%; padding: 0.5rem 0.75rem; border-radius: var(--radius-1); background: transparent; color: var(--text-1); border: 1px solid var(--line-2); } .ds-summary:hover { background: var(--surface-2); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Quiet Workbench",
+    "overview": "Sosho is a dark local workbench for AI workflows. Surfaces stay flat and quiet so workflow structure, node types, and run states read at a glance.",
+    "keyCharacteristics": ["Tonal dark layers without decorative gradients", "Color reserved for node types and run states", "Frosted glass only on floating layers", "Minimal vertical nodes with hybrid scannable sidepanels"],
+    "rules": [
+      { "name": "The Signal Color Rule", "body": "Reserve color for node types, active selection, and run status.", "section": "colors" },
+      { "name": "The Floating Glass Rule", "body": "Apply backdrop blur and shadow only to floating HUD, sidepanels, and popups.", "section": "elevation" }
+    ],
+    "dos": ["Do keep workflow name rows free of background fills.", "Do tint secondary text on colored node panels toward the node hue."],
+    "donts": ["Don't add decorative shadows or nested cards inside sidepanel lists.", "Don't display internal identifiers in the UI."]
+  }
+}

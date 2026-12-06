@@ -6,6 +6,7 @@ Related documents:
 
 - [docs/architecture.md](../docs/architecture.md): system-wide architecture.
 - [docs/product.md](../docs/product.md): purpose, users, and UI taste.
+- [docs/design.md](../docs/design.md): design system tokens, colors, shapes, and components.
 - [docs/todo.md](../docs/todo.md): open work.
 - [backend/packages/workflow/README.md](../backend/packages/workflow/README.md): the workflow spec with node types and the save and run rules.
 
@@ -16,7 +17,7 @@ Dependencies come from `frontend/package.json`:
 - React 19 and React DOM.
 - Vite with the React plugin.
 - `@ui-sdk/react` and `@ui-sdk/core`. This is the only UI component library.
-- `@dagrejs/dagre`. This is the only layout library. It lays out every graph from left to right.
+- `@dagrejs/dagre`. This is the only layout library. It lays out every graph from top to bottom.
 - Zod. It validates data at the API boundary.
 - TypeScript in strict mode.
 
@@ -53,7 +54,7 @@ The test files sit next to the code that they check.
 
 - The panel is 15 rem wide. Its collapsed rail is 3 rem wide. The widths come from the tokens `--panel-width` and `--panel-rail-width` in the styles of `frontend/shell/styles/`.
 - The panel has two tabs: Workflows and Runs. The Workflows tab is the first tab.
-- The Workflows tab shows one group for each workflow. The group header shows the workflow name. A click opens the latest version. The version rows under the header list the saved versions, newest first.
+- The Workflows tab shows one group for each workflow. The group header shows the workflow name. A click opens the latest version and expands its saved versions while closing other workflows. The version rows under the header list the saved versions, newest first.
 - The group header has a menu with Rename, Duplicate, and Delete. Delete asks for confirmation. If the API returns 409, the dialog shows "This workflow has an active run. Cancel the run, then delete the workflow."
 - The Runs tab shows a count of waiting runs. The panel checks for waiting runs every 5 seconds.
 
@@ -72,8 +73,8 @@ Controls show only when the owner can use them. A hidden control does not take f
 
 ### Canvas and nodes
 
-- The dagre layout places the nodes from left to right.
-- A click on one node expands it into a card. The card holds the node form in edit mode. In run mode it holds the status, output, error, and human reply controls.
+- The dagre layout places the nodes from top to bottom.
+- A click on one node opens the floating right sidepanel. In edit mode it holds the node form. In run mode it holds the status, output, error, and human reply controls.
 - Selection supports Shift+click, Shift+drag for a box, `Ctrl+A`, and the select tool.
 - Copy and paste use `localStorage` under the key `sosho.clipboard`. Paste acts at once and opens no menu.
 - The Shortcuts text button sits at the bottom left of the canvas. It opens a popover with the keyboard shortcuts.
@@ -99,7 +100,7 @@ These rules apply to every change in `frontend/`. The code follows each rule bel
 
 Shell and layout:
 
-- Use one left panel and one canvas. Show node details on the node. Do not add an inspector panel.
+- Use one left panel, one canvas, and one floating right sidepanel for the selected node.
 - Use the two tabs Workflows and Runs in the left panel.
 - Use a menu with Rename, Duplicate, and Delete for each workflow.
 - Show the workflow name as text. A pencil icon appears on hover. A click opens an input with a save icon.
