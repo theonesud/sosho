@@ -139,7 +139,7 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
               canRedo={state.future.length > 0}
               onUndo={() => dispatch({ type: "undo" })}
               onRedo={() => dispatch({ type: "redo" })}
-              edit={edit}
+              editable
             />
           }
           actions={

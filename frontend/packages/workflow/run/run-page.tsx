@@ -9,7 +9,6 @@ import { ApiError, api, inputProblems } from "../api/client";
 import { Canvas } from "../editor/canvas";
 import { marksOf } from "../model/problems";
 import { nodeLabel, withPathId } from "../model/workflow-ops";
-import type { EditApi } from "../parts/editing";
 import type { EditorAction, Selection } from "../parts/editor-state";
 import type { FrameActions } from "../parts/frame-controls";
 import { RunHistory } from "../parts/history";
@@ -42,19 +41,6 @@ interface Props {
   readonly onOpenWorkflow: (workflowId: string) => void;
   readonly notify: Notify;
 }
-
-const NO_EDIT: EditApi = {
-  editable: false,
-  canPaste: false,
-  canDelete: false,
-  selectedCount: 0,
-  nodeCount: 0,
-  copy: async () => undefined,
-  paste: () => undefined,
-  duplicate: () => undefined,
-  deleteSelected: () => undefined,
-  selectAll: () => undefined,
-};
 
 const PANEL_STATUS: Readonly<Record<string, PanelStatus>> = {
   running: "running",
@@ -291,7 +277,7 @@ function RunBody({
             canRedo={false}
             onUndo={() => undefined}
             onRedo={() => undefined}
-            edit={NO_EDIT}
+            editable={false}
           />
         }
         actions={

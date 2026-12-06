@@ -322,6 +322,11 @@ describe("J8 run view", () => {
     const run = helpRows(true).map((row) => row.action);
     expect(run).toContain("Pan");
     expect(run).not.toContain("Paste");
+    expect(run).toContain("Fit all");
+    const edit = helpRows(false);
+    expect(edit.find((entry) => entry.action === "Pan")?.group).toBe("View");
+    expect(edit.find((entry) => entry.action === "Copy")?.group).toBe("Edit");
+    expect(new Set(edit.map((entry) => entry.action)).size).toBe(edit.length);
     expect(helpRows(false).length).toBeGreaterThan(run.length);
   });
 });

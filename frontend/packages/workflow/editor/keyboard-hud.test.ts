@@ -13,16 +13,7 @@ const press = (name: string, extra: Partial<Record<string, boolean>> = {}) => ({
 const open = { editable: true, typing: false, form: false };
 const locked = { editable: false, typing: false, form: false };
 
-const idle: HudState = {
-  runMode: false,
-  editable: true,
-  canUndo: false,
-  canRedo: false,
-  canPaste: false,
-  hasSelection: false,
-  selectedCount: 0,
-  nodeCount: 3,
-};
+const idle: HudState = { runMode: false, editable: true, canUndo: false, canRedo: false };
 
 describe("J3 editor keyboard and HUD", () => {
   it("applies the text entry and form guards before every key", () => {
@@ -51,43 +42,18 @@ describe("J3 editor keyboard and HUD", () => {
     expect(clipboardAllowed(locked)).toBe(false);
   });
 
-  it("shows HUD icons as the graph, the history, and the selection change", () => {
-    expect(hudVisibility(idle)).toEqual({
-      undo: false,
+  it("shows the history icons only when a step exists", () => {
+    expect(hudVisibility(idle)).toEqual({ undo: false, redo: false, history: false });
+    expect(hudVisibility({ ...idle, canUndo: true })).toEqual({
+      undo: true,
       redo: false,
-      copy: false,
-      paste: false,
-      duplicate: false,
-      remove: false,
-      selectAll: true,
-      history: false,
-      clipboard: false,
-      selection: true,
+      history: true,
     });
-    const node = hudVisibility({
-      ...idle,
-      canUndo: true,
-      canPaste: true,
-      hasSelection: true,
-      selectedCount: 1,
-    });
-    expect(node).toMatchObject({ undo: true, redo: false, copy: true, paste: true, remove: true });
-    expect(node.history && node.clipboard).toBe(true);
-    const wire = hudVisibility({ ...idle, hasSelection: true, selectedCount: 0 });
-    expect(wire).toMatchObject({ remove: true, copy: false, duplicate: false, clipboard: true });
-    expect(hudVisibility({ ...idle, nodeCount: 0 }).selectAll).toBe(false);
-    expect(hudVisibility({ ...idle, selectedCount: 3, hasSelection: true }).selectAll).toBe(false);
+    expect(hudVisibility({ ...idle, canRedo: true })).toMatchObject({ redo: true, history: true });
   });
 
-  it("hides every edit icon in run mode and on a read-only view", () => {
-    const busy = {
-      ...idle,
-      canUndo: true,
-      canRedo: true,
-      canPaste: true,
-      hasSelection: true,
-      selectedCount: 1,
-    };
+  it("hides every history icon in run mode and on a read-only view", () => {
+    const busy = { ...idle, canUndo: true, canRedo: true };
     for (const state of [
       { ...busy, runMode: true },
       { ...busy, editable: false },

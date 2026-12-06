@@ -84,6 +84,7 @@ function useGestures(
     if (event.button !== 0 || target?.closest("[data-node-card]")) return;
     if (space.current) camera.onPointerDown(event);
     else if (interactions !== null) startBox(event);
+    else camera.onPointerDown(event);
   };
   return { box, wire, onPointerDownCapture, onPointerDown };
 }

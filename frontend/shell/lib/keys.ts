@@ -1,4 +1,4 @@
-const MAC_NAMES: Readonly<Record<string, string>> = { mod: "Cmd", alt: "Option" };
+const MAC_NAMES: Readonly<Record<string, string>> = { mod: "⌘", alt: "⌥" };
 const OTHER_NAMES: Readonly<Record<string, string>> = { mod: "Ctrl", alt: "Alt" };
 const PLAIN_NAMES: Readonly<Record<string, string>> = {
   delete: "Del",

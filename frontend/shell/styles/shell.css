@@ -492,17 +492,24 @@
   }
   .cv-help-pop {
     box-sizing: border-box;
-    width: 19rem;
+    width: 28rem;
+    max-width: calc(100vw - 2 * var(--space-4));
+    max-height: min(36rem, calc(100vh - 8rem));
+    overflow-y: auto;
     padding: var(--space-3);
     color: var(--text-2);
     font-size: var(--text-xs);
   }
   .cv-help-pop [data-slot="popover-title"] { color: var(--text-1); }
-  .cv-help-list { display: flex; flex-direction: column; gap: var(--space-1); margin: 0; padding: var(--space-2) 0 0; }
+  .cv-help-heading { margin: var(--space-3) 0 0; color: var(--text-3); font-size: var(--text-xs); font-weight: 500; }
+  .cv-help-list { display: flex; flex-direction: column; gap: var(--space-1); margin: 0; padding: var(--space-1) 0 0; }
   .cv-help kbd, .cv-help-pop kbd { padding: 0 var(--space-1); font-size: var(--text-xs); line-height: 1.25rem; }
-  .cv-help-row { display: flex; min-height: 1.3125rem; align-items: center; justify-content: space-between; gap: var(--space-2); }
+  .cv-help-row { display: flex; min-height: 1.3125rem; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
+  .cv-help-row dt { flex: none; }
   .cv-help-row dt, .cv-help-row dd { margin: 0; }
-  .cv-help-row dd { display: flex; align-items: center; gap: var(--space-2); }
+  .cv-help-row dd { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-1) var(--space-2); text-align: right; }
+  .cv-help-alt { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--text-3); }
+  .cv-help-part { display: inline-flex; align-items: center; gap: 0.125rem; }
   .cv-help-keys { display: inline-flex; align-items: center; gap: 0.125rem; }
   .cv-zoom {
     position: absolute;
