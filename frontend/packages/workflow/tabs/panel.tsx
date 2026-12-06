@@ -218,29 +218,21 @@ function Skeletons() {
 function WorkflowTree(props: WorkflowTreeProps) {
   const { list, activeId, openedVersion, tooltip, onRetry } = props;
   const [renaming, setRenaming] = useState<string | null>(null);
-  const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() =>
-    activeId ? new Set([activeId]) : new Set(),
-  );
+  const [expandedId, setExpandedId] = useState<string | null>(activeId);
   const prevActiveId = useRef(activeId);
   useEffect(() => {
     if (activeId === prevActiveId.current) return;
     prevActiveId.current = activeId;
-    if (activeId !== null) {
-      setExpandedIds((prev) => (prev.has(activeId) ? prev : new Set([...prev, activeId])));
-    }
+    setExpandedId(activeId);
   }, [activeId]);
 
   const handleToggle = (item: WorkflowSummary) => {
     tooltip.close();
-    if (item.id === activeId && expandedIds.has(item.id)) {
-      setExpandedIds((prev) => {
-        const next = new Set(prev);
-        next.delete(item.id);
-        return next;
-      });
+    if (item.id === activeId && expandedId === item.id) {
+      setExpandedId(null);
       return;
     }
-    setExpandedIds((prev) => (prev.has(item.id) ? prev : new Set([...prev, item.id])));
+    setExpandedId(item.id);
     navigate({
       kind: "workflow",
       id: item.id,
@@ -279,7 +271,7 @@ function WorkflowTree(props: WorkflowTreeProps) {
             item={item}
             activeId={activeId}
             openedVersion={openedVersion}
-            expanded={expandedIds.has(item.id)}
+            expanded={expandedId === item.id}
             renaming={renaming === item.id}
             tooltip={tooltip}
             onToggle={handleToggle}

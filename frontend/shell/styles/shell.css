@@ -248,7 +248,19 @@
   .wp-groups { display: flex; flex-direction: column; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
   .wp-group { display: flex; flex-direction: column; gap: 0.125rem; }
   .wp-group-head { display: flex; align-items: center; gap: var(--space-1); }
-  .wp-group-head > .wp-group-link { flex: 1; min-width: 0; color: var(--text-2); font-weight: var(--weight-semibold); }
+  .wp-group-head > .wp-group-link {
+    flex: 1;
+    min-width: 0;
+    color: var(--text-2);
+    font-weight: var(--weight-semibold);
+    background: transparent;
+    &:hover,
+    &:target,
+    &[aria-current="true"] {
+      background: transparent;
+      color: var(--text-1);
+    }
+  }
   .wp-group-head[data-active] > .wp-group-link { color: var(--text-1); }
   .wp-versions {
     display: flex;
