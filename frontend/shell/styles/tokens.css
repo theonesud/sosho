@@ -115,9 +115,11 @@
     --duration-flow: 900ms;
     --duration-shimmer: 1400ms;
     --duration-pulse: 1800ms;
+    --duration-instant: 0s;
     --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
     --ease-in: cubic-bezier(0.3, 0, 1, 1);
     --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+    --ease-linear: linear;
 
     --press-scale: 0.97;
     --enter-scale: 0.96;

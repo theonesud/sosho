@@ -151,3 +151,13 @@ Run this `browser_evaluate` check during visual verification to catch pixel-leve
 ```
 
 Pass criteria: `nodeOverflows` is empty, `hudOverlaps` is empty, `truncatedPorts` is empty, `asideScrollLeft === 0`, and `primaryOutsideDialog <= 1`.
+
+## 7 Motion
+
+7.1 Use only motion tokens from `frontend/shell/styles/tokens.css` for duration, easing, and transform scale.
+7.2 To show an element, use the `--duration-enter` or `--duration-expand` token with `--ease-out`.
+7.3 To hide an element, use the `--duration-exit` or `--duration-collapse` token with `--ease-in`.
+7.4 Read camera tween timing through `tokenTiming`. The wheel and pinch glide in `frontend/shell/canvas/camera-input.ts` is the only exception.
+7.5 Reduced motion removes all motion. Give every looping animation an `animation: none` rule inside `prefers-reduced-motion: reduce`.
+7.6 If no token fits, add a token to `tokens.css`. Do not write a raw value.
+7.7 `bin/check-motion.py` enforces this section. It runs in `make test`.

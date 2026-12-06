@@ -89,7 +89,7 @@
       margin var(--duration-exit) var(--ease-in),
       opacity var(--duration-exit) var(--ease-in),
       scale var(--duration-exit) var(--ease-in),
-      visibility 0s linear var(--duration-exit);
+      visibility var(--duration-instant) var(--ease-linear) var(--duration-exit);
 
     &[data-group] { --on: 0px; --off: calc(var(--space-2) / -2); }
 
@@ -104,7 +104,7 @@
         margin var(--duration-enter) var(--ease-out),
         opacity var(--duration-enter) var(--ease-out),
         scale var(--duration-enter) var(--ease-out),
-        visibility 0s;
+        visibility var(--duration-instant);
     }
   }
 

@@ -109,6 +109,7 @@ endif
 	@rc=0; \
 	echo "== agent docs"; ./bin/check-agent-docs.sh || rc=1; \
 	echo "== comments"; $(UV) python bin/check-comments.py $(ALL_FILES) || rc=1; \
+	echo "== motion"; $(UV) python bin/check-motion.py $(ALL_FILES) || rc=1; \
 	echo "== test rules"; $(UV) python bin/check-tests.py $(ALL_FILES) || rc=1; \
 	echo "== file length"; $(UV) python bin/check-file-length.py $(ALL_FILES) || rc=1; \
 	echo "== biome"; $(PNPM) exec biome check --no-errors-on-unmatched . || rc=1; \

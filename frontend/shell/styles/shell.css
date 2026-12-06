@@ -115,7 +115,7 @@
     border: 2px solid currentColor;
     border-right-color: transparent;
     border-radius: var(--radius-round);
-    animation: spin var(--duration-spin) linear infinite;
+    animation: spin var(--duration-spin) var(--ease-linear) infinite;
   }
 
   @keyframes spin { to { transform: rotate(360deg); } }
@@ -125,7 +125,7 @@
     width: 6rem;
     border-radius: var(--radius-1);
     background: linear-gradient(90deg, var(--line-1), var(--line-2), var(--line-1)) 0 0 / 200% 100%;
-    animation: shimmer var(--duration-shimmer) linear infinite;
+    animation: shimmer var(--duration-shimmer) var(--ease-linear) infinite;
 
     &[data-width="1"] { width: 4rem; }
     &[data-width="2"] { width: 8rem; }
