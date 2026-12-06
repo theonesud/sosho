@@ -1,4 +1,5 @@
 import type { PointerEvent as ReactPointerEvent } from "react";
+import { mergeSelection } from "../../../shell/canvas/select-mode";
 import type { Marks } from "../model/problems";
 import type { NodeUpdate } from "../model/schema/workflow";
 import { pendingUpdate, switchVersion, withPathId } from "../model/workflow-ops";
@@ -65,9 +66,14 @@ export function CanvasNodes(props: NodesProps) {
         readOnly={inner}
         actions={actions}
         wired={props.wired}
-        onSelect={(additive) => {
+        onSelect={(mode) => {
           if (!rules.selectable) return;
-          if (additive) dispatch({ type: "toggle-node", id: place.path });
+          if (mode === "toggle") dispatch({ type: "toggle-node", id: place.path });
+          else if (mode === "add")
+            dispatch({
+              type: "select-nodes",
+              ids: mergeSelection(selectedIds(selection), [place.path], true),
+            });
           else dispatch({ type: "select", selection: { kind: "node", id: place.path } });
         }}
         onToggle={(path) => dispatch({ type: "toggle-open", nodeId: place.path, path })}

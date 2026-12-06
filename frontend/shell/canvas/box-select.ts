@@ -1,6 +1,7 @@
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { toWorld, type View } from "./camera";
 import type { Point, Scene } from "./scene";
+import { boxAdditive, type Modifiers } from "./select-mode";
 
 export interface ScreenBox {
   readonly x: number;
@@ -71,12 +72,12 @@ interface Options {
 export function useBoxSelect({ frame, view, scene, onBox }: Options) {
   const [box, setBox] = useState<ScreenBox | null>(null);
   const start = useCallback(
-    (event: { clientX: number; clientY: number; shiftKey: boolean }) => {
+    (event: Modifiers & { clientX: number; clientY: number }) => {
       const element = frame.current;
       if (!element) return;
       const rect = element.getBoundingClientRect();
       const origin = { x: event.clientX, y: event.clientY };
-      const additive = event.shiftKey;
+      const additive = boxAdditive(event);
       const move = (next: PointerEvent) =>
         setBox(screenBox(origin, { x: next.clientX, y: next.clientY }, rect));
       const stop = () => {

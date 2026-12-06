@@ -60,7 +60,6 @@ describe("J3 editor keyboard and HUD", () => {
       duplicate: false,
       remove: false,
       selectAll: true,
-      boxTool: true,
       history: false,
       clipboard: false,
       selection: true,

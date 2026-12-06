@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { Rect } from "./scene";
+import { clickMode, type SelectMode } from "./select-mode";
 
 export type NodeAttrs = Readonly<Record<`data-${string}`, string | undefined>>;
 
@@ -16,7 +17,7 @@ interface NodeShellProps {
   readonly chip: ReactNode;
   readonly extras: ReactNode;
   readonly top?: ReactNode;
-  readonly onSelect: (additive: boolean) => void;
+  readonly onSelect: (mode: SelectMode) => void;
   readonly children: ReactNode;
 }
 
@@ -56,7 +57,7 @@ export function NodeShell({
       }}
       onClick={(event) => {
         event.stopPropagation();
-        onSelect(event.shiftKey);
+        onSelect(clickMode(event));
       }}
     >
       {top}
@@ -69,7 +70,7 @@ export function NodeShell({
           className="node-title"
           onClick={(event) => {
             event.stopPropagation();
-            onSelect(event.shiftKey);
+            onSelect(clickMode(event));
           }}
         >
           {label}

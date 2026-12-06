@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { easeStep, isTextTarget, prefersReducedMotion, wheelMove, zoomKey } from "./camera-input";
 import type { Point, Rect, Scene } from "./scene";
 
 export interface View {
@@ -81,8 +82,6 @@ export function toWorld(
 export const ZOOM_IN = ZOOM_STEP;
 export const ZOOM_OUT = 1 / ZOOM_STEP;
 
-export const wheelFactor = (deltaY: number): number => Math.exp(-deltaY * 0.0015);
-
 export function panView(origin: View, dx: number, dy: number): View {
   return { ...origin, x: origin.x + dx, y: origin.y + dy };
 }
@@ -108,7 +107,7 @@ export function layoutMove(state: {
 
 export interface Camera {
   readonly view: View;
-  readonly tween: boolean;
+  readonly panning: boolean;
   readonly onPointerDown: (event: ReactPointerEvent) => void;
   readonly fit: () => void;
   readonly pin: (path: string) => void;
@@ -122,17 +121,118 @@ function frameSize(frame: RefObject<HTMLDivElement | null>, panelOpen: boolean) 
   return frameDims(element.clientWidth, element.clientHeight, panelOpen);
 }
 
+interface Motion {
+  readonly current: RefObject<View>;
+  readonly jump: (view: View) => void;
+  readonly glide: (view: View) => void;
+  readonly target: () => View;
+}
+
+function useMotion(setView: (view: View) => void): Motion {
+  const current = useRef<View>({ x: 0, y: 0, k: 1 });
+  const target = useRef<View>(current.current);
+  const frameId = useRef<number | null>(null);
+  const cancel = useCallback(() => {
+    if (frameId.current !== null) cancelAnimationFrame(frameId.current);
+    frameId.current = null;
+  }, []);
+  const jump = useCallback(
+    (view: View) => {
+      cancel();
+      current.current = view;
+      target.current = view;
+      setView(view);
+    },
+    [cancel, setView],
+  );
+  const glide = useCallback(
+    (view: View) => {
+      target.current = view;
+      if (prefersReducedMotion()) return jump(view);
+      if (frameId.current !== null) return;
+      let last = performance.now();
+      const tick = (now: number) => {
+        const next = easeStep(current.current, target.current, now - last);
+        last = now;
+        current.current = next;
+        setView(next);
+        frameId.current = next === target.current ? null : requestAnimationFrame(tick);
+      };
+      frameId.current = requestAnimationFrame(tick);
+    },
+    [jump, setView],
+  );
+  useEffect(() => cancel, [cancel]);
+  return { current, jump, glide, target: () => target.current };
+}
+
+function useWheel(
+  frame: RefObject<HTMLDivElement | null>,
+  motion: Motion,
+  moved: RefObject<boolean>,
+) {
+  useEffect(() => {
+    const element = frame.current;
+    if (!element) return;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const rect = element.getBoundingClientRect();
+      const at = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+      const move = wheelMove(event);
+      moved.current = true;
+      const base = motion.target();
+      motion.glide(
+        move.kind === "zoom" ? zoomAt(base, move.factor, at) : panView(base, move.dx, move.dy),
+      );
+    };
+    element.addEventListener("wheel", onWheel, { passive: false });
+    return () => element.removeEventListener("wheel", onWheel);
+  }, [frame, motion, moved]);
+}
+
+function usePan(motion: Motion, moved: RefObject<boolean>, setPanning: (on: boolean) => void) {
+  return useCallback(
+    (event: ReactPointerEvent) => {
+      if (event.button === 1) event.preventDefault();
+      const origin = motion.current.current;
+      const startX = event.clientX;
+      const startY = event.clientY;
+      let active = false;
+      const move = (next: PointerEvent) => {
+        const dx = next.clientX - startX;
+        const dy = next.clientY - startY;
+        if (!active && !panStarted(dx, dy)) return;
+        active = true;
+        moved.current = true;
+        setPanning(true);
+        motion.jump(panView(origin, dx, dy));
+      };
+      const end = () => {
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", end);
+        window.removeEventListener("pointercancel", end);
+        setPanning(false);
+      };
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", end);
+      window.addEventListener("pointercancel", end);
+    },
+    [motion, moved, setPanning],
+  );
+}
+
 export function useCamera(
   frame: RefObject<HTMLDivElement | null>,
   scene: Scene,
   panelOpen: boolean,
 ): Camera {
   const [view, setView] = useState<View>({ x: 0, y: 0, k: 1 });
-  const [tween, setTween] = useState(false);
+  const [panning, setPanning] = useState(false);
+  const motion = useMotion(setView);
   const moved = useRef(false);
   const fitted = useRef(false);
-  const latest = useRef({ view, scene, panelOpen });
-  latest.current = { view, scene, panelOpen };
+  const latest = useRef({ scene, panelOpen });
+  latest.current = { scene, panelOpen };
   const pinned = useRef<{ path: string; rect: Rect } | null>(null);
   const pin = useCallback((path: string) => {
     const rect = latest.current.scene.nodes.get(path)?.rect;
@@ -143,9 +243,8 @@ export function useCamera(
     const size = frameSize(frame, latest.current.panelOpen);
     if (!size) return;
     moved.current = false;
-    setTween(true);
-    setView(fitView(latest.current.scene.size, size, CANVAS_FIT_INSET));
-  }, [frame]);
+    motion.glide(fitView(latest.current.scene.size, size, CANVAS_FIT_INSET));
+  }, [frame, motion]);
 
   useLayoutEffect(() => {
     const size = frameSize(frame, panelOpen);
@@ -160,73 +259,56 @@ export function useCamera(
     });
     if (move === "anchor" && anchor && after) {
       moved.current = true;
-      setTween(false);
-      setView((current) => anchorView(current, anchor.rect, after));
+      motion.jump(anchorView(motion.current.current, anchor.rect, after));
     } else if (move === "fit-first") {
       fitted.current = true;
-      setTween(false);
-      setView(fitView(scene.size, size, CANVAS_FIT_INSET));
+      motion.jump(fitView(scene.size, size, CANVAS_FIT_INSET));
     } else if (move === "refit") {
-      setTween(false);
-      setView(fitView(scene.size, size, CANVAS_FIT_INSET));
+      motion.jump(fitView(scene.size, size, CANVAS_FIT_INSET));
     }
-  }, [frame, scene, panelOpen]);
+  }, [frame, scene, panelOpen, motion]);
 
-  useEffect(() => {
-    const element = frame.current;
-    if (!element) return;
-    const onWheel = (event: WheelEvent) => {
-      event.preventDefault();
-      const rect = element.getBoundingClientRect();
-      const at = { x: event.clientX - rect.left, y: event.clientY - rect.top };
-      moved.current = true;
-      setTween(false);
-      setView((current) => zoomAt(current, wheelFactor(event.deltaY), at));
-    };
-    element.addEventListener("wheel", onWheel, { passive: false });
-    return () => element.removeEventListener("wheel", onWheel);
-  }, [frame]);
-
-  const onPointerDown = useCallback((event: ReactPointerEvent) => {
-    if (event.button !== 0) return;
-    const origin = latest.current.view;
-    const startX = event.clientX;
-    const startY = event.clientY;
-    let active = false;
-    const move = (next: PointerEvent) => {
-      const dx = next.clientX - startX;
-      const dy = next.clientY - startY;
-      if (!active && !panStarted(dx, dy)) return;
-      active = true;
-      moved.current = true;
-      setTween(false);
-      setView(panView(origin, dx, dy));
-    };
-    const end = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", end);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", end);
-  }, []);
+  useWheel(frame, motion, moved);
+  const onPointerDown = usePan(motion, moved, setPanning);
 
   const zoomBy = useCallback(
     (factor: number) => {
       const size = frameSize(frame, false);
       if (!size) return;
       moved.current = true;
-      setTween(true);
-      setView((current) => zoomAt(current, factor, { x: size.width / 2, y: size.height / 2 }));
+      motion.glide(zoomAt(motion.target(), factor, { x: size.width / 2, y: size.height / 2 }));
     },
-    [frame],
+    [frame, motion],
   );
-  return {
-    view,
-    tween,
-    onPointerDown,
-    fit,
-    pin,
-    zoomIn: () => zoomBy(ZOOM_IN),
-    zoomOut: () => zoomBy(ZOOM_OUT),
-  };
+  const zoomIn = useCallback(() => zoomBy(ZOOM_IN), [zoomBy]);
+  const zoomOut = useCallback(() => zoomBy(ZOOM_OUT), [zoomBy]);
+  useZoomKeys({ zoomIn, zoomOut, fit, reset: () => zoomBy(1 / motion.target().k) });
+  return { view, panning, onPointerDown, fit, pin, zoomIn, zoomOut };
+}
+
+interface ZoomKeyActions {
+  readonly zoomIn: () => void;
+  readonly zoomOut: () => void;
+  readonly fit: () => void;
+  readonly reset: () => void;
+}
+
+function useZoomKeys(actions: ZoomKeyActions) {
+  const latest = useRef(actions);
+  latest.current = actions;
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (isTextTarget(event.target)) return;
+      const action = zoomKey(event);
+      if (action === null) return;
+      event.preventDefault();
+      const handlers = latest.current;
+      if (action === "in") handlers.zoomIn();
+      else if (action === "out") handlers.zoomOut();
+      else if (action === "fit") handlers.fit();
+      else handlers.reset();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 }

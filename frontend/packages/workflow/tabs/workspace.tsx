@@ -1,5 +1,4 @@
 import { Button } from "@ui-sdk/react/button";
-import { useState } from "react";
 import { navigate } from "../../../shell/frame/router";
 import { useShell } from "../../../shell/frame/shell-context";
 import { EmptyState } from "../../../shell/ui/primitives";
@@ -43,10 +42,9 @@ interface MainProps {
 }
 
 function WorkflowMain({ route, name, onRename, refresh, notify }: MainProps) {
-  const [boxTool, setBoxTool] = useState(false);
   const open = (id: string) =>
     navigate({ kind: "workflow", id, version: null, runId: null, node: null });
-  const shared = { name, boxTool, onBoxTool: setBoxTool, onRename, notify };
+  const shared = { name, onRename, notify };
   if (route.runId !== null) {
     return (
       <RunPage

@@ -1,7 +1,5 @@
 import { Separator } from "@ui-sdk/react/separator";
-import { Toggle } from "@ui-sdk/react/toggle";
-import { Tooltip, TooltipContent, TooltipShortcut, TooltipTrigger } from "@ui-sdk/react/tooltip";
-import { Icon, IconTip, Reveal } from "../../../shell/ui/primitives";
+import { IconTip, Reveal } from "../../../shell/ui/primitives";
 import type { EditApi } from "./editing";
 
 export interface HudToolsProps {
@@ -11,37 +9,6 @@ export interface HudToolsProps {
   readonly onUndo: () => void;
   readonly onRedo: () => void;
   readonly edit: EditApi;
-  readonly boxTool: boolean;
-  readonly onBoxTool: (on: boolean) => void;
-}
-
-function BoxToolToggle({
-  pressed,
-  onChange,
-}: {
-  readonly pressed: boolean;
-  readonly onChange: (on: boolean) => void;
-}) {
-  return (
-    <Tooltip shortcut="shift">
-      <TooltipTrigger
-        render={
-          <Toggle
-            data-variant="ghost"
-            aria-label="Select tool"
-            pressed={pressed}
-            onPressedChange={onChange}
-          />
-        }
-      >
-        <Icon name="select" />
-      </TooltipTrigger>
-      <TooltipContent side="bottom">
-        Select tool: drag a box. Hold Space to pan.
-        <TooltipShortcut />
-      </TooltipContent>
-    </Tooltip>
-  );
 }
 
 type Visibility = ReturnType<typeof hudVisibility>;
@@ -113,7 +80,6 @@ function SelectionGroup({
             onClick={props.edit.selectAll}
           />
         </Reveal>
-        <BoxToolToggle pressed={props.boxTool} onChange={props.onBoxTool} />
       </div>
       <Separator orientation="vertical" />
     </Reveal>
@@ -160,7 +126,6 @@ interface HudVisibility {
   readonly duplicate: boolean;
   readonly remove: boolean;
   readonly selectAll: boolean;
-  readonly boxTool: boolean;
   readonly history: boolean;
   readonly clipboard: boolean;
   readonly selection: boolean;
@@ -184,7 +149,6 @@ export function hudVisibility(state: HudState): HudVisibility {
     duplicate,
     remove,
     selectAll,
-    boxTool: edit,
     history: undo || redo,
     clipboard: copy || paste || duplicate || remove,
     selection: edit,

@@ -9,7 +9,6 @@ import {
   panStarted,
   panView,
   toWorld,
-  wheelFactor,
   ZOOM_IN,
   ZOOM_OUT,
   zoomAt,
@@ -56,9 +55,6 @@ describe("canvas camera", () => {
     expect(zoomed).toEqual({ k: 1.25, x: -15, y: -5 });
     expect(zoomAt(view, 100, { x: 0, y: 0 }).k).toBe(2);
     expect(zoomAt(zoomAt(view, 0.01, { x: 0, y: 0 }), ZOOM_OUT, { x: 0, y: 0 }).k).toBe(0.2);
-    expect(wheelFactor(0)).toBe(1);
-    expect(wheelFactor(100)).toBeLessThan(1);
-    expect(wheelFactor(-100)).toBeGreaterThan(1);
     expect(panStarted(1, 1)).toBe(false);
     expect(panStarted(3, 3)).toBe(true);
     expect(panView(view, 5, -5)).toEqual({ x: 15, y: 15, k: 1 });

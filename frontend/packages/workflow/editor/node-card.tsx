@@ -1,5 +1,6 @@
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { NodeShell } from "../../../shell/canvas/node-shell";
+import type { SelectMode } from "../../../shell/canvas/select-mode";
 import { Hint, Icon } from "../../../shell/ui/primitives";
 import { TYPE_ICONS } from "../model/node-icons";
 import { type Marks, portMarkId } from "../model/problems";
@@ -25,7 +26,7 @@ export interface NodeCardProps {
   readonly readOnly: boolean;
   readonly actions: FrameActions | null;
   readonly wired: ReadonlySet<string>;
-  readonly onSelect: (additive: boolean) => void;
+  readonly onSelect: (mode: SelectMode) => void;
   readonly onToggle: (path: string) => void;
   readonly onWireStart: (path: string, event: ReactPointerEvent) => void;
 }

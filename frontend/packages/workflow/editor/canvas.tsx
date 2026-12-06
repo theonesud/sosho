@@ -2,6 +2,7 @@ import { type ReactNode, useMemo } from "react";
 import { CanvasHost } from "../../../shell/canvas/canvas-host";
 import { HelpBox } from "../../../shell/canvas/help-box";
 import type { CanvasInteractions } from "../../../shell/canvas/scene";
+import { mergeSelection } from "../../../shell/canvas/select-mode";
 import type { Marks } from "../model/problems";
 import type { NodeUpdate, Workflow } from "../model/schema/workflow";
 import { type EditorAction, type Selection, selectedIds } from "../parts/editor-state";
@@ -21,7 +22,6 @@ interface Props {
   readonly updates: Readonly<Record<string, NodeUpdate>>;
   readonly dispatch: (action: EditorAction) => void;
   readonly view?: RunView;
-  readonly boxTool?: boolean;
   readonly openBlock: string | null;
   readonly onOpen: (workflowId: string) => void;
   readonly onToggleFrame: (path: string) => void;
@@ -40,11 +40,10 @@ function interactionsOf(props: Props): CanvasInteractions | null {
   const { selection, dispatch } = props;
   if (props.view) return null;
   return {
-    boxTool: props.boxTool === true,
     onBox: (ids, additive) =>
       dispatch({
         type: "select-nodes",
-        ids: additive ? [...new Set([...selectedIds(selection), ...ids])] : ids,
+        ids: mergeSelection(selectedIds(selection), ids, additive),
       }),
     onConnect: (from, to) =>
       dispatch({

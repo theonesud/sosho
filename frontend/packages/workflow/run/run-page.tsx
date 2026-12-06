@@ -36,8 +36,6 @@ interface Props {
   readonly runId: string;
   readonly node: string | null;
   readonly name: string | null;
-  readonly boxTool: boolean;
-  readonly onBoxTool: (on: boolean) => void;
   readonly onRename: (name: string) => Promise<string | null>;
   readonly onEditor: (workflowId: string, version: number) => void;
   readonly onOpenRun: (workflowId: string, runId: string) => void;
@@ -294,8 +292,6 @@ function RunBody({
             onUndo={() => undefined}
             onRedo={() => undefined}
             edit={NO_EDIT}
-            boxTool={false}
-            onBoxTool={rest.onBoxTool}
           />
         }
         actions={

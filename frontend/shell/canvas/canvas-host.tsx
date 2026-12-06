@@ -8,8 +8,10 @@ import { IconTip } from "../ui/primitives";
 import { DROP_RADIUS, dotNear } from "./anchors";
 import { useBoxSelect, useSpaceHeld } from "./box-select";
 import { toWorld, useCamera } from "./camera";
+import { isTextTarget } from "./camera-input";
 import { EdgeLayer } from "./edge-layer";
 import type { CanvasInteractions, Scene } from "./scene";
+import { boxAdditive } from "./select-mode";
 import { useWireDrag } from "./use-wire-drag";
 
 export interface CanvasApi {
@@ -73,12 +75,11 @@ function useGestures(
   const onPointerDown = (event: ReactPointerEvent) => {
     if (event.target instanceof Element && event.target.closest("[data-node-card],[data-no-pan]"))
       return;
-    const boxing =
-      interactions !== null &&
-      event.button === 0 &&
-      (event.shiftKey || (interactions.boxTool && !space.current));
-    if (boxing) startBox(event);
-    else camera.onPointerDown(event);
+    if (event.button === 0 && !space.current) {
+      if (interactions !== null) startBox(event);
+      return;
+    }
+    if (event.button === 0 || event.button === 1 || event.button === 2) camera.onPointerDown(event);
   };
   return { box, wire, onPointerDownCapture, onPointerDown };
 }
@@ -110,10 +111,19 @@ export function CanvasHost(props: CanvasHostProps) {
       className="canvas"
       ref={frame}
       data-dragging={wire.dragging ? "" : undefined}
+      data-panning={camera.panning ? "" : undefined}
+      onMouseDown={(event) => {
+        if (event.button === 1) event.preventDefault();
+      }}
+      onAuxClick={(event) => event.preventDefault()}
+      onContextMenu={(event) => {
+        if (!isTextTarget(event.target)) event.preventDefault();
+      }}
       onPointerDownCapture={onPointerDownCapture}
       onPointerDown={onPointerDown}
       onClick={(event) => {
         if (event.target instanceof Element && event.target.closest("[data-no-pan]")) return;
+        if (boxAdditive(event)) return;
         onClear();
       }}
       onKeyDown={(event) => {
@@ -122,7 +132,6 @@ export function CanvasHost(props: CanvasHostProps) {
     >
       <div
         className="world"
-        data-tween={camera.tween ? "" : undefined}
         style={{
           transform: `translate(${camera.view.x}px, ${camera.view.y}px) scale(${camera.view.k})`,
         }}

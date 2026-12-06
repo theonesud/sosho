@@ -3,16 +3,16 @@
     position: absolute;
     inset: 0;
     overflow: hidden;
-    cursor: grab;
+    cursor: default;
     background-color: var(--bg);
     background-image: radial-gradient(var(--line-2) 1px, transparent 1px);
     background-size: 24px 24px;
     touch-action: none;
     &[data-dragging] { cursor: crosshair; }
+    &[data-panning] { cursor: grabbing; }
   }
 
   .world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
-  .world[data-tween] { transition: transform var(--duration-tween) var(--ease-in-out); }
 
   .wires { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
   .wire, .wire-hit { fill: none; }
@@ -276,7 +276,6 @@
   .mark { display: inline-flex; color: var(--status-failed); }
 
   @media (prefers-reduced-motion: reduce) {
-    .world[data-tween] { transition: none; }
     .wire-draft { animation: none; }
   }
 }

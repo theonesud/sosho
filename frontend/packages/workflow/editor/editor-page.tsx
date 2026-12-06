@@ -25,8 +25,6 @@ interface Props {
   readonly workflowId: string;
   readonly version: number | null;
   readonly name: string | null;
-  readonly boxTool: boolean;
-  readonly onBoxTool: (on: boolean) => void;
   readonly onRename: (name: string) => Promise<string | null>;
   readonly onSaved: () => void;
   readonly onOpenRun: (runId: string) => void;
@@ -130,8 +128,6 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
               onUndo={() => dispatch({ type: "undo" })}
               onRedo={() => dispatch({ type: "redo" })}
               edit={edit}
-              boxTool={props.boxTool}
-              onBoxTool={props.onBoxTool}
             />
           }
           actions={
@@ -173,7 +169,6 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
           selection={state.selection}
           updates={state.updates}
           dispatch={dispatch}
-          boxTool={props.boxTool}
           openBlock={dirty ? OPEN_BLOCK : null}
           onOpen={onOpenWorkflow}
           onToggleFrame={collapse.toggle}

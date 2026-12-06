@@ -45,7 +45,6 @@ export interface Scene {
 }
 
 export interface CanvasInteractions {
-  readonly boxTool: boolean;
   readonly onBox: (ids: readonly string[], additive: boolean) => void;
   readonly onConnect: (from: AnchorRef, to: AnchorRef) => void;
 }
