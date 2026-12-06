@@ -1,11 +1,12 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-06T12:27:00+05:30",
+  "generatedAt": "2026-12-06T12:50:00+05:30",
   "title": "Design System: Sosho",
   "extensions": {
     "colorMeta": {
       "accent": { "role": "primary", "displayName": "Workbench Indigo", "canonical": "oklch(0.72 0.13 265)", "tonalRamp": ["oklch(0.22 0.05 265)", "oklch(0.38 0.09 265)", "oklch(0.55 0.12 265)", "oklch(0.72 0.13 265)", "oklch(0.82 0.1 265)", "oklch(0.92 0.04 265)"] },
       "canvas-bg": { "role": "neutral", "displayName": "Obsidian Slate", "canonical": "oklch(0.145 0.006 260)", "tonalRamp": ["oklch(0.11 0.005 260)", "oklch(0.145 0.006 260)", "oklch(0.18 0.007 260)", "oklch(0.215 0.008 260)", "oklch(0.265 0.009 260)"] },
+      "recess": { "role": "recessed-surface", "displayName": "Translucent Recess", "canonical": "oklch(0.08 0.006 260 / 0.45)", "tonalRamp": ["oklch(0.06 0.004 260 / 0.5)", "oklch(0.08 0.006 260 / 0.45)", "oklch(0.11 0.007 260 / 0.4)"] },
       "node-green-bg": { "role": "node-start-end", "displayName": "Terminal Green", "canonical": "oklch(0.185 0.032 152)", "tonalRamp": ["oklch(0.15 0.024 152)", "oklch(0.185 0.032 152)", "oklch(0.22 0.042 152)", "oklch(0.55 0.1 152)", "oklch(0.8 0.13 152)"] },
       "node-blue-bg": { "role": "node-agent", "displayName": "Agent Cobalt", "canonical": "oklch(0.185 0.032 252)", "tonalRamp": ["oklch(0.15 0.024 252)", "oklch(0.185 0.032 252)", "oklch(0.22 0.042 252)", "oklch(0.55 0.1 252)", "oklch(0.8 0.13 252)"] },
       "node-black-bg": { "role": "node-function", "displayName": "Function Obsidian", "canonical": "oklch(0.09 0.004 260)", "tonalRamp": ["oklch(0.07 0.003 260)", "oklch(0.09 0.004 260)", "oklch(0.125 0.005 260)", "oklch(0.45 0.006 260)", "oklch(0.88 0.006 260)"] },
@@ -13,13 +14,16 @@
       "node-grey-bg": { "role": "node-workflow", "displayName": "Subflow Slate", "canonical": "oklch(0.195 0.007 260)", "tonalRamp": ["oklch(0.16 0.006 260)", "oklch(0.195 0.007 260)", "oklch(0.23 0.008 260)", "oklch(0.52 0.008 260)", "oklch(0.82 0.008 260)"] }
     },
     "typographyMeta": {
-      "title": { "displayName": "Title", "purpose": "Panel titles and workflow headers." },
-      "body": { "displayName": "Body", "purpose": "Form fields, hints, and descriptions." },
-      "label": { "displayName": "Label", "purpose": "Section headers, port pills, and badges." },
-      "mono": { "displayName": "Mono", "purpose": "Cron expressions, webhook paths, code previews, and variable pills." }
+      "title": { "displayName": "Title", "purpose": "Inter Variable for panel titles and workflow headers." },
+      "body": { "displayName": "Body", "purpose": "Inter Variable for form fields, hints, and lists." },
+      "label": { "displayName": "Label", "purpose": "Inter Variable for section headers and badges." },
+      "mono": { "displayName": "Mono", "purpose": "JetBrains Mono Variable for cron, webhooks, code, and variable pills." },
+      "port": { "displayName": "Port", "purpose": "JetBrains Mono Variable at 11px for canvas port pills." },
+      "prose": { "displayName": "Prose", "purpose": "Source Serif 4 Variable for long-form AI output reading surfaces only." }
     },
     "shadows": [
-      { "name": "shadow-float", "value": "0 12px 32px -8px oklch(0 0 0 / 0.6), 0 2px 6px oklch(0 0 0 / 0.35)", "purpose": "Floating HUD, right sidepanel, and popups." }
+      { "name": "shadow-float", "value": "0 12px 32px -8px oklch(0 0 0 / 0.6), 0 2px 6px oklch(0 0 0 / 0.35)", "purpose": "Floating HUD, right sidepanel, and popups." },
+      { "name": "specular-top", "value": "inset 0 1px 0 oklch(1 0 0 / 0.07)", "purpose": "1px top inner highlight on node cards and floating chrome." }
     ],
     "motion": [
       { "name": "ease-out", "value": "cubic-bezier(0.16, 1, 0.3, 1)", "purpose": "Interactive state changes and panel slides." }
@@ -33,63 +37,40 @@
       "name": "Primary Button",
       "kind": "button",
       "refersTo": "button-primary",
-      "description": "High-contrast primary action button.",
+      "description": "Single primary Run CTA per viewport.",
       "html": "<button class=\"ds-btn-primary\">Run</button>",
-      "css": ".ds-btn-primary { height: 2rem; padding: 0 0.75rem; border-radius: var(--radius-1); background: var(--primary); color: var(--on-primary); font-weight: 500; border: 1px solid var(--primary); cursor: pointer; } .ds-btn-primary:hover { background: var(--primary-hover); } .ds-btn-primary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }"
+      "css": ".ds-btn-primary { height: 2rem; padding: 0 0.75rem; border-radius: var(--radius-1); background: var(--primary); color: var(--on-primary); font-weight: 500; border: 1px solid var(--primary); cursor: pointer; }"
     },
     {
-      "name": "Ghost Icon Button",
-      "kind": "button",
-      "refersTo": "button-primary",
-      "description": "Minimal icon action button paired with a tooltip.",
-      "html": "<button class=\"ds-btn-ghost\" aria-label=\"Edit\">✎</button>",
-      "css": ".ds-btn-ghost { width: 2rem; height: 2rem; display: inline-grid; place-items: center; border-radius: var(--radius-1); background: transparent; color: var(--text-2); border: 1px solid transparent; cursor: pointer; } .ds-btn-ghost:hover { background: var(--surface-2); color: var(--text-1); } .ds-btn-ghost:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }"
-    },
-    {
-      "name": "Text Input",
+      "name": "Recessed Input",
       "kind": "input",
-      "refersTo": "button-secondary",
-      "description": "Standard form input with accent caret and focus ring.",
+      "refersTo": "input-recessed",
+      "description": "Translucent dark recessed input that harmonizes with tinted panels.",
       "html": "<input class=\"ds-input\" value=\"topic\" />",
-      "css": ".ds-input { height: 2rem; padding: 0 0.5rem; border-radius: var(--radius-1); background: var(--bg); color: var(--text-1); border: 1px solid var(--edge); caret-color: var(--accent); } .ds-input:hover { border-color: var(--text-3); } .ds-input:focus-visible { border-color: var(--focus-ring); outline: 2px solid var(--accent-soft); }"
+      "css": ".ds-input { height: 2rem; padding: 0 0.5rem; border-radius: var(--radius-1); background: var(--recess); color: var(--text-1); border: 1px solid var(--input-border); caret-color: var(--accent); }"
     },
     {
       "name": "Workflow Node Card",
       "kind": "card",
       "refersTo": "node-card",
-      "description": "Minimal vertical node with tinted icon, title, and top/bottom port pills.",
+      "description": "Minimal vertical node with top specular highlight, icon, title, and mono port pills.",
       "html": "<div class=\"ds-node\"><div class=\"ds-node-head\">Agent</div></div>",
-      "css": ".ds-node { border: 1px solid var(--node-blue-border); border-radius: var(--radius-2); background: var(--node-blue-bg); color: var(--text-1); } .ds-node-head { padding: 0 1rem; height: 3rem; display: flex; align-items: center; font-weight: 600; }"
-    },
-    {
-      "name": "Hybrid Summary Row",
-      "kind": "card",
-      "refersTo": "node-card",
-      "description": "Compact summary row inside a unified list that expands inline on click.",
-      "html": "<button class=\"ds-summary\"><span>topic</span><span>Text</span></button>",
-      "css": ".ds-summary { display: flex; justify-content: space-between; width: 100%; padding: 0.5rem; border-radius: var(--radius-1); background: transparent; color: var(--text-1); border: 0; cursor: pointer; } .ds-summary:hover { background: var(--surface-2); } .ds-summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }"
-    },
-    {
-      "name": "Workflow List Row",
-      "kind": "nav",
-      "refersTo": "button-secondary",
-      "description": "Plain text workflow link with no background fill.",
-      "html": "<a class=\"ds-wf-link\" href=\"#\">Research</a>",
-      "css": ".ds-wf-link { display: flex; align-items: center; height: 2rem; padding: 0 0.5rem; background: transparent; color: var(--text-2); font-weight: 600; text-decoration: none; } .ds-wf-link:hover { color: var(--text-1); } .ds-wf-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }"
+      "css": ".ds-node { border: 1px solid var(--node-blue-border); border-radius: var(--radius-2); background: var(--node-blue-bg); box-shadow: inset 0 1px 0 var(--specular-top); color: var(--text-1); }"
     }
   ],
   "narrative": {
     "northStar": "The Quiet Workbench",
-    "overview": "Sosho is a dark local workbench for AI workflows. Every surface serves an Operate-mode task where scanability, restraint, and precision outrank ornament. Surfaces stay flat and quiet so workflow structure, node roles, and run states read at a glance.",
-    "keyCharacteristics": ["Tonal dark layers without decorative gradients", "Color reserved strictly for node types, active selection, and run status", "Frosted glass only on floating layers", "Minimal vertical nodes with hybrid scannable sidepanels"],
+    "overview": "Sosho is a dark local workbench for AI workflows. Every surface serves an Operate task where scanability, restraint, and precision outrank ornament.",
+    "keyCharacteristics": ["Tonal dark layers with 1px top specular hairlines", "Signal color reserved for node types, active selection, and run status", "Translucent dark recess inside tinted panels", "Minimal vertical nodes with hybrid scannable sidepanels"],
     "rules": [
-      { "name": "The Signal Color Rule", "body": "Reserve color for node types, active selection, and run status. Keep workflow list names free of background color.", "section": "colors" },
-      { "name": "The Tinted Secondary Text Rule", "body": "On colored node surfaces and sidepanels, tint secondary text toward the node hue instead of flat gray.", "section": "colors" },
-      { "name": "The Contrast Floor Rule", "body": "Keep body and placeholder text at or above 4.5:1 contrast and large text or controls at or above 3:1 contrast.", "section": "colors" },
-      { "name": "The Flat-By-Default Rule", "body": "Static cards, list containers, and table rows stay flat with 1px borders and never use drop shadows.", "section": "elevation" },
-      { "name": "The Floating Glass Rule", "body": "Apply backdrop blur and drop shadows only to floating layers, never to static cards or list rows.", "section": "elevation" }
+      { "name": "The Signal Color Rule", "body": "Reserve color for node types, active selection, and run status. Keep workflow list names free of background fill.", "section": "colors" },
+      { "name": "The Single Primary CTA Rule", "body": "Allow only one stark white primary button per viewport, which is Run in the HUD.", "section": "colors" },
+      { "name": "The Translucent Recess Rule", "body": "Use translucent dark recess and hue-mixed hairline borders inside tinted panels instead of opaque grey boxes.", "section": "colors" },
+      { "name": "The Node-Tinted Selection Rule", "body": "Highlight selected canvas nodes with their own node-accent border and soft halo.", "section": "colors" },
+      { "name": "The Specular Edge Rule", "body": "Apply a 1px top inner highlight on node cards and floating chrome.", "section": "elevation" },
+      { "name": "The Concentric Radius Rule", "body": "Set outerRadius = innerRadius + padding across floating containers.", "section": "elevation" }
     ],
-    "dos": ["Do keep workflow name rows free of background fills.", "Do keep more space above section headings than below them.", "Do tint secondary text on colored node panels toward the node hue.", "Do group wired and unwired inputs into separate visual buckets."],
-    "donts": ["Do not nest cards inside cards in sidepanel lists.", "Do not display internal identifiers in the UI.", "Do not add decorative shadows, gradient text, eyebrow kickers, or side-accent bars to static boxes.", "Do not mix border and wide drop shadow on static cards."]
+    "dos": ["Keep workflow name rows free of background fill.", "Use --recess inside tinted panels.", "Keep Run as the sole primary CTA.", "Verify every UI edit with Playwright MCP screenshots."],
+    "donts": ["Never place opaque grey boxes inside colored panels.", "Never leave dead layout gaps for hidden hover controls.", "Never truncate short port labels on empty strips.", "Never display internal identifiers in the UI."]
   }
 }

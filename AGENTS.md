@@ -109,6 +109,7 @@ CAUTION: Destructive and outward-facing actions are hard to undo.
 - At pre-push, the hook runs `make test FAST=1`.
 
 5.4 The hooks must pass. Never use `--no-verify`.
+5.5 After a change in `frontend/` that alters layout, styles, or visible controls, inspect the live UI at `http://127.0.0.1:3000` with the `playwright` MCP server. Follow [docs/standards/design.md](docs/standards/design.md) sections 3 to 5. Use `playwright` MCP for visual inspection only. Do not write browser tests.
 
 ## 6 Reference Index
 
@@ -124,6 +125,7 @@ CAUTION: Destructive and outward-facing actions are hard to undo.
 | You edit code in `backend/packages/workflow` | [backend/packages/workflow/README.md](backend/packages/workflow/README.md) |
 | You edit code in `frontend/` | [frontend/README.md](frontend/README.md) |
 | You edit code in `frontend/` | [docs/design.md](docs/design.md) |
+| You edit a `.css` file, UI layout, or design token | [docs/standards/design.md](docs/standards/design.md) and [docs/design.md](docs/design.md) |
 | You edit code in `frontend/` | `frontend/node_modules/@ui-sdk/react/docs/llms.txt` |
 | You edit `packages/memory-graph` or memory bridge code | [packages/memory-graph/README.md](packages/memory-graph/README.md) |
 | You add a package, move code between folders, or add an import across folders | [docs/architecture.md](docs/architecture.md) section "Code structure" |

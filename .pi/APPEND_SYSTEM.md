@@ -48,3 +48,4 @@ Use `pi --raw` to run these skills:
 - `youtube-digest`: Reads logged-in YouTube feeds in host Chrome with `dokobot read --local`.
 - `sys-admin`: Reads host systemd, GPU, and kernel state.
 - `security-lab`: Runs the `net-probe.sh` LAN scan.
+- `playwright` MCP: Captures live UI screenshots at `http://127.0.0.1:3000` on host loopback. Use `pi --raw` for visual checks.

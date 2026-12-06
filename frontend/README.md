@@ -7,6 +7,7 @@ Related documents:
 - [docs/architecture.md](../docs/architecture.md): system-wide architecture.
 - [docs/product.md](../docs/product.md): purpose, users, and UI taste.
 - [docs/design.md](../docs/design.md): design system tokens, colors, shapes, and components.
+- [docs/standards/design.md](../docs/standards/design.md): visual craft rules and Playwright visual verification procedure.
 - [docs/todo.md](../docs/todo.md): open work.
 - [backend/packages/workflow/README.md](../backend/packages/workflow/README.md): the workflow spec with node types and the save and run rules.
 
@@ -21,7 +22,7 @@ Dependencies come from `frontend/package.json`:
 - Zod. It validates data at the API boundary.
 - TypeScript in strict mode.
 
-The frontend uses no icon package and no font package. Icons are inline SVG paths in `frontend/shell/ui/`. The motion rules in `frontend/shell/styles/` respect reduced motion.
+The frontend uses no icon package. Icons are inline SVG paths in `frontend/shell/ui/`. The frontend bundles local variable fonts (`Inter Variable`, `JetBrains Mono Variable`, and `Source Serif 4 Variable`) per [docs/design.md](../docs/design.md) and loads zero external fonts. The motion rules in `frontend/shell/styles/` respect reduced motion.
 
 ## Commands
 
@@ -34,7 +35,7 @@ Run these commands from the repository root.
 
 ## Tests
 
-The frontend has no browser tests. Vitest tests sit beside the code that they check. Run them with `make test FAST=1`. The test standard is in [docs/standards/testing.md](../docs/standards/testing.md).
+The frontend has no browser tests. Vitest tests sit beside the code that they check. Run them with `make test FAST=1`. Agents visually verify UI changes at `http://127.0.0.1:3000` with the `playwright` MCP server per [docs/standards/design.md](../docs/standards/design.md) without adding automated browser tests. The test standard is in [docs/standards/testing.md](../docs/standards/testing.md).
 
 ## Layout
 

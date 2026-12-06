@@ -1,0 +1,69 @@
+# Design Standard
+
+Purpose: Visual craft rules, anti-regression checks, and Playwright visual verification for all user interface, or UI, work.
+
+Read when: You edit a `.css` file, a frontend component, or a design token.
+
+## 1 Authority and Scope
+
+1.1 Follow [docs/design.md](../design.md) for all tokens, surfaces, typography, and component anatomy.
+1.2 Follow [frontend/README.md](../../frontend/README.md) for stack, layout, and behavior rules.
+1.3 Use `@ui-sdk/react` and `@ui-sdk/core` for all interactive components. Follow the `ui-sdk` skill before you add or style a control.
+1.4 Follow the `impeccable` skill for visual critique and polish passes.
+
+## 2 Core Craft Invariants
+
+2.1 **One Primary CTA:** Render at most one stark white `--primary` button in a viewport, which is `Run` in the heads-up display, or HUD. Style sidebar creation actions such as `New` as secondary or subtle accent-tinted buttons.
+2.2 **Translucent Recess:** Inside tinted panels and colored nodes, never place opaque neutral `--bg`, `--surface-1`, or `--surface-2` boxes or bright grey `--edge` wireframes. Use `--recess` and node-hue-mixed hairline borders.
+2.3 **Concentric Geometry:** Set `outerRadius = innerRadius + padding` on floating chrome. Align sibling floating clusters (`Shortcuts` and zoom bar) on the same height (`36px`), outer radius (`10px`), and baseline.
+2.4 **Uniform Toolbar Chrome:** Keep all HUD icon buttons, including `Run history`, on `data-variant="ghost"`. Keep header delete icons as quiet ghost buttons at rest that shift to danger red only on hover or focus.
+2.5 **Zero Dead Layout Gaps:** Never reserve empty width for invisible hover icons such as `.hud-name-pencil`.
+2.6 **Port Pill Fit and Anchors:** Size port pills generously (`CHAR_WIDTH >= 8.4` and `PILL_PAD >= 26`, or measured width) so normal names never truncate when empty strip width remains. Seat `.dot` anchors on the outer node border with a `2px` `--bg` halo.
+2.7 **Header Symmetry and Section Rhythm:** Keep `padding-right` balanced on run-mode node headers with no trailing button. Lock `.panel-section-head` to `24px` height. Set `min-height: 4.5rem` on prompt textareas.
+2.8 **Local Variable Fonts:** Bundle `Inter Variable`, `JetBrains Mono Variable`, and `Source Serif 4 Variable` locally. Never load external fonts. Apply `Source Serif 4 Variable` only to long-form prose reading blocks.
+2.9 **Inspector Mode Parity:** Pass node type and status badges into `.panel-badge-slot` in `RunPanel`. Style `Rerun this node` as a secondary button or header action, never as orphaned ghost text.
+2.10 **Token Hygiene:** Remove unused tokens from `frontend/shell/styles/tokens.css` and keep `tokens.css` synced with [docs/design.md](../design.md).
+
+## 3 Playwright Model Context Protocol Setup Across All Agents
+
+3.1 All four agent tools share the same `playwright` Model Context Protocol, or MCP, server (`@playwright/mcp@0.0.86 --headless`):
+- Claude Code: `.mcp.json`
+- pi: `.pi/mcp.json`
+- OpenCode: `opencode.json`
+- Antigravity: `.agents/mcp_config.json`
+
+3.2 `bin/check-agent-docs.sh` checks parity across all four MCP configs.
+3.3 Use `playwright` MCP for visual inspection and screenshots only. Never commit automated browser test files ([AGENTS.md](../../AGENTS.md) section 8.3 rule 9).
+3.4 Never commit files inside `.playwright-mcp/`. That directory is gitignored.
+3.5 In pi, container mode has no host loopback network. Run `pi --raw` when you inspect `http://127.0.0.1:3000`.
+
+## 4 Mandatory Visual Verification Procedure
+
+After any change in `frontend/` that alters layout, styles, or visible controls, run this procedure:
+
+1. Confirm the local stack serves `http://127.0.0.1:3000`. If not running, start it with `make up` or `make up RELOAD=1`.
+2. Call `browser_resize` to `1440` by `900`. Test `1280` by `720` also when you change the HUD, sidebar, or panel layout.
+3. Call `browser_navigate` to `http://127.0.0.1:3000`, then call `browser_snapshot` to read element references.
+4. Capture screenshots into `.playwright-mcp/<step>.png` with `browser_take_screenshot` (`scale: "css"`).
+5. Capture this matrix for broad UI changes, or the affected subset for narrow edits:
+   - `01-overview.png`: Workflows sidebar tab and default canvas
+   - `02-graph.png`: Workflow with Start, Agent, Human, and End nodes
+   - `03-agent-panel.png`: Agent node selected with right sidepanel open
+   - `04-secondary-panel.png`: Human or Start node selected with right sidepanel open
+   - `05-runs-tab.png`: Runs sidebar tab open
+   - `06-run-mode.png`: Active or completed run canvas
+   - `07-run-panel.png`: Run mode right sidepanel open
+6. Read every captured image with your file reader tool. Check every item in section 5.
+7. Call `browser_close` when finished.
+
+## 5 Visual Inspection Checklist
+
+- Zero clipped or truncated port labels when empty strip width remains
+- Zero touching buttons without gap (`New` and `Import`)
+- Only one bright white `--primary` CTA (`Run`) in the viewport
+- Zero opaque neutral grey inputs or bright `--edge` wireframes inside colored panels
+- Balanced header padding, aligned left sidebar rail, and uniform `24px` section header height
+- Matching height (`36px`), radius (`10px`), and baseline on bottom-left and bottom-right canvas controls
+- Quiet ghost delete icon in panel header at rest; red highlight only on hover or focus
+- Clear scroll fade masks on scrollable sidebar and inspector lists
+- Readable contrast (`>= 4.5:1` body text, `>= 3:1` borders and icons) and zero console errors
