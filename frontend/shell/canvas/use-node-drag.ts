@@ -50,14 +50,6 @@ export function dragGroup(
   return origins;
 }
 
-function cardsOf(frame: HTMLElement | null, paths: Iterable<string>): HTMLElement[] {
-  if (!frame) return [];
-  const wanted = new Set(paths);
-  return [...frame.querySelectorAll<HTMLElement>("[data-node-card]")].filter((card) =>
-    wanted.has(card.dataset.path ?? ""),
-  );
-}
-
 export function useNodeDrag({ frame, view, scene, move, selected, edgeScroll, onBegin }: Options) {
   return useCallback(
     (event: ReactPointerEvent, card: HTMLElement) => {
@@ -85,7 +77,6 @@ export function useNodeDrag({ frame, view, scene, move, selected, edgeScroll, on
         if (!active) {
           active = true;
           window.getSelection()?.removeAllRanges();
-          for (const lifted of cardsOf(box, origins.keys())) lifted.dataset.lifted = "";
           box.setAttribute("data-moving", "");
           onBegin();
           move.current?.begin();
@@ -106,7 +97,6 @@ export function useNodeDrag({ frame, view, scene, move, selected, edgeScroll, on
         window.removeEventListener("pointerup", end);
         window.removeEventListener("pointercancel", abort);
         window.removeEventListener("keydown", onKey, true);
-        for (const lifted of cardsOf(box, origins.keys())) delete lifted.dataset.lifted;
         box.removeAttribute("data-moving");
         if (active) move.current?.[outcome]();
       };

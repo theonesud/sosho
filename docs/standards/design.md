@@ -74,7 +74,7 @@ Exercise and screenshot every affected interaction category with `browser_hover`
 - **Keyboard focus-visible:** Tab across HUD, sidebar, inspector inputs, selects, summary rows, and `Escape` dismiss.
 - **Menus, popovers, and dialogs:** Row `...` overflow menu (hover and scroll safety), `Add node` menu, `Run history` popover (empty and populated), open `Select` dropdown, `Delete` AlertDialog, `StartDialog`, `ExpandableText` dialog, `CustomCodeDialog`, and `Leave with unsaved changes` AlertDialog.
 - **Inline edit and dynamic rows:** HUD inline rename, sidebar inline rename, `+` summary row creation (scrolls new row into view), and dirty HUD (`Undo`, `Save`, `Save and run`).
-- **Canvas gestures:** Wire selection midpoint delete badge, broken wire badge, wire drag (`data-dragging` valid target dot glow and `.wire-draft`), `Select tool` active state, `Select all` multi-node halo, expanded `Workflow` frame, and `Fit graph` HUD clearance.
+- **Canvas gestures:** Wire selection midpoint delete badge, broken wire badge, wire drag (`data-dragging` valid target dot glow and `.wire-draft`), `Select tool` active state, `Select all` multi-node halo, expanded `Workflow` frame, `Fit graph` HUD clearance, node drag (`data-moving` grabbing cursor, no lift), selection drag, edge scroll during node or wire drag, `Tidy layout` glide (`t`), wire end reconnect and detach, invalid target dot (`data-target="invalid"`), snap dot (`data-target="snap"`), and replace warning wire (`data-replaced`).
 - **Run mode interactions:** Wire chip hover vs `.pinned` value card (glass, copy, no duplicate tooltip), `RunPanel` copy feedback, and `Rerun this node` hover.
 
 6. Run the automated DOM edge-case audit from section 6 with `browser_evaluate`.

@@ -328,17 +328,13 @@
   .node {
     transition:
       border-color var(--duration-fast) var(--ease-out),
-      outline-color var(--duration-fast) var(--ease-out),
-      scale var(--duration-base) var(--ease-out),
-      box-shadow var(--duration-base) var(--ease-out);
+      outline-color var(--duration-fast) var(--ease-out);
     animation: enter-node var(--duration-enter) var(--ease-out) backwards;
 
     &[data-frame] {
       transition:
         border-color var(--duration-fast) var(--ease-out),
-        outline-color var(--duration-fast) var(--ease-out),
-        scale var(--duration-base) var(--ease-out),
-        box-shadow var(--duration-base) var(--ease-out);
+        outline-color var(--duration-fast) var(--ease-out);
     }
   }
 
