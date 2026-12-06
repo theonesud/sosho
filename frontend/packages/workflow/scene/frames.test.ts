@@ -13,11 +13,14 @@ import { pendingUpdate, switchVersion } from "../model/workflow-ops";
 import { initialState, isDirty, reduce } from "../parts/editor-state";
 import {
   dotPoint,
+  FRAME_BORDER_Y,
   type GraphLayout,
   HEADER_HEIGHT,
   layoutGraph,
+  NODE_BORDER_Y,
   NODE_WIDTH,
   type Rect,
+  STRIP_HEIGHT,
   wireEnds,
 } from "./layout";
 import { missingRefs, subKey } from "./subs";
@@ -271,5 +274,25 @@ describe("J5 frames and sub-workflows", () => {
     expect(isDirty(saved)).toBe(false);
     expect(saved.baseVersion).toBe(4);
     expect(after?.type === "workflow" ? after.settings.version : null).toBe(2);
+  });
+
+  it("reserves border thickness in fixed node and frame heights", () => {
+    const plain = makeWorkflow([
+      workflowNode("zero", "missing", 1, SIG),
+      {
+        ...agentNode("a", "{in1}"),
+        inputs: [{ name: "in1", type: { kind: "text" }, required: true, default: null }],
+        outputs: [{ name: "answer", type: { kind: "text" }, required: true, default: null }],
+      },
+    ]);
+    const layout = layoutGraph(plain, new Map());
+    expect(layout.nodes.get("zero")?.rect.height).toBe(HEADER_HEIGHT + NODE_BORDER_Y);
+    expect(layout.nodes.get("a")?.rect.height).toBe(
+      HEADER_HEIGHT + STRIP_HEIGHT * 2 + NODE_BORDER_Y,
+    );
+    const open = laid();
+    const frame = open.nodes.get("f");
+    expect(frame?.frame?.expanded).toBe(true);
+    expect(frame?.rect.height).toBeGreaterThan(HEADER_HEIGHT + STRIP_HEIGHT * 2 + FRAME_BORDER_Y);
   });
 });

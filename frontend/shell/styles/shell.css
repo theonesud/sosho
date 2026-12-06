@@ -169,7 +169,7 @@
   .workspace-panel {
     position: relative;
     min-height: 0;
-    overflow: hidden;
+    overflow: clip;
     border-right: 1px solid var(--line-1);
     background: var(--surface-1);
   }
@@ -488,13 +488,13 @@
   }
   .cv-help-pop {
     box-sizing: border-box;
-    width: 17rem;
-    padding: var(--space-2) var(--space-3);
+    width: 19rem;
+    padding: var(--space-3);
     color: var(--text-2);
     font-size: var(--text-xs);
   }
   .cv-help-pop [data-slot="popover-title"] { color: var(--text-1); }
-  .cv-help-list { display: flex; flex-direction: column; margin: 0; padding: var(--space-1) 0; }
+  .cv-help-list { display: flex; flex-direction: column; gap: var(--space-1); margin: 0; padding: var(--space-2) 0 0; }
   .cv-help kbd, .cv-help-pop kbd { padding: 0 var(--space-1); font-size: var(--text-xs); line-height: 1.25rem; }
   .cv-help-row { display: flex; min-height: 1.3125rem; align-items: center; justify-content: space-between; gap: var(--space-2); }
   .cv-help-row dt, .cv-help-row dd { margin: 0; }
@@ -549,4 +549,8 @@
     pointer-events: none;
   }
   .editor:has(.panel-slot[data-open]) .cv-zoom { right: calc(23rem + var(--space-6)); }
+  .editor:has(.panel-slot[data-open]) :is(.notices, .hud-notice) {
+    left: calc((100% - 23rem - var(--space-3)) / 2);
+    width: min(28rem, calc(100% - 23rem - var(--space-7)));
+  }
 }

@@ -15,7 +15,7 @@
     border: 1px solid var(--line-2);
     border-radius: var(--radius-2);
     color: var(--text-1);
-    box-shadow: var(--shadow-float);
+    box-shadow: var(--specular-top), var(--shadow-float);
     backdrop-filter: var(--backdrop-float);
     z-index: var(--z-popup);
   }

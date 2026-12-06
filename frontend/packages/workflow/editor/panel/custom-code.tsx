@@ -41,7 +41,7 @@ function PortList({ title, ports }: { readonly title: string; readonly ports: re
       {ports.length === 0 ? <span className="muted">None</span> : null}
       {ports.map((port) => (
         <span className="parse-port" key={port.name}>
-          {port.name} <span className="port-type">{typeLabel(port.type)}</span>
+          {port.name} <span className="port-card-type">{typeLabel(port.type)}</span>
         </span>
       ))}
     </div>

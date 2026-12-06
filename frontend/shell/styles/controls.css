@@ -148,8 +148,21 @@
   [data-slot="number-input-decrement"],
   [data-slot="number-input-increment"] {
     background: var(--surface-2);
-    border-color: var(--edge);
+    border-color: var(--input-border);
     color: var(--text-1);
+    &:hover:not([data-disabled]) {
+      background: var(--surface-3);
+      border-color: var(--input-border-hover);
+    }
+  }
+  [data-slot="number-input-decrement"] {
+    border-radius: var(--radius-1) 0 0 var(--radius-1);
+    border-right: 0;
+  }
+  [data-slot="number-input-control"] { border-radius: 0; }
+  [data-slot="number-input-increment"] {
+    border-radius: 0 var(--radius-1) var(--radius-1) 0;
+    border-left: 0;
   }
 
   [data-slot="field-label"],

@@ -89,7 +89,8 @@ export function InlineRename({ name, label, variant, onRename, onClose }: Inline
         }}
       />
       <Button
-        data-variant="primary"
+        data-variant="secondary"
+        data-icon=""
         aria-label="Save name"
         disabled={pending}
         onClick={() => void commit()}

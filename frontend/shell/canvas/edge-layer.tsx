@@ -46,15 +46,15 @@ export function EdgeLayer({
       <defs>
         <marker
           id="wire-arrow"
-          viewBox="0 0 8 8"
-          refX="7"
+          viewBox="0 0 14 8"
+          refX="12.5"
           refY="4"
-          markerWidth="6"
+          markerWidth="11"
           markerHeight="6"
           orient="auto"
         >
           <path
-            d="M1 1.5L6.5 4L1 6.5"
+            d="M1.5 1.5L6.5 4L1.5 6.5"
             fill="none"
             stroke="context-stroke"
             strokeWidth="1.5"

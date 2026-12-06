@@ -16,6 +16,8 @@ const EXPAND_CHROME = 18;
 const MESSAGE_WIDTH = 288;
 const MESSAGE_HEIGHT = 124;
 export const FRAME_GAP = 16;
+export const NODE_BORDER_Y = 2;
+export const FRAME_BORDER_Y = 4;
 const MAX_DEPTH = 8;
 const NO_PATHS: ReadonlySet<string> = new Set();
 
@@ -213,9 +215,16 @@ function sizeNode(node: WorkflowNode, where: Where, ctx: Context): Sized {
       : { width: MESSAGE_WIDTH, height: MESSAGE_HEIGHT, entries: [] };
     const width = Math.max(baseWidth, block.width + 2 * FRAME_GAP);
     const height =
-      inHeight + HEADER_HEIGHT + lead + FRAME_GAP + block.height + FRAME_GAP + outHeight;
+      inHeight +
+      HEADER_HEIGHT +
+      lead +
+      FRAME_GAP +
+      block.height +
+      FRAME_GAP +
+      outHeight +
+      FRAME_BORDER_Y;
     const dx = (width - block.width) / 2;
-    const dy = inHeight + HEADER_HEIGHT + lead + FRAME_GAP;
+    const dy = FRAME_BORDER_Y / 2 + inHeight + HEADER_HEIGHT + lead + FRAME_GAP;
     return {
       width,
       height,
@@ -235,7 +244,7 @@ function sizeNode(node: WorkflowNode, where: Where, ctx: Context): Sized {
       inner: { block, dx, dy },
     };
   }
-  const height = inHeight + HEADER_HEIGHT + shapeExtra(shape) + outHeight;
+  const height = inHeight + HEADER_HEIGHT + shapeExtra(shape) + outHeight + NODE_BORDER_Y;
   return {
     width: baseWidth,
     height,

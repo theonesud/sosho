@@ -61,6 +61,9 @@
       }
       & .based-on { color: var(--node-accent); }
       & :is(.field-hint, .muted, .port-card-type, .summary-meta) { color: var(--panel-muted); }
+      &[data-type="function"] {
+        --recess: oklch(0.13 0.005 260 / 0.65);
+      }
       & :is(
         [data-slot="input"],
         [data-slot="textarea"],
@@ -75,9 +78,22 @@
           border-color: color-mix(in oklch, var(--node-accent) 36%, var(--input-border-hover));
         }
       }
+      & :is([data-slot="number-input-decrement"], [data-slot="number-input-increment"], .prefix-tag) {
+        background: color-mix(in oklch, var(--node-accent) 10%, var(--recess));
+        border-color: color-mix(in oklch, var(--node-accent) 18%, var(--input-border));
+        color: var(--panel-muted, var(--text-2));
+      }
+      & :is([data-slot="number-input-decrement"], [data-slot="number-input-increment"]):hover:not([data-disabled]) {
+        background: color-mix(in oklch, var(--node-accent) 18%, var(--recess));
+        color: var(--text-1);
+      }
       & [data-slot="segmented-control-indicator"] {
-        background: color-mix(in oklch, var(--node-accent) 20%, var(--surface-2));
+        background: color-mix(in oklch, var(--node-accent) 22%, var(--node-head));
         box-shadow: var(--specular-top);
+      }
+      & .code-preview {
+        background: var(--recess);
+        border-color: color-mix(in oklch, var(--node-accent) 18%, var(--input-border));
       }
       & .wired-pill {
         background: color-mix(in oklch, var(--node-accent) 12%, transparent);
@@ -142,6 +158,10 @@
     color: var(--text-1);
     font: inherit;
     cursor: pointer;
+    &:hover:not([data-disabled]) {
+      background: var(--surface-3);
+      border-color: var(--line-3);
+    }
   }
   .panel-title-text {
     display: block;
@@ -164,6 +184,9 @@
     mask-image: linear-gradient(to bottom, transparent, #000 10px, #000 calc(100% - 14px), transparent);
   }
   .panel-body [data-slot="textarea"] { min-height: 4.5rem; }
+  .panel-body :is(.port-card, .summary-body, .value-list, .value-object) [data-slot="textarea"] {
+    min-height: var(--control-height);
+  }
 
   .panel-section { display: grid; gap: var(--space-2); align-content: start; }
   .panel-section + .panel-section {
@@ -321,7 +344,8 @@
   .input-bucket { display: grid; gap: var(--space-2); }
   .bucket-label { font-size: var(--text-xs); color: var(--panel-muted, var(--text-3)); font-weight: var(--weight-medium); }
   .wired-row { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2); min-width: 0; }
-  .text-expand-dialog { width: min(44rem, calc(100vw - 2rem)); }
+  .text-expand-dialog,
+  .code-dialog { width: min(44rem, calc(100vw - 2rem)); }
   .prompt-vars { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
   .var-pill {
     padding: 1px 6px;
@@ -438,6 +462,10 @@
     color: var(--text-1);
     font: inherit;
     cursor: pointer;
+    &:hover:not([data-disabled]) {
+      background: var(--surface-3);
+      border-color: var(--line-3);
+    }
   }
 
   .notices {
