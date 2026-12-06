@@ -53,7 +53,7 @@ export function FunctionPanel({ node, onChange, onSignature }: Props) {
             onChange={(next) => {
               if (next === CUSTOM) {
                 setCreating(true);
-                return;
+                return false;
               }
               const picked = catalog.library.find((entry) => entry.id === next);
               if (picked) {

@@ -30,7 +30,7 @@ function OpenButton({ frame, actions }: Props) {
   );
   if (actions.openBlock === null) return button;
   return (
-    <Hint label={actions.openBlock} side="top" render={<span />}>
+    <Hint label={actions.openBlock} side="top" render={<span role="note" aria-label="Open" />}>
       {button}
     </Hint>
   );

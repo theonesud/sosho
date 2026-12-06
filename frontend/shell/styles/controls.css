@@ -136,9 +136,11 @@
     &:focus-visible,
     &[data-focused] {
       border-color: var(--focus-ring);
-      outline: 2px solid var(--accent-soft);
+      outline: 2px solid color-mix(in oklch, var(--focus-ring) 55%, transparent);
       outline-offset: 0;
     }
+
+    &:focus-visible { outline-color: var(--focus-ring); }
 
     &[data-invalid],
     &[data-invalid]:hover:not([data-disabled]) { border-color: var(--status-failed); }

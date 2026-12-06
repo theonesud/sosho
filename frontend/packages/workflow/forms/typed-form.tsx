@@ -21,7 +21,7 @@ export function TypedForm({ fields, values, problems, required, onChange }: Prop
             <span className="field-label">
               {field.name}
               <span className="field-type">{typeLabel(field.type)}</span>
-              {required?.has(field.name) ? <span className="field-type">required</span> : null}
+              {required?.has(field.name) ? <span className="field-required">required</span> : null}
             </span>
             <ValueField
               type={field.type}

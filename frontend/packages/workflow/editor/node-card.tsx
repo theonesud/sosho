@@ -89,6 +89,8 @@ function InputPill({
       render={
         <div
           className="port-pill in"
+          role="note"
+          aria-label={`${row.name} (${row.label})`}
           data-marked={issues ? "" : undefined}
           style={slot ? { width: slot.width } : undefined}
         />
@@ -136,6 +138,8 @@ function OutputPill({ node, row, slot, marks, wired, onToggle, onWireStart }: Ou
       render={
         <div
           className="port-pill out"
+          role="note"
+          aria-label={`${row.name} (${row.label})`}
           data-marked={issues ? "" : undefined}
           style={slot ? { width: slot.width } : undefined}
         />

@@ -77,6 +77,11 @@
         &:hover:not([data-disabled]) {
           border-color: color-mix(in oklch, var(--node-accent) 36%, var(--input-border-hover));
         }
+        &:focus-within,
+        &:focus-visible,
+        &[data-focused] {
+          border-color: var(--focus-ring);
+        }
       }
       & :is([data-slot="number-input-decrement"], [data-slot="number-input-increment"], .prefix-tag) {
         background: color-mix(in oklch, var(--node-accent) 10%, var(--recess));
@@ -346,6 +351,7 @@
   .wired-row { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2); min-width: 0; }
   .text-expand-dialog,
   .code-dialog { width: min(44rem, calc(100vw - 2rem)); }
+  .code-dialog [data-slot="textarea"] { min-height: 14rem; font-family: var(--font-mono); }
   .prompt-vars { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
   .var-pill {
     padding: 1px 6px;

@@ -244,7 +244,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
-    padding-bottom: var(--space-3);
+    padding-bottom: var(--space-5);
     mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent);
   }
   .wp-row { padding: var(--space-2); }
@@ -270,6 +270,10 @@
     font-weight: var(--weight-semibold);
     background: transparent;
     &:hover,
+    &:focus-visible {
+      background: color-mix(in oklch, var(--text-1) 5%, transparent);
+      color: var(--text-1);
+    }
     &:target,
     &[aria-current="true"] {
       background: transparent;
@@ -383,7 +387,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    cursor: text;
+    cursor: pointer;
   }
   .hud-name-text { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hud-name-view[aria-disabled="true"] { cursor: default; }

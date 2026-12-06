@@ -137,9 +137,15 @@ export function NamedTypeList({
 }: ListProps) {
   const [openIndex, setOpenIndex] = useState<number | null>(null);
   const prevLen = useRef(items.length);
+  const listRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (collapsible && items.length > prevLen.current) {
       setOpenIndex(items.length - 1);
+      requestAnimationFrame(() => {
+        listRef.current
+          ?.querySelector<HTMLElement>(".summary-item[data-open]")
+          ?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+      });
     }
     prevLen.current = items.length;
   }, [collapsible, items.length]);
@@ -159,7 +165,7 @@ export function NamedTypeList({
   return (
     <div className="named-list">
       {collapsible ? (
-        <div className="summary-list">
+        <div className="summary-list" ref={listRef}>
           {items.map((item, at) => {
             const open = openIndex === at;
             return (

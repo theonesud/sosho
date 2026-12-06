@@ -22,6 +22,16 @@ const ZOOM_STEP = 1.25;
 const PAN_THRESHOLD = 4;
 const PANEL_INSET = 380;
 
+export interface FitInset {
+  readonly top: number;
+  readonly bottom: number;
+  readonly left: number;
+  readonly right: number;
+}
+
+export const CANVAS_FIT_INSET: FitInset = { top: 76, bottom: 56, left: 24, right: 24 };
+const ZERO_INSET: FitInset = { top: 0, bottom: 0, left: 0, right: 0 };
+
 function clamp(k: number): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, k));
 }
@@ -29,15 +39,16 @@ function clamp(k: number): number {
 export function fitView(
   content: { readonly width: number; readonly height: number },
   frame: { readonly width: number; readonly height: number },
+  inset: FitInset = ZERO_INSET,
 ): View {
   if (content.width <= 0 || content.height <= 0) return { x: 0, y: 0, k: 1 };
-  const k = clamp(
-    Math.min(frame.width / content.width, frame.height / content.height, FIT_MAX_ZOOM),
-  );
+  const availW = Math.max(frame.width - inset.left - inset.right, 100);
+  const availH = Math.max(frame.height - inset.top - inset.bottom, 100);
+  const k = clamp(Math.min(availW / content.width, availH / content.height, FIT_MAX_ZOOM));
   return {
     k,
-    x: (frame.width - content.width * k) / 2,
-    y: (frame.height - content.height * k) / 2,
+    x: inset.left + (availW - content.width * k) / 2,
+    y: inset.top + (availH - content.height * k) / 2,
   };
 }
 
@@ -133,7 +144,7 @@ export function useCamera(
     if (!size) return;
     moved.current = false;
     setTween(true);
-    setView(fitView(latest.current.scene.size, size));
+    setView(fitView(latest.current.scene.size, size, CANVAS_FIT_INSET));
   }, [frame]);
 
   useLayoutEffect(() => {
@@ -154,10 +165,10 @@ export function useCamera(
     } else if (move === "fit-first") {
       fitted.current = true;
       setTween(false);
-      setView(fitView(scene.size, size));
+      setView(fitView(scene.size, size, CANVAS_FIT_INSET));
     } else if (move === "refit") {
       setTween(false);
-      setView(fitView(scene.size, size));
+      setView(fitView(scene.size, size, CANVAS_FIT_INSET));
     }
   }, [frame, scene, panelOpen]);
 

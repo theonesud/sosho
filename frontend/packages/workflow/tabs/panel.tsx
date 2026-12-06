@@ -469,13 +469,19 @@ function Versions(props: WorkflowGroupProps & { readonly rows: readonly VersionE
 function WorkflowGroup(props: WorkflowGroupProps) {
   const { item, expanded } = props;
   const groupRef = useRef<HTMLLIElement>(null);
+  const scrolledRef = useRef(false);
   const versions = useFetch(
     expanded ? () => api.versions(item.id) : null,
     `versions:${item.id}:${item.latest_version}`,
   );
   const rows = versions.data === null ? null : sortVersions(versions.data);
   useEffect(() => {
-    if (expanded && rows !== null) {
+    if (!expanded) {
+      scrolledRef.current = false;
+      return;
+    }
+    if (rows !== null && !scrolledRef.current && !document.querySelector('[role="menu"]')) {
+      scrolledRef.current = true;
       groupRef.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
     }
   }, [expanded, rows]);

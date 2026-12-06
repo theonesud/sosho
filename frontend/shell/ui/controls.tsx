@@ -111,7 +111,7 @@ interface SelectProps {
   readonly value: string | null;
   readonly options: readonly Option[];
   readonly placeholder?: string;
-  readonly onChange: (value: string) => void;
+  readonly onChange: ((value: string) => boolean) | ((value: string) => void);
 }
 
 export function SelectField({
@@ -131,8 +131,8 @@ export function SelectField({
     <Select
       value={current}
       placeholder={placeholder}
-      onValueChange={(next) => {
-        if (typeof next === "string") onChange(next);
+      onValueChange={(next, details) => {
+        if (typeof next === "string" && onChange(next) === false) details.cancel();
       }}
     >
       <SelectTrigger aria-label={label}>

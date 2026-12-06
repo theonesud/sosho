@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Field, Segmented, SwitchField, TextField } from "../../../../shell/ui/controls";
 import { Icon, IconTip } from "../../../../shell/ui/primitives";
 import { TypeKindSelect, TypeNested } from "../../forms/type-editor";
@@ -177,7 +177,19 @@ function nextMethod(kind: StartMethod["kind"]): StartMethod {
 
 export function StartPanel({ node, onChange }: Props) {
   const [openIndex, setOpenIndex] = useState<number | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const { inputs, method } = node.settings;
+  const prevLen = useRef(inputs.length);
+  useEffect(() => {
+    if (inputs.length > prevLen.current) {
+      requestAnimationFrame(() => {
+        listRef.current
+          ?.querySelector<HTMLElement>(".summary-item[data-open]")
+          ?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+      });
+    }
+    prevLen.current = inputs.length;
+  }, [inputs.length]);
   const setInputs = (next: readonly Port[]) =>
     onChange({ ...node, settings: { ...node.settings, inputs: [...next] } });
   const removeInput = (at: number) => {
@@ -206,7 +218,7 @@ export function StartPanel({ node, onChange }: Props) {
         {inputs.length === 0 ? (
           <p className="muted">No inputs yet.</p>
         ) : (
-          <div className="summary-list">
+          <div className="summary-list" ref={listRef}>
             {inputs.map((port, at) => (
               <InputRow
                 // biome-ignore lint/suspicious/noArrayIndexKey: names are edited in place

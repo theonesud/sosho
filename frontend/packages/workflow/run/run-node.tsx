@@ -93,7 +93,17 @@ function HeaderExtras(props: RunNodeProps) {
   const cost = formatCost(usage?.cost);
   return (
     <>
-      <Hint side="top" label={STATUS_LABELS[status]} render={<span className="status-wrap" />}>
+      <Hint
+        side="top"
+        label={STATUS_LABELS[status]}
+        render={
+          <span
+            className="status-wrap"
+            role="note"
+            aria-label={`Status: ${STATUS_LABELS[status]}`}
+          />
+        }
+      >
         <span
           className="status-dot"
           data-status={status}
@@ -145,7 +155,12 @@ function InStrip(props: RunNodeProps) {
               </span>
             }
             render={
-              <div className="port-pill in" style={slot ? { width: slot.width } : undefined} />
+              <div
+                className="port-pill in"
+                role="note"
+                aria-label={`${row.name} (${row.label})`}
+                style={slot ? { width: slot.width } : undefined}
+              />
             }
           >
             <span
@@ -181,7 +196,12 @@ function OutStrip(props: RunNodeProps) {
             side="bottom"
             label={`${row.name} (${row.label})`}
             render={
-              <div className="port-pill out" style={slot ? { width: slot.width } : undefined} />
+              <div
+                className="port-pill out"
+                role="note"
+                aria-label={`${row.name} (${row.label})`}
+                style={slot ? { width: slot.width } : undefined}
+              />
             }
           >
             <span className="port-name">{row.name}</span>

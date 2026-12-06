@@ -95,7 +95,7 @@ export function RunHistory({ workflowId, currentRunId, disabled, onOpen }: Props
                   <span>{when(run.started_at)}</span>
                   <span className="muted">v{run.version}</span>
                   <span className="muted">{STATUS_LABELS[run.status]}</span>
-                  <span className="muted">
+                  <span className="history-duration muted">
                     {formatDuration(run.started_at, run.finished_at, Date.now())}
                   </span>
                 </button>

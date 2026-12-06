@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Field, SelectField, SwitchField, TextField } from "../../../../shell/ui/controls";
 import { Icon, IconTip } from "../../../../shell/ui/primitives";
 import { TypeKindSelect, TypeNested } from "../../forms/type-editor";
@@ -101,7 +101,19 @@ function FieldRow({
 
 export function HumanPanel({ node, onChange }: Props) {
   const [openIndex, setOpenIndex] = useState<number | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const { settings } = node;
+  const prevLen = useRef(settings.fields.length);
+  useEffect(() => {
+    if (settings.fields.length > prevLen.current) {
+      requestAnimationFrame(() => {
+        listRef.current
+          ?.querySelector<HTMLElement>(".summary-item[data-open]")
+          ?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+      });
+    }
+    prevLen.current = settings.fields.length;
+  }, [settings.fields.length]);
   const setFields = (fields: readonly HumanField[]) =>
     onChange({ ...node, settings: { ...settings, fields: [...fields] } });
   const removeField = (at: number) => {
@@ -148,7 +160,7 @@ export function HumanPanel({ node, onChange }: Props) {
         {settings.fields.length === 0 ? (
           <p className="muted">No form fields.</p>
         ) : (
-          <div className="summary-list">
+          <div className="summary-list" ref={listRef}>
             {settings.fields.map((field, at) => (
               <FieldRow
                 // biome-ignore lint/suspicious/noArrayIndexKey: names are edited in place

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { isBoxDrag, nodesInBox, screenBox } from "./box-select";
 import {
   anchorView,
+  CANVAS_FIT_INSET,
   fitView,
   frameDims,
   layoutMove,
@@ -39,6 +40,12 @@ describe("canvas camera", () => {
     });
     expect(fitView({ width: 10, height: 10 }, { width: 100, height: 100 }).k).toBe(1);
     expect(fitView({ width: 100000, height: 10 }, { width: 100, height: 100 }).k).toBe(0.2);
+    const insetView = fitView(
+      { width: 200, height: 600 },
+      { width: 800, height: 700 },
+      CANVAS_FIT_INSET,
+    );
+    expect(insetView.y).toBeGreaterThanOrEqual(CANVAS_FIT_INSET.top);
     expect(frameDims(1000, 600, true)).toEqual({ width: 620, height: 600 });
     expect(frameDims(300, 600, true)).toEqual({ width: 200, height: 600 });
     expect(frameDims(1000, 600, false).width).toBe(1000);

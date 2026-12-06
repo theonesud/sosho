@@ -1,4 +1,4 @@
-import { Fragment, useEffect } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { Hint, IconTip } from "../../../shell/ui/primitives";
 import type { JsonValue } from "../model/schema/json";
 import type { Wire } from "../model/schema/workflow";
@@ -90,12 +90,10 @@ export function WireLabels({ scopes, layout, pinned, labelOf, onPin }: Props) {
           data-no-pan=""
           data-pinned={isPinned ? "" : undefined}
         >
-          {full === text ? (
+          {full === text || isPinned ? (
             chip
           ) : (
-            <Hint side="top" label={<pre className="tip-value">{full}</pre>} render={<span />}>
-              {chip}
-            </Hint>
+            <Hint side="top" label={<pre className="tip-value">{full}</pre>} render={chip} />
           )}
         </div>
         {isPinned ? (
@@ -131,6 +129,7 @@ function PinnedValue({
   readonly top: number;
   readonly onClose: () => void;
 }) {
+  const [copied, setCopied] = useState(false);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
@@ -138,6 +137,14 @@ function PinnedValue({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
+  useEffect(() => {
+    if (!copied) return;
+    const id = window.setTimeout(() => setCopied(false), 1500);
+    return () => window.clearTimeout(id);
+  }, [copied]);
+  const copy = () => {
+    void navigator.clipboard.writeText(valueText(value)).then(() => setCopied(true));
+  };
   return (
     <section
       className="pinned"
@@ -147,10 +154,18 @@ function PinnedValue({
     >
       <header>
         <span className="pinned-title">
-          {labelOf(`${prefix}${wire.from_node}`)} {wire.from_port} to{" "}
-          {labelOf(`${prefix}${wire.to_node}`)} {wire.to_port}
+          {labelOf(`${prefix}${wire.from_node}`)} · <span className="mono">{wire.from_port}</span> →{" "}
+          {labelOf(`${prefix}${wire.to_node}`)} · <span className="mono">{wire.to_port}</span>
         </span>
-        <IconTip icon="x" label="Close value" side="top" onClick={onClose} />
+        <span className="pinned-actions">
+          <IconTip
+            icon={copied ? "check" : "copy"}
+            label={copied ? "Copied" : "Copy value"}
+            side="top"
+            onClick={copy}
+          />
+          <IconTip icon="x" label="Close value" side="top" onClick={onClose} />
+        </span>
       </header>
       <pre className="pinned-value">{valueText(value)}</pre>
     </section>
