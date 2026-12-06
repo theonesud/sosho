@@ -64,9 +64,8 @@ The test files sit next to the code that they check.
 The HUD floats at the top of the canvas. It holds these controls:
 
 - The workflow name. A pencil icon appears on hover. A click opens an input with a save icon.
-- Undo and redo.
-- Copy, paste, duplicate, and delete for the selection.
-- Select all and the select tool.
+- Undo and redo. They show while the owner can edit. They are disabled when idle.
+- Add node.
 - The save icon button. It shows only when the owner has unsaved edits or the opened version is 0.
 - The run button. It reads "Run" for a saved version and "Save and run" when the owner has unsaved edits. It saves the edit first, then runs it. It reads "Cancel" while a run is active and "Edit" after the run ends or stops.
 
@@ -75,10 +74,18 @@ Controls show only when the owner can use them. A hidden control does not take f
 ### Canvas and nodes
 
 - The dagre layout places the nodes from top to bottom.
-- A click on one node opens the floating right sidepanel. In edit mode it holds the node form. In run mode it holds the status, output, error, and human reply controls.
-- Selection supports Shift+click, Shift+drag for a box, `Ctrl+A`, and the select tool.
-- Copy and paste use `localStorage` under the key `sosho.clipboard`. Paste acts at once and opens no menu.
-- The Shortcuts text button sits at the bottom left of the canvas. It opens a popover with the keyboard shortcuts.
+- A plain left click on one node opens the floating right sidepanel. In edit mode it holds the node form. In run mode it holds the status, output, error, and human reply controls. The camera eases with the panel.
+- Left drag on empty canvas box-selects. Shift+click, Shift+drag, and Ctrl/Cmd+drag add to the selection. Ctrl/Cmd+click toggles a node. `Ctrl/Cmd+A` selects all.
+- Wheel pans up and down. Shift+wheel pans sideways. Ctrl/Cmd+wheel or trackpad pinch zooms about the cursor.
+- Right drag, middle drag, and Space+drag pan. The cursor shows grabbing. On the read-only run page, left drag also pans.
+- Right-click without a drag opens a context menu. The menu appears in the editor only.
+  - Empty canvas: Paste, New node, and Select all.
+  - Node: Copy, Paste, Duplicate, and Delete.
+  - Wire: Delete wire.
+- The context menu disables an item that cannot run.
+- Camera moves ease. Reduced motion makes the camera jump.
+- Copy and paste use `localStorage` under the key `sosho.clipboard`. Paste acts at once and opens no menu. Paste and duplicate skip Start and End nodes and show a notice.
+- The zoom controls sit at the bottom right of the canvas. The Shortcuts button sits at the bottom left. It opens a popover that lists keyboard shortcuts only.
 
 ### Problems and errors
 
@@ -107,7 +114,7 @@ Shell and layout:
 - Show the workflow name as text. A pencil icon appears on hover. A click opens an input with a save icon.
 - Use the word "node" in the UI.
 - Show names in the UI. Do not show internal ids.
-- Do not add a right-click menu.
+- Show the right-click context menu only in the editor. Disable an item that cannot run.
 - Format dates and times in local time, for example "4:30pm 12 Jun".
 
 Controls:
