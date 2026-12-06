@@ -73,19 +73,50 @@ Controls show only when the owner can use them. A hidden control does not take f
 
 ### Canvas and nodes
 
-- The dagre layout places the nodes from top to bottom.
+- The dagre layout places the nodes from top to bottom. A fresh open uses this layout. A fresh open is a page reload, a switch to another workflow, or a choice of another version.
 - A plain left click on one node opens the floating right sidepanel. In edit mode it holds the node form. In run mode it holds the status, output, error, and human reply controls. The camera eases with the panel.
+- Drag any node to move it. The drag starts after the pointer moves 4 px. A plain click still selects the node.
+- A drag on a selected node moves the whole selection.
+- A node inside a frame stays inside its frame. A frame drag moves its children.
+- Nodes do not lift or scale during a drag. The cursor shows grabbing.
+- A node drag or wire drag near the canvas edge scrolls the canvas.
+- Moved node positions exist in memory only. They are never saved.
+- Moved nodes keep their position through edits and saves. Unmoved nodes take the automatic position.
+- Layout changes glide to their new positions. The glide covers edits, undo, redo, tidy layout, and frame expand or collapse. It uses `--duration-tween` and `--ease-out`.
+- The run page also allows node drag. Node moves on the run page have no undo.
 - Left drag on empty canvas box-selects. Shift+click, Shift+drag, and Ctrl/Cmd+drag add to the selection. Ctrl/Cmd+click toggles a node. `Ctrl/Cmd+A` selects all.
 - Wheel pans up and down. Shift+wheel pans sideways. Ctrl/Cmd+wheel or trackpad pinch zooms about the cursor.
 - Right drag, middle drag, and Space+drag pan. The cursor shows grabbing. On the read-only run page, left drag also pans.
 - Right-click without a drag opens a context menu. The menu appears in the editor only.
-  - Empty canvas: Paste, New node, and Select all.
+  - Empty canvas:
+    - Paste.
+    - New node.
+    - Select all.
+    - Tidy layout. It clears all manual node positions. It is one undo step. Key `t` runs the same action.
   - Node: Copy, Paste, Duplicate, and Delete.
   - Wire: Delete wire.
 - The context menu disables an item that cannot run.
 - Camera moves ease. Reduced motion makes the camera jump.
 - Copy and paste use `localStorage` under the key `sosho.clipboard`. Paste acts at once and opens no menu. Paste and duplicate skip Start and End nodes and show a notice.
 - The zoom controls sit at the bottom right of the canvas. The Shortcuts button sits at the bottom left. It opens a popover that lists keyboard shortcuts only.
+
+### Wires
+
+- A wire that skips a rank follows the dagre route around the nodes. The route bends when nodes move.
+- A wire to a target above or level with its source takes an S-path beside the nodes.
+- The draft wire draws above the nodes.
+- Drag from a wired input dot to lift that wire end.
+- Drop the wire end on another input to reconnect it.
+- Drop the wire end on empty canvas to remove the wire. Each reconnect or removal is one undo step.
+- Escape cancels a wire drag.
+- During a wire drag, an input is invalid when the wire would have one of these faults:
+  - A self-loop.
+  - A missing port.
+  - A type mismatch.
+  - A cycle.
+- An invalid input looks disabled and refuses the drop.
+- The draft end snaps to the nearest valid input inside the drop radius.
+- A wire that the drop would replace shows dashed in a warning color.
 
 ### Problems and errors
 
@@ -101,6 +132,9 @@ Controls show only when the owner can use them. A hidden control does not take f
 
 - Undo and redo keep up to 100 steps.
 - Consecutive edits with the same merge key join one undo step.
+- Undo and redo include node moves. One drag is one undo step.
+- A node move does not mark the workflow unsaved.
+- Escape during a node drag puts the nodes back.
 
 ## UI rules
 
