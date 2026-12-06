@@ -7,6 +7,9 @@ colors:
   surface-2: "oklch(0.215 0.008 260)"
   surface-3: "oklch(0.265 0.009 260)"
   float-glass: "oklch(0.22 0.009 260 / 0.78)"
+  line-1: "oklch(1 0 0 / 0.07)"
+  line-2: "oklch(1 0 0 / 0.12)"
+  line-3: "oklch(1 0 0 / 0.22)"
   text-primary: "oklch(0.96 0.004 260)"
   text-secondary: "oklch(0.79 0.008 260)"
   text-muted: "oklch(0.68 0.01 260)"
@@ -18,14 +21,24 @@ colors:
   status-failed: "oklch(0.77 0.14 25)"
   status-cancelled: "oklch(0.77 0.04 300)"
   node-green-bg: "oklch(0.185 0.032 152)"
+  node-green-head: "oklch(0.22 0.042 152)"
+  node-green-border: "oklch(0.72 0.14 152 / 0.36)"
   node-green-accent: "oklch(0.8 0.13 152)"
   node-blue-bg: "oklch(0.185 0.032 252)"
+  node-blue-head: "oklch(0.22 0.042 252)"
+  node-blue-border: "oklch(0.72 0.14 252 / 0.38)"
   node-blue-accent: "oklch(0.8 0.13 252)"
   node-black-bg: "oklch(0.09 0.004 260)"
+  node-black-head: "oklch(0.125 0.005 260)"
+  node-black-border: "oklch(1 0 0 / 0.16)"
   node-black-accent: "oklch(0.88 0.006 260)"
   node-red-bg: "oklch(0.185 0.036 24)"
+  node-red-head: "oklch(0.22 0.046 24)"
+  node-red-border: "oklch(0.72 0.15 24 / 0.38)"
   node-red-accent: "oklch(0.79 0.14 24)"
   node-grey-bg: "oklch(0.195 0.007 260)"
+  node-grey-head: "oklch(0.23 0.008 260)"
+  node-grey-border: "oklch(1 0 0 / 0.14)"
   node-grey-accent: "oklch(0.82 0.008 260)"
 typography:
   title:
@@ -87,11 +100,11 @@ components:
 
 **Creative North Star: "The Quiet Workbench"**
 
-Sosho is a dark local workbench for AI workflows. Surfaces stay flat and quiet so workflow structure, node types, and run states read at a glance. Every control earns its place and stays hidden until the user can act on it.
+Sosho is a dark local workbench for AI workflows. Every surface serves an Operate-mode task where scanability, restraint, and precision outrank ornament. Surfaces stay flat and quiet so workflow structure, node roles, and run states read at a glance.
 
 **Key Characteristics:**
 - Tonal dark layers without decorative gradients
-- Color reserved for node types and run states
+- Color reserved strictly for node types, active selection, and run status
 - Frosted glass only on floating layers
 - Minimal vertical nodes with hybrid scannable sidepanels
 
@@ -100,11 +113,11 @@ Sosho is a dark local workbench for AI workflows. Surfaces stay flat and quiet s
 The palette pairs cool obsidian neutrals with high-contrast text and distinct OKLCH hues for node types and run states.
 
 ### Primary
-- **Workbench Indigo**, `oklch(0.72 0.13 265)`: Selection rings, active borders, wired dots, and primary focus indicators.
+- **Workbench Indigo**, `oklch(0.72 0.13 265)`: Selection rings, active borders, wired dots, text carets, and focus indicators.
 
 ### Neutral
 - **Obsidian Slate**, `oklch(0.145 0.006 260)`: Full-bleed canvas background with subtle dot grid.
-- **Surface Steps**, `oklch(0.18 0.007 260)` to `oklch(0.265 0.009 260)`: Sidebar, secondary buttons, and hover states.
+- **Surface Steps**, `oklch(0.18 0.007 260)` to `oklch(0.265 0.009 260)`: Left panel, secondary buttons, and hover states.
 
 ### Node Type Roles
 - **Start and End, Green**, `oklch(0.185 0.032 152)`: Entry and exit points of a workflow.
@@ -117,10 +130,14 @@ The palette pairs cool obsidian neutrals with high-contrast text and distinct OK
 
 **The Tinted Secondary Text Rule.** On colored node surfaces and sidepanels, tint secondary text toward the node hue instead of flat gray.
 
+**The Contrast Floor Rule.** Keep body and placeholder text at or above 4.5:1 contrast and large text or controls at or above 3:1 contrast.
+
 ## Typography
 
 **Body Font:** `ui-sans-serif, system-ui, -apple-system, sans-serif`
 **Mono Font:** `ui-monospace, Menlo, Consolas, monospace`
+
+Use tabular numerals across counts, durations, costs, and version numbers. Balance headings and keep monospace strictly for code, cron expressions, webhook paths, and variable pills.
 
 ### Hierarchy
 - **Title**, weight 600, `0.9375rem`, `-0.02em` tracking: Panel titles and workflow headers.
@@ -144,9 +161,14 @@ Every piece of information belongs to one container with one job:
 2. **Level 1, Sidepanel scan**: Select a node to read its settings in two seconds. Repeatable lists show compact one-line summary rows. Wired inputs show read-only source pills. Primary choices sit directly in view.
 3. **Level 2, Active edit**: Click a summary row to open its form inline. Only one row stays open at a time inside a list. Nested type editors for `choice`, `list`, and `object` appear only when you select those types.
 
+### Spatial Rhythm
+Follow a `4px` and `8px` spacing grid. Keep more space above section headings (`16px`) than below them (`8px`).
+
 ## Elevation & Depth
 
 Surfaces are flat at rest. Depth separates only floating layers: HUD, right sidepanel, popups, and dialogs. These layers use translucent glass, `oklch(0.22 0.009 260 / 0.78)`, `backdrop-filter: blur(20px) saturate(1.3)`, and `--shadow-float`.
+
+**The Flat-By-Default Rule.** Static cards, list containers, and table rows stay flat with `1px` borders and never use drop shadows.
 
 **The Floating Glass Rule.** Apply backdrop blur and drop shadows only to floating layers, never to static cards or list rows.
 
@@ -156,11 +178,14 @@ Surfaces are flat at rest. Depth separates only floating layers: HUD, right side
 - **Inputs, buttons, pills, summary rows:** `0.375rem` (`6px`) radius.
 - **Connection dots and status dots:** `999px` pill radius.
 
+Motion stays between `110ms` and `240ms` using `cubic-bezier(0.16, 1, 0.3, 1)` to convey state changes only, and honors `prefers-reduced-motion`. Browser surfaces (text selection, caret color, custom scrollbars, focus rings, and link underline offsets) follow the system palette.
+
 ## Components
 
 - **Workflow list:** Plain text workflow rows with no background fill. Clicking a workflow opens its latest version and auto-closes any other workflow's version list.
-- **Minimal workflow nodes:** Tinted icon, title, and top input or bottom output port pills with generous padding. Configuration stays in the sidepanel.
+- **Minimal workflow nodes:** Tinted icon, title, and top input or bottom output port pills with generous padding (`264px` base width, `48px` header, `34px` port strips). Configuration stays in the sidepanel.
 - **Hybrid scannable sidepanels:** Two-row header with type badge, delete and close bar, and click-to-edit title. Run mode uses the same tinted sidepanel with status header, live text or human reply form, collapsible input and output blocks, and attempt list.
+- **Shared Tooltips:** Use one shared controller for lists with `pointer-events: none` so hover tooltips never block pointer travel or leave stale cards.
 
 ### Data-to-Control Grammar
 
@@ -188,4 +213,5 @@ Surfaces are flat at rest. Depth separates only floating layers: HUD, right side
 ### Don't:
 - **Do not** nest cards inside cards in sidepanel lists.
 - **Do not** display internal identifiers in the UI.
-- **Do not** add decorative shadows or gradients to static surfaces.
+- **Do not** add decorative shadows, gradient text, eyebrow kickers, or side-accent bars to static boxes.
+- **Do not** mix border and wide drop shadow on static cards.

@@ -29,6 +29,10 @@
     -webkit-font-smoothing: antialiased;
   }
 
+  input, textarea {
+    caret-color: var(--accent);
+  }
+
   h1, h2, h3, h4, p {
     margin: 0;
   }
@@ -86,6 +90,7 @@
     border: 2px solid transparent;
     border-radius: var(--radius-round);
     background-clip: content-box;
+    &:hover { background: var(--line-3); }
   }
 
   @media (prefers-reduced-motion: reduce) {
