@@ -133,6 +133,8 @@ Elevation:
 - The Specular Edge Rule: Apply a 1px top inner highlight (inset 0 1px 0 oklch(1 0 0 / 0.07)) on node cards and floating glass surfaces so planes separate cleanly without heavy borders.
 - The Floating Glass Rule: Apply backdrop-filter: blur(20px) saturate(1.3) and --shadow-float only to floating layers: HUD, right sidepanel, popups, and dialogs.
 - The Concentric Radius Rule: Set outerRadius = innerRadius + padding.
+- The Box-Model Border Rule: Reserve explicit vertical border thickness in every fixed-height bordered container (2px for 1px borders, 4px for 2px frame borders).
+- The Clip-Not-Hidden Rule: Use overflow: clip, never overflow: hidden, on non-scrolling layout shells with transitioning children so scrollIntoView never scrolls rail controls off-screen.
 Don't:
 - Never place opaque grey boxes or bright `--edge` wireframes inside colored panels.
 - Never leave dead layout gaps for invisible hover icons.

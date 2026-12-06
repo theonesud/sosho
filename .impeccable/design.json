@@ -68,9 +68,11 @@
       { "name": "The Translucent Recess Rule", "body": "Use translucent dark recess and hue-mixed hairline borders inside tinted panels instead of opaque grey boxes.", "section": "colors" },
       { "name": "The Node-Tinted Selection Rule", "body": "Highlight selected canvas nodes with their own node-accent border and soft halo.", "section": "colors" },
       { "name": "The Specular Edge Rule", "body": "Apply a 1px top inner highlight on node cards and floating chrome.", "section": "elevation" },
-      { "name": "The Concentric Radius Rule", "body": "Set outerRadius = innerRadius + padding across floating containers.", "section": "elevation" }
+      { "name": "The Concentric Radius Rule", "body": "Set outerRadius = innerRadius + padding across floating containers.", "section": "elevation" },
+      { "name": "The Box-Model Border Rule", "body": "Reserve vertical border thickness in fixed-height nodes so child strips never cover outer borders.", "section": "elevation" },
+      { "name": "The Clip-Not-Hidden Rule", "body": "Use overflow: clip on non-scrolling shells so scrollIntoView never shifts rail controls.", "section": "elevation" }
     ],
-    "dos": ["Keep workflow name rows free of background fill.", "Use --recess inside tinted panels.", "Keep Run as the sole primary CTA.", "Verify every UI edit with Playwright MCP screenshots."],
-    "donts": ["Never place opaque grey boxes inside colored panels.", "Never leave dead layout gaps for hidden hover controls.", "Never truncate short port labels on empty strips.", "Never display internal identifiers in the UI."]
+    "dos": ["Keep workflow name rows free of background fill.", "Use --recess inside tinted panels.", "Keep Run as the sole primary CTA.", "Run the automated Playwright DOM audit after UI edits."],
+    "donts": ["Never place opaque grey boxes inside colored panels.", "Never leave dead layout gaps for hidden hover controls.", "Never let fixed-height children overlap outer borders.", "Never display internal identifiers in the UI."]
   }
 }

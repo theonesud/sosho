@@ -23,6 +23,11 @@ Read when: You edit a `.css` file, a frontend component, or a design token.
 2.8 **Local Variable Fonts:** Bundle `Inter Variable`, `JetBrains Mono Variable`, and `Source Serif 4 Variable` locally. Never load external fonts. Apply `Source Serif 4 Variable` only to long-form prose reading blocks.
 2.9 **Inspector Mode Parity:** Pass node type and status badges into `.panel-badge-slot` in `RunPanel`. Style `Rerun this node` as a secondary button or header action, never as orphaned ghost text.
 2.10 **Token Hygiene:** Remove unused tokens from `frontend/shell/styles/tokens.css` and keep `tokens.css` synced with [docs/design.md](../design.md).
+2.11 **Box-Model Border Reservation:** Reserve vertical border thickness (`2px` on `1px` nodes, `4px` on `2px` frames) in layout height so child strips and headers never cover outer borders. Set child corner radii to `outerRadius - borderWidth`.
+2.12 **Overflow Clip on Non-Scrolling Shells:** Use `overflow: clip`, never `overflow: hidden`, on non-scrolling layout containers such as `.workspace-panel`.
+2.13 **Compound Control Harmony:** Step `--recess` upward on Function panels and tint `NumberInput` steppers, `.prefix-field` tags, `SegmentedControl` thumbs, and `.code-preview` blocks from `--node-head` or `--recess`.
+2.14 **Context-Scoped Textarea Height:** Apply `min-height: 4.5rem` only to primary prose prompt and message fields; keep `port-card` and list textareas at `var(--control-height)`.
+2.15 **Overlay Clearance:** Center bottom notices in the open canvas when the right sidepanel is open, keep `InlineRename` save buttons `secondary`, and stop wire arrowheads outside dot cutout halos.
 
 ## 3 Playwright Model Context Protocol Setup Across All Agents
 
@@ -49,12 +54,15 @@ After any change in `frontend/` that alters layout, styles, or visible controls,
    - `01-overview.png`: Workflows sidebar tab and default canvas
    - `02-graph.png`: Workflow with Start, Agent, Human, and End nodes
    - `03-agent-panel.png`: Agent node selected with right sidepanel open
-   - `04-secondary-panel.png`: Human or Start node selected with right sidepanel open
-   - `05-runs-tab.png`: Runs sidebar tab open
-   - `06-run-mode.png`: Active or completed run canvas
-   - `07-run-panel.png`: Run mode right sidepanel open
-6. Read every captured image with your file reader tool. Check every item in section 5.
-7. Call `browser_close` when finished.
+   - `04-secondary-panel.png`: Human or Start node selected with Webhook or Schedule open
+   - `05-function-workflow.png`: Function black panel, `NumberInput`, unwired inputs, and `Workflow` 0-port node
+   - `06-collapsed-overlays.png`: Collapsed left rail, `Shortcuts` popover, and `Add node` menu
+   - `07-runs-tab.png`: Runs sidebar tab open
+   - `08-run-mode.png`: Active or completed run canvas
+   - `09-run-panel.png`: Run mode right sidepanel open
+6. Run the automated DOM edge-case audit from section 6 with `browser_evaluate`.
+7. Read every captured image with your file reader tool. Check every item in section 5.
+8. Call `browser_close` when finished.
 
 ## 5 Visual Inspection Checklist
 
@@ -67,3 +75,49 @@ After any change in `frontend/` that alters layout, styles, or visible controls,
 - Quiet ghost delete icon in panel header at rest; red highlight only on hover or focus
 - Clear scroll fade masks on scrollable sidebar and inspector lists
 - Readable contrast (`>= 4.5:1` body text, `>= 3:1` borders and icons) and zero console errors
+
+## 6 Automated Playwright DOM Edge-Case Audit
+
+Run this `browser_evaluate` check during visual verification to catch pixel-level layout defects:
+
+```js
+() => {
+  const nodeOverflows = [...document.querySelectorAll(".node")].flatMap((n) => {
+    const r = n.getBoundingClientRect();
+    const cs = getComputedStyle(n);
+    const bt = parseFloat(cs.borderTopWidth);
+    const bb = parseFloat(cs.borderBottomWidth);
+    const bl = parseFloat(cs.borderLeftWidth);
+    const br = parseFloat(cs.borderRightWidth);
+    return [...n.children]
+      .filter((c) => !c.classList.contains("dot"))
+      .map((c) => {
+        const cr = c.getBoundingClientRect();
+        return {
+          node: n.getAttribute("aria-label"),
+          cls: c.className,
+          top: +(r.top + bt - cr.top).toFixed(2),
+          bottom: +(cr.bottom - (r.bottom - bb)).toFixed(2),
+          left: +(r.left + bl - cr.left).toFixed(2),
+          right: +(cr.right - (r.right - br)).toFixed(2),
+        };
+      })
+      .filter((x) => x.top > 0.5 || x.bottom > 0.5 || x.left > 0.5 || x.right > 0.5);
+  });
+  const truncatedPorts = [...document.querySelectorAll(".port-name")]
+    .filter((p) => p.scrollWidth > p.clientWidth)
+    .map((p) => p.textContent);
+  const aside = document.querySelector(".workspace-panel");
+  const primaryOutsideDialog = [
+    ...document.querySelectorAll('[data-variant="primary"]:not([data-slot="dialog-content"] *)'),
+  ].filter((el) => getComputedStyle(el).visibility !== "hidden" && el.getBoundingClientRect().width > 0).length;
+  return {
+    nodeOverflows,
+    truncatedPorts,
+    asideScrollLeft: aside ? aside.scrollLeft : 0,
+    primaryOutsideDialog,
+  };
+}
+```
+
+Pass criteria: `nodeOverflows` is empty, `truncatedPorts` is empty, `asideScrollLeft === 0`, and `primaryOutsideDialog <= 1`.

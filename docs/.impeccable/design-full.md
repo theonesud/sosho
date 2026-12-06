@@ -182,6 +182,8 @@ Bundle all fonts locally with `@fontsource-variable/inter`, `@fontsource-variabl
 - **The Specular Edge Rule:** Apply a `1px` top inner highlight (`inset 0 1px 0 oklch(1 0 0 / 0.07)`) on node cards and floating glass surfaces so planes separate cleanly without heavy borders.
 - **The Floating Glass Rule:** Apply `backdrop-filter: blur(20px) saturate(1.3)` and `--shadow-float` only to floating layers: HUD, right sidepanel, popups, and dialogs.
 - **The Concentric Radius Rule:** Set `outerRadius = innerRadius + padding`. The HUD uses `6px` buttons with `6px` padding, so its outer radius is `12px`. Both bottom canvas bars (`Shortcuts` and zoom controls) share `36px` height, `10px` outer radius, and `4px` inner padding.
+- **The Box-Model Border Rule:** Reserve explicit vertical border thickness in every fixed-height bordered container (`2px` for `1px` borders, `4px` for `2px` frame borders). Set inner child corner radii to `outerRadius - borderWidth` so child strips and headers never paint over outer borders.
+- **The Clip-Not-Hidden Rule:** Use `overflow: clip`, never `overflow: hidden`, on non-scrolling layout shells with transitioning children so `scrollIntoView` never scrolls rail controls off-screen.
 
 ## 5 Layout and Component Specifications
 
@@ -213,7 +215,7 @@ Bundle all fonts locally with `@fontsource-variable/inter`, `@fontsource-variabl
 
 - Keep canvas node headers minimal with icon, title, and port pills only. Never add extra subtitle text on canvas headers.
 - Render port labels in `11px` `JetBrains Mono Variable`. Size port pills generously (`CHAR_WIDTH >= 8.4` and `PILL_PAD >= 26` or measured width) so names never truncate when strip space exists.
-- Seat `.dot` anchors cleanly on the outer node border with a `2px` `var(--bg)` cutout halo.
+- Seat `.dot` anchors cleanly on the outer node border with a `2px` `var(--bg)` cutout halo and `0.0px` alignment to `dotPoint`. Stop wire directional arrowheads outside the dot halo.
 - Brighten hovered wires to `--text-2` at `2px` stroke. Show subtle directional flow on wires and highlight valid target input dots while dimming invalid dots during wire drag.
 - In run mode, keep `padding-right: var(--space-3)` on `.node-head` when no rerun button renders, and use `--recess` with a `1px` hairline border on `.preview` boxes.
 
@@ -221,10 +223,12 @@ Bundle all fonts locally with `@fontsource-variable/inter`, `@fontsource-variabl
 
 - Render header delete as a quiet ghost icon at rest. Shift to `--status-failed` text and soft red fill only on hover or focus.
 - Lock `.panel-section-head` to `24px` height with `24px` action buttons so section spacing stays uniform with or without action icons.
-- Set `min-height: 4.5rem` on prompt textareas so empty prompt fields do not look like single-line inputs.
+- Reserve `min-height: 4.5rem` strictly for primary prose prompt and message textareas. Keep unwired input `port-card` and list textareas compact at `var(--control-height)`.
+- Step `--recess` upward on pitch-black Function panels (`oklch(0.13 0.005 260 / 0.65)`), and style joined compound controls (`NumberInput`, `.prefix-field`, `SegmentedControl` thumbs, `.code-preview`) with hue-mixed fills from `--node-head` or `--recess`.
 - Set `behavior-card` labels to `--text-1` at weight `500`.
 - Format `.wired-pill` as `Node → port` with mono port text on a translucent node-tinted background.
 - Apply top and bottom `12px` scroll fade masks on `.panel-body`.
+- Center bottom notices inside the open canvas when the right sidepanel is open. Keep `InlineRename` save buttons `secondary` so `Run` remains the sole primary CTA.
 - In `RunPanel`, pass the node type badge and status badge into `.panel-badge-slot`. Style `Rerun this node` as a clear secondary button or header action, never as floating ghost text. Right-align duration and cost in `.attempt` rows, add copy buttons on `.value-pre` blocks, and hide duplicate agent prose when `attempt.text` matches `attempt.outputs.answer`.
 
 ## 6 Motion and Micro-interactions
