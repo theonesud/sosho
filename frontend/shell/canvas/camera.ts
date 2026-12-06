@@ -15,6 +15,7 @@ import {
   prefersReducedMotion,
   type Timing,
   timedStep,
+  tweenTiming,
   wheelMove,
   zoomKey,
 } from "./camera-input";
@@ -305,7 +306,10 @@ export function useCamera(
     const size = frameSize(frame, latest.current.panelOpen);
     if (!size) return;
     moved.current = false;
-    motion.glide(fitView(latest.current.scene.size, size, CANVAS_FIT_INSET));
+    const target = fitView(latest.current.scene.size, size, CANVAS_FIT_INSET);
+    const timing = tweenTiming();
+    if (timing) motion.tween(target, timing);
+    else motion.jump(target);
   }, [frame, motion]);
 
   useLayoutEffect(() => {
@@ -343,7 +347,10 @@ export function useCamera(
       const size = frameSize(frame, false);
       if (!size) return;
       moved.current = true;
-      motion.glide(zoomAt(motion.target(), factor, { x: size.width / 2, y: size.height / 2 }));
+      const target = zoomAt(motion.target(), factor, { x: size.width / 2, y: size.height / 2 });
+      const timing = tweenTiming();
+      if (timing) motion.tween(target, timing);
+      else motion.jump(target);
     },
     [frame, motion],
   );

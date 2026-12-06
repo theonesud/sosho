@@ -323,10 +323,17 @@
 @layer motion {
   .node {
     transition:
-      height var(--duration-tween) var(--ease-in-out),
+      height var(--duration-collapse) var(--ease-in),
       border-color var(--duration-fast) var(--ease-out),
       outline-color var(--duration-fast) var(--ease-out);
     animation: enter-fade var(--duration-enter) var(--ease-out) backwards;
+
+    &[data-frame] {
+      transition:
+        height var(--duration-expand) var(--ease-out),
+        border-color var(--duration-fast) var(--ease-out),
+        outline-color var(--duration-fast) var(--ease-out);
+    }
   }
 
   .port { animation: enter-fade var(--duration-enter) var(--ease-out) backwards; }
@@ -347,8 +354,4 @@
   .add-row { transition: var(--transition-interactive); }
   .notices > * { animation: enter-up var(--duration-enter) var(--ease-out) backwards; }
   .dot { transition: var(--transition-interactive), scale var(--duration-fast) var(--ease-out); }
-
-  @media (prefers-reduced-motion: reduce) {
-    .node, .panel-slot { transition-duration: 0ms; }
-  }
 }

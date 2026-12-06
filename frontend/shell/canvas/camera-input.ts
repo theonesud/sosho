@@ -17,7 +17,7 @@ const LINE_PIXELS = 16;
 const PAGE_PIXELS = 800;
 const ZOOM_RATE = 0.004;
 const ZOOM_DELTA_CAP = 60;
-const EASE_RATE = 14;
+const WHEEL_GLIDE_RATE = 14;
 const SETTLE_POS = 0.1;
 const SETTLE_ZOOM = 0.0005;
 
@@ -46,7 +46,7 @@ export function viewSettled(a: View, b: View): boolean {
 }
 
 export function easeStep(current: View, target: View, elapsedMs: number): View {
-  const alpha = 1 - Math.exp((-EASE_RATE * Math.max(elapsedMs, 0)) / 1000);
+  const alpha = 1 - Math.exp((-WHEEL_GLIDE_RATE * Math.max(elapsedMs, 0)) / 1000);
   const next = {
     x: current.x + (target.x - current.x) * alpha,
     y: current.y + (target.y - current.y) * alpha,
@@ -136,12 +136,18 @@ export function timedStep(from: View, to: View, eased: number): View {
   };
 }
 
-export function panelTiming(open: boolean): Timing | null {
+export function tokenTiming(durationToken: string, easeToken: string): Timing | null {
   const style = getComputedStyle(document.documentElement);
-  const duration = parseDuration(
-    style.getPropertyValue(open ? "--duration-enter" : "--duration-exit"),
-  );
-  const curve = parseBezier(style.getPropertyValue(open ? "--ease-out" : "--ease-in"));
+  const duration = parseDuration(style.getPropertyValue(durationToken));
+  const curve = parseBezier(style.getPropertyValue(easeToken));
   if (duration === null || curve === null) return null;
   return { durationMs: duration, ease: bezierEase(...curve) };
 }
+
+export function panelTiming(open: boolean): Timing | null {
+  return open
+    ? tokenTiming("--duration-enter", "--ease-out")
+    : tokenTiming("--duration-exit", "--ease-in");
+}
+
+export const tweenTiming = (): Timing | null => tokenTiming("--duration-tween", "--ease-out");

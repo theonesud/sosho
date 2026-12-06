@@ -258,7 +258,7 @@
     &[data-dot="out"] { bottom: -10.5px; cursor: crosshair; }
     &[data-filled] { background: var(--accent); border-color: var(--accent); }
     &::after { content: ""; position: absolute; inset: -8px; border-radius: var(--radius-round); }
-    &:hover { border-color: var(--accent); scale: 1.3; }
+    &:hover { border-color: var(--accent); scale: var(--dot-hover-scale); }
   }
 
   .node[data-frame] > .port-strip .dot[data-dot="in"] { top: -11.5px; }
@@ -266,7 +266,7 @@
 
   .canvas[data-dragging] .node:not([data-readonly]) .dot[data-dot="in"] {
     border-color: var(--accent);
-    scale: 1.25;
+    scale: var(--dot-target-scale);
   }
 
   .canvas[data-dragging] .dot[data-dot="out"] {
@@ -274,8 +274,4 @@
   }
 
   .mark { display: inline-flex; color: var(--status-failed); }
-
-  @media (prefers-reduced-motion: reduce) {
-    .wire-draft { animation: none; }
-  }
 }

@@ -91,7 +91,7 @@
 
   .badge[data-status="running"] .badge-icon {
     fill: currentColor;
-    animation: pulse var(--duration-pulse) var(--ease-out) infinite;
+    animation: pulse var(--duration-pulse) var(--ease-in-out) infinite;
   }
 
   @keyframes pulse {
@@ -106,7 +106,7 @@
     height: 0.4rem;
     border-radius: var(--radius-round);
     background: var(--status-running);
-    animation: pulse var(--duration-pulse) var(--ease-out) infinite;
+    animation: pulse var(--duration-pulse) var(--ease-in-out) infinite;
   }
 
   .spinner {

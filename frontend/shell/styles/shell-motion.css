@@ -22,13 +22,23 @@
 @layer motion {
   .workspace {
     transition: grid-template-columns var(--duration-expand) var(--ease-out);
+
+    &[data-panel="collapsed"] {
+      transition: grid-template-columns var(--duration-collapse) var(--ease-in);
+    }
   }
 
   .wp-full,
   .wp-rail {
     transition:
-      opacity var(--duration-base) var(--ease-out),
-      visibility var(--duration-base) var(--ease-out);
+      opacity var(--duration-expand) var(--ease-out),
+      visibility var(--duration-expand) var(--ease-out);
+  }
+
+  .workspace-panel[data-collapsed] :is(.wp-full, .wp-rail) {
+    transition:
+      opacity var(--duration-collapse) var(--ease-in),
+      visibility var(--duration-collapse) var(--ease-in);
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -47,13 +57,20 @@
 
   .hud-version {
     transition:
-      max-width var(--duration-base) var(--ease-in-out),
-      padding var(--duration-base) var(--ease-in-out),
-      opacity var(--duration-base) var(--ease-in-out);
+      max-width var(--duration-enter) var(--ease-out),
+      padding var(--duration-enter) var(--ease-out),
+      margin var(--duration-enter) var(--ease-out),
+      opacity var(--duration-enter) var(--ease-out);
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .hud-version { transition: opacity var(--duration-base) var(--ease-in-out); }
+  @container canvas (max-width: 50rem) {
+    .hud-version {
+      transition:
+        max-width var(--duration-exit) var(--ease-in),
+        padding var(--duration-exit) var(--ease-in),
+        margin var(--duration-exit) var(--ease-in),
+        opacity var(--duration-exit) var(--ease-in);
+    }
   }
 }
 
@@ -65,7 +82,7 @@
     grid-template-columns: 0fr;
     margin-inline: var(--off);
     opacity: 0;
-    scale: 0.8;
+    scale: var(--reveal-scale);
     visibility: hidden;
     transition:
       grid-template-columns var(--duration-exit) var(--ease-in),
@@ -103,5 +120,17 @@
   @media (prefers-reduced-motion: reduce) {
     .reveal,
     .reveal[data-show] { transition: none; }
+  }
+}
+
+@layer motion {
+  @media (prefers-reduced-motion: reduce) {
+    .badge[data-status="running"] .badge-icon,
+    .live-dot,
+    .skeleton,
+    .status-dot[data-status="running"],
+    .wire-draft { animation: none; }
+
+    .spinner { animation: none; border-right-color: currentColor; border-style: dotted; }
   }
 }
