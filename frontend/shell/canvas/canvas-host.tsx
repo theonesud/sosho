@@ -185,6 +185,7 @@ export function CanvasHost(props: CanvasHostProps) {
           selectedEdge={props.selectedEdge}
           markedEdges={props.markedEdges}
           hiddenEdge={wire.hidden}
+          replacedEdge={wire.replaced}
           onSelectEdge={props.onSelectEdge}
         />
         {props.children({ startWire: wire.start, pin: camera.pin })}

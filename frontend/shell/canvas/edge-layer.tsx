@@ -30,6 +30,7 @@ interface EdgeLayerProps {
   readonly selectedEdge: string | null;
   readonly markedEdges: ReadonlySet<string>;
   readonly hiddenEdge: string | null;
+  readonly replacedEdge: string | null;
   readonly onSelectEdge: (id: string) => void;
 }
 
@@ -38,6 +39,7 @@ export function EdgeLayer({
   selectedEdge,
   markedEdges,
   hiddenEdge,
+  replacedEdge,
   onSelectEdge,
 }: EdgeLayerProps) {
   return (
@@ -85,6 +87,7 @@ export function EdgeLayer({
               data-selected={selectedEdge === edge.id ? "" : undefined}
               data-dangling={edge.dangling ? "" : undefined}
               data-inner={edge.inner ? "" : undefined}
+              data-replaced={replacedEdge === edge.id ? "" : undefined}
             />
           </g>
         );

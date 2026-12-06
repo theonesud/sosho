@@ -21,6 +21,7 @@
   .wire[data-selected] { stroke: var(--accent); stroke-width: 2.25; }
   .wire[data-broken] { stroke: var(--status-failed); }
   .wire[data-dangling] { stroke-dasharray: 5 4; }
+  .wire[data-replaced] { stroke: var(--status-waiting); stroke-dasharray: 5 4; opacity: 0.6; }
   .wire-draft { stroke: var(--accent); stroke-dasharray: 5 4; animation: wire-flow var(--duration-flow) var(--ease-linear) infinite; }
   .wire-hit { stroke: transparent; stroke-width: 16; pointer-events: stroke; cursor: pointer; outline: none; }
 
@@ -279,6 +280,19 @@
   .canvas[data-dragging] .node:not([data-readonly]) .dot[data-dot="in"] {
     border-color: var(--accent);
     scale: var(--dot-target-scale);
+  }
+
+  .canvas[data-dragging] .node:not([data-readonly]) .dot[data-dot="in"][data-target="snap"] {
+    background: var(--accent);
+    scale: var(--dot-hover-scale);
+    box-shadow: 0 0 0 2px var(--bg), 0 0 var(--glow-blur) var(--accent);
+  }
+
+  .canvas[data-dragging] .node:not([data-readonly]) .dot[data-dot="in"][data-target="invalid"] {
+    border-color: var(--edge);
+    opacity: 0.35;
+    scale: 1;
+    cursor: not-allowed;
   }
 
   .canvas[data-dragging] .dot[data-dot="out"] {

@@ -9,6 +9,7 @@ import type { NodeUpdate, Workflow } from "../model/schema/workflow";
 import { wireKey } from "../model/workflow-ops";
 import { type EditorAction, type Selection, selectedIds } from "../parts/editor-state";
 import type { FrameActions } from "../parts/frame-controls";
+import { classifyTarget } from "../parts/wire-target";
 import type { GraphLayout, NodeLayout, Placement } from "../scene/layout";
 import { wiredKeys } from "../scene/layout";
 import { sceneOf } from "../scene/scene";
@@ -59,6 +60,7 @@ function interactionsOf(props: Props): CanvasInteractions | null {
         type: "select-nodes",
         ids: mergeSelection(selectedIds(selection), ids, additive),
       }),
+    classify: (from, to, ignore) => classifyTarget(props.workflow, props.layout, from, to, ignore),
     wireInto: (to) => {
       const found = props.workflow.wires.find(
         (wire) => wire.to_node === to.node && wire.to_port === to.port,

@@ -4,16 +4,17 @@ import {
   useCallback,
   useState,
 } from "react";
-import { DROP_RADIUS, dropTarget } from "./anchors";
+import { DROP_RADIUS } from "./anchors";
 import { type EdgeScroll, frameQueue, panStarted, toWorld, type View } from "./camera";
 import type { Draft } from "./edge-layer";
-import type { AnchorRef, CanvasInteractions, Scene } from "./scene";
+import type { AnchorRef, CanvasInteractions, Point, Scene, TargetCheck } from "./scene";
 import { swallowNextClick } from "./use-node-drag";
 
 interface Drag {
   readonly node: string;
   readonly port: string;
   readonly hidden: string | null;
+  readonly replaces: string | null;
   readonly at: { readonly x: number; readonly y: number };
 }
 
@@ -42,6 +43,56 @@ function inputUnder(clientX: number, clientY: number): AnchorRef | null {
   return dotRef(document.elementFromPoint(clientX, clientY), "in");
 }
 
+type Checks = ReadonlyMap<string, TargetCheck>;
+
+const refKey = (ref: AnchorRef) => `${ref.node}\u0000${ref.port}`;
+
+function checksFor(
+  scene: Scene,
+  interactions: CanvasInteractions,
+  source: AnchorRef,
+  ignore: string | null,
+): Checks {
+  const checks = new Map<string, TargetCheck>();
+  for (const anchor of scene.anchors) {
+    if (anchor.side !== "in") continue;
+    const ref = { node: anchor.node, port: anchor.port };
+    checks.set(refKey(ref), interactions.classify(source, ref, ignore));
+  }
+  return checks;
+}
+
+function snapTo(scene: Scene, checks: Checks, at: Point, radius: number) {
+  let best: { readonly ref: AnchorRef; readonly point: Point } | null = null;
+  let bestDistance = radius;
+  for (const anchor of scene.anchors) {
+    const ref = { node: anchor.node, port: anchor.port };
+    if (anchor.side !== "in" || checks.get(refKey(ref))?.valid !== true) continue;
+    const distance = Math.hypot(anchor.point.x - at.x, anchor.point.y - at.y);
+    if (distance <= bestDistance) {
+      best = { ref, point: anchor.point };
+      bestDistance = distance;
+    }
+  }
+  return best;
+}
+
+function markDots(box: HTMLElement, checks: Checks, snap: AnchorRef | null) {
+  for (const dot of box.querySelectorAll<HTMLElement>("[data-dot='in']")) {
+    const { node, port } = dot.dataset;
+    if (node === undefined || port === undefined) continue;
+    const key = refKey({ node, port });
+    const check = checks.get(key);
+    if (check === undefined) delete dot.dataset.target;
+    else if (!check.valid) dot.dataset.target = "invalid";
+    else dot.dataset.target = snap && refKey(snap) === key ? "snap" : "valid";
+  }
+}
+
+function clearDots(box: HTMLElement) {
+  for (const dot of box.querySelectorAll<HTMLElement>("[data-target]")) delete dot.dataset.target;
+}
+
 function sameRef(a: AnchorRef, b: AnchorRef): boolean {
   return a.node === b.node && a.port === b.port;
 }
@@ -58,7 +109,31 @@ export function useWireDrag({ frame, view, scene, interactions, edgeScroll, onSc
       let pointer = { x: event.clientX, y: event.clientY };
       const origin = pointer;
       let active = reconnect === null;
-      const show = () => setDrag({ ...source, hidden, at: place(pointer.x, pointer.y) });
+      let checks: Checks = new Map();
+      const radius = () => DROP_RADIUS / view.current.k;
+      const resolve = (clientX: number, clientY: number) => {
+        const at = place(clientX, clientY);
+        const snap = snapTo(scene.current, checks, at, radius());
+        if (snap) return snap;
+        const under = inputUnder(clientX, clientY);
+        const check = under ? checks.get(refKey(under)) : undefined;
+        return under && check?.valid ? { ref: under, point: at } : null;
+      };
+      const show = () => {
+        const found = resolve(pointer.x, pointer.y);
+        const check = found ? checks.get(refKey(found.ref)) : undefined;
+        markDots(box, checks, found?.ref ?? null);
+        setDrag({
+          ...source,
+          hidden,
+          replaces: check?.valid ? check.replaces : null,
+          at: found?.point ?? place(pointer.x, pointer.y),
+        });
+      };
+      const prepare = () => {
+        const current = interactions.current;
+        if (current) checks = checksFor(scene.current, current, source, hidden);
+      };
       const queue = frameQueue(show);
       let stopScroll = () => {};
       const beginScroll = () =>
@@ -70,7 +145,10 @@ export function useWireDrag({ frame, view, scene, interactions, edgeScroll, onSc
             show();
           },
         );
-      if (active) show();
+      if (active) {
+        prepare();
+        show();
+      }
       let scrolling = false;
       const move = (next: PointerEvent) => {
         pointer = { x: next.clientX, y: next.clientY };
@@ -78,6 +156,7 @@ export function useWireDrag({ frame, view, scene, interactions, edgeScroll, onSc
         if (!active && far) {
           active = true;
           window.getSelection()?.removeAllRanges();
+          prepare();
         }
         if (!active) return;
         if (!scrolling && far) {
@@ -93,6 +172,7 @@ export function useWireDrag({ frame, view, scene, interactions, edgeScroll, onSc
         window.removeEventListener("pointerup", end);
         window.removeEventListener("pointercancel", stop);
         window.removeEventListener("keydown", onEscape, true);
+        clearDots(box);
         setDrag(null);
       };
       const onEscape = (pressed: KeyboardEvent) => {
@@ -106,10 +186,7 @@ export function useWireDrag({ frame, view, scene, interactions, edgeScroll, onSc
         const wasActive = active;
         stop();
         if (!wasActive) return;
-        const at = place(next.clientX, next.clientY);
-        const target =
-          dropTarget(scene.current, at, DROP_RADIUS / view.current.k) ??
-          inputUnder(next.clientX, next.clientY);
+        const target = resolve(next.clientX, next.clientY)?.ref ?? null;
         if (reconnect === null) {
           if (target) interactions.current?.onConnect(source, target);
           return;
@@ -156,6 +233,7 @@ export function useWireDrag({ frame, view, scene, interactions, edgeScroll, onSc
     dragging: drag !== null,
     draft,
     hidden: drag?.hidden ?? null,
+    replaced: drag?.replaces ?? null,
     start,
     grab,
   };

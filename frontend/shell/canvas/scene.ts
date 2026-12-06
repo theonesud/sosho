@@ -41,6 +41,10 @@ export interface AnchorRef {
   readonly port: string;
 }
 
+export type TargetCheck =
+  | { readonly valid: true; readonly replaces: string | null }
+  | { readonly valid: false; readonly reason: string };
+
 export interface WireInto {
   readonly id: string;
   readonly from: AnchorRef;
@@ -69,6 +73,7 @@ export interface CanvasInteractions {
   readonly onDismiss: () => void;
   readonly onBox: (ids: readonly string[], additive: boolean) => void;
   readonly onConnect: (from: AnchorRef, to: AnchorRef) => void;
+  readonly classify: (from: AnchorRef, to: AnchorRef, ignore: string | null) => TargetCheck;
   readonly wireInto: (to: AnchorRef) => WireInto | null;
   readonly onReconnect: (from: AnchorRef, to: AnchorRef, next: AnchorRef | null) => void;
 }
