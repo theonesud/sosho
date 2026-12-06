@@ -64,16 +64,12 @@ def bridge_answers() -> bool:
 def require_dokobot_bridge() -> None:
     if bridge_answers():
         return
-    running = subprocess.run(  # noqa: S603
-        [require_tool("pgrep"), "-x", "chrome"], capture_output=True, check=False
+    subprocess.Popen(  # noqa: S603
+        [require_tool(CHROME_COMMAND)],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
     )
-    if running.returncode != 0:
-        subprocess.Popen(  # noqa: S603
-            [require_tool(CHROME_COMMAND)],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
-        )
     deadline = time.monotonic() + BRIDGE_WAIT_SECONDS
     while time.monotonic() < deadline:
         if bridge_answers():
