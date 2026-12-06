@@ -92,6 +92,21 @@ export function moveNode(
   return next;
 }
 
+export function moveGroup(
+  layout: GraphLayout,
+  overrides: Overrides,
+  origins: ReadonlyMap<string, Point>,
+  delta: Point,
+): Overrides {
+  const paths = [...origins.keys()];
+  let next = overrides;
+  for (const [path, from] of origins) {
+    if (paths.some((other) => path.startsWith(`${other}/`))) continue;
+    next = moveNode(layout, next, path, { x: from.x + delta.x, y: from.y + delta.y });
+  }
+  return next;
+}
+
 function hidden(layout: GraphLayout, path: string): boolean {
   let walk = path;
   while (!layout.nodes.has(walk)) {

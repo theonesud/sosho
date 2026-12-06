@@ -151,3 +151,25 @@ export function panelTiming(open: boolean): Timing | null {
 }
 
 export const tweenTiming = (): Timing | null => tokenTiming("--duration-tween", "--ease-out");
+
+export const EDGE_ZONE = 40;
+export const EDGE_MAX_SPEED = 900;
+
+function edgePush(position: number, extent: number, zone: number): number {
+  if (position < zone) return Math.min((zone - position) / zone, 1);
+  const far = extent - position;
+  if (far < zone) return -Math.min((zone - far) / zone, 1);
+  return 0;
+}
+
+export function edgeVelocity(
+  at: { readonly x: number; readonly y: number },
+  size: { readonly width: number; readonly height: number },
+  zone: number = EDGE_ZONE,
+  maxSpeed: number = EDGE_MAX_SPEED,
+): { readonly x: number; readonly y: number } {
+  return {
+    x: edgePush(at.x, size.width, zone) * maxSpeed,
+    y: edgePush(at.y, size.height, zone) * maxSpeed,
+  };
+}

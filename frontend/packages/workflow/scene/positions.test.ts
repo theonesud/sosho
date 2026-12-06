@@ -4,7 +4,14 @@ import { signatureOfWorkflow } from "../editor/use-signatures";
 import type { Workflow } from "../model/schema/workflow";
 import { subWorkflow, workflowNode } from "../model/test-support";
 import { type GraphLayout, layoutGraph, type Rect, ROOT_MARGIN } from "./layout";
-import { applyOverrides, moveNode, NO_OVERRIDES, nextScope, pruneOverrides } from "./positions";
+import {
+  applyOverrides,
+  moveGroup,
+  moveNode,
+  NO_OVERRIDES,
+  nextScope,
+  pruneOverrides,
+} from "./positions";
 import { sceneOf } from "./scene";
 
 const INNER = subWorkflow("inner", ["topic"], ["topic"]);
@@ -108,4 +115,40 @@ it("keeps manual positions across edits, moves frame children with the frame, an
 
   const collapsed = laid(false, ["f"]);
   expect([...pruneOverrides(kept, collapsed).keys()]).toContain("f/start");
+});
+
+it("moves a selected group by one delta, moves frame children only with their frame, and clamps", () => {
+  const layout = laid(true);
+  const origin = (path: string) => ({ x: rect(layout, path).x, y: rect(layout, path).y });
+  const group = new Map([
+    ["start", origin("start")],
+    ["f", origin("f")],
+    ["f/start", origin("f/start")],
+  ]);
+  const moved = applyOverrides(layout, moveGroup(layout, NO_OVERRIDES, group, { x: 120, y: 80 }));
+  expect(rect(moved, "start")).toMatchObject({
+    x: origin("start").x + 120,
+    y: origin("start").y + 80,
+  });
+  expect(rect(moved, "f")).toMatchObject({ x: origin("f").x + 120, y: origin("f").y + 80 });
+  expect(rect(moved, "f/start")).toMatchObject({
+    x: origin("f/start").x + 120,
+    y: origin("f/start").y + 80,
+  });
+  expect(rect(moved, "end")).toEqual(rect(layout, "end"));
+
+  const single = new Map([["end", origin("end")]]);
+  const alone = applyOverrides(layout, moveGroup(layout, NO_OVERRIDES, single, { x: -40, y: 10 }));
+  expect(rect(alone, "end")).toMatchObject({ x: origin("end").x - 40, y: origin("end").y + 10 });
+  expect(rect(alone, "start")).toEqual(rect(layout, "start"));
+
+  const inner = new Map([["f/start", origin("f/start")]]);
+  const pushed = applyOverrides(
+    layout,
+    moveGroup(layout, NO_OVERRIDES, inner, { x: 9999, y: 9999 }),
+  );
+  const frame = rect(layout, "f");
+  const child = rect(pushed, "f/start");
+  expect(child.x + child.width).toBeLessThanOrEqual(frame.x + frame.width);
+  expect(child.y + child.height).toBeLessThanOrEqual(frame.y + frame.height);
 });

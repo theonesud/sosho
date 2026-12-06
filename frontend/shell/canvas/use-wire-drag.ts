@@ -5,7 +5,7 @@ import {
   useState,
 } from "react";
 import { DROP_RADIUS, dropTarget } from "./anchors";
-import { frameQueue, toWorld, type View } from "./camera";
+import { type EdgeScroll, frameQueue, toWorld, type View } from "./camera";
 import type { Draft } from "./edge-layer";
 import type { AnchorRef, CanvasInteractions, Scene } from "./scene";
 
@@ -20,6 +20,8 @@ interface Options {
   readonly view: RefObject<View>;
   readonly scene: RefObject<Scene>;
   readonly interactions: RefObject<CanvasInteractions | null>;
+  readonly edgeScroll: EdgeScroll;
+  readonly onScroll: () => void;
 }
 
 function inputUnder(clientX: number, clientY: number): AnchorRef | null {
@@ -30,7 +32,7 @@ function inputUnder(clientX: number, clientY: number): AnchorRef | null {
   return node !== undefined && port !== undefined ? { node, port } : null;
 }
 
-export function useWireDrag({ frame, view, scene, interactions }: Options) {
+export function useWireDrag({ frame, view, scene, interactions, edgeScroll, onScroll }: Options) {
   const [drag, setDrag] = useState<Drag | null>(null);
   const start = useCallback(
     (nodeId: string, port: string, event: ReactPointerEvent) => {
@@ -43,10 +45,24 @@ export function useWireDrag({ frame, view, scene, interactions }: Options) {
       const place = (clientX: number, clientY: number) =>
         toWorld(view.current, box.getBoundingClientRect(), clientX, clientY);
       setDrag({ node: nodeId, port, at: place(event.clientX, event.clientY) });
-      const queue = frameQueue((at: Drag["at"]) => setDrag({ node: nodeId, port, at }));
-      const move = (next: PointerEvent) => queue.push(place(next.clientX, next.clientY));
+      let pointer = { x: event.clientX, y: event.clientY };
+      const show = () => setDrag({ node: nodeId, port, at: place(pointer.x, pointer.y) });
+      const queue = frameQueue(show);
+      const stopScroll = edgeScroll(
+        () => pointer,
+        () => {
+          onScroll();
+          queue.cancel();
+          show();
+        },
+      );
+      const move = (next: PointerEvent) => {
+        pointer = { x: next.clientX, y: next.clientY };
+        queue.push(pointer);
+      };
       const stop = () => {
         queue.cancel();
+        stopScroll();
         window.removeEventListener("pointermove", move);
         window.removeEventListener("pointerup", end);
         window.removeEventListener("pointercancel", stop);
@@ -64,7 +80,7 @@ export function useWireDrag({ frame, view, scene, interactions }: Options) {
       window.addEventListener("pointerup", end);
       window.addEventListener("pointercancel", stop);
     },
-    [frame, view, scene, interactions],
+    [frame, view, scene, interactions, edgeScroll, onScroll],
   );
 
   const from = drag

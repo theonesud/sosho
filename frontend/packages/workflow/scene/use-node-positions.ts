@@ -3,7 +3,7 @@ import type { Point } from "../../../shell/canvas/scene";
 import type { GraphLayout } from "./layout";
 import {
   applyOverrides,
-  moveNode,
+  moveGroup,
   NO_OVERRIDES,
   type Overrides,
   pruneOverrides,
@@ -28,10 +28,10 @@ export function useNodePositions(base: GraphLayout, scope: string) {
     });
   }, [base, scope]);
   const move = useCallback(
-    (path: string, at: Point) =>
+    (origins: ReadonlyMap<string, Point>, delta: Point) =>
       setHeld((current) => {
         const from = current.scope === scope ? current.overrides : NO_OVERRIDES;
-        return { scope, overrides: moveNode(latest.current, from, path, at) };
+        return { scope, overrides: moveGroup(latest.current, from, origins, delta) };
       }),
     [scope],
   );

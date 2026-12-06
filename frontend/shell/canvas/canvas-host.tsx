@@ -30,6 +30,7 @@ interface CanvasHostProps {
   readonly onSelectEdge: (id: string) => void;
   readonly onClear: () => void;
   readonly onMoveNode: MoveNode | null;
+  readonly selectedNodes: readonly string[];
   readonly overlay: ReactNode;
   readonly help: ReactNode;
   readonly children: (api: CanvasApi) => ReactNode;
@@ -49,8 +50,9 @@ function useGestures(
   interactions: CanvasInteractions | null,
   camera: Camera,
   onMoveNode: MoveNode | null,
+  selectedNodes: readonly string[],
 ) {
-  const viewRef = useLatest(camera.view);
+  const viewRef = camera.live;
   const sceneRef = useLatest(scene);
   const interactionsRef = useLatest(interactions);
   const space = useSpaceHeld();
@@ -65,14 +67,19 @@ function useGestures(
     view: viewRef,
     scene: sceneRef,
     interactions: interactionsRef,
+    edgeScroll: camera.edgeScroll,
+    onScroll: camera.hold,
   });
 
   const moveRef = useLatest(onMoveNode);
+  const selectedRef = useLatest(selectedNodes);
   const startNode = useNodeDrag({
     frame,
     view: viewRef,
     scene: sceneRef,
     move: moveRef,
+    selected: selectedRef,
+    edgeScroll: camera.edgeScroll,
     onBegin: camera.hold,
   });
 
@@ -132,6 +139,7 @@ export function CanvasHost(props: CanvasHostProps) {
     interactions,
     camera,
     props.onMoveNode,
+    props.selectedNodes,
   );
 
   return (

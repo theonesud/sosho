@@ -1,14 +1,16 @@
 import { type PointerEvent as ReactPointerEvent, type RefObject, useCallback } from "react";
-import { frameQueue, panStarted, type View } from "./camera";
+import { type EdgeScroll, frameQueue, panStarted, toWorld, type View } from "./camera";
 import type { Point, Scene } from "./scene";
 
-export type MoveNode = (path: string, at: Point) => void;
+export type MoveNode = (origins: ReadonlyMap<string, Point>, delta: Point) => void;
 
 interface Options {
   readonly frame: RefObject<HTMLDivElement | null>;
   readonly view: RefObject<View>;
   readonly scene: RefObject<Scene>;
   readonly move: RefObject<MoveNode | null>;
+  readonly selected: RefObject<readonly string[]>;
+  readonly edgeScroll: EdgeScroll;
   readonly onBegin: () => void;
 }
 
@@ -29,37 +31,76 @@ export function dragTarget(target: EventTarget | null): HTMLElement | null {
   return card instanceof HTMLElement ? card : null;
 }
 
-export function useNodeDrag({ frame, view, scene, move, onBegin }: Options) {
+export function dragGroup(
+  scene: Scene,
+  path: string,
+  selected: readonly string[],
+): ReadonlyMap<string, Point> {
+  const paths = selected.includes(path) ? selected : [path];
+  const origins = new Map<string, Point>();
+  for (const id of paths) {
+    const rect = scene.nodes.get(id)?.rect;
+    if (rect) origins.set(id, { x: rect.x, y: rect.y });
+  }
+  return origins;
+}
+
+function cardsOf(frame: HTMLElement | null, paths: Iterable<string>): HTMLElement[] {
+  if (!frame) return [];
+  const wanted = new Set(paths);
+  return [...frame.querySelectorAll<HTMLElement>("[data-node-card]")].filter((card) =>
+    wanted.has(card.dataset.path ?? ""),
+  );
+}
+
+export function useNodeDrag({ frame, view, scene, move, selected, edgeScroll, onBegin }: Options) {
   return useCallback(
     (event: ReactPointerEvent, card: HTMLElement) => {
       const path = card.dataset.path;
-      const origin = path === undefined ? undefined : scene.current.nodes.get(path)?.rect;
-      if (path === undefined || !origin || move.current === null) return;
-      const startX = event.clientX;
-      const startY = event.clientY;
-      const k = view.current.k;
+      const box = frame.current;
+      if (path === undefined || !box || move.current === null) return;
+      const origins = dragGroup(scene.current, path, selected.current);
+      if (!origins.has(path)) return;
+      const place = (at: Point) => toWorld(view.current, box.getBoundingClientRect(), at.x, at.y);
+      const startAt = { x: event.clientX, y: event.clientY };
+      const startWorld = place(startAt);
+      let pointer = startAt;
       let active = false;
-      const queue = frameQueue((at: Point) => move.current?.(path, at));
+      let stopScroll = () => {};
+      const apply = () => {
+        const now = place(pointer);
+        move.current?.(origins, { x: now.x - startWorld.x, y: now.y - startWorld.y });
+      };
+      const queue = frameQueue(apply);
       const onMove = (next: PointerEvent) => {
-        const dx = next.clientX - startX;
-        const dy = next.clientY - startY;
+        pointer = { x: next.clientX, y: next.clientY };
+        const dx = pointer.x - startAt.x;
+        const dy = pointer.y - startAt.y;
         if (!active && !panStarted(dx, dy)) return;
         if (!active) {
           active = true;
           window.getSelection()?.removeAllRanges();
-          card.dataset.lifted = "";
-          frame.current?.setAttribute("data-moving", "");
+          for (const lifted of cardsOf(box, origins.keys())) lifted.dataset.lifted = "";
+          box.setAttribute("data-moving", "");
           onBegin();
+          stopScroll = edgeScroll(
+            () => pointer,
+            () => {
+              queue.cancel();
+              apply();
+            },
+          );
         }
-        queue.push({ x: origin.x + dx / k, y: origin.y + dy / k });
+        queue.push(pointer);
       };
       const stop = () => {
         queue.flush();
+        stopScroll();
         window.removeEventListener("pointermove", onMove);
         window.removeEventListener("pointerup", end);
         window.removeEventListener("pointercancel", stop);
-        delete card.dataset.lifted;
-        frame.current?.removeAttribute("data-moving");
+        for (const lifted of cardsOf(box, origins.keys())) delete lifted.dataset.lifted;
+        box.removeAttribute("data-moving");
       };
       const end = () => {
         stop();
@@ -69,6 +110,6 @@ export function useNodeDrag({ frame, view, scene, move, onBegin }: Options) {
       window.addEventListener("pointerup", end);
       window.addEventListener("pointercancel", stop);
     },
-    [frame, view, scene, move, onBegin],
+    [frame, view, scene, move, selected, edgeScroll, onBegin],
   );
 }

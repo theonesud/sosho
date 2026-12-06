@@ -10,6 +10,7 @@ import {
 } from "react";
 import {
   easeStep,
+  edgeVelocity,
   isTextTarget,
   panelTiming,
   prefersReducedMotion,
@@ -162,8 +163,12 @@ export interface CameraHooks {
   readonly onDismiss: () => void;
 }
 
+export type EdgeScroll = (pointer: () => Point | null, onTick: () => void) => () => void;
+
 export interface Camera {
   readonly view: View;
+  readonly live: RefObject<View>;
+  readonly edgeScroll: EdgeScroll;
   readonly panning: boolean;
   readonly onPointerDown: (event: ReactPointerEvent) => void;
   readonly fit: () => void;
@@ -323,6 +328,52 @@ function usePan(
   );
 }
 
+function useEdgeScroll(
+  frame: RefObject<HTMLDivElement | null>,
+  motion: Motion,
+  moved: RefObject<boolean>,
+): EdgeScroll {
+  return useCallback(
+    (pointer, onTick) => {
+      const element = frame.current;
+      if (!element) return () => undefined;
+      let id: number | null = null;
+      let last = performance.now();
+      const stop = () => {
+        if (id !== null) cancelAnimationFrame(id);
+        id = null;
+        window.removeEventListener("keydown", onKey);
+      };
+      const onKey = (press: KeyboardEvent) => {
+        if (press.key === "Escape") stop();
+      };
+      const tick = (now: number) => {
+        const elapsed = Math.min(now - last, 50);
+        last = now;
+        const at = pointer();
+        if (at) {
+          const rect = element.getBoundingClientRect();
+          const speed = edgeVelocity(
+            { x: at.x - rect.left, y: at.y - rect.top },
+            { width: rect.width, height: rect.height },
+          );
+          if (speed.x !== 0 || speed.y !== 0) {
+            moved.current = true;
+            const step = elapsed / 1000;
+            motion.jump(panView(motion.current.current, speed.x * step, speed.y * step));
+            onTick();
+          }
+        }
+        id = requestAnimationFrame(tick);
+      };
+      window.addEventListener("keydown", onKey);
+      id = requestAnimationFrame(tick);
+      return stop;
+    },
+    [frame, motion, moved],
+  );
+}
+
 export function useCamera(
   frame: RefObject<HTMLDivElement | null>,
   scene: Scene,
@@ -386,6 +437,7 @@ export function useCamera(
 
   useWheel(frame, motion, moved, hooks);
   const onPointerDown = usePan(motion, moved, setPanning, hooks);
+  const edgeScroll = useEdgeScroll(frame, motion, moved);
 
   const zoomBy = useCallback(
     (factor: number) => {
@@ -402,7 +454,18 @@ export function useCamera(
   const zoomIn = useCallback(() => zoomBy(ZOOM_IN), [zoomBy]);
   const zoomOut = useCallback(() => zoomBy(ZOOM_OUT), [zoomBy]);
   useZoomKeys({ zoomIn, zoomOut, fit, reset: () => zoomBy(1 / motion.target().k) });
-  return { view, panning, onPointerDown, fit, pin, hold, zoomIn, zoomOut };
+  return {
+    view,
+    live: motion.current,
+    edgeScroll,
+    panning,
+    onPointerDown,
+    fit,
+    pin,
+    hold,
+    zoomIn,
+    zoomOut,
+  };
 }
 
 interface ZoomKeyActions {

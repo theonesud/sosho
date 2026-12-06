@@ -86,6 +86,7 @@ export function Canvas(props: Props) {
       onSelectEdge={(id) => dispatch({ type: "select", selection: { kind: "wire", id } })}
       onClear={() => dispatch({ type: "select", selection: { kind: "none" } })}
       onMoveNode={props.onMoveNode}
+      selectedNodes={selectedIds(selection)}
       overlay={
         view ? (
           view.badges

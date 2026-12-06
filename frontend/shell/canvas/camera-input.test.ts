@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   bezierEase,
+  EDGE_MAX_SPEED,
+  EDGE_ZONE,
   easeStep,
+  edgeVelocity,
   parseBezier,
   parseDuration,
   timedStep,
@@ -109,5 +112,26 @@ describe("canvas camera timing", () => {
       y: -5,
       k: 1.5,
     });
+  });
+});
+
+describe("edgeVelocity", () => {
+  const size = { width: 800, height: 600 };
+
+  it("is zero away from the edges and grows toward each edge", () => {
+    expect(edgeVelocity({ x: 400, y: 300 }, size)).toEqual({ x: 0, y: 0 });
+    expect(edgeVelocity({ x: EDGE_ZONE, y: 300 }, size).x).toBe(0);
+    const near = edgeVelocity({ x: EDGE_ZONE / 2, y: 300 }, size).x;
+    const nearer = edgeVelocity({ x: 4, y: 300 }, size).x;
+    expect(near).toBeGreaterThan(0);
+    expect(nearer).toBeGreaterThan(near);
+    expect(edgeVelocity({ x: 0, y: 300 }, size).x).toBe(EDGE_MAX_SPEED);
+    expect(edgeVelocity({ x: -50, y: 300 }, size).x).toBe(EDGE_MAX_SPEED);
+    expect(edgeVelocity({ x: 800 - EDGE_ZONE / 2, y: 300 }, size).x).toBeLessThan(0);
+    expect(edgeVelocity({ x: 400, y: 599 }, size).y).toBeLessThan(0);
+    expect(edgeVelocity({ x: 400, y: 1 }, size).y).toBeGreaterThan(0);
+    const corner = edgeVelocity({ x: 1, y: 599 }, size);
+    expect(corner.x).toBeGreaterThan(0);
+    expect(corner.y).toBeLessThan(0);
   });
 });
