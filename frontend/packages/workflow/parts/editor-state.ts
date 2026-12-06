@@ -64,6 +64,7 @@ export type EditorAction =
     }
   | { readonly type: "add-node"; readonly node: WorkflowNode }
   | { readonly type: "wire"; readonly wire: Wire }
+  | { readonly type: "reconnect"; readonly from: Wire; readonly to: Wire | null }
   | { readonly type: "delete-selection" }
   | { readonly type: "move"; readonly positions: Overrides }
   | { readonly type: "move-commit"; readonly from: Overrides }
@@ -223,6 +224,20 @@ function deleted(state: EditorState): EditorState {
   return state;
 }
 
+function reconnected(state: EditorState, old: Wire, next: Wire | null): EditorState {
+  const oldId = wireKey(old);
+  if (next && (next.from_node === next.to_node || wireKey(next) === oldId)) return state;
+  const removed = removeWire(state.workflow, oldId);
+  const workflow = next ? addWire(removed, next) : removed;
+  const ends = [old.from_node, old.to_node, ...(next ? [next.to_node] : [])];
+  const changed = edited(state, workflow, ends);
+  if (changed === state || state.selection.kind !== "wire" || state.selection.id !== oldId) {
+    return changed;
+  }
+  const selection = next ? { kind: "wire" as const, id: wireKey(next) } : { kind: "none" as const };
+  return { ...changed, selection };
+}
+
 export function reduce(state: EditorState, action: EditorAction): EditorState {
   switch (action.type) {
     case "resolver":
@@ -248,6 +263,8 @@ export function reduce(state: EditorState, action: EditorAction): EditorState {
         action.wire.from_node,
         action.wire.to_node,
       ]);
+    case "reconnect":
+      return reconnected(state, action.from, action.to);
     case "delete-selection":
       return deleted(state);
     case "move":

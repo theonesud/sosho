@@ -92,7 +92,11 @@ function useGestures(
     const rect = element.getBoundingClientRect();
     const at = toWorld(viewRef.current, rect, event.clientX, event.clientY);
     const source = dotNear(sceneRef.current, "out", at, DROP_RADIUS / k);
-    if (source) wire.start(source.node, source.port, event);
+    if (source) {
+      wire.start(source.node, source.port, event);
+      return;
+    }
+    wire.grab(event);
   };
   const onPointerDown = (event: ReactPointerEvent) => {
     interactionsRef.current?.onDismiss();
@@ -180,6 +184,7 @@ export function CanvasHost(props: CanvasHostProps) {
           scene={scene}
           selectedEdge={props.selectedEdge}
           markedEdges={props.markedEdges}
+          hiddenEdge={wire.hidden}
           onSelectEdge={props.onSelectEdge}
         />
         {props.children({ startWire: wire.start, pin: camera.pin })}

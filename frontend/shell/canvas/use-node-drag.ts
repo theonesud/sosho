@@ -22,7 +22,7 @@ interface Options {
 const CONTROLS =
   "button, a, input, textarea, select, [role='button'], [role='menuitem'], [data-dot], [data-no-pan], [contenteditable='true']";
 
-function swallowNextClick() {
+export function swallowNextClick() {
   const swallow = (event: Event) => event.stopPropagation();
   window.addEventListener("click", swallow, { capture: true, once: true });
   setTimeout(() => window.removeEventListener("click", swallow, { capture: true }), 0);

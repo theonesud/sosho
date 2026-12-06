@@ -29,10 +29,17 @@ interface EdgeLayerProps {
   readonly scene: Scene;
   readonly selectedEdge: string | null;
   readonly markedEdges: ReadonlySet<string>;
+  readonly hiddenEdge: string | null;
   readonly onSelectEdge: (id: string) => void;
 }
 
-export function EdgeLayer({ scene, selectedEdge, markedEdges, onSelectEdge }: EdgeLayerProps) {
+export function EdgeLayer({
+  scene,
+  selectedEdge,
+  markedEdges,
+  hiddenEdge,
+  onSelectEdge,
+}: EdgeLayerProps) {
   return (
     <svg
       className="wires"
@@ -62,6 +69,7 @@ export function EdgeLayer({ scene, selectedEdge, markedEdges, onSelectEdge }: Ed
         </marker>
       </defs>
       {scene.edges.map((edge) => {
+        if (edge.id === hiddenEdge) return null;
         const path = wirePath(edge.from, edge.to, edge);
         const broken = !edge.inner && (markedEdges.has(edge.id) || edge.dangling);
         return (

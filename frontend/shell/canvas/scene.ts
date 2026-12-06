@@ -41,6 +41,11 @@ export interface AnchorRef {
   readonly port: string;
 }
 
+export interface WireInto {
+  readonly id: string;
+  readonly from: AnchorRef;
+}
+
 export interface Scene {
   readonly nodes: ReadonlyMap<string, SceneNode>;
   readonly edges: readonly SceneEdge[];
@@ -64,6 +69,8 @@ export interface CanvasInteractions {
   readonly onDismiss: () => void;
   readonly onBox: (ids: readonly string[], additive: boolean) => void;
   readonly onConnect: (from: AnchorRef, to: AnchorRef) => void;
+  readonly wireInto: (to: AnchorRef) => WireInto | null;
+  readonly onReconnect: (from: AnchorRef, to: AnchorRef, next: AnchorRef | null) => void;
 }
 
 export { wirePath, wirePoint } from "./wire-curve";

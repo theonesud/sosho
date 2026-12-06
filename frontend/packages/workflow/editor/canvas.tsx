@@ -6,6 +6,7 @@ import { mergeSelection } from "../../../shell/canvas/select-mode";
 import type { MoveNodes } from "../../../shell/canvas/use-node-drag";
 import type { Marks } from "../model/problems";
 import type { NodeUpdate, Workflow } from "../model/schema/workflow";
+import { wireKey } from "../model/workflow-ops";
 import { type EditorAction, type Selection, selectedIds } from "../parts/editor-state";
 import type { FrameActions } from "../parts/frame-controls";
 import type { GraphLayout, NodeLayout, Placement } from "../scene/layout";
@@ -57,6 +58,22 @@ function interactionsOf(props: Props): CanvasInteractions | null {
       dispatch({
         type: "select-nodes",
         ids: mergeSelection(selectedIds(selection), ids, additive),
+      }),
+    wireInto: (to) => {
+      const found = props.workflow.wires.find(
+        (wire) => wire.to_node === to.node && wire.to_port === to.port,
+      );
+      return found
+        ? { id: wireKey(found), from: { node: found.from_node, port: found.from_port } }
+        : null;
+    },
+    onReconnect: (from, to, next) =>
+      dispatch({
+        type: "reconnect",
+        from: { from_node: from.node, from_port: from.port, to_node: to.node, to_port: to.port },
+        to: next
+          ? { from_node: from.node, from_port: from.port, to_node: next.node, to_port: next.port }
+          : null,
       }),
     onConnect: (from, to) =>
       dispatch({
