@@ -95,8 +95,8 @@ CAUTION: Destructive and outward-facing actions are hard to undo.
 | Command | Purpose |
 | :--- | :--- |
 | `make setup` | Install tools, dependencies, and git hooks. Run it one time on each machine. |
-| `make test` | Run `make up RELOAD=1`, then all checks and all tests, including `live` tests. It does not change files. |
-| `make test FAST=1` | Run all checks and all tests that are not marked `live`. No model call, no live stack. It does not change files. |
+| `make test` | Run `make fix` and `make up RELOAD=1`, then all checks and all tests, including `live` tests. |
+| `make test FAST=1` | Run `make fix`, then all checks and all tests that are not marked `live`. No model call, no live stack. |
 | `make fix` | Format and fix files. |
 
 5.3 These actions run automatically in every agent through its adapter file. Section 7 lists the adapter files.

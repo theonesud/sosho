@@ -21,8 +21,8 @@ Run `make setup` one time on each machine. Then run the targets in this table.
 | `make up RELOAD=1` | Run the Vite dev server on port 3000 and the API on port 3001. Use it to change the UI. |
 | `make down` | Stop the workflow worker and all Docker services. |
 | `make logs` | Follow the Docker and workflow worker logs. |
-| `make test FAST=1` | Run all checks and all tests that are not marked `live`. It does not call a model. |
-| `make test` | Run `make up RELOAD=1`, then all checks and all tests, including `live` tests. |
+| `make test FAST=1` | Run `make fix`, then all checks and all tests that are not marked `live`. It does not call a model. |
+| `make test` | Run `make fix` and `make up RELOAD=1`, then all checks and all tests, including `live` tests. |
 | `make fix` | Apply the safe format and lint fixes. |
 
 Open the UI at http://127.0.0.1:3000. The same port serves the API.

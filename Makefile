@@ -32,8 +32,8 @@ SHFMT := $(RUN) shfmt -i 2 -ci
 _usage:
 	@echo "Sosho targets: setup, test (FAST=1, COV=1), fix, up, down, logs, memory-init, memory-preload, memory-audit, memory-rollback, memory-health."
 	@echo "make setup: install mise, the pinned tools, dependencies, the workflow worker, and generate model config from models.yaml. Run make up."
-	@echo "make test: run every non-mutating check and test. Vale prints warnings only."
-	@echo "  Full make test runs make up RELOAD=1 first, then all checks and all tests."
+	@echo "make test: run make fix, then every check and test. Vale prints warnings only."
+	@echo "  Full make test runs make fix and make up RELOAD=1 first, then all checks and all tests."
 	@echo "  A live test fails when a service is missing. Tests call only local models."
 	@echo "  FAST=1 skips make up and the tests marked live. FAST accepts only empty or 1."
 	@echo "  Use COV=1 for coverage."
@@ -103,6 +103,7 @@ ifneq ($(FAST),1)
 	$(error FAST must be empty or 1. Got "$(FAST)")
 endif
 endif
+	@$(MAKE) --no-print-directory fix || exit 1
 ifeq ($(FAST),)
 	@$(MAKE) --no-print-directory up RELOAD=1 || exit 1
 endif
