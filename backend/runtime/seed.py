@@ -62,13 +62,19 @@ def seed_workflows(client: httpx.Client, folder: Path = SEED_DIR) -> SeedResult:
     for seed in load_seed_files(folder):
         found = client.get(f"/api/workflow/workflows/{seed.id}")
         if found.status_code == NOT_FOUND:
-            body = {"id": seed.id, "name": seed.name, "description": seed.description}
+            body = {
+                "id": seed.id,
+                "name": seed.name,
+                "description": seed.description,
+                "workflow": seed.draft(),
+            }
             client.post("/api/workflow/workflows", json=body).raise_for_status()
-        else:
-            found.raise_for_status()
-            if found.json()["latest_version"] is not None:
-                result.kept.append(seed.id)
-                continue
+            result.created.append(seed.id)
+            continue
+        found.raise_for_status()
+        if found.json()["latest_version"] is not None:
+            result.kept.append(seed.id)
+            continue
         _add_version(client, seed)
         result.created.append(seed.id)
     return result

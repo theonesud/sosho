@@ -177,7 +177,11 @@ function problemOf(kind: FrameProblem["kind"], ref: string, detail: string): Fra
       reason: `${ref} is already open in a frame above, so its inner nodes are not drawn again. ${detail}`,
     };
   }
-  return { kind, title: "This workflow version could not be loaded", reason: `${ref}: ${detail}` };
+  return {
+    kind,
+    title: "This workflow version could not be loaded",
+    reason: `${ref}: ${detail}`,
+  };
 }
 
 function frameTarget(node: WorkflowNode, where: Where, ctx: Context): Target | null {
@@ -188,7 +192,12 @@ function frameTarget(node: WorkflowNode, where: Where, ctx: Context): Target | n
   const found = frames.resolve(workflowId, version);
   const expanded = !frames.collapsed.has(where.path);
   const make = (problem: FrameProblem | null, workflow: Workflow | null): Target => ({
-    info: { workflowId, version, expanded: expanded || problem !== null, problem },
+    info: {
+      workflowId,
+      version,
+      expanded: expanded || problem !== null,
+      problem,
+    },
     ref,
     workflow,
   });
@@ -216,7 +225,12 @@ function sizeNode(node: WorkflowNode, where: Where, ctx: Context): Sized {
     const trail = [...where.trail, target.ref];
     const block: Block = target.workflow
       ? placeScope(target.workflow, `${path}/`, depth + 1, trail, ctx)
-      : { width: MESSAGE_WIDTH, height: MESSAGE_HEIGHT, entries: [], routes: [] };
+      : {
+          width: MESSAGE_WIDTH,
+          height: MESSAGE_HEIGHT,
+          entries: [],
+          routes: [],
+        };
     const width = Math.max(baseWidth, block.width + 2 * FRAME_GAP);
     const height =
       inHeight +
@@ -289,6 +303,32 @@ function newGraph(depth: number) {
   return graph;
 }
 
+function chainStartAndEnd(
+  workflow: Workflow,
+  sized: ReadonlyMap<string, Sized>,
+  graph: ReturnType<typeof newGraph>,
+): void {
+  const start = workflow.nodes.find((node) => node.type === "start");
+  const end = workflow.nodes.find((node) => node.type === "end");
+  const hasIn = new Set<string>();
+  const hasOut = new Set<string>();
+  for (const wire of workflow.wires) {
+    if (!sized.has(wire.from_node) || !sized.has(wire.to_node)) continue;
+    if (wire.from_node === wire.to_node) continue;
+    hasOut.add(wire.from_node);
+    hasIn.add(wire.to_node);
+  }
+  for (const node of workflow.nodes) {
+    if (!sized.has(node.id)) continue;
+    if (start && node.id !== start.id && node.type !== "start" && !hasIn.has(node.id)) {
+      if (!graph.hasEdge(start.id, node.id)) graph.setEdge(start.id, node.id);
+    }
+    if (end && node.id !== end.id && node.type !== "end" && !hasOut.has(node.id)) {
+      if (!graph.hasEdge(node.id, end.id)) graph.setEdge(node.id, end.id);
+    }
+  }
+}
+
 function placeScope(
   workflow: Workflow,
   prefix: string,
@@ -310,6 +350,7 @@ function placeScope(
       graph.setEdge(wire.from_node, wire.to_node);
     }
   }
+  chainStartAndEnd(workflow, sized, graph);
   dagre.layout(graph);
   const entries: Entry[] = [];
   const routes: (readonly [string, Route])[] = [];
@@ -326,7 +367,10 @@ function placeScope(
     };
     const { path } = found.layout;
     rects.set(node.id, rect);
-    entries.push({ placement: { path, node, scope, depth }, layout: { ...found.layout, rect } });
+    entries.push({
+      placement: { path, node, scope, depth },
+      layout: { ...found.layout, rect },
+    });
     for (const entry of found.inner?.block.entries ?? []) {
       entries.push(
         shifted(entry, rect.x + (found.inner?.dx ?? 0), rect.y + (found.inner?.dy ?? 0)),
@@ -347,7 +391,11 @@ function placeScope(
     if (!points || points.length <= 3) continue;
     routes.push([
       routeKey(`${prefix}${wire.from_node}`, `${prefix}${wire.to_node}`),
-      { points: points.map((p: Point) => ({ x: p.x, y: p.y })), fromRect, toRect },
+      {
+        points: points.map((p: Point) => ({ x: p.x, y: p.y })),
+        fromRect,
+        toRect,
+      },
     ]);
   }
   const size = graph.graph();

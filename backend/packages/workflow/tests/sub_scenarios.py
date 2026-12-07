@@ -183,8 +183,9 @@ def failures_name_the_inner_node_and_a_bad_sub_workflow_never_starts(client: Tes
         client.post("/api/workflow/workflows", json={"id": "broken", "name": "broken"}).status_code
         == 201
     )
-    store_unchecked(client, broken, 0)
-    assert create_and_save(client, wrap("holder", list_workflow("broken"))).status_code == 201
+    store_unchecked(client, broken, 1)
+    held_wrap = wrap("holder", list_workflow("broken"), 2)
+    assert create_and_save(client, held_wrap).status_code == 201
     held = wait_finished(client, start_run(client, "holder", {"topic": "tea"}))
     assert held.run.status == "failed"
     assert "ports_out_of_date" in (held.run.error or "")

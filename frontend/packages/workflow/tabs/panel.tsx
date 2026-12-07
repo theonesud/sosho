@@ -240,21 +240,20 @@ function Skeletons() {
 function WorkflowTree(props: WorkflowTreeProps) {
   const { list, activeId, openedVersion, tooltip, onRetry } = props;
   const [renaming, setRenaming] = useState<string | null>(null);
-  const [expandedId, setExpandedId] = useState<string | null>(activeId);
-  const prevActiveId = useRef(activeId);
-  useEffect(() => {
-    if (activeId === prevActiveId.current) return;
-    prevActiveId.current = activeId;
-    setExpandedId(activeId);
-  }, [activeId]);
+  const [collapsed, setCollapsed] = useState<{ at: string | null; id: string } | null>(null);
+  const collapsedId = collapsed !== null && collapsed.at === activeId ? collapsed.id : null;
+  const expandedId = collapsedId === activeId ? null : activeId;
 
   const handleToggle = (item: WorkflowSummary) => {
     tooltip.close();
     if (item.id === activeId && expandedId === item.id) {
-      setExpandedId(null);
+      setCollapsed({ at: activeId, id: item.id });
       return;
     }
-    setExpandedId(item.id);
+    if (item.id === activeId && expandedId !== item.id) {
+      setCollapsed(null);
+      return;
+    }
     navigate({
       kind: "workflow",
       id: item.id,

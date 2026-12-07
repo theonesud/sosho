@@ -12,9 +12,19 @@ function skipping(): Workflow {
   if (!start || !end) throw new Error("test workflow has no start or end");
   const middle = { ...end, id: "mid" };
   const wires = [
-    { from_node: "start", from_port: "topic", to_node: "mid", to_port: "topic" },
+    {
+      from_node: "start",
+      from_port: "topic",
+      to_node: "mid",
+      to_port: "topic",
+    },
     { from_node: "mid", from_port: "topic", to_node: "end", to_port: "topic" },
-    { from_node: "start", from_port: "topic", to_node: "end", to_port: "topic" },
+    {
+      from_node: "start",
+      from_port: "topic",
+      to_node: "end",
+      to_port: "topic",
+    },
   ];
   return { ...base, nodes: [start, middle, end], wires };
 }

@@ -33,8 +33,8 @@ export const takenIds = (summaries: readonly WorkflowSummary[]): Set<string> =>
 
 export const withId = (workflow: Workflow, id: string): Workflow => ({ ...workflow, id });
 
-export function createdRoute(id: string, imported: boolean): Route {
-  return { kind: "workflow", id, version: imported ? 1 : null, runId: null, node: null };
+export function createdRoute(id: string): Route {
+  return { kind: "workflow", id, version: 1, runId: null, node: null };
 }
 
 export function routeAfterDelete(summaries: readonly WorkflowSummary[], id: string): Route {
@@ -46,8 +46,11 @@ export function routeAfterDelete(summaries: readonly WorkflowSummary[], id: stri
 
 export interface CreateSteps {
   readonly content: (() => Promise<Workflow>) | null;
-  readonly make: (id: string, name: string) => Promise<{ readonly id: string }>;
-  readonly save: (id: string, workflow: Workflow) => Promise<unknown>;
+  readonly make: (
+    id: string,
+    name: string,
+    workflow: Workflow | null,
+  ) => Promise<{ readonly id: string }>;
 }
 
 export async function runCreate(
@@ -57,9 +60,10 @@ export async function runCreate(
   steps: CreateSteps,
 ): Promise<Route> {
   const workflow = steps.content === null ? null : await steps.content();
-  const made = await createFree(base, name, taken, steps.make);
-  if (workflow !== null) await steps.save(made.id, withId(workflow, made.id));
-  return createdRoute(made.id, workflow !== null);
+  const made = await createFree(base, name, taken, (id, label) =>
+    steps.make(id, label, workflow === null ? null : withId(workflow, id)),
+  );
+  return createdRoute(made.id);
 }
 
 export interface MissingInput {

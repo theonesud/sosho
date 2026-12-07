@@ -1,4 +1,5 @@
-import { duplicateIn, type Pasted, pasteInto } from "../model/clipboard";
+import type { Point, Rect } from "../../../shell/canvas/scene";
+import { duplicateIn, type Pasted, pasteInto, type Where } from "../model/clipboard";
 import type { Resolver } from "../model/derive/derive";
 import {
   changedNodeIds,
@@ -26,6 +27,7 @@ import {
   syncPorts,
   wireKey,
 } from "../model/workflow-ops";
+import { nudgePoints } from "../scene/placement";
 import { keepNodes, NO_OVERRIDES, type Overrides, samePositions } from "../scene/positions";
 
 export type Selection =
@@ -45,6 +47,8 @@ export interface EditorState extends History {
   readonly positions: Overrides;
   readonly baseVersion: number;
   readonly openedVersion: number;
+  readonly loadId: number;
+  readonly tidyId: number;
   readonly coalesce: string | null;
   readonly savedJson: string;
   readonly selection: Selection;
@@ -62,9 +66,18 @@ export type EditorAction =
       readonly nodeId: string;
       readonly change: (node: WorkflowNode) => WorkflowNode;
     }
-  | { readonly type: "add-node"; readonly node: WorkflowNode }
+  | {
+      readonly type: "add-node";
+      readonly node: WorkflowNode;
+      readonly at?: Point;
+      readonly avoid?: readonly Rect[];
+    }
   | { readonly type: "wire"; readonly wire: Wire }
-  | { readonly type: "reconnect"; readonly from: Wire; readonly to: Wire | null }
+  | {
+      readonly type: "reconnect";
+      readonly from: Wire;
+      readonly to: Wire | null;
+    }
   | { readonly type: "delete-selection" }
   | { readonly type: "move"; readonly positions: Overrides }
   | { readonly type: "move-commit"; readonly from: Overrides }
@@ -75,18 +88,42 @@ export type EditorAction =
   | { readonly type: "select-all" }
   | { readonly type: "undo" }
   | { readonly type: "redo" }
-  | { readonly type: "paste"; readonly text: string; readonly newId: () => string }
-  | { readonly type: "duplicate"; readonly newId: () => string }
+  | {
+      readonly type: "paste";
+      readonly text: string;
+      readonly newId: () => string;
+      readonly at?: Point;
+      readonly avoid?: readonly Rect[];
+    }
+  | {
+      readonly type: "duplicate";
+      readonly newId: () => string;
+      readonly where?: Where;
+      readonly at?: Point;
+      readonly avoid?: readonly Rect[];
+    }
   | {
       readonly type: "load";
       readonly workflow: Workflow;
       readonly baseVersion: number;
       readonly openedVersion: number;
     }
-  | { readonly type: "toggle-open"; readonly nodeId: string; readonly path: string }
+  | {
+      readonly type: "toggle-open";
+      readonly nodeId: string;
+      readonly path: string;
+    }
   | { readonly type: "saving" }
-  | { readonly type: "saved"; readonly response: SaveResponse; readonly workflow: Workflow }
-  | { readonly type: "refused"; readonly problems: readonly Problem[]; readonly message: string }
+  | {
+      readonly type: "saved";
+      readonly response: SaveResponse;
+      readonly workflow: Workflow;
+    }
+  | {
+      readonly type: "refused";
+      readonly problems: readonly Problem[];
+      readonly message: string;
+    }
   | { readonly type: "conflict" }
   | { readonly type: "failed"; readonly message: string };
 
@@ -108,6 +145,8 @@ export function initialState(
     positions: NO_OVERRIDES,
     baseVersion,
     openedVersion,
+    loadId: 0,
+    tidyId: 0,
     coalesce: null,
     savedJson: workflowJson(workflow),
     selection: { kind: "none" },
@@ -194,10 +233,16 @@ function travel(state: EditorState, step: typeof stepBack): EditorState {
     : withSelection(base, ids);
 }
 
-function pastedState(state: EditorState, pasted: Pasted | null): EditorState {
+function pastedState(
+  state: EditorState,
+  pasted: Pasted | null,
+  avoid: readonly Rect[] = [],
+): EditorState {
   if (!pasted) return state;
   const next = edited(state, pasted.workflow, []);
-  return withSelection(next, pasted.ids);
+  const positions = new Map(next.positions);
+  for (const [id, at] of nudgePoints(avoid, pasted.positions)) positions.set(id, at);
+  return withSelection({ ...next, positions }, pasted.ids);
 }
 
 function toggled(state: EditorState, nodeId: string, path: string): EditorState {
@@ -253,11 +298,24 @@ export function reduce(state: EditorState, action: EditorAction): EditorState {
         [action.nodeId],
         `patch:${action.nodeId}`,
       );
-    case "add-node":
+    case "add-node": {
+      const added = edited(
+        state,
+        { ...state.workflow, nodes: [...state.workflow.nodes, action.node] },
+        [],
+      );
+      const at = action.at
+        ? nudgePoints(action.avoid ?? [], new Map([[action.node.id, action.at]])).get(
+            action.node.id,
+          )
+        : undefined;
+      const positions = at ? new Map(added.positions).set(action.node.id, at) : added.positions;
       return {
-        ...edited(state, { ...state.workflow, nodes: [...state.workflow.nodes, action.node] }, []),
+        ...added,
+        positions,
         selection: { kind: "node", id: action.node.id },
       };
+    }
     case "wire":
       return edited(state, addWire(state.workflow, action.wire), [
         action.wire.from_node,
@@ -271,10 +329,12 @@ export function reduce(state: EditorState, action: EditorAction): EditorState {
       return { ...state, positions: action.positions };
     case "move-commit":
       return movedCommit(state, action.from);
-    case "tidy":
+    case "tidy": {
+      const next = { ...state, tidyId: state.tidyId + 1 };
       return state.positions.size === 0
-        ? state
-        : movedCommit({ ...state, positions: NO_OVERRIDES }, state.positions);
+        ? next
+        : movedCommit({ ...next, positions: NO_OVERRIDES }, state.positions);
+    }
     case "select":
       return { ...state, selection: action.selection };
     case "toggle-node":
@@ -291,15 +351,27 @@ export function reduce(state: EditorState, action: EditorAction): EditorState {
     case "redo":
       return travel(state, stepForward);
     case "paste":
-      return pastedState(state, pasteInto(state.workflow, action.text, action.newId));
+      return pastedState(
+        state,
+        pasteInto(state.workflow, action.text, action.newId, action.at),
+        action.avoid,
+      );
     case "duplicate":
       return pastedState(
         state,
-        duplicateIn(state.workflow, selectedIds(state.selection), action.newId),
+        duplicateIn(
+          state.workflow,
+          selectedIds(state.selection),
+          action.newId,
+          action.where,
+          action.at,
+        ),
+        action.avoid,
       );
     case "load":
       return {
         ...initialState(action.workflow, action.baseVersion, state.resolver, action.openedVersion),
+        loadId: state.loadId + 1,
         open: state.open,
       };
     case "toggle-open":

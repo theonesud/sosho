@@ -39,8 +39,7 @@ export function useWorkflowActions({ workflowId, summaries, refresh, toast }: Op
       try {
         const route = await runCreate(base, name, taken(), {
           content,
-          make: api.createWorkflow,
-          save: (id, workflow) => api.save(id, workflow, 0),
+          make: (id, label, workflow) => api.createWorkflow(id, label, workflow ?? undefined),
         });
         await refresh();
         if (route.kind === "workflow") setGone((ids) => ids.filter((id) => id !== route.id));

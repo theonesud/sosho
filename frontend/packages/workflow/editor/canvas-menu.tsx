@@ -7,7 +7,7 @@ import {
   MenuSubContent,
   MenuSubTrigger,
 } from "@ui-sdk/react/menu";
-import type { ContextTarget } from "../../../shell/canvas/scene";
+import type { ContextTarget, Point } from "../../../shell/canvas/scene";
 import type { NodeType } from "../model/schema/workflow";
 import { NODE_TYPE_LABELS } from "../model/workflow-ops";
 import { contextEntries } from "../parts/context-menu";
@@ -25,18 +25,19 @@ interface Props {
   readonly menu: CanvasMenuState | null;
   readonly edit: EditApi;
   readonly onAdd: (type: NodeType) => void;
+  readonly place: (x: number, y: number) => Point | undefined;
   readonly onClose: () => void;
 }
 
 const NEW_PREFIX = "new:";
 
-function run(value: string, edit: EditApi, onAdd: (type: NodeType) => void) {
+function run(value: string, edit: EditApi, onAdd: (type: NodeType) => void, at: Point | undefined) {
   const type = NODE_TYPE_ORDER.find((entry) => `${NEW_PREFIX}${entry}` === value);
   if (type) return onAdd(type);
   const actions: Readonly<Record<string, () => void>> = {
     copy: () => void edit.copy(),
-    paste: edit.paste,
-    duplicate: edit.duplicate,
+    paste: () => edit.paste(at),
+    duplicate: () => edit.duplicate(at),
     delete: edit.deleteSelected,
     "delete-wire": edit.deleteSelected,
     "select-all": edit.selectAll,
@@ -45,7 +46,7 @@ function run(value: string, edit: EditApi, onAdd: (type: NodeType) => void) {
   actions[value]?.();
 }
 
-export function CanvasMenu({ menu, edit, onAdd, onClose }: Props) {
+export function CanvasMenu({ menu, edit, onAdd, place, onClose }: Props) {
   const controller = useMenuController(menu, onClose);
   const entries = menu
     ? contextEntries(menu.target, {
@@ -62,7 +63,7 @@ export function CanvasMenu({ menu, edit, onAdd, onClose }: Props) {
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      onAction={(value) => run(value, edit, onAdd)}
+      onAction={(value) => run(value, edit, onAdd, menu ? place(menu.x, menu.y) : undefined)}
     >
       <MenuContent side="bottom" align="start" collisionPadding={8} finalFocus="none">
         {entries.map((entry) => {

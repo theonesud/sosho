@@ -102,3 +102,8 @@ reason = "Vitest reads this directive to select the jsdom environment for this f
 path = "frontend/shell/frame/router-guard.test.ts"
 text = "/** @vitest-environment jsdom */"
 reason = "Vitest reads this directive to select the jsdom environment for this file. Without it the test has no window or history."
+
+[[comment]]
+path = "frontend/vite.config.ts"
+text = "// Vite 8.4.1: wait for in-place writes so the dev server never caches an empty module."
+reason = "An in-place write can show the dev server an empty file. Without the wait option the server caches an empty module."

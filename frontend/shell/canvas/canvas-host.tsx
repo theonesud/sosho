@@ -2,16 +2,17 @@ import {
   type ReactNode,
   type PointerEvent as ReactPointerEvent,
   type RefObject,
+  useEffect,
   useRef,
 } from "react";
 import { IconTip } from "../ui/primitives";
 import { DROP_RADIUS, dotNear } from "./anchors";
 import { useBoxSelect, useSpaceHeld } from "./box-select";
-import { type CameraHooks, toWorld, useCamera } from "./camera";
+import { type CameraHooks, frameDims, toWorld, useCamera } from "./camera";
 import { isTextTarget } from "./camera-input";
 import { contextTargetOf } from "./context-target";
 import { DraftLayer, EdgeLayer } from "./edge-layer";
-import type { CanvasInteractions, Scene } from "./scene";
+import type { CanvasInteractions, Point, Scene } from "./scene";
 import { boxAdditive } from "./select-mode";
 import { dragTarget, type MoveNodes, useNodeDrag } from "./use-node-drag";
 import { useWireDrag } from "./use-wire-drag";
@@ -21,10 +22,17 @@ export interface CanvasApi {
   readonly pin: (nodeId: string) => void;
 }
 
+export interface CanvasProbe {
+  readonly world: (clientX: number, clientY: number) => Point;
+  readonly pointer: () => Point | null;
+  readonly center: () => Point;
+}
+
 interface CanvasHostProps {
+  readonly probe?: RefObject<CanvasProbe | null>;
   readonly scene: Scene;
   readonly fitScene: Scene;
-  readonly glide: boolean;
+  readonly viewKey: string;
   readonly interactions: CanvasInteractions | null;
   readonly panelOpen: boolean;
   readonly selectedEdge: string | null;
@@ -119,6 +127,37 @@ function useGestures(
   return { box, wire, onPointerDownCapture, onPointerDown };
 }
 
+function useProbe(
+  probe: RefObject<CanvasProbe | null> | undefined,
+  frame: RefObject<HTMLDivElement | null>,
+  camera: Camera,
+  panelOpen: boolean,
+  last: RefObject<Point | null>,
+) {
+  const open = useLatest(panelOpen);
+  useEffect(() => {
+    if (!probe) return;
+    const world = (clientX: number, clientY: number): Point => {
+      const rect = frame.current?.getBoundingClientRect() ?? { left: 0, top: 0 };
+      return toWorld(camera.live.current, rect, clientX, clientY);
+    };
+    probe.current = {
+      world,
+      pointer: () => (last.current ? world(last.current.x, last.current.y) : null),
+      center: () => {
+        const element = frame.current;
+        if (!element) return world(0, 0);
+        const size = frameDims(element.clientWidth, element.clientHeight, open.current);
+        const rect = element.getBoundingClientRect();
+        return world(rect.left + size.width / 2, rect.top + size.height / 2);
+      },
+    };
+    return () => {
+      probe.current = null;
+    };
+  }, [probe, frame, camera, open, last]);
+}
+
 function ZoomBar({ camera }: { readonly camera: Camera }) {
   return (
     <div className="cv-zoom" data-no-pan="" role="toolbar" aria-label="Zoom">
@@ -138,8 +177,9 @@ export function CanvasHost(props: CanvasHostProps) {
       latestInteractions.current?.onContext({ ...point, target: contextTargetOf(target) }),
     onDismiss: () => latestInteractions.current?.onDismiss(),
   });
-  const glideRef = useLatest(props.glide);
-  const camera = useCamera(frame, props.fitScene, props.panelOpen, hooks, glideRef);
+  const lastPointer = useRef<Point | null>(null);
+  const camera = useCamera(frame, props.fitScene, props.panelOpen, hooks, props.viewKey);
+  useProbe(props.probe, frame, camera, props.panelOpen, lastPointer);
   const { box, wire, onPointerDownCapture, onPointerDown } = useGestures(
     frame,
     scene,
@@ -162,6 +202,9 @@ export function CanvasHost(props: CanvasHostProps) {
       onAuxClick={(event) => event.preventDefault()}
       onContextMenu={(event) => {
         if (!isTextTarget(event.target)) event.preventDefault();
+      }}
+      onPointerMove={(event) => {
+        lastPointer.current = { x: event.clientX, y: event.clientY };
       }}
       onPointerDownCapture={onPointerDownCapture}
       onPointerDown={onPointerDown}

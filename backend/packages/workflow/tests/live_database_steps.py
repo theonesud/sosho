@@ -39,8 +39,7 @@ def step_two_saves_on_the_same_base_version_conflict_at_the_unique_key(dbname: s
             caught.append(error)
 
     try:
-        repo.create(WORKFLOW_ID, "Race", "", now)
-        assert repo.add_version(WORKFLOW_ID, 0, {"first": True}, now).version == 1
+        assert repo.create(WORKFLOW_ID, "Race", "", {"first": True}, now).version == 1
         holder.execute(
             "INSERT INTO workflow_versions (workflow_id, version, workflow, created_at) "
             "VALUES (%s, 2, '{}', %s)",

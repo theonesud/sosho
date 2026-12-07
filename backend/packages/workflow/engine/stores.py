@@ -20,8 +20,13 @@ class VersionStore:
     def __init__(self, engine: Engine) -> None:
         self._repo = WorkflowRepo(engine)
 
-    def create(self, workflow_id: str, name: str, description: str, now: datetime) -> None:
-        self._repo.create(workflow_id, name, description, now)
+    def create(
+        self, workflow_id: str, name: str, description: str, workflow: Workflow, now: datetime
+    ) -> VersionRecord:
+        row = self._repo.create(
+            workflow_id, name, description, workflow.model_dump(mode="json"), now
+        )
+        return _record(row)
 
     def rename(self, workflow_id: str, name: str) -> bool:
         return self._repo.rename(workflow_id, name)

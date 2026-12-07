@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
+import type { Point } from "../../../shell/canvas/scene";
 import type { ToastApi } from "../../../shell/lib/toast";
+import type { Where } from "../model/clipboard";
 import { readBuffer, useClipboardBuffer, writeBuffer } from "./clipboard-buffer";
 import {
   copiedText,
@@ -22,8 +24,8 @@ export interface EditApi {
   readonly canTidy: boolean;
   readonly tidy: () => void;
   readonly copy: () => Promise<void>;
-  readonly paste: () => void;
-  readonly duplicate: () => void;
+  readonly paste: (at?: Point) => void;
+  readonly duplicate: (at?: Point) => void;
   readonly deleteSelected: () => void;
   readonly selectAll: () => void;
 }
@@ -34,6 +36,8 @@ interface Options {
   readonly editable: boolean;
   readonly toast: Pick<ToastApi, "info" | "success" | "danger">;
   readonly newId: () => string;
+  readonly where: Where;
+  readonly cursor: () => Point | undefined;
 }
 
 const COPY_FAILED = "Copy failed. The browser blocked the clipboard.";
@@ -46,10 +50,10 @@ function useCommands(options: Options) {
   const latest = useRef(options);
   latest.current = options;
   return useMemo(() => {
-    const textOf = () => selectionText(latest.current.state);
-    const pasteText = (text: string) => {
-      const { dispatch, toast, newId, state } = latest.current;
-      const result = pasteAction(text, newId);
+    const textOf = () => selectionText(latest.current.state, latest.current.where);
+    const pasteText = (text: string, at?: Point) => {
+      const { dispatch, toast, newId, state, cursor } = latest.current;
+      const result = pasteAction(text, newId, at ?? cursor());
       if (typeof result === "string") return toast.info(result);
       dispatch(result);
       const skipped = skippedNote(state.workflow, text);
@@ -71,16 +75,21 @@ function useCommands(options: Options) {
         }
         latest.current.toast.success(message);
       },
-      paste: () => {
+      paste: (at?: Point) => {
         if (!latest.current.editable) return;
         const text = readBuffer();
         if (text === null) return latest.current.toast.info(NOTHING_TO_PASTE);
-        pasteText(text);
+        pasteText(text, at);
       },
-      duplicate: () => {
-        const { dispatch, editable, newId, toast, state } = latest.current;
+      duplicate: (at?: Point) => {
+        const { dispatch, editable, newId, toast, state, where, cursor } = latest.current;
         if (!editable) return;
-        dispatch({ type: "duplicate", newId });
+        const target = at ?? cursor();
+        dispatch(
+          target
+            ? { type: "duplicate", newId, where, at: target }
+            : { type: "duplicate", newId, where },
+        );
         const text = selectionText(state);
         const skipped = text === null ? null : skippedNote(state.workflow, text);
         if (skipped) toast.info(skipped);
@@ -145,7 +154,7 @@ export function useEditing(options: Options): EditApi {
     canDelete: state.selection.kind !== "none",
     selectedCount: selectedIds(state.selection).length,
     nodeCount: state.workflow.nodes.length,
-    canTidy: state.positions.size > 0,
+    canTidy: state.workflow.nodes.length > 0,
     tidy: () => dispatch({ type: "tidy" }),
     copy: commands.copy,
     paste: commands.paste,

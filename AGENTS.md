@@ -102,7 +102,7 @@ CAUTION: Destructive and outward-facing actions are hard to undo.
 5.3 These actions run automatically in every agent through its adapter file. Section 7 lists the adapter files.
 
 - Before each read, search, edit, write, or shell command, `bin/agent-guard.py` runs. It blocks access to secret files.
-- After each edit, `bin/agent-post-edit.sh` runs. It runs `bin/check-tests.py` on the edited file, and reminds you to check layout and interaction states after frontend UI edits. Then `bin/agent-format.sh` formats the edited file.
+- After each edit, `bin/agent-post-edit.sh` runs. It runs `bin/check-tests.py` and `bin/check-comments.py` on the edited file. It blocks the edit if a check fails. After a frontend edit, it reminds you to check layout, interaction states, and state transitions. Then `bin/agent-format.sh` formats the edited file.
 - Before a full `make test`, `bin/agent-guard.py` asks the owner to confirm in Claude Code. In pi, OpenCode, and Antigravity, it blocks the command.
 - At pre-commit, the hook fixes and re-stages staged files. It also scans for secrets and warns on prose.
 - At commit-msg, the hook checks the Conventional Commits format.

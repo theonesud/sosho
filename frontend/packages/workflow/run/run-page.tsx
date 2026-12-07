@@ -172,7 +172,7 @@ function RunBody({ target, node, name, onRename, onEditor, onOpenRun, onOpenWork
   const runLayout = useRunLayout(workflow, state, expanded, subs, collapse.collapsed);
   const scope = `${target.workflowId}@${target.version}`;
   const positions = useScopedPositions(scope);
-  const { layout, settled, glide, moves } = useNodePositions(runLayout, positions, scope);
+  const { layout, settled, moves } = useNodePositions(runLayout, positions, scope);
   const dispatch = useCallback((action: EditorAction) => {
     if (action.type === "select") setSelection(action.selection);
   }, []);
@@ -326,10 +326,10 @@ function RunBody({ target, node, name, onRename, onEditor, onOpenRun, onOpenWork
         }
       />
       <Canvas
+        viewKey={scope}
         workflow={workflow}
         layout={layout}
         settled={settled}
-        glide={glide}
         marks={NO_MARKS}
         selection={selection}
         updates={NO_UPDATES}

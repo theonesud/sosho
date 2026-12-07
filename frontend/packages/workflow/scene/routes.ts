@@ -65,7 +65,10 @@ export function viaPoints(
   const dt = shifted(target, route.toRect);
   const via = route.points.slice(1, -1).map((p, i) => {
     const w = (lengths[i + 1] ?? 0) / total;
-    return { x: p.x + ds.x + (dt.x - ds.x) * w, y: p.y + ds.y + (dt.y - ds.y) * w };
+    return {
+      x: p.x + ds.x + (dt.x - ds.x) * w,
+      y: p.y + ds.y + (dt.y - ds.y) * w,
+    };
   });
   const chain = [from, ...via, to];
   let gap = Number.POSITIVE_INFINITY;

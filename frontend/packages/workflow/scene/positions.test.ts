@@ -72,7 +72,10 @@ it("keeps manual positions across edits, moves frame children with the frame, an
 
   const frameBefore = rect(first, "f");
   const childBefore = rect(first, "f/start");
-  overrides = moveNode(dragged, overrides, "f", { x: frameBefore.x + 300, y: frameBefore.y + 40 });
+  overrides = moveNode(dragged, overrides, "f", {
+    x: frameBefore.x + 300,
+    y: frameBefore.y + 40,
+  });
   const frameMoved = applyOverrides(first, overrides);
   expect(rect(frameMoved, "f/start")).toMatchObject({
     x: childBefore.x + 300,
@@ -91,7 +94,10 @@ it("keeps manual positions across edits, moves frame children with the frame, an
   expect(farthest.y + farthest.height).toBeLessThanOrEqual(frame.y + frame.height);
 
   const relativeBefore = rect(applyOverrides(first, overrides), "f/start");
-  overrides = moveNode(frameMoved, overrides, "f", { x: frameBefore.x + 100, y: frameBefore.y });
+  overrides = moveNode(frameMoved, overrides, "f", {
+    x: frameBefore.x + 100,
+    y: frameBefore.y,
+  });
   const followed = applyOverrides(first, overrides);
   expect(rect(followed, "f/start").x - rect(followed, "f").x).toBe(relativeBefore.x - frame.x);
 
@@ -99,7 +105,10 @@ it("keeps manual positions across edits, moves frame children with the frame, an
   const ids = new Set(afterEdit.order.filter((place) => place.scope === 0).map((p) => p.path));
   const kept = keepNodes(overrides, ids);
   expect(kept).toBe(overrides);
-  expect(rect(applyOverrides(afterEdit, kept), "start")).toMatchObject({ x: 700, y: 500 });
+  expect(rect(applyOverrides(afterEdit, kept), "start")).toMatchObject({
+    x: 700,
+    y: 500,
+  });
 
   const survivors = keepNodes(overrides, new Set(["f"]));
   expect([...survivors.keys()].sort()).toEqual(["f", "f/start"]);
@@ -109,7 +118,10 @@ it("keeps manual positions across edits, moves frame children with the frame, an
 
 it("moves a selected group by one delta, moves frame children only with their frame, and clamps", () => {
   const layout = laid(true);
-  const origin = (path: string) => ({ x: rect(layout, path).x, y: rect(layout, path).y });
+  const origin = (path: string) => ({
+    x: rect(layout, path).x,
+    y: rect(layout, path).y,
+  });
   const group = new Map([
     ["start", origin("start")],
     ["f", origin("f")],
@@ -120,7 +132,10 @@ it("moves a selected group by one delta, moves frame children only with their fr
     x: origin("start").x + 120,
     y: origin("start").y + 80,
   });
-  expect(rect(moved, "f")).toMatchObject({ x: origin("f").x + 120, y: origin("f").y + 80 });
+  expect(rect(moved, "f")).toMatchObject({
+    x: origin("f").x + 120,
+    y: origin("f").y + 80,
+  });
   expect(rect(moved, "f/start")).toMatchObject({
     x: origin("f/start").x + 120,
     y: origin("f/start").y + 80,
@@ -129,7 +144,10 @@ it("moves a selected group by one delta, moves frame children only with their fr
 
   const single = new Map([["end", origin("end")]]);
   const alone = applyOverrides(layout, moveGroup(layout, NO_OVERRIDES, single, { x: -40, y: 10 }));
-  expect(rect(alone, "end")).toMatchObject({ x: origin("end").x - 40, y: origin("end").y + 10 });
+  expect(rect(alone, "end")).toMatchObject({
+    x: origin("end").x - 40,
+    y: origin("end").y + 10,
+  });
   expect(rect(alone, "start")).toEqual(rect(layout, "start"));
 
   const inner = new Map([["f/start", origin("f/start")]]);
@@ -141,4 +159,13 @@ it("moves a selected group by one delta, moves frame children only with their fr
   const child = rect(pushed, "f/start");
   expect(child.x + child.width).toBeLessThanOrEqual(frame.x + frame.width);
   expect(child.y + child.height).toBeLessThanOrEqual(frame.y + frame.height);
+});
+
+it("stacks an unwired start above end with the same x center", () => {
+  const base = subWorkflow("bare", ["topic"], ["topic"]);
+  const layout = layoutGraph({ id: "bare", nodes: base.nodes, wires: [] }, new Map());
+  const start = rect(layout, "start");
+  const end = rect(layout, "end");
+  expect(end.y).toBeGreaterThan(start.y + start.height);
+  expect(Math.abs(start.x + start.width / 2 - (end.x + end.width / 2))).toBeLessThan(1);
 });

@@ -52,6 +52,12 @@ describe("shared toast", () => {
     expect(withAction.duration).toBe(1000);
     expect(withAction.action?.label).toBe("Undo");
     expect(toaster.toasts()).toHaveLength(5);
+    const keep = latest().id;
+    const gone = api.danger("Not saved.");
+    api.dismiss(gone);
+    expect(toaster.toasts()).toHaveLength(5);
+    expect(toaster.toasts().some((item) => item.id === gone)).toBe(false);
+    expect(toaster.toasts().some((item) => item.id === keep)).toBe(true);
     api.dismiss();
     expect(toaster.toasts()).toHaveLength(0);
   });

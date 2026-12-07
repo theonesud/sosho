@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Point } from "../../../shell/canvas/scene";
 import {
   nodeSchema,
   type Wire,
@@ -15,18 +16,49 @@ const clipSchema = z.object({
   mark: z.literal(MARK),
   nodes: z.array(nodeSchema),
   wires: z.array(wireSchema),
+  positions: z.record(z.string(), z.object({ x: z.number(), y: z.number() })).optional(),
 });
+
+export type Where = ReadonlyMap<string, Point>;
 
 export interface Pasted {
   readonly workflow: Workflow;
   readonly ids: readonly string[];
+  readonly positions: Where;
 }
 
-export function copyText(workflow: Workflow, ids: readonly string[]): string {
+export function copyText(workflow: Workflow, ids: readonly string[], where?: Where): string {
   const chosen = new Set(ids);
   const nodes = workflow.nodes.filter((node) => chosen.has(node.id));
   const wires = workflow.wires.filter((w) => chosen.has(w.from_node) && chosen.has(w.to_node));
-  return JSON.stringify({ mark: MARK, nodes, wires });
+  const positions: Record<string, Point> = {};
+  for (const node of nodes) {
+    const at = where?.get(node.id);
+    if (at) positions[node.id] = { x: at.x, y: at.y };
+  }
+  const base = { mark: MARK, nodes, wires };
+  return JSON.stringify(Object.keys(positions).length > 0 ? { ...base, positions } : base);
+}
+
+function placed(
+  copied: Readonly<Record<string, Point>> | undefined,
+  renamed: ReadonlyMap<string, string>,
+  at: Point | undefined,
+): Where {
+  const found: [string, Point][] = [];
+  for (const [old, id] of renamed) {
+    const point = copied?.[old];
+    if (point) found.push([id, point]);
+  }
+  if (!at || found.length === 0) return new Map();
+  const left = Math.min(...found.map(([, point]) => point.x));
+  const top = Math.min(...found.map(([, point]) => point.y));
+  return new Map(
+    found.map(([id, point]): [string, Point] => [
+      id,
+      { x: at.x + point.x - left, y: at.y + point.y - top },
+    ]),
+  );
 }
 
 function allowed(
@@ -58,7 +90,12 @@ export function skippedTypes(workflow: Workflow, text: string): readonly Workflo
   return clip.nodes.filter((node) => !allowed(workflow, node, taken)).map((node) => node.type);
 }
 
-export function pasteInto(workflow: Workflow, text: string, newId: () => string): Pasted | null {
+export function pasteInto(
+  workflow: Workflow,
+  text: string,
+  newId: () => string,
+  at?: Point,
+): Pasted | null {
   let raw: unknown;
   try {
     raw = JSON.parse(text);
@@ -86,11 +123,18 @@ export function pasteInto(workflow: Workflow, text: string, newId: () => string)
       wires: [...workflow.wires, ...wires],
     },
     ids: nodes.map((node) => node.id),
+    positions: placed(parsed.data.positions, renamed, at),
   };
 }
 
-export function duplicateIn(workflow: Workflow, ids: readonly string[], newId: () => string) {
-  return pasteInto(workflow, copyText(workflow, ids), newId);
+export function duplicateIn(
+  workflow: Workflow,
+  ids: readonly string[],
+  newId: () => string,
+  where?: Where,
+  at?: Point,
+) {
+  return pasteInto(workflow, copyText(workflow, ids, where), newId, at);
 }
 
 export function hasNodes(text: string | null): boolean {

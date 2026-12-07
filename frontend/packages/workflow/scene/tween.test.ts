@@ -17,7 +17,10 @@ it("glides moved nodes between two layouts and leaves the rest alone", () => {
   expect(mixLayout(tidy, moved, 1)).toBe(moved);
 
   const half = mixLayout(tidy, moved, 0.5);
-  expect(half.nodes.get("start")?.rect).toMatchObject({ x: start.x + 50, y: start.y + 30 });
+  expect(half.nodes.get("start")?.rect).toMatchObject({
+    x: start.x + 50,
+    y: start.y + 30,
+  });
   expect(half.nodes.get("end")).toBe(moved.nodes.get("end"));
   expect(half.order).toBe(moved.order);
   expect(mixLayout(tidy, moved, 0).nodes.get("start")?.rect).toEqual(start);
@@ -27,6 +30,11 @@ it("glides moved nodes between two layouts and leaves the rest alone", () => {
 
   const from = { x: 0, y: 0, width: 10, height: 10 };
   const to = { x: 100, y: 50, width: 30, height: 20 };
-  expect(mixRect(from, to, 0.5)).toEqual({ x: 50, y: 25, width: 20, height: 15 });
+  expect(mixRect(from, to, 0.5)).toEqual({
+    x: 50,
+    y: 25,
+    width: 20,
+    height: 15,
+  });
   expect(mixRect(from, to, 1)).toBe(to);
 });

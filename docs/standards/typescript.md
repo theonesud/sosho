@@ -115,3 +115,7 @@ type Result = { ok: boolean; value?: string; error?: Error };
 9.25 Move focus to a live element when a dialog closes or the focused row goes away.
 9.26 Set the `force` option of `navigate` in `frontend/shell/frame/router.ts` to `true` only when the action must discard unsaved edits.
 9.27 Put each transition decision in a pure function and test that function with plain data. The repo has no hook tests and no mocks.
+9.28 Derive the selection, expansion, and highlight state from the route or the store. Do not set local state before a navigation, because a leave guard can cancel the navigation.
+9.29 Give each reset key one meaning. Do not use a value that also changes on save as a reload key. The opened version is an example of such a value. Use a counter that only the load action increases.
+9.30 Send the context of a user action to its handler. Examples are the pointer point and the source node. Do not let the handler pick a default place.
+9.31 Before you report a change to state logic, check each transition that the change touches. Check load, save, undo, redo, cancel, a second toggle, and a version switch.

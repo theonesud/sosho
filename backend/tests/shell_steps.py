@@ -87,6 +87,13 @@ def error_envelope_and_body_limit_use_one_shape(client: TestClient) -> None:
     assert (invalid.status_code, invalid.json()["error"]["code"]) == (422, "validation_error")
     created = client.post("/api/workflow/workflows", json={"id": "shell", "name": "Shell"})
     assert created.status_code == 201
+    assert created.json()["latest_version"] == 1
+    first = client.get("/api/workflow/workflows/shell/versions/1").json()["workflow"]
+    assert [(n["id"], n["type"], n["title"]) for n in first["nodes"]] == [
+        ("start", "start", "Start"),
+        ("end", "end", "End"),
+    ]
+    assert first["wires"] == []
     again = client.post("/api/workflow/workflows", json={"id": "shell", "name": "Shell"})
     assert (again.status_code, again.json()["error"]["code"]) == (409, "conflict")
     big = client.post(

@@ -104,4 +104,55 @@ describe("J2 editor undo, redo, and clipboard", () => {
     expect(state.workflow.nodes.filter((n) => n.type === "end")).toHaveLength(1);
     expect(state.selection.kind).toBe("node");
   });
+
+  it("pastes at the cursor with the copied spacing, and undo removes nodes and positions together", () => {
+    const where = new Map([
+      ["s", { x: 100, y: 50 }],
+      ["a", { x: 160, y: 130 }],
+    ]);
+    const state = run(base(), { type: "wire", wire });
+    const text = copyText(state.workflow, ["a", "s"], where);
+    const at = { x: 1000, y: 500 };
+    const pasted = pasteInto(
+      { ...state.workflow, nodes: state.workflow.nodes.filter((n) => n.id !== "s") },
+      text,
+      idMaker(),
+      at,
+    );
+    expect([...(pasted?.positions ?? [])]).toEqual([
+      ["n1", { x: 1000, y: 500 }],
+      ["n2", { x: 1060, y: 580 }],
+    ]);
+    const agents = copyText(state.workflow, ["a"], where);
+    const after = run(state, { type: "paste", text: agents, newId: idMaker(), at });
+    expect(after.positions.get("n1")).toEqual(at);
+    const undone = run(after, { type: "undo" });
+    expect(undone.workflow.nodes.map((n) => n.id)).toEqual(["s", "a", "e"]);
+    expect(undone.positions.size).toBe(0);
+  });
+
+  it("keeps today's behavior for a payload without positions", () => {
+    const state = run(base(), { type: "wire", wire });
+    const plain = copyText(state.workflow, ["a"]);
+    expect(pasteInto(state.workflow, plain, idMaker(), { x: 5, y: 5 })?.positions.size).toBe(0);
+    const after = run(state, { type: "paste", text: plain, newId: idMaker(), at: { x: 5, y: 5 } });
+    expect(after.positions.size).toBe(0);
+  });
+
+  it("duplicates the selection at the cursor with the source spacing", () => {
+    const where = new Map([
+      ["a", { x: 10, y: 20 }],
+      ["e", { x: 40, y: 20 }],
+    ]);
+    const state = run(
+      base(),
+      { type: "select-nodes", ids: ["a", "e"] },
+      { type: "duplicate", newId: idMaker(), where, at: { x: 300, y: 400 } },
+    );
+    expect(state.positions.get("n1")).toEqual({ x: 300, y: 400 });
+    expect(state.positions.size).toBe(1);
+    const undone = run(state, { type: "undo" });
+    expect(undone.positions.size).toBe(0);
+    expect(undone.workflow.nodes).toHaveLength(3);
+  });
 });

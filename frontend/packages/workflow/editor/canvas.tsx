@@ -1,5 +1,5 @@
-import { type ReactNode, useMemo } from "react";
-import { CanvasHost } from "../../../shell/canvas/canvas-host";
+import { type ReactNode, type RefObject, useMemo } from "react";
+import { CanvasHost, type CanvasProbe } from "../../../shell/canvas/canvas-host";
 import { HelpBox } from "../../../shell/canvas/help-box";
 import type { CanvasInteractions, ContextRequest } from "../../../shell/canvas/scene";
 import { mergeSelection } from "../../../shell/canvas/select-mode";
@@ -21,16 +21,17 @@ interface Props {
   readonly workflow: Workflow;
   readonly layout: GraphLayout;
   readonly settled: GraphLayout;
-  readonly glide: boolean;
   readonly marks: Marks;
   readonly selection: Selection;
   readonly updates: Readonly<Record<string, NodeUpdate>>;
   readonly dispatch: (action: EditorAction) => void;
   readonly view?: RunView;
+  readonly viewKey: string;
   readonly panelOpen?: boolean;
   readonly onOpenNode?: (id: string) => void;
   readonly onContext?: (request: ContextRequest) => void;
   readonly onDismiss?: () => void;
+  readonly probe?: RefObject<CanvasProbe | null>;
   readonly onMoveNode: MoveNodes;
   readonly openBlock: string | null;
   readonly onOpen: (workflowId: string) => void;
@@ -103,8 +104,9 @@ export function Canvas(props: Props) {
     <CanvasHost
       scene={scene}
       fitScene={fitScene}
-      glide={props.glide}
+      viewKey={props.viewKey}
       interactions={interactions}
+      {...(props.probe ? { probe: props.probe } : {})}
       panelOpen={props.panelOpen ?? selection.kind === "node"}
       selectedEdge={selection.kind === "wire" ? selection.id : null}
       markedEdges={markedEdges}

@@ -86,7 +86,12 @@
     color: var(--text-2);
     font-size: var(--text-xs);
   }
-  [data-slot="toast-close"] { flex: none; }
+  [data-slot="toast-close"] {
+    flex: none;
+    color: var(--text-2);
+    &:hover:not([data-disabled]) { background: color-mix(in oklch, var(--tone) 16%, transparent); color: var(--text-1); }
+    &:focus-visible { outline: 2px solid var(--tone); outline-offset: -2px; }
+  }
 
   [data-slot="dialog-title"],
   [data-slot="alert-dialog-title"],

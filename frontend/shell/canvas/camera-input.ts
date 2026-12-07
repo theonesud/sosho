@@ -144,12 +144,6 @@ export function tokenTiming(durationToken: string, easeToken: string): Timing | 
   return { durationMs: duration, ease: bezierEase(...curve) };
 }
 
-export function panelTiming(open: boolean): Timing | null {
-  return open
-    ? tokenTiming("--duration-enter", "--ease-out")
-    : tokenTiming("--duration-exit", "--ease-in");
-}
-
 export const tweenTiming = (): Timing | null => tokenTiming("--duration-tween", "--ease-out");
 
 export const EDGE_ZONE = 40;

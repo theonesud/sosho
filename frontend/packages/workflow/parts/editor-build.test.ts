@@ -94,6 +94,19 @@ describe("J1 editor build", () => {
     expect(state.workflow.nodes[2]?.inputs).toEqual([]);
     expect(state.workflow.nodes[2]?.fixed).toEqual({});
     expect(isDirty(state)).toBe(true);
+
+    const at = { x: 120, y: 80 };
+    const placed = reduce(state, {
+      type: "add-node",
+      node: newNode("human", state.workflow, "h", DEFAULTS),
+      at,
+    });
+    expect(placed.positions.get("h")).toEqual(at);
+    const unplaced = reduce(state, {
+      type: "add-node",
+      node: newNode("human", state.workflow, "h", DEFAULTS),
+    });
+    expect(unplaced.positions.has("h")).toBe(false);
   });
 
   it("lets a wire replace an older wire and a fixed value, and keeps a wire whose port vanished", () => {

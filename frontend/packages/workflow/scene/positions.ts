@@ -6,6 +6,9 @@ import {
   HEADER_HEIGHT,
   type NodeLayout,
 } from "./layout";
+import { clearShift } from "./placement";
+
+const BELOW_GAP = 96;
 
 export type Overrides = ReadonlyMap<string, Point>;
 
@@ -42,6 +45,44 @@ function clampInner(parent: NodeLayout, size: Rect, offset: Point): Point {
 function moved(node: NodeLayout, at: Point): NodeLayout {
   if (node.rect.x === at.x && node.rect.y === at.y) return node;
   return { ...node, rect: { ...node.rect, x: at.x, y: at.y } };
+}
+
+function rectAt(node: NodeLayout, at: Point): Rect {
+  return { ...node.rect, x: at.x, y: at.y };
+}
+
+export interface Resolved {
+  readonly layout: GraphLayout;
+  readonly frozen: Overrides;
+}
+
+export function resolvePositions(
+  base: GraphLayout,
+  overrides: Overrides,
+  before: Overrides | null,
+): Resolved {
+  const tops = base.order.flatMap((place) => {
+    const node = base.nodes.get(place.path);
+    return place.depth === 0 && node ? [node] : [];
+  });
+  const frozen = new Map(before ?? tops.map((node): [string, Point] => [node.path, node.rect]));
+  const known = (node: NodeLayout) => overrides.get(node.path) ?? frozen.get(node.path);
+  const taken = tops.flatMap((node) => {
+    const at = known(node);
+    return at ? [rectAt(node, at)] : [];
+  });
+  for (const node of tops) {
+    if (known(node)) continue;
+    const left = Math.min(...taken.map((rect) => rect.x), node.rect.x);
+    const below = Math.max(...taken.map((rect) => rect.y + rect.height + BELOW_GAP), node.rect.y);
+    const step = clearShift(taken, [{ ...node.rect, x: left, y: below }]);
+    const at = { x: left + step, y: below + step };
+    frozen.set(node.path, at);
+    taken.push(rectAt(node, at));
+  }
+  const merged = new Map(frozen);
+  for (const [path, at] of overrides) merged.set(path, at);
+  return { layout: applyOverrides(base, merged), frozen };
 }
 
 export function applyOverrides(base: GraphLayout, overrides: Overrides): GraphLayout {
@@ -102,7 +143,10 @@ export function moveGroup(
   let next = overrides;
   for (const [path, from] of origins) {
     if (paths.some((other) => path.startsWith(`${other}/`))) continue;
-    next = moveNode(layout, next, path, { x: from.x + delta.x, y: from.y + delta.y });
+    next = moveNode(layout, next, path, {
+      x: from.x + delta.x,
+      y: from.y + delta.y,
+    });
   }
   return next;
 }

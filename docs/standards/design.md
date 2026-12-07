@@ -46,6 +46,10 @@ Read when: You edit a `.css` file, a frontend component, or a design token.
 - Double click.
 - Focus after close.
 
+2.25 **Camera stability.** Move the canvas camera only on a user action or when a version loads. A user action is a pan, a zoom, a fit, or a zoom key. Do not move the camera when a panel opens or closes, when the selection changes, or when the scene changes.
+2.26 **Node stability.** Run the automatic layout only when a version loads, when a run page opens, and when the user selects Tidy layout. Do not move a node that the user did not move. Allow a partial overlap. Move a new node away when it almost fully covers another node.
+2.27 **Placement at the action point.** Place a node from the context menu at the click point. Place a pasted or duplicated group at the cursor, and keep the spacing of the group. Place a node from the HUD add button at the center of the visible canvas.
+
 ## 3 Playwright Model Context Protocol Setup Across All Agents
 
 3.1 All four agent tools share the same `playwright` Model Context Protocol, or MCP, server (`@playwright/mcp@0.0.86 --headless`):

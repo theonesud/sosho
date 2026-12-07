@@ -28,14 +28,14 @@ export interface ToastExtras {
   readonly duration?: number;
 }
 
-export type ShowToast = (text: string, extras?: ToastExtras) => void;
+export type ShowToast = (text: string, extras?: ToastExtras) => string;
 
 export interface ToastApi {
   readonly info: ShowToast;
   readonly success: ShowToast;
   readonly warning: ShowToast;
   readonly danger: ShowToast;
-  readonly dismiss: () => void;
+  readonly dismiss: (id?: string) => void;
 }
 
 const SDK_TYPES = {
@@ -56,20 +56,19 @@ const TYPE_ICONS: Readonly<Record<string, IconName>> = {
 export function createToastApi(toaster: Toaster<ReactNode>): ToastApi {
   const show =
     (tone: ToastTone): ShowToast =>
-    (text, extras) => {
+    (text, extras) =>
       toaster(text, {
         type: SDK_TYPES[tone],
         duration: extras?.duration ?? TOAST_MS[tone],
         ...(extras?.description === undefined ? {} : { description: extras.description }),
         ...(extras?.action === undefined ? {} : { action: extras.action }),
       });
-    };
   return {
     info: show("info"),
     success: show("success"),
     warning: show("warning"),
     danger: show("danger"),
-    dismiss: () => toaster.dismiss(),
+    dismiss: (id) => toaster.dismiss(id),
   };
 }
 
@@ -116,7 +115,7 @@ export function ToastHost() {
           </div>
           <ToastAction />
           <ToastClose aria-label="Close notification">
-            <Icon name="x" size={14} />
+            <Icon name="x" size={16} />
           </ToastClose>
         </Toast>
       )}

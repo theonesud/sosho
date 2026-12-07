@@ -224,14 +224,17 @@ def webhook_starts_a_run_and_a_second_workflow_cannot_take_the_path(client: Test
     refused_save = create_and_save(client, rival)
     assert refused_save.status_code == 422
     assert codes(error_of(refused_save.json()).problems) == {"webhook_conflict"}
-    store_unchecked(client, rival, 0)
+    assert client.get("/api/workflow/workflows/rival").status_code == 404
+    blank = {"id": "rival", "name": "rival"}
+    assert client.post("/api/workflow/workflows", json=blank).status_code == 201
+    store_unchecked(client, rival, 1)
     conflict = Checked.model_validate(
         client.post("/api/workflow/check", json={"workflow": dump(rival)}).json()
     )
     assert "webhook_conflict" in codes(conflict.problems)
     assert client.post("/api/workflow/hooks/incoming", json={"topic": "x"}).status_code == 409
     moved = list_workflow("rival", WebhookMethod(path="elsewhere"))
-    assert save(client, moved, 1).status_code == 201
+    assert save(client, moved, 2).status_code == 201
     last = client.post("/api/workflow/hooks/incoming", json={"topic": "x"})
     assert last.status_code == 202
     assert wait_finished(client, RunRef.model_validate(last.json()).run_id).run.status == "done"

@@ -33,7 +33,12 @@ function middle(): Workflow {
   const base = subWorkflow("middle", ["topic"], ["topic"]);
   const nodes = [base.nodes[0], frame, base.nodes[1]].flatMap((node) => (node ? [node] : []));
   const wires = [
-    { from_node: "start", from_port: "topic", to_node: "deep", to_port: "topic" },
+    {
+      from_node: "start",
+      from_port: "topic",
+      to_node: "deep",
+      to_port: "topic",
+    },
     { from_node: "deep", from_port: "topic", to_node: "end", to_port: "topic" },
   ];
   return { id: "middle", nodes, wires };
@@ -50,11 +55,16 @@ function root(): Workflow {
   return { id: "root", nodes, wires };
 }
 
-const KNOWN: Readonly<Record<string, Workflow>> = { "inner@1": INNER, "middle@1": middle() };
+const KNOWN: Readonly<Record<string, Workflow>> = {
+  "inner@1": INNER,
+  "middle@1": middle(),
+};
 const resolve = (id: string, version: number) => KNOWN[`${id}@${version}`];
 
 function laid(collapsed: readonly string[] = []): GraphLayout {
-  return layoutGraph(root(), new Map(), { frames: { resolve, collapsed: new Set(collapsed) } });
+  return layoutGraph(root(), new Map(), {
+    frames: { resolve, collapsed: new Set(collapsed) },
+  });
 }
 
 function apart(a: Rect, b: Rect): boolean {
@@ -79,7 +89,12 @@ function rect(layout: GraphLayout, path: string): Rect {
 }
 
 function update(latest: number | null, available = true): NodeUpdate {
-  return { workflow_id: "sub", version: 1, latest_version: latest, update_available: available };
+  return {
+    workflow_id: "sub",
+    version: 1,
+    latest_version: latest,
+    update_available: available,
+  };
 }
 
 const selfLoop = () => makeWorkflow([workflowNode("self", "loop", 1, SIG)]);
@@ -130,7 +145,12 @@ describe("J5 frames and sub-workflows", () => {
     expect(outer?.to).toEqual(top);
     const inner = wireEnds(
       layout,
-      { from_node: "start", from_port: "topic", to_node: "deep", to_port: "topic" },
+      {
+        from_node: "start",
+        from_port: "topic",
+        to_node: "deep",
+        to_port: "topic",
+      },
       "f/",
     );
     expect(inner?.dangling).toBe(false);
@@ -196,7 +216,10 @@ describe("J5 frames and sub-workflows", () => {
 
   it("lists the sub-workflow versions that are not loaded yet", () => {
     const leaf = subWorkflow("leaf", ["a"], ["a"]);
-    const mid: Workflow = { ...makeWorkflow([workflowNode("n", "leaf", 2, SIG)]), id: "mid" };
+    const mid: Workflow = {
+      ...makeWorkflow([workflowNode("n", "leaf", 2, SIG)]),
+      id: "mid",
+    };
     const top = makeWorkflow([
       workflowNode("x", "mid", 1, SIG),
       workflowNode("blank", "", 0, SIG),
@@ -229,7 +252,10 @@ describe("J5 frames and sub-workflows", () => {
     const sub = subWorkflow("sub", ["topic"], ["topic"]);
     const parent = makeWorkflow([workflowNode("f", "sub", 1, SIG), ...sub.nodes.slice(0, 1)]);
     let state = initialState(parent, 1, NO_LOOKUP);
-    state = reduce(state, { type: "select", selection: { kind: "node", id: "f/start" } });
+    state = reduce(state, {
+      type: "select",
+      selection: { kind: "node", id: "f/start" },
+    });
     state = reduce(state, { type: "delete-selection" });
     expect(isDirty(state)).toBe(false);
     expect(state.workflow.nodes).toHaveLength(2);
@@ -281,8 +307,22 @@ describe("J5 frames and sub-workflows", () => {
       workflowNode("zero", "missing", 1, SIG),
       {
         ...agentNode("a", "{in1}"),
-        inputs: [{ name: "in1", type: { kind: "text" }, required: true, default: null }],
-        outputs: [{ name: "answer", type: { kind: "text" }, required: true, default: null }],
+        inputs: [
+          {
+            name: "in1",
+            type: { kind: "text" },
+            required: true,
+            default: null,
+          },
+        ],
+        outputs: [
+          {
+            name: "answer",
+            type: { kind: "text" },
+            required: true,
+            default: null,
+          },
+        ],
       },
     ]);
     const layout = layoutGraph(plain, new Map());

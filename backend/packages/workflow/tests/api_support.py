@@ -109,9 +109,21 @@ def store_unchecked(client: TestClient, workflow: Workflow, base: int) -> None:
 
 
 def create_and_save(client: TestClient, workflow: Workflow) -> Reply:
-    created = client.post("/api/workflow/workflows", json={"id": workflow.id, "name": workflow.id})
-    assert created.status_code == 201
-    return save(client, workflow, 0)
+    body: Json = {"id": workflow.id, "name": workflow.id, "workflow": dump(workflow)}
+    created = client.post("/api/workflow/workflows", json=body)
+    if created.status_code != 201:
+        return Reply(created.status_code, created.json())
+    base = f"/api/workflow/workflows/{workflow.id}"
+    first = client.get(f"{base}/versions/1").json()
+    checked = client.post("/api/workflow/check", json={"workflow": dump(workflow)}).json()
+    payload: Json = {
+        "workflow_id": workflow.id,
+        "version": created.json()["latest_version"],
+        "created_at": first["created_at"],
+        "derived": checked["derived"],
+        "updates": checked["updates"],
+    }
+    return Reply(201, payload)
 
 
 def error_of(payload: JsonValue) -> ErrorDetail:

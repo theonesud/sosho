@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ContextRequest } from "../../../shell/canvas/scene";
+import type { CanvasProbe } from "../../../shell/canvas/canvas-host";
+import type { ContextRequest, Point } from "../../../shell/canvas/scene";
 import { useLeaveGuard } from "../../../shell/frame/leave-dialog";
 import { navigate, useRoute } from "../../../shell/frame/router";
 import { Hud } from "../../../shell/hud/hud";
@@ -11,13 +12,14 @@ import type { LibraryItem, NodeType, WorkflowNode } from "../model/schema/workfl
 import { newNode, nodeLabel } from "../model/workflow-ops";
 import { resolveTarget, selectionForTarget } from "../parts/context-menu";
 import { useEditing } from "../parts/editing";
+import type { EditorAction } from "../parts/editor-state";
 import { RunHistory } from "../parts/history";
 import { HudTools } from "../parts/hud-tools";
 import { openPanelId } from "../parts/panel-target";
 import { RunControl } from "../parts/start-dialog";
 import { useCollapse } from "../parts/use-collapse";
 import { useSubs } from "../parts/use-subs";
-import { layoutGraph } from "../scene/layout";
+import { HEADER_HEIGHT, layoutGraph, NODE_WIDTH } from "../scene/layout";
 import type { Overrides } from "../scene/positions";
 import { useNodePositions } from "../scene/use-node-positions";
 import { Canvas } from "./canvas";
@@ -51,7 +53,10 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
   );
   const editor = useEditor(data.workflow, data.latest, data.version, library);
   const { state, dispatch, marks } = editor;
-  const known = useRef({ opened: state.openedVersion, latest: state.baseVersion });
+  const known = useRef({
+    opened: state.openedVersion,
+    latest: state.baseVersion,
+  });
   known.current = { opened: state.openedVersion, latest: state.baseVersion };
   useEffect(() => {
     if (data.version === known.current.opened && data.latest === known.current.latest) return;
@@ -67,7 +72,11 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
   const dagreLayout = useMemo(
     () =>
       layoutGraph(state.workflow, state.open, {
-        frames: { resolve: subs.resolve, collapsed: collapse.collapsed, failures: subs.failed },
+        frames: {
+          resolve: subs.resolve,
+          collapsed: collapse.collapsed,
+          failures: subs.failed,
+        },
       }),
     [state.workflow, state.open, subs.resolve, subs.failed, collapse.collapsed],
   );
@@ -79,10 +88,11 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
     }),
     [state.positions, dispatch],
   );
-  const { layout, settled, glide, moves } = useNodePositions(
+  const { layout, settled, moves } = useNodePositions(
     dagreLayout,
     positions,
-    `${workflowId}:${state.openedVersion}`,
+    `${workflowId}:${state.loadId}`,
+    state.tidyId,
   );
   const dirty = editor.dirty;
   useLeaveGuard(dirty);
@@ -98,6 +108,13 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
   if (selected) lastSelected.current = selected;
   const shown = selected ?? lastSelected.current;
   const toast = useToast();
+  const status = state.status;
+  const failureToast = useRef<string | null>(null);
+  useEffect(() => {
+    if (failureToast.current !== null) toast.dismiss(failureToast.current);
+    failureToast.current =
+      status.kind === "failed" ? toast.danger("Not saved.", { description: status.message }) : null;
+  }, [status, toast]);
   const labelOf = useCallback(
     (id: string) => {
       const found = state.workflow.nodes.find((node) => node.id === id);
@@ -106,13 +123,24 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
     [state.workflow.nodes],
   );
 
-  const add = (type: NodeType) => {
+  const probe = useRef<CanvasProbe | null>(null);
+  const middle = (): Point | undefined => {
+    const center = probe.current?.center();
+    return (
+      center && {
+        x: center.x - NODE_WIDTH / 2,
+        y: center.y - HEADER_HEIGHT / 2,
+      }
+    );
+  };
+  const add = (type: NodeType, at?: Point) => {
     const defaults = {
       role: catalog.roles[0]?.name ?? "",
       functionItem: library[0]?.id ?? "",
       functionSettings: library[0]?.example_settings ?? {},
     };
-    dispatch({ type: "add-node", node: newNode(type, state.workflow, nodeId(), defaults) });
+    const node = newNode(type, state.workflow, nodeId(), defaults);
+    placeAway(at ? { type: "add-node", node, at } : { type: "add-node", node });
   };
 
   const currentRoute = useRoute();
@@ -142,14 +170,46 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
       const here = route.current;
       if (mounted.current && here.kind === "workflow" && here.id === workflowId) {
         navigate(
-          { kind: "workflow", id: workflowId, version, runId: null, node: null },
+          {
+            kind: "workflow",
+            id: workflowId,
+            version,
+            runId: null,
+            node: null,
+          },
           { replace: true, force: true },
         );
       }
     }
     return version;
   };
-  const edit = useEditing({ state, dispatch, editable: true, toast, newId: nodeId });
+  const where = useMemo(() => {
+    const found = new Map<string, Point>();
+    for (const node of state.workflow.nodes) {
+      const rect = settled.nodes.get(node.id)?.rect;
+      if (rect) found.set(node.id, { x: rect.x, y: rect.y });
+    }
+    return found;
+  }, [state.workflow.nodes, settled]);
+  const cursor = useCallback(() => probe.current?.pointer() ?? probe.current?.center(), []);
+  const placeAway = useCallback(
+    (action: EditorAction) => {
+      const placed =
+        action.type === "add-node" || action.type === "paste" || action.type === "duplicate";
+      const avoid = [...settled.nodes.values()].filter((n) => n.depth === 0).map((n) => n.rect);
+      dispatch(placed ? { ...action, avoid } : action);
+    },
+    [dispatch, settled],
+  );
+  const edit = useEditing({
+    state,
+    dispatch: placeAway,
+    editable: true,
+    toast,
+    newId: nodeId,
+    where,
+    cursor,
+  });
   const [menu, setMenu] = useState<CanvasMenuState | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   const openMenu = (request: ContextRequest) => {
@@ -169,7 +229,7 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
           dirty={dirty}
           readOnlyName={false}
           onRename={props.onRename}
-          lead={<AddNodeMenu onAdd={add} />}
+          lead={<AddNodeMenu onAdd={(type) => add(type, middle())} />}
           tools={
             <HudTools
               runMode={false}
@@ -213,10 +273,10 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
           }
         />
         <Canvas
+          viewKey={`${workflowId}:${state.loadId}`}
           workflow={state.workflow}
           layout={layout}
           settled={settled}
-          glide={glide}
           marks={marks}
           selection={state.selection}
           updates={state.updates}
@@ -228,9 +288,16 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
           onOpenNode={setPanelId}
           onContext={openMenu}
           onDismiss={closeMenu}
+          probe={probe}
           onMoveNode={moves}
         />
-        <CanvasMenu menu={menu} edit={edit} onAdd={add} onClose={closeMenu} />
+        <CanvasMenu
+          menu={menu}
+          edit={edit}
+          onAdd={(type) => add(type, menu ? probe.current?.world(menu.x, menu.y) : undefined)}
+          place={(x, y) => probe.current?.world(x, y)}
+          onClose={closeMenu}
+        />
         <div className="panel-slot" data-open={selected ? "" : undefined} inert={!selected}>
           {shown ? (
             <NodePanel
@@ -240,7 +307,13 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
               wires={state.workflow.wires}
               labelOf={labelOf}
               update={state.updates[shown.id]}
-              onChange={(next) => dispatch({ type: "patch", nodeId: shown.id, change: () => next })}
+              onChange={(next) =>
+                dispatch({
+                  type: "patch",
+                  nodeId: shown.id,
+                  change: () => next,
+                })
+              }
               onSignature={editor.signatures.rememberFunction}
               onDelete={() => dispatch({ type: "delete-selection" })}
               onClose={() => dispatch({ type: "select", selection: { kind: "none" } })}
@@ -263,11 +336,6 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
               }
             >
               Reload to continue. Your unsaved edits are lost.
-            </Callout>
-          ) : null}
-          {state.status.kind === "failed" ? (
-            <Callout tone="danger" title="Not saved.">
-              {state.status.message}
             </Callout>
           ) : null}
           {marks.workflow.map((message) => (

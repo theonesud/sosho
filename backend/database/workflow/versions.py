@@ -37,13 +37,23 @@ class WorkflowRepo:
         self._engine = engine
         self._versions = VersionedRepo(engine, WORKFLOW_VERSIONS, "workflow_id")
 
-    def create(self, workflow_id: str, name: str, description: str, now: datetime) -> None:
+    def create(
+        self, workflow_id: str, name: str, description: str, workflow: JsonValue, now: datetime
+    ) -> VersionRow:
         values = {"id": workflow_id, "name": name, "description": description, "created_at": now}
+        first = {
+            "workflow_id": workflow_id,
+            "version": 1,
+            "workflow": json.dumps(workflow),
+            "created_at": now,
+        }
         try:
             with self._engine.begin() as conn:
                 conn.execute(insert(WORKFLOW_WORKFLOWS).values(**values))
+                conn.execute(insert(WORKFLOW_VERSIONS).values(**first))
         except IntegrityError as error:
             raise ConflictError(f"Workflow {workflow_id} exists.") from error
+        return VersionRow(workflow_id=workflow_id, version=1, workflow=workflow, created_at=now)
 
     def rename(self, workflow_id: str, name: str) -> bool:
         query = (

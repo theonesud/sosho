@@ -64,7 +64,7 @@ describe("canvas camera", () => {
     const base = { anchored: false, fitted: false, moved: false };
     expect(layoutMove(base)).toBe("fit-first");
     expect(layoutMove({ ...base, anchored: true })).toBe("fit-first");
-    expect(layoutMove({ ...base, fitted: true })).toBe("refit");
+    expect(layoutMove({ ...base, fitted: true })).toBe("keep");
     expect(layoutMove({ ...base, fitted: true, moved: true })).toBe("keep");
     expect(layoutMove({ anchored: true, fitted: true, moved: true })).toBe("anchor");
 

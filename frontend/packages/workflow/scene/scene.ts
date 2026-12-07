@@ -6,7 +6,12 @@ function nodesOf(layout: GraphLayout): ReadonlyMap<string, SceneNode> {
   const nodes = new Map<string, SceneNode>();
   for (const place of layout.order) {
     const rect = layout.nodes.get(place.path)?.rect;
-    if (rect) nodes.set(place.path, { id: place.path, rect, boxable: place.depth === 0 });
+    if (rect)
+      nodes.set(place.path, {
+        id: place.path,
+        rect,
+        boxable: place.depth === 0,
+      });
   }
   return nodes;
 }

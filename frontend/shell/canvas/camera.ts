@@ -13,7 +13,6 @@ import {
   easeStep,
   edgeVelocity,
   isTextTarget,
-  panelTiming,
   prefersReducedMotion,
   type Timing,
   timedStep,
@@ -144,7 +143,7 @@ export function frameDims(clientWidth: number, clientHeight: number, panelOpen: 
   return { width: Math.max(width, 200), height: clientHeight };
 }
 
-export type LayoutMove = "anchor" | "fit-first" | "refit" | "keep";
+export type LayoutMove = "anchor" | "fit-first" | "keep";
 
 export function layoutMove(state: {
   readonly anchored: boolean;
@@ -153,7 +152,7 @@ export function layoutMove(state: {
 }): LayoutMove {
   if (state.anchored && state.fitted) return "anchor";
   if (!state.fitted) return "fit-first";
-  return state.moved ? "keep" : "refit";
+  return "keep";
 }
 
 export interface CameraHooks {
@@ -433,14 +432,13 @@ export function useCamera(
   scene: Scene,
   panelOpen: boolean,
   hooks: RefObject<CameraHooks>,
-  glide: RefObject<boolean>,
+  viewKey: string,
 ): Camera {
   const [view, setView] = useState<View>({ x: 0, y: 0, k: 1 });
   const [panning, setPanning] = useState(false);
   const motion = useMotion(setView);
   const moved = useRef(false);
   const fitted = useRef(false);
-  const lastPanel = useRef(panelOpen);
   const latest = useRef({ scene, panelOpen });
   latest.current = { scene, panelOpen };
   const pinned = useRef<{ path: string; rect: Rect } | null>(null);
@@ -463,11 +461,16 @@ export function useCamera(
     else motion.jump(target);
   }, [frame, motion]);
 
+  const seenKey = useRef(viewKey);
   useLayoutEffect(() => {
+    if (seenKey.current !== viewKey) {
+      seenKey.current = viewKey;
+      fitted.current = false;
+      moved.current = false;
+      pinned.current = null;
+    }
     const size = frameSize(frame, panelOpen);
     if (!size || scene.nodes.size === 0) return;
-    const panelChanged = lastPanel.current !== panelOpen;
-    lastPanel.current = panelOpen;
     const anchor = pinned.current;
     pinned.current = null;
     const after = anchor ? scene.nodes.get(anchor.path)?.rect : undefined;
@@ -482,13 +485,8 @@ export function useCamera(
     } else if (move === "fit-first") {
       fitted.current = true;
       motion.jump(fitView(scene.bounds, size, CANVAS_FIT_INSET));
-    } else if (move === "refit") {
-      const target = fitView(scene.bounds, size, CANVAS_FIT_INSET);
-      const timing = panelChanged ? panelTiming(panelOpen) : glide.current ? tweenTiming() : null;
-      if (timing) motion.tween(target, timing);
-      else motion.jump(target);
     }
-  }, [frame, scene, panelOpen, motion, glide]);
+  }, [frame, scene, panelOpen, motion, viewKey]);
 
   useWheel(frame, motion, moved, hooks);
   const onPointerDown = usePan(motion, moved, setPanning, hooks);

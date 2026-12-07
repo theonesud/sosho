@@ -30,6 +30,7 @@ Read when: You write or change any code.
 4.2 If you rethrow an error, add context. Keep the original error as the cause.
 4.3 If the configuration is bad, fail at startup.
 4.4 If the caller must decide, return a typed error result.
+4.5 Create a record and its required first child in one database transaction. Do not split one create into two requests.
 
 ## 5 Configuration and Secrets
 

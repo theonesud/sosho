@@ -63,6 +63,8 @@ The test rules are in [AGENTS.md](../../AGENTS.md) section 8.3. This file gives 
 7.1 Write a failing regression test first.
 7.2 Fix the code. Then run the test again until it passes.
 7.3 If a test is wrong, fix the test. State the reason in the commit body.
+7.4 Assert the behavior that the user sees. For example, assert that the camera does not move when the panel opens. A test of a helper result alone does not protect the behavior.
+7.5 Do not copy the current behavior into a test as a rule. Before you keep an assertion, make sure it states the behavior that the owner wants.
 
 ## 8 Recording the pi Stream
 

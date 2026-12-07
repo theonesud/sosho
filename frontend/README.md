@@ -30,6 +30,7 @@ Run these commands from the repository root.
 
 - `make up`: starts the Docker services. `workflow-api` serves the built UI on `http://127.0.0.1:3000`.
 - `make up RELOAD=1`: starts the services and the Vite dev server with hot reload on `http://127.0.0.1:3000`. `workflow-api` moves to port 3001, and the Vite proxy adds the bearer token.
+- If the dev server serves an old or empty module, run `./run.sh stop`, then run `make up RELOAD=1`.
 - `pnpm --dir frontend build`: runs `tsc --noEmit`, then `vite build`.
 - `make test FAST=1`: runs the repository checks and the Vitest tests, including the tests in `frontend/packages` and `frontend/shell`.
 

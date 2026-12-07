@@ -10,6 +10,7 @@ from backend.packages.workflow.domain.check import parse_workflow
 from backend.packages.workflow.domain.errors import NotFoundError
 from backend.packages.workflow.domain.nodes import Workflow
 from backend.packages.workflow.domain.problems import Problem
+from backend.packages.workflow.domain.seed import seed_workflow
 from backend.packages.workflow.domain.types import IDENTIFIER
 from backend.packages.workflow.domain.versions import VersionRecord
 from backend.packages.workflow.engine import context as engine_context
@@ -29,6 +30,7 @@ class WorkflowCreate(BaseModel):
     id: str = Field(pattern=IDENTIFIER, max_length=64)
     name: str = Field(min_length=1, max_length=200)
     description: str = ""
+    workflow: JsonValue = None
 
 
 class WorkflowRename(BaseModel):
@@ -76,9 +78,19 @@ async def list_workflows() -> list[WorkflowSummary]:
 
 @router.post("/workflows", status_code=201)
 async def create_workflow(body: WorkflowCreate) -> WorkflowSummary:
-    now = datetime.now(UTC)
+    if body.workflow is None:
+        first = seed_workflow(body.id)
+    else:
+        parsed = _parsed(body.workflow, body.id)
+        if isinstance(parsed, list):
+            raise ProblemsError("The workflow JSON is not valid.", parsed)
+        checked = await check_draft(parsed)
+        if checked.problems:
+            raise ProblemsError("The workflow has problems. Fix them, then save.", checked.problems)
+        first = parsed
     store = engine_context.current().workflows
-    await asyncio.to_thread(store.create, body.id, body.name, body.description, now)
+    now = datetime.now(UTC)
+    await asyncio.to_thread(store.create, body.id, body.name, body.description, first, now)
     return await _summary(body.id)
 
 

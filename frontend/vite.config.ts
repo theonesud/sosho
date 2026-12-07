@@ -20,5 +20,9 @@ function apiProxy(): Record<string, ProxyOptions> {
 
 export default defineConfig({
   plugins: [react()],
-  server: { proxy: apiProxy() },
+  server: {
+    proxy: apiProxy(),
+    // Vite 8.4.1: wait for in-place writes so the dev server never caches an empty module.
+    watch: { awaitWriteFinish: { stabilityThreshold: 150, pollInterval: 25 } },
+  },
 });

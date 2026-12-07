@@ -1,4 +1,5 @@
-import { copyText, hasNodes, skippedTypes } from "../model/clipboard";
+import type { Point } from "../../../shell/canvas/scene";
+import { copyText, hasNodes, skippedTypes, type Where } from "../model/clipboard";
 import type { Workflow } from "../model/schema/workflow";
 import type { EditorAction, EditorState } from "./editor-state";
 import { selectedIds } from "./editor-state";
@@ -18,9 +19,9 @@ export const countLabel = (count: number): string => (count === 1 ? "1 node" : `
 export const copiedText = (state: EditorState): string =>
   `Copied ${countLabel(selectedIds(state.selection).length)}.`;
 
-export function selectionText(state: EditorState): string | null {
+export function selectionText(state: EditorState, where?: Where): string | null {
   const ids = selectedIds(state.selection);
-  return ids.length === 0 ? null : copyText(state.workflow, ids);
+  return ids.length === 0 ? null : copyText(state.workflow, ids, where);
 }
 
 export type KeyDecision =
@@ -69,6 +70,7 @@ export function pasteDecision(system: string, buffer: string | null): PasteDecis
   return text === "" ? { kind: "ignore" } : { kind: "paste", text };
 }
 
-export function pasteAction(text: string, newId: () => string): EditorAction | string {
-  return hasNodes(text) ? { type: "paste", text, newId } : NOTHING_TO_PASTE;
+export function pasteAction(text: string, newId: () => string, at?: Point): EditorAction | string {
+  if (!hasNodes(text)) return NOTHING_TO_PASTE;
+  return at ? { type: "paste", text, newId, at } : { type: "paste", text, newId };
 }

@@ -11,7 +11,12 @@ import { layoutGraph } from "../scene/layout";
 import { moveGroup, type Overrides } from "../scene/positions";
 import { type EditorAction, initialState, isDirty, reduce } from "./editor-state";
 
-const wire = { from_node: "s", from_port: "topic", to_node: "a", to_port: "topic" };
+const wire = {
+  from_node: "s",
+  from_port: "topic",
+  to_node: "a",
+  to_port: "topic",
+};
 
 function base() {
   return initialState(
@@ -122,7 +127,9 @@ it("tidy clears every manual position as one undo entry and does not dirty the w
   expect(tidy.positions.size).toBe(0);
   expect(tidy.past).toHaveLength(2);
   expect(isDirty(tidy)).toBe(false);
-  expect(run(tidy, { type: "tidy" })).toBe(tidy);
+  const again = run(tidy, { type: "tidy" });
+  expect(again.past).toBe(tidy.past);
+  expect(again.tidyId).toBe(tidy.tidyId + 1);
 
   const back = run(tidy, { type: "undo" });
   expect(back.positions.get("a")).toEqual({ x: at.x + 60, y: at.y });

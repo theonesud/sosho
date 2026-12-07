@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../../../shell/api/http";
-import type { WorkflowSummary } from "../model/schema/workflow";
+import type { Workflow, WorkflowSummary } from "../model/schema/workflow";
 import { endNode, makeWorkflow, startNode } from "../model/test-support";
 import {
   coldRedirectTarget,
@@ -33,8 +33,7 @@ describe("J15 workflow create and delete decisions", () => {
     expect(routeAfterDelete(items, "c")).toMatchObject({ kind: "workflow", id: "b" });
     expect(routeAfterDelete([summary("a")], "a")).toEqual({ kind: "home", runId: null });
     expect(routeAfterDelete(items, "zzz")).toEqual({ kind: "home", runId: null });
-    expect(createdRoute("x", false)).toMatchObject({ id: "x", version: null });
-    expect(createdRoute("x", true)).toMatchObject({ id: "x", version: 1 });
+    expect(createdRoute("x")).toMatchObject({ id: "x", version: 1 });
     expect(withId(WORKFLOW, "new").id).toBe("new");
 
     const taken = new Set(["new_workflow"]);
@@ -57,34 +56,39 @@ describe("J15 workflow create and delete decisions", () => {
     await expect(createFree("w", "W", new Set(), () => Promise.reject(down))).rejects.toBe(down);
 
     const make = async (id: string) => ({ id });
+    const sent: (Workflow | null)[] = [];
     const blank = await runCreate("New workflow", "New workflow", new Set(), {
       content: null,
-      make,
-      save: () => Promise.reject(new Error("must not save")),
+      make: async (id, _name, workflow) => {
+        sent.push(workflow);
+        return { id };
+      },
     });
-    expect(blank).toMatchObject({ id: "new_workflow", version: null });
+    expect(blank).toMatchObject({ id: "new_workflow", version: 1 });
+    expect(sent).toEqual([null]);
 
     const imported = await runCreate("copy", "Copy", new Set(["copy"]), {
       content: async () => WORKFLOW,
-      make,
-      save: async (id, workflow) => (workflow.id === id ? "ok" : Promise.reject(new Error("id"))),
+      make: async (id, _name, workflow) => {
+        sent.push(workflow);
+        return { id };
+      },
     });
     expect(imported).toMatchObject({ id: "copy_2", version: 1 });
+    expect(sent[1]?.id).toBe("copy_2");
 
     await expect(
       runCreate("x", "X", new Set(), {
         content: () => Promise.reject(new Error("The file is not valid JSON.")),
         make,
-        save: async () => "ok",
       }),
     ).rejects.toThrow("The file is not valid JSON.");
     await expect(
       runCreate("x", "X", new Set(), {
         content: async () => WORKFLOW,
-        make,
-        save: () => Promise.reject(new Error("save failed")),
+        make: () => Promise.reject(new Error("create failed")),
       }),
-    ).rejects.toThrow("save failed");
+    ).rejects.toThrow("create failed");
   });
 });
 

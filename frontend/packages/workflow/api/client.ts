@@ -80,7 +80,8 @@ const post = (path: string, body: unknown): CallSpec => ({ method: "POST", path,
 
 export const calls = {
   listWorkflows: () => get("/workflows"),
-  createWorkflow: (id: string, name: string) => post("/workflows", { id, name }),
+  createWorkflow: (id: string, name: string, workflow?: Workflow) =>
+    post("/workflows", workflow === undefined ? { id, name } : { id, name, workflow }),
   renameWorkflow: (id: string, name: string): CallSpec => ({
     method: "PATCH",
     path: `/workflows/${enc(id)}`,
@@ -133,8 +134,8 @@ function callEmpty(spec: CallSpec): Promise<void> {
 export const api = {
   listWorkflows: (): Promise<WorkflowSummary[]> =>
     call(calls.listWorkflows(), z.array(summarySchema)),
-  createWorkflow: (id: string, name: string): Promise<WorkflowSummary> =>
-    call(calls.createWorkflow(id, name), summarySchema),
+  createWorkflow: (id: string, name: string, workflow?: Workflow): Promise<WorkflowSummary> =>
+    call(calls.createWorkflow(id, name, workflow), summarySchema),
   renameWorkflow: (id: string, name: string): Promise<WorkflowSummary> =>
     call(calls.renameWorkflow(id, name), summarySchema),
   deleteWorkflow: (id: string): Promise<void> => callEmpty(calls.deleteWorkflow(id)),

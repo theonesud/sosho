@@ -111,6 +111,7 @@ describe("J4 editor save and problems", () => {
     });
     expect(isDirty(state)).toBe(false);
     expect(state.baseVersion).toBe(2);
+    expect(state.loadId).toBe(0);
     const loaded = reduce(state, {
       type: "load",
       workflow: makeWorkflow([startNode("s", [])]),
@@ -120,6 +121,7 @@ describe("J4 editor save and problems", () => {
     expect(loaded.past).toEqual([]);
     expect(loaded.baseVersion).toBe(4);
     expect(loaded.openedVersion).toBe(2);
+    expect(loaded.loadId).toBe(1);
     expect(isDirty(loaded)).toBe(false);
   });
 });
