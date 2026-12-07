@@ -1,5 +1,5 @@
 import { Button } from "@ui-sdk/react/button";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { FloatingPanel } from "../../../shell/inspector/floating-panel";
 import { Callout } from "../../../shell/ui/callout";
 import { Icon, IconTip } from "../../../shell/ui/primitives";
@@ -43,6 +43,11 @@ interface Props {
 
 function CopyValue({ label, text }: { readonly label: string; readonly text: string }) {
   const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const id = window.setTimeout(() => setCopied(false), 1200);
+    return () => window.clearTimeout(id);
+  }, [copied]);
   return (
     <IconTip
       icon={copied ? "tick" : "copy"}
@@ -50,7 +55,6 @@ function CopyValue({ label, text }: { readonly label: string; readonly text: str
       onClick={() => {
         void navigator.clipboard?.writeText(text);
         setCopied(true);
-        setTimeout(() => setCopied(false), 1200);
       }}
     />
   );

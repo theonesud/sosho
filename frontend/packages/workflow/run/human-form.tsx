@@ -20,12 +20,15 @@ export function HumanForm({ request, onDone }: Props) {
   const [problems, setProblems] = useState<ReadonlyMap<string, readonly string[]>>(new Map());
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
+  const locked = busy || sent;
 
   const run = async (action: () => Promise<unknown>) => {
     setBusy(true);
     setFailure(null);
     try {
       await action();
+      setSent(true);
       onDone();
     } catch (error) {
       if (error instanceof ApiError && error.code === "reply_invalid") {
@@ -63,7 +66,7 @@ export function HumanForm({ request, onDone }: Props) {
         {request.allow_reject ? (
           <Button
             data-variant="danger"
-            disabled={busy}
+            disabled={locked}
             onClick={() => void run(() => api.reject(request.id))}
           >
             Reject
@@ -71,7 +74,7 @@ export function HumanForm({ request, onDone }: Props) {
         ) : null}
         <Button
           data-variant="primary"
-          disabled={busy}
+          disabled={locked}
           onClick={() => void run(() => api.reply(request.id, submitValues(values)))}
         >
           Submit

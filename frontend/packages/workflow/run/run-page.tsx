@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { navigate } from "../../../shell/frame/router";
 import { Hud } from "../../../shell/hud/hud";
 import { messageOf } from "../../../shell/lib/message-of";
+import { singleFlight } from "../../../shell/lib/single-flight";
 import { type ToastApi, useToast } from "../../../shell/lib/toast";
 import { Callout } from "../../../shell/ui/callout";
 import { PageState } from "../../../shell/ui/page-state";
@@ -58,24 +59,31 @@ const NO_UPDATES = {};
 type Ready = Extract<Target, { kind: "ready" }>;
 
 function useRerun(view: RunView, toast: ToastApi, select: (path: string) => void) {
-  const rerun = useCallback(
-    async (path: string) => {
-      const scope = scopeAt(view.state, path);
-      if (scope.runId === null) return;
-      try {
-        await api.rerun(scope.runId, pathNode(path));
-        view.reopen();
-        view.refresh();
-      } catch (error) {
-        if (!(error instanceof ApiError)) throw error;
-        const inputs = inputProblems(error).map((item) => item.message);
-        toast.warning(error.message, inputs.length > 0 ? { description: inputs.join(" ") } : {});
-        select(path);
+  const latest = useRef(async (_path: string) => {});
+  latest.current = async (path: string) => {
+    const scope = scopeAt(view.state, path);
+    if (scope.runId === null) return;
+    try {
+      await api.rerun(scope.runId, pathNode(path));
+      view.reopen();
+      view.refresh();
+    } catch (error) {
+      if (!(error instanceof ApiError)) {
+        toast.danger(messageOf(error));
+        return;
       }
-    },
-    [view, toast, select],
+      const inputs = inputProblems(error).map((item) => item.message);
+      toast.warning(error.message, inputs.length > 0 ? { description: inputs.join(" ") } : {});
+      select(path);
+    }
+  };
+  const [guarded] = useState(() =>
+    singleFlight(
+      (path: string) => latest.current(path),
+      () => {},
+    ),
   );
-  return rerun;
+  return guarded;
 }
 
 function stamp(iso: string | null): number | null {
@@ -138,7 +146,7 @@ function RunBody({ target, node, name, onRename, onEditor, onOpenRun, onOpenWork
         runId: rootRunId,
         node: start,
       },
-      { replace: true },
+      { replace: true, force: true },
     );
   }, [target.workflowId, target.version, rootRunId, start]);
   const { state, detail, requests, now } = view;
@@ -180,7 +188,10 @@ function RunBody({ target, node, name, onRename, onEditor, onOpenRun, onOpenWork
   const pinned = selection.kind === "wire" ? selection.id : null;
   const place =
     selection.kind === "node" ? layout.order.find((item) => item.path === selection.id) : undefined;
-  const picked = place?.node;
+  const lastPlace = useRef<Placement | undefined>(undefined);
+  if (place) lastPlace.current = place;
+  const shown = place ?? lastPlace.current;
+  const picked = shown?.node;
   const canRerun = (path: string, type: string) => {
     const scope = scopeAt(state, path);
     return (
@@ -237,11 +248,11 @@ function RunBody({ target, node, name, onRename, onEditor, onOpenRun, onOpenWork
       />
     ),
   };
-  const pickedScope = place ? scopeAt(state, place.path) : null;
-  const pickedId = place ? pathNode(place.path) : "";
-  const pickedAttempt = place ? attemptAt(state, place.path) : undefined;
+  const pickedScope = shown ? scopeAt(state, shown.path) : null;
+  const pickedId = shown ? pathNode(shown.path) : "";
+  const pickedAttempt = shown ? attemptAt(state, shown.path) : undefined;
   const inner = useHistory(
-    place && place.depth > 0 ? (pickedScope?.runId ?? null) : null,
+    shown && shown.depth > 0 ? (pickedScope?.runId ?? null) : null,
     `${pickedAttempt?.status ?? ""}:${state.ended}`,
   );
 
@@ -329,15 +340,15 @@ function RunBody({ target, node, name, onRename, onEditor, onOpenRun, onOpenWork
         onToggleFrame={collapse.toggle}
         onMoveNode={moves}
       />
-      <div className="panel-slot" data-open={picked ? "" : undefined} inert={!picked}>
-        {picked && place ? (
+      <div className="panel-slot" data-open={place ? "" : undefined} inert={!place}>
+        {picked && shown ? (
           <RunPanel
-            key={place.path}
+            key={shown.path}
             node={picked}
-            status={statusAt(state, place.path)}
+            status={statusAt(state, shown.path)}
             attempts={pickedScope?.run?.nodes[pickedId] ?? []}
             history={
-              place.depth > 0
+              shown.depth > 0
                 ? inner.history.filter((item) => item.node_id === pickedId)
                 : (detail?.history.filter((item) => item.node_id === pickedId) ?? [])
             }
@@ -345,8 +356,8 @@ function RunBody({ target, node, name, onRename, onEditor, onOpenRun, onOpenWork
               (item) => item.node_id === pickedId && item.run_id === pickedScope?.runId,
             )}
             now={now}
-            canRerun={canRerun(place.path, picked.type)}
-            onRerun={() => void rerun(place.path)}
+            canRerun={canRerun(shown.path, picked.type)}
+            onRerun={() => void rerun(shown.path)}
             onAnswered={view.refresh}
             onClose={() => setSelection({ kind: "none" })}
           />

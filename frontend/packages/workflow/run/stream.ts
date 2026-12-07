@@ -14,6 +14,12 @@ export const streamHeaders = (last: number): Record<string, string> => ({
 export const streamStatusText = (status: number): string =>
   `The event stream answered HTTP ${status}.`;
 
+export class StreamStatusError extends Error {
+  constructor(readonly status: number) {
+    super(streamStatusText(status));
+  }
+}
+
 export interface ChunkResult {
   readonly rest: string;
   readonly events: readonly RunEvent[];
@@ -37,7 +43,7 @@ export async function streamRun(
   signal: AbortSignal,
 ): Promise<"ended" | "dropped"> {
   const response = await fetch(eventsUrl(runId), { headers: streamHeaders(last), signal });
-  if (!response.ok || response.body === null) throw new Error(streamStatusText(response.status));
+  if (!response.ok || response.body === null) throw new StreamStatusError(response.status);
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";

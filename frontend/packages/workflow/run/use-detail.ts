@@ -10,22 +10,32 @@ export interface NodeHistory {
 
 const EMPTY: NodeHistory = { history: [], failure: null };
 
+interface Loaded {
+  readonly runId: string | null;
+  readonly value: NodeHistory;
+}
+
 export function useHistory(runId: string | null, trigger: string): NodeHistory {
-  const [state, setState] = useState<NodeHistory>(EMPTY);
+  const [state, setState] = useState<Loaded>({ runId: null, value: EMPTY });
   // biome-ignore lint/correctness/useExhaustiveDependencies: the trigger reloads the history
   useEffect(() => {
     if (runId === null) {
-      setState(EMPTY);
+      setState({ runId: null, value: EMPTY });
       return;
     }
     let live = true;
     api
       .run(runId)
-      .then((detail) => live && setState({ history: detail.history, failure: null }))
-      .catch((error: unknown) => live && setState({ history: [], failure: messageOf(error) }));
+      .then(
+        (detail) => live && setState({ runId, value: { history: detail.history, failure: null } }),
+      )
+      .catch(
+        (error: unknown) =>
+          live && setState({ runId, value: { history: [], failure: messageOf(error) } }),
+      );
     return () => {
       live = false;
     };
   }, [runId, trigger]);
-  return state;
+  return state.runId === runId ? state.value : EMPTY;
 }
