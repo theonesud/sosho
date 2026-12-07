@@ -162,8 +162,12 @@
     grid-template-columns: var(--panel-width) minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
     height: 100dvh;
+    --toast-inset-start: var(--panel-width);
 
-    &[data-panel="collapsed"] { grid-template-columns: var(--panel-rail-width) minmax(0, 1fr); }
+    &[data-panel="collapsed"] {
+      --toast-inset-start: var(--panel-rail-width);
+      grid-template-columns: var(--panel-rail-width) minmax(0, 1fr);
+    }
   }
 
   .workspace-panel {
@@ -446,42 +450,16 @@
     background: var(--status-waiting);
   }
 
-  .hud-notice {
-    position: absolute;
-    bottom: var(--space-4);
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: var(--z-popup);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--space-2);
-    width: min(32rem, calc(100% - var(--space-6)));
-  }
-
-  .hud-quiet {
-    margin: 0;
-    padding: var(--space-1) var(--space-3);
-    border: 1px solid var(--line-2);
-    border-radius: var(--radius-2);
-    background: var(--float);
-    backdrop-filter: var(--backdrop-float);
-    color: var(--text-2);
-    font-size: var(--text-xs);
-  }
-
-  .hud-quiet[data-tone="danger"] { color: var(--status-failed); }
-
   .cv-help {
     position: absolute;
-    left: var(--space-4);
-    bottom: var(--space-4);
+    left: var(--canvas-bar-inset);
+    bottom: var(--canvas-bar-inset);
     z-index: var(--z-popup);
     cursor: auto;
     user-select: none;
   }
   .cv-help-trigger {
-    height: 2.25rem;
+    height: var(--canvas-bar-height);
     padding-inline: var(--space-3);
     border: 1px solid var(--line-2);
     border-radius: var(--radius-2);
@@ -512,13 +490,13 @@
   .cv-help-keys { display: inline-flex; align-items: center; gap: 0.125rem; }
   .cv-zoom {
     position: absolute;
-    right: var(--space-4);
-    bottom: var(--space-4);
+    right: var(--canvas-bar-inset);
+    bottom: var(--canvas-bar-inset);
     z-index: var(--z-popup);
     display: flex;
     align-items: center;
     gap: var(--space-1);
-    height: 2.25rem;
+    height: var(--canvas-bar-height);
     padding: var(--space-1);
     border: 1px solid var(--line-2);
     border-radius: var(--radius-2);
@@ -559,8 +537,15 @@
     pointer-events: none;
   }
   .editor:has(.panel-slot[data-open]) .cv-zoom { right: calc(23rem + var(--space-6)); }
-  .editor:has(.panel-slot[data-open]) :is(.notices, .hud-notice) {
+  .editor:has(.panel-slot[data-open]) .notices {
     left: calc((100% - 23rem - var(--space-3)) / 2);
-    width: min(28rem, calc(100% - 23rem - var(--space-7)));
+    width: min(var(--toast-width), calc(100% - 23rem - var(--space-7)));
+  }
+  .workspace-canvas:has(.panel-slot[data-open]) [data-slot="toast-region"] {
+    right: calc(23rem + var(--space-3));
+    width: min(
+      var(--toast-width),
+      calc(100vw - var(--toast-inset-start) - 23rem - var(--space-7))
+    );
   }
 }

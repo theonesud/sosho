@@ -9,8 +9,7 @@
   [data-slot="date-picker-content"],
   [data-slot="dialog-content"],
   [data-slot="alert-dialog-content"],
-  [data-slot="drawer-content"],
-  [data-slot="toast"] {
+  [data-slot="drawer-content"] {
     background: var(--float);
     border: 1px solid var(--line-2);
     border-radius: var(--radius-2);
@@ -42,8 +41,52 @@
     pointer-events: none;
   }
 
-  [data-slot="toast-region"] { z-index: var(--z-toast); }
-  [data-slot="toast-description"] { color: var(--text-2); }
+  [data-slot="toast-region"] {
+    position: fixed;
+    z-index: var(--z-toast);
+    position-anchor: --notices;
+    inset: auto 0 calc(anchor(--notices top, var(--toast-bottom)) + var(--toast-gap)) var(--toast-inset-start, 0);
+    margin: 0 auto;
+    translate: none;
+    width: min(var(--toast-width), calc(100vw - var(--toast-inset-start, 0px) - var(--space-5)));
+    pointer-events: none;
+  }
+
+  [data-slot="toast"] {
+    --tone: var(--status-running);
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
+    border: 1px solid color-mix(in oklch, var(--tone) 40%, var(--line-2));
+    border-radius: var(--radius-2);
+    background: color-mix(in oklch, var(--tone) 8%, var(--float));
+    backdrop-filter: var(--backdrop-float);
+    box-shadow: var(--specular-top), var(--shadow-float);
+    color: var(--text-1);
+    font-size: var(--text-sm);
+    pointer-events: auto;
+
+    &[data-type="success"] { --tone: var(--status-succeeded); }
+    &[data-type="warning"] { --tone: var(--status-waiting); }
+    &[data-type="error"] { --tone: var(--status-failed); }
+  }
+
+  [data-slot="toast"] .toast-icon { flex: none; color: var(--tone); }
+  [data-slot="toast"] [data-slot="stack"] {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+    gap: var(--space-1);
+  }
+  [data-slot="toast-title"] { font-weight: 600; overflow-wrap: anywhere; }
+  [data-slot="toast-description"] {
+    margin: 0;
+    color: var(--text-2);
+    font-size: var(--text-xs);
+  }
+  [data-slot="toast-close"] { flex: none; }
 
   [data-slot="dialog-title"],
   [data-slot="alert-dialog-title"],

@@ -28,11 +28,6 @@ const ERROR_TITLES: Readonly<Partial<Record<NodeStatus, string>>> = {
   not_run: "This node did not run.",
 };
 
-export interface RerunNotice {
-  readonly message: string;
-  readonly inputs: readonly string[];
-}
-
 interface Props {
   readonly node: WorkflowNode;
   readonly status: NodeStatus;
@@ -40,7 +35,6 @@ interface Props {
   readonly history: readonly NodeRun[];
   readonly request: HumanRequest | undefined;
   readonly now: number;
-  readonly notice: RerunNotice | null;
   readonly canRerun: boolean;
   readonly onRerun: () => void;
   readonly onAnswered: () => void;
@@ -182,7 +176,7 @@ function AttemptView({
 }
 
 export function RunPanel(props: Props) {
-  const { node, status, attempts, history, request, now, notice, canRerun } = props;
+  const { node, status, attempts, history, request, now, canRerun } = props;
   const latest = attempts.at(-1);
   const [pickedRaw, setPicked] = useState<number | null>(null);
   const picked = attempts.find((item) => item.attempt === pickedRaw) ?? latest;
@@ -209,11 +203,6 @@ export function RunPanel(props: Props) {
         <Section title="Waiting for an answer">
           <HumanForm key={request.id} request={request} onDone={props.onAnswered} />
         </Section>
-      ) : null}
-      {notice ? (
-        <Callout tone="warning" title={notice.message}>
-          {notice.inputs.join(" ")}
-        </Callout>
       ) : null}
       {picked ? (
         <AttemptView

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useToast } from "../../../shell/lib/toast";
 import { api } from "../api/client";
 import { marksOf } from "../model/problems";
 import type { LibraryItem, Workflow } from "../model/schema/workflow";
@@ -99,7 +100,8 @@ export function useEditor(
   const [state, dispatch] = useReducer(reduce, undefined, () =>
     initialState(workflow, latest, NO_RESOLVER, opened),
   );
-  const onFailure = useCallback((message: string) => dispatch({ type: "failed", message }), []);
+  const toast = useToast();
+  const onFailure = useCallback((message: string) => toast.danger(message), [toast]);
   const signatures = useSignatures(state.workflow.nodes, library, onFailure);
   useEffect(() => {
     dispatch({ type: "resolver", resolver: signatures.resolver });

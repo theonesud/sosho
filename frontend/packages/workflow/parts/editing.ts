@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
-import type { Notify } from "../../../shell/lib/note";
+import type { ToastApi } from "../../../shell/lib/toast";
 import { readBuffer, useClipboardBuffer, writeBuffer } from "./clipboard-buffer";
 import {
   copiedText,
@@ -32,9 +32,11 @@ interface Options {
   readonly state: EditorState;
   readonly dispatch: (action: EditorAction) => void;
   readonly editable: boolean;
-  readonly notify: Notify;
+  readonly toast: Pick<ToastApi, "info" | "success" | "danger">;
   readonly newId: () => string;
 }
+
+const COPY_FAILED = "Copy failed. The browser blocked the clipboard.";
 
 function contextOf(editable: boolean, target: EventTarget | null) {
   return { editable, typing: isTypingTarget(target), form: isFormTarget(target) };
@@ -46,12 +48,12 @@ function useCommands(options: Options) {
   return useMemo(() => {
     const textOf = () => selectionText(latest.current.state);
     const pasteText = (text: string) => {
-      const { dispatch, notify, newId, state } = latest.current;
+      const { dispatch, toast, newId, state } = latest.current;
       const result = pasteAction(text, newId);
-      if (typeof result === "string") return notify(result);
+      if (typeof result === "string") return toast.info(result);
       dispatch(result);
       const skipped = skippedNote(state.workflow, text);
-      if (skipped) notify(skipped);
+      if (skipped) toast.info(skipped);
     };
     return {
       textOf,
@@ -60,26 +62,28 @@ function useCommands(options: Options) {
         const text = textOf();
         if (text === null || !latest.current.editable) return;
         writeBuffer(text);
-        latest.current.notify(copiedText(latest.current.state));
+        const message = copiedText(latest.current.state);
         try {
           await navigator.clipboard.writeText(text);
         } catch {
+          latest.current.toast.danger(COPY_FAILED);
           return;
         }
+        latest.current.toast.success(message);
       },
       paste: () => {
         if (!latest.current.editable) return;
         const text = readBuffer();
-        if (text === null) return latest.current.notify(NOTHING_TO_PASTE);
+        if (text === null) return latest.current.toast.info(NOTHING_TO_PASTE);
         pasteText(text);
       },
       duplicate: () => {
-        const { dispatch, editable, newId, notify, state } = latest.current;
+        const { dispatch, editable, newId, toast, state } = latest.current;
         if (!editable) return;
         dispatch({ type: "duplicate", newId });
         const text = selectionText(state);
         const skipped = text === null ? null : skippedNote(state.workflow, text);
-        if (skipped) notify(skipped);
+        if (skipped) toast.info(skipped);
       },
     };
   }, []);
@@ -102,14 +106,14 @@ function useKeys(options: Options, commands: ReturnType<typeof useCommands>) {
       dispatch(decision.action);
     };
     const onCopy = (event: ClipboardEvent) => {
-      const { editable, notify, state } = latest.current;
+      const { editable, toast, state } = latest.current;
       if (!clipboardAllowed(contextOf(editable, event.target))) return;
       const text = commands.textOf();
       if (text === null || !event.clipboardData) return;
       writeBuffer(text);
       event.clipboardData.setData("text/plain", text);
       event.preventDefault();
-      notify(copiedText(state));
+      toast.success(copiedText(state));
     };
     const onPaste = (event: ClipboardEvent) => {
       if (!clipboardAllowed(contextOf(latest.current.editable, event.target))) return;

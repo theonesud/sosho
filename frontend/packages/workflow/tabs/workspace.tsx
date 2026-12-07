@@ -1,6 +1,5 @@
 import { Button } from "@ui-sdk/react/button";
 import { navigate } from "../../../shell/frame/router";
-import { useShell } from "../../../shell/frame/shell-context";
 import { EmptyState } from "../../../shell/ui/primitives";
 import { EditorPage } from "../editor/editor-page";
 import type { Route } from "../model/route";
@@ -38,13 +37,12 @@ interface MainProps {
   readonly name: string | null;
   readonly onRename: (name: string) => Promise<string | null>;
   readonly refresh: () => void;
-  readonly notify: (text: string, tone?: "info" | "danger") => void;
 }
 
-function WorkflowMain({ route, name, onRename, refresh, notify }: MainProps) {
+function WorkflowMain({ route, name, onRename, refresh }: MainProps) {
   const open = (id: string) =>
     navigate({ kind: "workflow", id, version: null, runId: null, node: null });
-  const shared = { name, onRename, notify };
+  const shared = { name, onRename };
   if (route.runId !== null) {
     return (
       <RunPage
@@ -79,7 +77,6 @@ function WorkflowMain({ route, name, onRename, refresh, notify }: MainProps) {
 
 export function WorkspaceScreen() {
   const { route, summary, missing, items, actions, refresh } = useWorkspace();
-  const { notify } = useShell();
   return (
     <>
       {route.kind !== "workflow" ? <EmptyWorkspace /> : null}
@@ -90,7 +87,6 @@ export function WorkspaceScreen() {
           name={summary?.name ?? null}
           onRename={actions.rename}
           refresh={refresh}
-          notify={notify}
         />
       ) : null}
     </>

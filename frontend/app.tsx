@@ -5,7 +5,7 @@ import { GuardContext, LeaveDialog } from "./shell/frame/leave-dialog";
 import { createGuard, unloadBlocked } from "./shell/frame/nav-guard";
 import { NotFound } from "./shell/frame/not-found";
 import { installGuard, setRouteCodecs, useRoute } from "./shell/frame/router";
-import { ShellProvider } from "./shell/frame/shell-context";
+import { ToastProvider } from "./shell/lib/toast";
 import type { RouteBase } from "./shell/package";
 
 const codecs = packages.map((item) => item.routes);
@@ -48,13 +48,13 @@ function Body({ route }: { readonly route: RouteBase }) {
   if (home === undefined) return null;
   if (screen === undefined) return <NotFound routes={home} />;
   return (
-    <ShellProvider>
+    <ToastProvider>
       <Providers>
         <Frame tabs={tabs} Footer={Footer}>
           <screen.Screen route={route} />
         </Frame>
       </Providers>
-    </ShellProvider>
+    </ToastProvider>
   );
 }
 

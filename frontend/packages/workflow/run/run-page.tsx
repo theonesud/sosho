@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { navigate } from "../../../shell/frame/router";
 import { Hud } from "../../../shell/hud/hud";
 import { messageOf } from "../../../shell/lib/message-of";
-import type { Notify } from "../../../shell/lib/note";
+import { type ToastApi, useToast } from "../../../shell/lib/toast";
 import { Callout } from "../../../shell/ui/callout";
 import { PageState } from "../../../shell/ui/page-state";
 import { ApiError, api, inputProblems } from "../api/client";
@@ -24,7 +24,7 @@ import { type NodeLayout, type Placement, wiredKeys } from "../scene/layout";
 import { useNodePositions, useScopedPositions } from "../scene/use-node-positions";
 import { RunBar } from "./run-bar";
 import { RunNode } from "./run-node";
-import { type RerunNotice, RunPanel } from "./run-panel";
+import { RunPanel } from "./run-panel";
 import { attemptAt, labelScopes, scopeAt, selectedPath, statusAt } from "./scope-view";
 import { useHistory } from "./use-detail";
 import { type RunView, useRun } from "./use-run";
@@ -40,7 +40,6 @@ interface Props {
   readonly onEditor: (workflowId: string, version: number) => void;
   readonly onOpenRun: (workflowId: string, runId: string) => void;
   readonly onOpenWorkflow: (workflowId: string) => void;
-  readonly notify: Notify;
 }
 
 const PANEL_STATUS: Readonly<Record<string, PanelStatus>> = {
@@ -58,11 +57,9 @@ const NO_UPDATES = {};
 
 type Ready = Extract<Target, { kind: "ready" }>;
 
-function useRerun(view: RunView, select: (path: string) => void) {
-  const [notice, setNotice] = useState<{ path: string; value: RerunNotice } | null>(null);
+function useRerun(view: RunView, toast: ToastApi, select: (path: string) => void) {
   const rerun = useCallback(
     async (path: string) => {
-      setNotice(null);
       const scope = scopeAt(view.state, path);
       if (scope.runId === null) return;
       try {
@@ -72,13 +69,13 @@ function useRerun(view: RunView, select: (path: string) => void) {
       } catch (error) {
         if (!(error instanceof ApiError)) throw error;
         const inputs = inputProblems(error).map((item) => item.message);
-        setNotice({ path, value: { message: error.message, inputs } });
+        toast.warning(error.message, inputs.length > 0 ? { description: inputs.join(" ") } : {});
         select(path);
       }
     },
-    [view, select],
+    [view, toast, select],
   );
-  return { notice, rerun };
+  return rerun;
 }
 
 function stamp(iso: string | null): number | null {
@@ -91,7 +88,7 @@ function runStatus(status: string | null, waiting: boolean): PanelStatus | null 
   return PANEL_STATUS[status] ?? null;
 }
 
-function useRunControls(runId: string, view: RunView, notify: Notify) {
+function useRunControls(runId: string, view: RunView, toast: ToastApi) {
   const [busy, setBusy] = useState(false);
   const { refresh, reopen } = view;
   const guarded = useCallback(
@@ -100,12 +97,12 @@ function useRunControls(runId: string, view: RunView, notify: Notify) {
       try {
         await task();
       } catch (caught) {
-        notify(messageOf(caught), "danger");
+        toast.danger(messageOf(caught));
       } finally {
         setBusy(false);
       }
     },
-    [notify],
+    [toast],
   );
   const onCancel = useCallback(
     () =>
@@ -127,17 +124,9 @@ function useRunControls(runId: string, view: RunView, notify: Notify) {
   return { busy, onCancel, onResume };
 }
 
-function RunBody({
-  target,
-  node,
-  name,
-  onRename,
-  onEditor,
-  onOpenRun,
-  onOpenWorkflow,
-  ...rest
-}: BodyProps) {
+function RunBody({ target, node, name, onRename, onEditor, onOpenRun, onOpenWorkflow }: BodyProps) {
   const { rootRunId, workflow } = target;
+  const toast = useToast();
   const view = useRun(rootRunId);
   const start = selectedPath(target.prefix, node);
   useEffect(() => {
@@ -154,13 +143,13 @@ function RunBody({
   }, [target.workflowId, target.version, rootRunId, start]);
   const { state, detail, requests, now } = view;
   const run = state.runs[rootRunId];
-  const controls = useRunControls(rootRunId, view, rest.notify);
+  const controls = useRunControls(rootRunId, view, toast);
   const panelStatus = runStatus(run?.status ?? null, requests.length > 0);
   const [selection, setSelection] = useState<Selection>(
     start ? { kind: "node", id: start } : { kind: "none" },
   );
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
-  const { notice, rerun } = useRerun(view, (id) => setSelection({ kind: "node", id }));
+  const rerun = useRerun(view, toast, (id) => setSelection({ kind: "node", id }));
   const toggle = useCallback(
     (key: string) =>
       setExpanded((current) => {
@@ -320,7 +309,7 @@ function RunBody({
               }
               onStarted={(id) => onOpenRun(target.workflowId, id)}
               onRefused={() => undefined}
-              onError={(message) => rest.notify(message, "danger")}
+              onError={(message) => toast.danger(message)}
             />
           </>
         }
@@ -356,7 +345,6 @@ function RunBody({
               (item) => item.node_id === pickedId && item.run_id === pickedScope?.runId,
             )}
             now={now}
-            notice={notice?.path === place.path ? notice.value : null}
             canRerun={canRerun(place.path, picked.type)}
             onRerun={() => void rerun(place.path)}
             onAnswered={view.refresh}
@@ -364,7 +352,7 @@ function RunBody({
           />
         ) : null}
       </div>
-      <div className="notices" role="status">
+      <div className="notices">
         {view.failure ? (
           <Callout tone="danger" title="Run data did not load.">
             {view.failure}

@@ -150,6 +150,16 @@
     --z-modal: 200;
     --z-toast: 300;
 
+    --toast-width: 30rem;
+    --canvas-bar-inset: var(--space-4);
+    --canvas-bar-height: 2.25rem;
+    --toast-bottom: calc(var(--canvas-bar-inset) + var(--canvas-bar-height) + var(--space-2));
+    --toast-gap: var(--space-2);
+    --toast-peek: var(--space-2);
+    --toast-duration-info: 4000ms;
+    --toast-duration-success: 4000ms;
+    --toast-duration-warning: 6000ms;
+
     --control-height: 2rem;
     --sidebar-width: 13.5rem;
     --panel-width: 15rem;

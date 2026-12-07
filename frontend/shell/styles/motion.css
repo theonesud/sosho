@@ -203,17 +203,16 @@
   }
 
   [data-slot="toast-region"] {
-    width: 22rem;
     height: var(--toast-front-height);
 
     &[data-expanded] {
-      height: calc(var(--toast-stack-height) + (var(--toast-count) - 1) * var(--space-3));
+      height: calc(var(--toast-stack-height) + (var(--toast-count) - 1) * var(--toast-gap));
     }
   }
 
   [data-slot="toast"] {
     --x: 0px;
-    --y: calc(var(--toast-index) * var(--space-3) * -1);
+    --y: calc(var(--toast-index) * var(--toast-peek) * -1);
     position: absolute;
     inset-inline: 0;
     bottom: 0;
@@ -225,29 +224,52 @@
     transition:
       translate var(--duration-enter) var(--ease-out),
       scale var(--duration-enter) var(--ease-out),
-      opacity var(--duration-enter) var(--ease-out);
+      opacity var(--duration-enter) var(--ease-out),
+      height var(--duration-enter) var(--ease-out);
     user-select: none;
 
     &:not([data-front], [data-expanded]) { height: var(--toast-front-height); }
 
     &[data-expanded] {
-      --y: calc(-1 * (var(--toast-offset) + var(--toast-index) * var(--space-3)));
+      --y: calc(-1 * (var(--toast-offset) + var(--toast-index) * var(--toast-gap)));
       scale: 1;
     }
 
     &[data-starting-style] { transition: none; }
 
-    &[data-starting-style][data-front] { --x: var(--shift-sheet); }
+    &[data-starting-style][data-front] { --y: var(--shift-item); opacity: 0; }
 
     &:is([data-starting-style]:not([data-front]), [data-ending-style]) { opacity: 0; }
 
     &[data-ending-style] {
-      --x: var(--shift-sheet);
       transition-duration: var(--duration-exit);
       transition-timing-function: var(--ease-in);
     }
 
     &[data-swiping] { transition: none; }
+
+    &::after {
+      content: "";
+      position: absolute;
+      inset: auto 0 0;
+      height: 2px;
+      background: var(--tone);
+      opacity: 0.6;
+      transform-origin: left;
+      animation: toast-timer var(--toast-timer, 0ms) var(--ease-linear) forwards;
+    }
+    &[data-type="info"] { --toast-timer: var(--toast-duration-info); }
+    &[data-type="success"] { --toast-timer: var(--toast-duration-success); }
+    &[data-type="warning"] { --toast-timer: var(--toast-duration-warning); }
+    &[data-type="error"]::after { display: none; }
+  }
+
+  [data-slot="toast-region"][data-expanded] [data-slot="toast"]::after { animation-play-state: paused; }
+
+  @keyframes toast-timer { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+
+  @media (prefers-reduced-motion: reduce) {
+    [data-slot="toast"]::after { display: none; }
   }
 }
 

@@ -1,6 +1,6 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo } from "react";
 import { navigate, useRoute } from "../../../shell/frame/router";
-import { useShell } from "../../../shell/frame/shell-context";
+import { useToast } from "../../../shell/lib/toast";
 import { useFetch } from "../../../shell/lib/use-fetch";
 import { api } from "../api/client";
 import { isRoute, type Route } from "../model/route";
@@ -39,7 +39,7 @@ export function useWorkspace(): WorkspaceModel {
 export function WorkspaceProvider({ children }: { readonly children: ReactNode }) {
   const current = useRoute();
   const route: Route = isRoute(current) ? current : { kind: "home", runId: null };
-  const { setError } = useShell();
+  const toast = useToast();
   const list = useFetch(() => api.listWorkflows(), "workflows");
   const runList = useRunList();
   const waiting = useWaiting();
@@ -55,13 +55,13 @@ export function WorkspaceProvider({ children }: { readonly children: ReactNode }
     workflowId,
     summaries: list.data ?? NO_ITEMS,
     refresh,
+    toast,
   });
-  const { gone, error } = actions;
+  const { gone } = actions;
   const items = useMemo(
     () => (list.data === null ? null : list.data.filter((item) => !gone.includes(item.id))),
     [list.data, gone],
   );
-  useEffect(() => setError(error), [error, setError]);
   useEffect(() => {
     if (route.kind !== "home" || items === null) return;
     const recent = latestOfList(items);

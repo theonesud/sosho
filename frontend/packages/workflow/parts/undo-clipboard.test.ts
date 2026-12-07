@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { makeNote } from "../../../shell/lib/note";
 import { copyText, pasteInto } from "../model/clipboard";
 import {
   agentNode,
@@ -94,7 +93,7 @@ describe("J2 editor undo, redo, and clipboard", () => {
     expect(pasteInto(state.workflow, "not json", newId)).toBeNull();
   });
 
-  it("duplicates the selection with its inner wires, selects the copies, and notes the result", () => {
+  it("duplicates the selection with its inner wires, selects the copies,", () => {
     const state = run(
       base(),
       { type: "wire", wire },
@@ -104,6 +103,5 @@ describe("J2 editor undo, redo, and clipboard", () => {
     expect(state.workflow.nodes.filter((n) => n.type === "agent")).toHaveLength(2);
     expect(state.workflow.nodes.filter((n) => n.type === "end")).toHaveLength(1);
     expect(state.selection.kind).toBe("node");
-    expect(makeNote("Copy failed.", "danger", 7).tone).toBe("danger");
   });
 });

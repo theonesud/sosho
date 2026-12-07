@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import { navigate } from "../../../shell/frame/router";
 import { messageOf } from "../../../shell/lib/message-of";
+import type { ToastApi } from "../../../shell/lib/toast";
 import { api } from "../api/client";
 import type { Workflow, WorkflowSummary } from "../model/schema/workflow";
 import {
@@ -23,18 +24,17 @@ interface Options {
   readonly workflowId: string | null;
   readonly summaries: readonly WorkflowSummary[];
   readonly refresh: () => void;
+  readonly toast: Pick<ToastApi, "danger">;
 }
 
-export function useWorkflowActions({ workflowId, summaries, refresh }: Options) {
+export function useWorkflowActions({ workflowId, summaries, refresh, toast }: Options) {
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [gone, setGone] = useState<readonly string[]>([]);
   const taken = useCallback(() => takenIds(summaries), [summaries]);
 
   const create = useCallback(
     async (base: string, name: string, content: (() => Promise<Workflow>) | null) => {
       setBusy(true);
-      setError(null);
       try {
         const route = await runCreate(base, name, taken(), {
           content,
@@ -44,12 +44,12 @@ export function useWorkflowActions({ workflowId, summaries, refresh }: Options) 
         refresh();
         navigate(route);
       } catch (caught) {
-        setError(messageOf(caught));
+        toast.danger(messageOf(caught));
       } finally {
         setBusy(false);
       }
     },
-    [refresh, taken],
+    [refresh, taken, toast],
   );
 
   const createNew = useCallback(() => create("New workflow", "New workflow", null), [create]);
@@ -104,5 +104,5 @@ export function useWorkflowActions({ workflowId, summaries, refresh }: Options) 
     },
     [workflowId, summaries, refresh],
   );
-  return { busy, error, gone, createNew, duplicate, importWorkflow, rename, renameById, remove };
+  return { busy, gone, createNew, duplicate, importWorkflow, rename, renameById, remove };
 }

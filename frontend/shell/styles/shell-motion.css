@@ -49,12 +49,6 @@
 }
 
 @layer motion {
-  .hud-quiet {
-    transition: opacity var(--duration-enter) var(--ease-out);
-
-    @starting-style { opacity: 0; }
-  }
-
   .hud-version {
     transition:
       max-width var(--duration-enter) var(--ease-out),

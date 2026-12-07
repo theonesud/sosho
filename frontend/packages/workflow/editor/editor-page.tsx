@@ -3,7 +3,7 @@ import type { ContextRequest } from "../../../shell/canvas/scene";
 import { useLeaveGuard } from "../../../shell/frame/leave-dialog";
 import { navigate } from "../../../shell/frame/router";
 import { Hud } from "../../../shell/hud/hud";
-import type { Notify } from "../../../shell/lib/note";
+import { useToast } from "../../../shell/lib/toast";
 import { Callout } from "../../../shell/ui/callout";
 import { PageState } from "../../../shell/ui/page-state";
 import { api } from "../api/client";
@@ -35,7 +35,6 @@ interface Props {
   readonly onSaved: () => void;
   readonly onOpenRun: (runId: string) => void;
   readonly onOpenWorkflow: (workflowId: string) => void;
-  readonly notify: Notify;
 }
 
 function nodeId(): string {
@@ -98,7 +97,7 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
   const lastSelected = useRef<WorkflowNode | undefined>(undefined);
   if (selected) lastSelected.current = selected;
   const shown = selected ?? lastSelected.current;
-  const [savedNote, setSavedNote] = useState(false);
+  const toast = useToast();
   const labelOf = useCallback(
     (id: string) => {
       const found = state.workflow.nodes.find((node) => node.id === id);
@@ -120,7 +119,15 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
   const saveNow = async (): Promise<number | null> => {
     const version = await editor.save();
     if (version !== null) {
-      setSavedNote(true);
+      const problems = state.problems.length;
+      const title = `Saved version ${version}.`;
+      if (problems > 0) {
+        toast.warning(title, {
+          description: `${problems} problem${problems === 1 ? "" : "s"}. Hover the red marks.`,
+        });
+      } else {
+        toast.success(title, { description: "No problems." });
+      }
       props.onSaved();
       navigate(
         { kind: "workflow", id: workflowId, version, runId: null, node: null },
@@ -129,7 +136,7 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
     }
     return version;
   };
-  const edit = useEditing({ state, dispatch, editable: true, notify: props.notify, newId: nodeId });
+  const edit = useEditing({ state, dispatch, editable: true, toast, newId: nodeId });
   const [menu, setMenu] = useState<CanvasMenuState | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   const openMenu = (request: ContextRequest) => {
@@ -139,7 +146,6 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
     if (selection) dispatch({ type: "select", selection });
     setMenu({ x: request.x, y: request.y, target });
   };
-  const problemCount = state.problems.length;
   return (
     <CatalogContext.Provider value={catalog}>
       <div className="editor">
@@ -188,7 +194,7 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
                     message: "The run was refused. Hover the red marks.",
                   })
                 }
-                onError={(message) => dispatch({ type: "failed", message })}
+                onError={(message) => toast.danger(message)}
               />
             </>
           }
@@ -228,7 +234,7 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
             />
           ) : null}
         </div>
-        <div className="notices" role="status">
+        <div className="notices">
           {state.status.kind === "conflict" ? (
             <Callout
               tone="danger"
@@ -256,16 +262,6 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
               {message}
             </Callout>
           ))}
-          {savedNote && !dirty && state.status.kind === "idle" ? (
-            <Callout
-              tone={problemCount > 0 ? "warning" : "success"}
-              title={`Saved version ${state.baseVersion}.`}
-            >
-              {problemCount > 0
-                ? `${problemCount} problem${problemCount === 1 ? "" : "s"}. Hover the red marks.`
-                : "No problems."}
-            </Callout>
-          ) : null}
         </div>
       </div>
     </CatalogContext.Provider>

@@ -18,6 +18,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { navigate } from "../../../shell/frame/router";
 import { InlineRename } from "../../../shell/hud/inline-rename";
 import { formatTimestamp } from "../../../shell/lib/format-time";
+import { messageOf } from "../../../shell/lib/message-of";
+import { type ToastApi, useToast } from "../../../shell/lib/toast";
 import { type FetchState, useFetch } from "../../../shell/lib/use-fetch";
 import { Callout } from "../../../shell/ui/callout";
 import { EmptyState, Hint, Icon } from "../../../shell/ui/primitives";
@@ -100,7 +102,7 @@ export function WaitingRail() {
   );
 }
 
-async function exportVersion(id: string, version: number) {
+async function exportVersion(id: string, version: number, toast: Pick<ToastApi, "danger">) {
   try {
     const record = await api.version(id, version);
     const blob = new Blob([exportText(record.workflow)], { type: "application/json" });
@@ -112,14 +114,15 @@ async function exportVersion(id: string, version: number) {
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-  } catch {
-    return;
+  } catch (caught) {
+    toast.danger(messageOf(caught));
   }
 }
 
 export function WorkflowsPane() {
   const { list, items, route, actions, workflowId } = useWorkspace();
   const fileInput = useRef<HTMLInputElement | null>(null);
+  const toast = useToast();
   const deletion = useDeleteWorkflow(actions.remove);
   const [tooltip] = useState(() => createTooltipController<string>());
   const view = { ...list, ...(items === null ? {} : { data: items }) } as typeof list;
@@ -161,7 +164,7 @@ export function WorkflowsPane() {
           onDuplicate={actions.duplicate}
           onRename={actions.renameById}
           onDelete={deletion.ask}
-          onExportVersion={exportVersion}
+          onExportVersion={(id, version) => void exportVersion(id, version, toast)}
         />
       </div>
       <DeleteDialog
