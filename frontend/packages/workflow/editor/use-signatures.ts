@@ -7,6 +7,21 @@ import type { CodeParse, LibraryItem, Workflow, WorkflowNode } from "../model/sc
 
 const INLINE = "code:inline";
 const CODE_PREFIX = "code:";
+export const PARSE_DELAY_MS = 400;
+
+export function failureGate() {
+  let last: string | null = null;
+  return {
+    shouldShow(message: string): boolean {
+      if (message === last) return false;
+      last = message;
+      return true;
+    },
+    reset(): void {
+      last = null;
+    },
+  };
+}
 
 export function functionKey(
   item: string,
@@ -93,24 +108,59 @@ export function useSignatures(
     setSignatures((current) => new Map(current).set(key, signature));
   }, []);
 
+  const wantedNow = useRef(new Set<string>());
+  const gate = useRef(failureGate());
+
   useEffect(() => {
     const wanted = wantedKeys(nodes);
-    const fail = (error: unknown) =>
-      onFailure(error instanceof Error ? error.message : "A library item did not load.");
+    wantedNow.current = new Set([
+      ...wanted.fns,
+      ...wanted.subworkflows.map((k) => `workflow:${k}`),
+    ]);
+    const fail = (error: unknown) => {
+      const message = error instanceof Error ? error.message : "A library item did not load.";
+      if (gate.current.shouldShow(message)) onFailure(message);
+    };
+    const timers = new Map<string, ReturnType<typeof setTimeout>>();
+    const start = (key: string) => {
+      loadFunction(key)
+        .then((signature) => {
+          gate.current.reset();
+          if (wantedNow.current.has(key)) rememberFunction(key, signature);
+        })
+        .catch((error: unknown) => {
+          requested.current.delete(key);
+          fail(error);
+        });
+    };
     for (const key of wanted.fns) {
       if (requested.current.has(key)) continue;
       requested.current.add(key);
-      loadFunction(key)
-        .then((signature) => rememberFunction(key, signature))
-        .catch(fail);
+      if (key.startsWith(`${INLINE}|`)) {
+        const timer = setTimeout(() => {
+          timers.delete(key);
+          start(key);
+        }, PARSE_DELAY_MS);
+        timers.set(key, timer);
+      } else start(key);
     }
     for (const key of wanted.subworkflows) {
-      if (requested.current.has(`workflow:${key}`)) continue;
-      requested.current.add(`workflow:${key}`);
+      const tag = `workflow:${key}`;
+      if (requested.current.has(tag)) continue;
+      requested.current.add(tag);
       loadWorkflow(key)
         .then((signature) => rememberWorkflow(key, signature))
-        .catch(fail);
+        .catch((error: unknown) => {
+          requested.current.delete(tag);
+          fail(error);
+        });
     }
+    return () => {
+      for (const [key, timer] of timers) {
+        clearTimeout(timer);
+        requested.current.delete(key);
+      }
+    };
   }, [nodes, onFailure, rememberFunction, rememberWorkflow]);
 
   const resolver = useMemo<Resolver>(

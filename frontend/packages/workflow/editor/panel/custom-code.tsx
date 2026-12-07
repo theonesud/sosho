@@ -7,7 +7,8 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@ui-sdk/react/dialog";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { singleFlight } from "../../../../shell/lib/single-flight";
 import { TextField } from "../../../../shell/ui/controls";
 import { ApiError, api, codeProblems } from "../../api/client";
 import type { FunctionSignature } from "../../model/derive/derive";
@@ -53,6 +54,7 @@ export function CustomCodeDialog({ open, initialCode, onOpenChange, onChoose }: 
   const [parsed, setParsed] = useState<Parsed>({ kind: "none" });
   const [description, setDescription] = useState("");
   const [failure, setFailure] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   useEffect(() => {
     if (open) {
       setCode(initialCode);
@@ -72,7 +74,7 @@ export function CustomCodeDialog({ open, initialCode, onOpenChange, onChoose }: 
     }
   };
 
-  const add = async (parse: CodeParse) => {
+  const addNow = async (parse: CodeParse) => {
     if (parse.function === null) return;
     try {
       const saved = await api.saveCode(parse.function, parse.function, description, code);
@@ -91,6 +93,11 @@ export function CustomCodeDialog({ open, initialCode, onOpenChange, onChoose }: 
       setFailure(`${error instanceof Error ? error.message : "The save failed."} ${detail}`.trim());
     }
   };
+  const latestAdd = useRef(addNow);
+  latestAdd.current = addNow;
+  const [add] = useState(() =>
+    singleFlight((parse: CodeParse) => latestAdd.current(parse), setSaving),
+  );
 
   const parse = parsed.kind === "done" ? parsed.parse : null;
   const ok = parse !== null && parse.problems.length === 0;
@@ -148,8 +155,8 @@ export function CustomCodeDialog({ open, initialCode, onOpenChange, onChoose }: 
               >
                 Use only in this workflow
               </Button>
-              <Button data-variant="primary" onClick={() => void add(parse)}>
-                Add to library
+              <Button data-variant="primary" disabled={saving} onClick={() => void add(parse)}>
+                {saving ? "Adding" : "Add to library"}
               </Button>
             </>
           ) : (

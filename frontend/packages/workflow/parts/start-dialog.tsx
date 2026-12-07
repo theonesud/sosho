@@ -13,6 +13,7 @@ import { type FormValues, initialValues, problemsByField, submitValues } from ".
 import { TypedForm } from "../forms/typed-form";
 import type { Problem, Workflow } from "../model/schema/workflow";
 import { RunButton, runButtonView } from "./run-button";
+import { type StartSnapshot, startFields, startSnapshot } from "./start-snapshot";
 
 interface Props {
   readonly workflow: Workflow;
@@ -25,22 +26,13 @@ interface Props {
   readonly onError: (message: string) => void;
 }
 
-function startFields(workflow: Workflow) {
-  const start = workflow.nodes.find((node) => node.type === "start");
-  if (start?.type !== "start") return [];
-  return start.settings.inputs.map((port) => ({
-    name: port.name,
-    type: port.type,
-    initial: port.default,
-    required: port.required,
-  }));
-}
-
 export function RunControl(props: Props) {
   const { workflow, version, needsSave, save, disabledReason, onStarted, onRefused, onError } =
     props;
-  const fields = useMemo(() => startFields(workflow), [workflow]);
+  const liveFields = useMemo(() => startFields(workflow), [workflow]);
   const [open, setOpen] = useState(false);
+  const [shown, setShown] = useState<StartSnapshot>({ fields: [], note: "" });
+  const fields = shown.fields;
   const [values, setValues] = useState<FormValues>({});
   const [byField, setByField] = useState<ReadonlyMap<string, readonly string[]>>(new Map());
   const [general, setGeneral] = useState<readonly string[]>([]);
@@ -51,7 +43,9 @@ export function RunControl(props: Props) {
   );
 
   const show = () => {
-    setValues(initialValues(fields));
+    const snapshot = startSnapshot(workflow, version, needsSave);
+    setShown(snapshot);
+    setValues(initialValues(snapshot.fields));
     setByField(new Map());
     setGeneral([]);
     setOpen(true);
@@ -85,7 +79,7 @@ export function RunControl(props: Props) {
     }
   };
 
-  const click = () => (fields.length === 0 ? void start({}) : show());
+  const click = () => (liveFields.length === 0 ? void start({}) : show());
   const view = runButtonView({
     runMode: false,
     needsSave,
@@ -100,9 +94,7 @@ export function RunControl(props: Props) {
         <DialogBackdrop />
         <DialogContent>
           <DialogTitle>Run this workflow</DialogTitle>
-          <DialogDescription>
-            {needsSave ? "The current edit is saved first." : `Version ${version}`}
-          </DialogDescription>
+          <DialogDescription>{shown.note}</DialogDescription>
           <TypedForm
             fields={fields}
             values={values}

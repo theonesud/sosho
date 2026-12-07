@@ -1,6 +1,7 @@
 import { Button } from "@ui-sdk/react/button";
 import { Input } from "@ui-sdk/react/input";
-import { useRef, useState } from "react";
+import { useState } from "react";
+import { singleFlight } from "../lib/single-flight";
 import { Icon } from "../ui/primitives";
 
 const MAX_NAME = 200;
@@ -45,28 +46,28 @@ interface InlineRenameProps {
 export function InlineRename({ name, label, variant, onRename, onClose }: InlineRenameProps) {
   const [draft, setDraft] = useState(name);
   const [pending, setPending] = useState(false);
-  const busy = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const classes = CLASSES[variant];
+  const [guarded] = useState(() =>
+    singleFlight(async (run: () => Promise<void>) => run(), setPending),
+  );
 
-  async function commit() {
-    const decision = decideRename(draft, name, busy.current);
+  function commit() {
+    const decision = decideRename(draft, name, pending);
     if (decision.kind === "busy") return;
     if (decision.kind === "cancel") {
       onClose();
       return;
     }
-    setError(null);
-    busy.current = true;
-    setPending(true);
-    const outcome = renameOutcome(await onRename(decision.name));
-    busy.current = false;
-    if (outcome.kind === "failed") {
-      setPending(false);
-      setError(outcome.message);
-      return;
-    }
-    onClose();
+    void guarded(async () => {
+      setError(null);
+      const outcome = renameOutcome(await onRename(decision.name));
+      if (outcome.kind === "failed") {
+        setError(outcome.message);
+        return;
+      }
+      onClose();
+    });
   }
 
   return (
@@ -76,7 +77,8 @@ export function InlineRename({ name, label, variant, onRename, onClose }: Inline
         aria-label={label}
         value={draft}
         maxLength={MAX_NAME}
-        disabled={pending}
+        readOnly={pending}
+        aria-busy={pending}
         autoFocus
         aria-invalid={error !== null}
         onValueChange={(value) => setDraft(value)}

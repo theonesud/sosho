@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ContextRequest } from "../../../shell/canvas/scene";
 import { useLeaveGuard } from "../../../shell/frame/leave-dialog";
-import { navigate } from "../../../shell/frame/router";
+import { navigate, useRoute } from "../../../shell/frame/router";
 import { Hud } from "../../../shell/hud/hud";
 import { useToast } from "../../../shell/lib/toast";
 import { Callout } from "../../../shell/ui/callout";
@@ -115,6 +115,16 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
     dispatch({ type: "add-node", node: newNode(type, state.workflow, nodeId(), defaults) });
   };
 
+  const currentRoute = useRoute();
+  const route = useRef(currentRoute);
+  route.current = currentRoute;
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const needsSave = dirty || state.openedVersion === 0;
   const saveNow = async (): Promise<number | null> => {
     const version = await editor.save();
@@ -129,10 +139,13 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
         toast.success(title, { description: "No problems." });
       }
       props.onSaved();
-      navigate(
-        { kind: "workflow", id: workflowId, version, runId: null, node: null },
-        { replace: true },
-      );
+      const here = route.current;
+      if (mounted.current && here.kind === "workflow" && here.id === workflowId) {
+        navigate(
+          { kind: "workflow", id: workflowId, version, runId: null, node: null },
+          { replace: true, force: true },
+        );
+      }
     }
     return version;
   };

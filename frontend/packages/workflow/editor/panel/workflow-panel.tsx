@@ -2,10 +2,11 @@ import { Button } from "@ui-sdk/react/button";
 import { useEffect, useState } from "react";
 import { Field, SelectField } from "../../../../shell/ui/controls";
 import { api } from "../../api/client";
-import type { NodeOf, NodeUpdate } from "../../model/schema/workflow";
+import type { NodeOf, NodeUpdate, WorkflowSummary } from "../../model/schema/workflow";
 import { pendingUpdate } from "../../model/workflow-ops";
 import { useCatalog } from "../catalog";
 import { Section } from "./sections";
+import { freshWorkflows, subWorkflowChoices } from "./sub-workflow-choices";
 
 type Props = {
   readonly node: NodeOf<"workflow">;
@@ -32,15 +33,29 @@ function useVersions(workflowId: string): readonly number[] {
   return versions;
 }
 
-export function WorkflowPanel({ node, workflowId, update, onChange }: Props) {
+function useWorkflows(): readonly WorkflowSummary[] {
   const catalog = useCatalog();
+  const [fetched, setFetched] = useState<readonly WorkflowSummary[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    api
+      .listWorkflows()
+      .then((found) => live && setFetched(found))
+      .catch(() => live && setFetched(null));
+    return () => {
+      live = false;
+    };
+  }, []);
+  return freshWorkflows(catalog.workflows, fetched);
+}
+
+export function WorkflowPanel({ node, workflowId, update, onChange }: Props) {
   const { settings } = node;
   const versions = useVersions(settings.workflow_id);
-  const choices = catalog.workflows.filter(
-    (entry) => entry.id !== workflowId && entry.latest_version !== null,
-  );
+  const workflows = useWorkflows();
+  const choices = subWorkflowChoices(workflows, workflowId);
   const latest = pendingUpdate(node, update);
-  const picked = catalog.workflows.find((entry) => entry.id === settings.workflow_id);
+  const picked = workflows.find((entry) => entry.id === settings.workflow_id);
   return (
     <Section title="Sub-workflow">
       <Field label="Workflow">
@@ -50,7 +65,7 @@ export function WorkflowPanel({ node, workflowId, update, onChange }: Props) {
           options={choices.map((entry) => ({ value: entry.id, label: entry.name }))}
           placeholder="Pick a workflow"
           onChange={(id) => {
-            const found = catalog.workflows.find((entry) => entry.id === id);
+            const found = workflows.find((entry) => entry.id === id);
             onChange({
               ...node,
               settings: { workflow_id: id, version: found?.latest_version ?? 0 },
