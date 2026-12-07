@@ -27,6 +27,16 @@ import { api } from "../api/client";
 import type { WorkflowSummary } from "../model/schema/workflow";
 import { RunStatusBadge } from "../parts/status-badge";
 import type { DuplicateSource } from "./actions";
+import {
+  askDelete,
+  CLOSED,
+  cancelDelete,
+  type DeleteState,
+  type DeleteView,
+  deleteView,
+  finishDelete,
+  startDelete,
+} from "./delete-state";
 import { exportText } from "./import-file";
 import { isMuted, setMuted } from "./mute";
 import {
@@ -122,6 +132,8 @@ async function exportVersion(id: string, version: number, toast: Pick<ToastApi, 
 export function WorkflowsPane() {
   const { list, items, route, actions, workflowId } = useWorkspace();
   const fileInput = useRef<HTMLInputElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const newButton = useRef<HTMLButtonElement | null>(null);
   const toast = useToast();
   const deletion = useDeleteWorkflow(actions.remove);
   const [tooltip] = useState(() => createTooltipController<string>());
@@ -129,7 +141,12 @@ export function WorkflowsPane() {
   return (
     <>
       <div className="wp-head">
-        <Button data-variant="secondary" onClick={actions.createNew} disabled={actions.busy}>
+        <Button
+          ref={newButton}
+          data-variant="secondary"
+          onClick={actions.createNew}
+          disabled={actions.busy}
+        >
           <Icon name="plus" />
           New
         </Button>
@@ -153,7 +170,7 @@ export function WorkflowsPane() {
           }}
         />
       </div>
-      <div className="wp-list" onScroll={() => tooltip.close()}>
+      <div ref={listRef} className="wp-list" onScroll={() => tooltip.close()}>
         <WorkflowTree
           list={view}
           activeId={workflowId}
@@ -168,9 +185,11 @@ export function WorkflowsPane() {
         />
       </div>
       <DeleteDialog
-        name={deletion.target?.name ?? null}
-        error={deletion.error}
-        pending={deletion.pending}
+        open={deletion.open}
+        view={deletion.view}
+        finalFocus={() =>
+          listRef.current?.querySelector<HTMLElement>("a[data-open], a") ?? newButton.current
+        }
         onCancel={deletion.cancel}
         onConfirm={() => void deletion.confirm()}
       />
@@ -578,7 +597,7 @@ function RunsTab({ model, waiting, names, activeRunId }: RunsTabProps) {
       </ul>
     );
   }
-  if (runs.length === 0) {
+  if (runs.length === 0 && model.refreshError === null) {
     return (
       <EmptyState icon="run" title="No runs">
         Runs appear here after you start one.
@@ -587,6 +606,16 @@ function RunsTab({ model, waiting, names, activeRunId }: RunsTabProps) {
   }
   return (
     <>
+      {model.refreshError === null ? null : (
+        <div className="stack-tight">
+          <Callout tone="danger" title="Could not refresh runs">
+            {model.refreshError}
+          </Callout>
+          <Button data-variant="secondary" onClick={model.refetch}>
+            Retry
+          </Button>
+        </div>
+      )}
       <ul className="nav-list" aria-label="Runs">
         {runRows(runs, names, waiting).map((row) => (
           <Row key={row.runId} row={row} current={row.runId === activeRunId} />
@@ -596,6 +625,11 @@ function RunsTab({ model, waiting, names, activeRunId }: RunsTabProps) {
         <Callout tone="danger" title="Could not load more runs">
           {model.moreError}
         </Callout>
+      )}
+      {model.moreError === null ? null : (
+        <Button data-variant="secondary" onClick={model.loadMore}>
+          Retry
+        </Button>
       )}
       {model.hasMore ? (
         <Button data-variant="secondary" disabled={model.loadingMore} onClick={model.loadMore}>
@@ -647,17 +681,20 @@ function RowMenu({ label, items, onAction }: RowMenuProps) {
 }
 
 interface DeleteDialogProps {
-  readonly name: string | null;
-  readonly error: string | null;
-  readonly pending: boolean;
+  readonly open: boolean;
+  readonly view: DeleteView | null;
+  readonly finalFocus: () => HTMLElement | null;
   readonly onCancel: () => void;
   readonly onConfirm: () => void;
 }
 
-function DeleteDialog({ name, error, pending, onCancel, onConfirm }: DeleteDialogProps) {
+function DeleteDialog({ open, view, finalFocus, onCancel, onConfirm }: DeleteDialogProps) {
+  const name = view?.name ?? null;
+  const error = view?.error ?? null;
+  const pending = view?.pending ?? false;
   return (
     <AlertDialog
-      open={name !== null}
+      open={open}
       onOpenChange={(open, details) => {
         if (open) return;
         if (pending) details.cancel();
@@ -668,7 +705,7 @@ function DeleteDialog({ name, error, pending, onCancel, onConfirm }: DeleteDialo
       }}
     >
       <AlertDialogBackdrop />
-      <AlertDialogContent>
+      <AlertDialogContent finalFocus={finalFocus}>
         <div data-slot="stack">
           <AlertDialogTitle>Delete {name ?? "workflow"}?</AlertDialogTitle>
           <AlertDialogDescription>
@@ -692,31 +729,15 @@ function DeleteDialog({ name, error, pending, onCancel, onConfirm }: DeleteDialo
   );
 }
 
-interface PendingDelete {
-  readonly id: string;
-  readonly name: string;
-}
-
-type DeleteState =
-  | { readonly kind: "closed" }
-  | { readonly kind: "asking"; readonly target: PendingDelete; readonly error: string | null }
-  | { readonly kind: "deleting"; readonly target: PendingDelete };
-
 function useDeleteWorkflow(onRemove: (id: string, name: string) => Promise<string | null>) {
-  const [state, setState] = useState<DeleteState>({ kind: "closed" });
-  const target = state.kind === "closed" ? null : state.target;
-  const ask = (id: string, name: string) =>
-    setState({ kind: "asking", target: { id, name }, error: null });
-  const cancel = () => setState({ kind: "closed" });
+  const [state, setState] = useState<DeleteState>(CLOSED);
+  const ask = (id: string, name: string) => setState(askDelete({ id, name }));
+  const cancel = () => setState(cancelDelete);
   const confirm = async () => {
     if (state.kind !== "asking") return;
-    const { target: current } = state;
-    setState({ kind: "deleting", target: current });
-    const failure = await onRemove(current.id, current.name);
-    setState(
-      failure === null ? { kind: "closed" } : { kind: "asking", target: current, error: failure },
-    );
+    const { target } = state;
+    setState(startDelete(target));
+    setState(finishDelete(target, await onRemove(target.id, target.name)));
   };
-  const error = state.kind === "asking" ? state.error : null;
-  return { target, error, pending: state.kind === "deleting", ask, cancel, confirm };
+  return { open: state.kind !== "closed", view: deleteView(state), ask, cancel, confirm };
 }

@@ -3,8 +3,11 @@ import { ApiError } from "../../../shell/api/http";
 import type { WorkflowSummary } from "../model/schema/workflow";
 import { endNode, makeWorkflow, startNode } from "../model/test-support";
 import {
+  coldRedirectTarget,
   createdRoute,
   createFree,
+  isWorkflowMissing,
+  listWithout,
   NO_FREE_NAME_TEXT,
   routeAfterDelete,
   runCreate,
@@ -82,5 +85,40 @@ describe("J15 workflow create and delete decisions", () => {
         save: () => Promise.reject(new Error("save failed")),
       }),
     ).rejects.toThrow("save failed");
+  });
+});
+
+describe("J17 a new workflow is not missing while the list reloads", () => {
+  it("reports missing only after a settled list lacks the open workflow", () => {
+    const stale = [summary("a")];
+    const base = { workflowId: "new", runId: null, items: stale, loading: false };
+    expect(isWorkflowMissing(base)).toBe(true);
+    expect(isWorkflowMissing({ ...base, loading: true })).toBe(false);
+    expect(isWorkflowMissing({ ...base, items: null })).toBe(false);
+    expect(isWorkflowMissing({ ...base, runId: "r1" })).toBe(false);
+    expect(isWorkflowMissing({ ...base, workflowId: null })).toBe(false);
+    expect(isWorkflowMissing({ ...base, items: [...stale, summary("new")] })).toBe(false);
+  });
+
+  it("picks the next route from a list without deleted workflows", () => {
+    const items = [summary("a"), summary("b"), summary("c")];
+    const left = listWithout(items, ["b"]);
+    expect(left.map((item) => item.id)).toEqual(["a", "c"]);
+    expect(routeAfterDelete(listWithout(items, ["b"]), "c")).toMatchObject({ id: "a" });
+    expect(routeAfterDelete(listWithout(items, ["a", "b"]), "c")).toEqual({
+      kind: "home",
+      runId: null,
+    });
+  });
+});
+
+describe("J19 the first workflow opens only on a cold start at home", () => {
+  it("redirects once, never after the user went home, and waits for the list", () => {
+    const items = [summary("a"), summary("b")];
+    expect(coldRedirectTarget(true, "home", null)).toBeNull();
+    expect(coldRedirectTarget(true, "home", [])).toBeNull();
+    expect(coldRedirectTarget(true, "home", items)).not.toBeNull();
+    expect(coldRedirectTarget(false, "home", items)).toBeNull();
+    expect(coldRedirectTarget(true, "workflow", items)).toBeNull();
   });
 });

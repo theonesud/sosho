@@ -23,6 +23,29 @@ async function waitingRoots(requests: readonly HumanRequest[]): Promise<readonly
   return [...new Set(ids)];
 }
 
+export interface PollGate {
+  readonly start: (force: boolean) => number | null;
+  readonly isCurrent: (ticket: number) => boolean;
+  readonly finish: (ticket: number) => void;
+}
+
+export function createPollGate(): PollGate {
+  let latest = 0;
+  let inFlight = false;
+  return {
+    start: (force) => {
+      if (inFlight && !force) return null;
+      latest += 1;
+      inFlight = true;
+      return latest;
+    },
+    isCurrent: (ticket) => ticket === latest,
+    finish: (ticket) => {
+      if (ticket === latest) inFlight = false;
+    },
+  };
+}
+
 export function useWaiting(): ReadonlySet<string> {
   const [ids, setIds] = useState(NO_IDS);
   const seen = useRef<ReadonlySet<string> | null>(null);
@@ -30,17 +53,21 @@ export function useWaiting(): ReadonlySet<string> {
   useEffect(() => {
     let timer: ReturnType<typeof setInterval> | null = null;
     let alive = true;
-    const poll = () => {
+    const gate = createPollGate();
+    const poll = (force: boolean) => {
+      const ticket = gate.start(force);
+      if (ticket === null) return;
       api
         .pendingRequests()
         .then(waitingRoots)
         .then((next) => {
-          if (!alive) return;
+          if (!alive || !gate.isCurrent(ticket)) return;
           if (newWaitingIds(seen.current, next).length > 0) playChime();
           seen.current = new Set(next);
           setIds(next);
         })
-        .catch(() => undefined);
+        .catch(() => undefined)
+        .finally(() => gate.finish(ticket));
     };
     const stop = () => {
       if (timer !== null) clearInterval(timer);
@@ -49,8 +76,8 @@ export function useWaiting(): ReadonlySet<string> {
     const sync = () => {
       stop();
       if (document.visibilityState !== "visible") return;
-      poll();
-      timer = setInterval(poll, WAITING_POLL_MS);
+      poll(true);
+      timer = setInterval(() => poll(false), WAITING_POLL_MS);
     };
     sync();
     document.addEventListener("visibilitychange", sync);

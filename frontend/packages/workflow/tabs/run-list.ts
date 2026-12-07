@@ -16,6 +16,7 @@ interface RunWindow {
   readonly items: readonly RunRecord[] | null;
   readonly pending: "initial" | "grow" | "refetch" | null;
   readonly error: string | null;
+  readonly errorFrom: "grow" | "refresh" | null;
 }
 
 type RunWindowAction =
@@ -35,6 +36,7 @@ export const initialRunWindow = (): RunWindow => ({
   items: null,
   pending: "initial",
   error: null,
+  errorFrom: null,
 });
 
 export const hasMoreRuns = (window: RunWindow): boolean =>
@@ -51,9 +53,16 @@ export function runWindowReducer(state: RunWindow, action: RunWindowAction): Run
         generation: state.generation + 1,
         pending: "grow",
         error: null,
+        errorFrom: null,
       };
     case "refetch":
-      return { ...state, generation: state.generation + 1, pending: "refetch", error: null };
+      return {
+        ...state,
+        generation: state.generation + 1,
+        pending: "refetch",
+        error: null,
+        errorFrom: null,
+      };
     case "loaded":
       if (action.generation !== state.generation) return state;
       return {
@@ -62,10 +71,17 @@ export function runWindowReducer(state: RunWindow, action: RunWindowAction): Run
         settledLimit: state.limit,
         pending: null,
         error: null,
+        errorFrom: null,
       };
     case "failed":
       if (action.generation !== state.generation) return state;
-      return { ...state, limit: state.settledLimit, pending: null, error: action.message };
+      return {
+        ...state,
+        limit: state.settledLimit,
+        pending: null,
+        error: action.message,
+        errorFrom: state.pending === "grow" ? "grow" : "refresh",
+      };
   }
 }
 
@@ -92,7 +108,7 @@ export function useRunList() {
 
   const refetch = useCallback(() => dispatch({ type: "refetch" }), []);
   const loadMore = useCallback(() => dispatch({ type: "grow" }), []);
-  const { items, pending, error } = view;
+  const { items, pending, error, errorFrom } = view;
   return {
     runs: items,
     loading: pending === "initial" || (pending === "refetch" && items === null),
@@ -100,7 +116,8 @@ export function useRunList() {
     refetch,
     hasMore: hasMoreRuns(view),
     loadingMore: pending === "grow",
-    moreError: items === null ? null : error,
+    moreError: items !== null && errorFrom === "grow" ? error : null,
+    refreshError: items !== null && errorFrom === "refresh" ? error : null,
     loadMore,
   };
 }

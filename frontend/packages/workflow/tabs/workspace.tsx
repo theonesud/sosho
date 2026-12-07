@@ -24,10 +24,16 @@ function MissingWorkflow() {
   );
 }
 
-function EmptyWorkspace() {
+function EmptyWorkspace({ loading }: { readonly loading: boolean }) {
   return (
     <div className="cv-empty">
-      <p className="muted">Select a workflow in the list, or create one.</p>
+      {loading ? (
+        <p className="muted" role="status">
+          Loading workflows
+        </p>
+      ) : (
+        <p className="muted">Select a workflow in the list, or create one.</p>
+      )}
     </div>
   );
 }
@@ -76,10 +82,12 @@ function WorkflowMain({ route, name, onRename, refresh }: MainProps) {
 }
 
 export function WorkspaceScreen() {
-  const { route, summary, missing, items, actions, refresh } = useWorkspace();
+  const { route, summary, missing, items, actions, refresh, list } = useWorkspace();
   return (
     <>
-      {route.kind !== "workflow" ? <EmptyWorkspace /> : null}
+      {route.kind !== "workflow" ? (
+        <EmptyWorkspace loading={items === null && list.status !== "error"} />
+      ) : null}
       {missing ? <MissingWorkflow /> : null}
       {route.kind === "workflow" && !missing && items !== null ? (
         <WorkflowMain

@@ -42,12 +42,28 @@ export function useFetch<T>(fetcher: Fetcher<T> | null, cacheKey: string) {
   latest.current = fetcher;
   const active = fetcher !== null;
   const seen = useRef({ cacheKey, tick });
+  const waiters = useRef<Array<() => void>>([]);
+  const closed = useRef(false);
+  const settle = useCallback(() => {
+    const done = waiters.current;
+    waiters.current = [];
+    for (const resolve of done) resolve();
+  }, []);
+
+  useEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
+      settle();
+    };
+  }, [settle]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: cacheKey and tick are the triggers
   useEffect(() => {
     const run = latest.current;
     if (run === null) {
       dispatch({ type: "reset" });
+      settle();
       return;
     }
     const keepData = seen.current.cacheKey === cacheKey && seen.current.tick !== tick;
@@ -56,15 +72,30 @@ export function useFetch<T>(fetcher: Fetcher<T> | null, cacheKey: string) {
     dispatch({ type: "start", keepData });
     run(controller.signal).then(
       (data) => {
-        if (!controller.signal.aborted) dispatch({ type: "success", data });
+        if (controller.signal.aborted) return;
+        dispatch({ type: "success", data });
+        settle();
       },
       (error: unknown) => {
-        if (!controller.signal.aborted) dispatch({ type: "failure", error: toError(error) });
+        if (controller.signal.aborted) return;
+        dispatch({ type: "failure", error: toError(error) });
+        settle();
       },
     );
     return () => controller.abort();
-  }, [cacheKey, tick, active]);
+  }, [cacheKey, tick, active, settle]);
 
-  const refetch = useCallback(() => bump(), []);
+  const refetch = useCallback(
+    () =>
+      new Promise<void>((resolve) => {
+        if (closed.current) {
+          resolve();
+          return;
+        }
+        waiters.current.push(resolve);
+        bump();
+      }),
+    [],
+  );
   return { ...state, refetch };
 }

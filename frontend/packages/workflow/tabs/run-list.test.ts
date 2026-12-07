@@ -92,6 +92,23 @@ describe("run list window", () => {
     expect(failed.items).toHaveLength(RUN_PAGE);
     expect(failed.limit).toBe(RUN_PAGE);
     expect(failed.error).toBe("down");
+    expect(failed.errorFrom).toBe("grow");
+  });
+
+  it("tells a failed refresh from a failed load more", () => {
+    const first = runWindowReducer(initialRunWindow(), {
+      type: "loaded",
+      generation: 0,
+      items: page(RUN_PAGE),
+    });
+    const refetching = runWindowReducer(first, { type: "refetch" });
+    const failed = runWindowReducer(refetching, {
+      type: "failed",
+      generation: refetching.generation,
+      message: "offline",
+    });
+    expect(failed).toMatchObject({ error: "offline", errorFrom: "refresh" });
+    expect(runWindowReducer(failed, { type: "grow" }).errorFrom).toBeNull();
   });
 
   it("stops growing at the limit", () => {

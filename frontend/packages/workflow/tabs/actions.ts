@@ -6,6 +6,7 @@ import { api } from "../api/client";
 import type { Workflow, WorkflowSummary } from "../model/schema/workflow";
 import {
   deleteFailure,
+  listWithout,
   NO_WORKFLOW_TEXT,
   routeAfterDelete,
   runCreate,
@@ -23,7 +24,7 @@ export interface DuplicateSource {
 interface Options {
   readonly workflowId: string | null;
   readonly summaries: readonly WorkflowSummary[];
-  readonly refresh: () => void;
+  readonly refresh: () => Promise<void>;
   readonly toast: Pick<ToastApi, "danger">;
 }
 
@@ -41,7 +42,8 @@ export function useWorkflowActions({ workflowId, summaries, refresh, toast }: Op
           make: api.createWorkflow,
           save: (id, workflow) => api.save(id, workflow, 0),
         });
-        refresh();
+        await refresh();
+        if (route.kind === "workflow") setGone((ids) => ids.filter((id) => id !== route.id));
         navigate(route);
       } catch (caught) {
         toast.danger(messageOf(caught));
@@ -74,7 +76,7 @@ export function useWorkflowActions({ workflowId, summaries, refresh, toast }: Op
     async (id: string, name: string): Promise<string | null> => {
       try {
         await api.renameWorkflow(id, name);
-        refresh();
+        await refresh();
         return null;
       } catch (caught) {
         return messageOf(caught);
@@ -97,12 +99,15 @@ export function useWorkflowActions({ workflowId, summaries, refresh, toast }: Op
       }
       setGone((ids) => [...ids, id]);
       if (id === workflowId) {
-        navigate(routeAfterDelete(summaries, id), { replace: true });
+        navigate(routeAfterDelete(listWithout(summaries, gone), id), {
+          replace: true,
+          force: true,
+        });
       }
-      refresh();
+      await refresh();
       return null;
     },
-    [workflowId, summaries, refresh],
+    [workflowId, summaries, gone, refresh],
   );
   return { busy, gone, createNew, duplicate, importWorkflow, rename, renameById, remove };
 }

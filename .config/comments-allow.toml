@@ -97,3 +97,8 @@ reason = "The owner wrote this comment. Restore it after the flow build removed 
 path = "frontend/packages/workflow/tabs/run-list.test.ts"
 text = "/** @vitest-environment jsdom */"
 reason = "Vitest reads this directive to select the jsdom environment for this file. Without it the test has no DOM."
+
+[[comment]]
+path = "frontend/shell/frame/router-guard.test.ts"
+text = "/** @vitest-environment jsdom */"
+reason = "Vitest reads this directive to select the jsdom environment for this file. Without it the test has no window or history."

@@ -51,9 +51,14 @@ export function applyMove(move: Move): void {
   emit();
 }
 
-export function navigate(route: RouteBase, options: { replace?: boolean } = {}): void {
+export interface NavigateOptions {
+  readonly replace?: boolean;
+  readonly force?: boolean;
+}
+
+export function navigate(route: RouteBase, options: NavigateOptions = {}): void {
   const move = moveFor(route, options.replace === true);
-  if (options.replace || guard === null || guard.attempt(move) === "go") applyMove(move);
+  if (options.force === true || guard === null || guard.attempt(move) === "go") applyMove(move);
 }
 
 export function installGuard(next: NavGuard): () => void {
