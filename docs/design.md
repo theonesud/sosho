@@ -148,3 +148,45 @@ Do:
 - Keep `Run` as the single `--primary` button in a viewport.
 - Verify both static layouts and interactive states with Playwright MCP screenshots at `1440x900` and `1280x720`.
 Full: .impeccable/design-full.md (read a section when you need its detail)
+
+## Toasts
+
+A toast shows a short, temporary result of a user action or a request. Call `useToast()` from `frontend/shell/lib/toast.tsx` to show a toast. Call `toast.<tone>(text, { description?, action?, duration? })`.
+
+### Tones
+
+| Tone | Use | Lifetime | Announcement | Example |
+| :--- | :--- | :--- | :--- | :--- |
+| `success` | A user action completed. | 4 seconds | Polite | "Copied 2 nodes." |
+| `info` | A neutral result. Nothing failed. | 4 seconds | Polite | "Nothing to paste. The clipboard holds no nodes." |
+| `warning` | The action worked, or the app refused it. The user must act. | 6 seconds | Polite | "Saved version 3." with description "2 problems. Hover the red marks." |
+| `danger` | An action or request failed. | Until the user closes it | Assertive | "Copy failed. The browser blocked the clipboard." |
+
+### Behavior
+
+- Pause the timer on hover and focus.
+- Show a countdown bar on each timed toast.
+- Hide the countdown bar when reduced motion is on.
+- Give every toast a close button.
+
+### Position and limits
+
+- Place toasts at the bottom center of the canvas, above the canvas bottom bar.
+- Set the vertical offset with `--toast-bottom`.
+- Recenter toasts in the open canvas when the right sidepanel is open.
+- Place toasts above `.notices` with CSS anchor positioning.
+- Place toasts above modal dialogs.
+- Set the width with `--toast-width`.
+- Show at most 3 toasts at once.
+
+### Text
+
+- Use one short sentence as the title. End it with a period.
+- Put extra detail in `description`. Do not start a title with "Error:".
+
+### Toast, inline Callout, or field error
+
+- Use a toast for a result of a user action or a request that ends after a short time.
+- Use an inline Callout in `.notices` for a state that stays true while the user must see it. Examples: "This workflow changed elsewhere.", "Run data did not load.", "Not saved."
+- Use an inline field error with `role="alert"` for a form or field problem. Place it next to the field.
+- Keep a small confirmation on its control. The copy icon swap is an example.

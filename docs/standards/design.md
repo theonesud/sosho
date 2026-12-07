@@ -27,10 +27,15 @@ Read when: You edit a `.css` file, a frontend component, or a design token.
 2.12 **Overflow Clip on Non-Scrolling Shells:** Use `overflow: clip`, never `overflow: hidden`, on non-scrolling layout containers such as `.workspace-panel`.
 2.13 **Compound Control Harmony:** Step `--recess` upward on Function panels and tint `NumberInput` steppers, `.prefix-field` tags, `SegmentedControl` thumbs, and `.code-preview` blocks from `--node-head` or `--recess`.
 2.14 **Context-Scoped Textarea Height:** Apply `min-height: 4.5rem` only to primary prose prompt and message fields; keep `port-card` and list textareas at `var(--control-height)`.
-2.15 **Overlay Clearance:** Center bottom notices in the open canvas when the right sidepanel is open, keep `InlineRename` save buttons `secondary`, and stop wire arrowheads outside dot cutout halos.
+2.15 **Overlay Clearance:** Center bottom toasts and `.notices` in the open canvas when the right sidepanel is open. Keep toasts above the canvas bottom bar with `--toast-bottom`. Keep `InlineRename` save buttons `secondary`, and stop wire arrowheads outside dot cutout halos.
 2.16 **Focus-Visible Floor:** Keep a visible `--focus-ring` border and halo (`>= 3:1` contrast) on every interactive control, including inside `.panel[data-type]`.
 2.17 **Camera HUD Clearance and Scroll-Safe Overlays:** Reserve `76px` top inset and `56px` bottom inset on graph fit so top nodes never sit behind the HUD. Never call `scrollIntoView` while a `[role="menu"]` is open, and scroll new summary rows into view.
 2.18 **Zero Console Warnings and Pinned Card Parity:** Set `aria-label` on every port or icon tooltip trigger, and call `details.cancel()` in `Select` `onValueChange` for non-value trigger options. Give `.pinned` wire cards floating glass, a copy button, and no duplicate hover tooltip.
+2.19 **Toasts Through One Hook:** Call `useToast()` from `frontend/shell/lib/toast.tsx` for every transient message. Never keep local state or a timer for a transient message.
+2.20 **Tone by Table:** Pick the toast tone with the table in [docs/design.md](../design.md#toasts). Use `danger` when an action or request failed.
+2.21 **No Silent Failure:** Show a `danger` toast for every failed user action. Never fail silently.
+2.22 **Success After Completion:** Call `success` only after the action completes. Never show success before the result returns.
+2.23 **Toast Tokens Only:** Style toasts with `--toast-*` and `--status-*` tokens. Never write a literal duration, width, or color. Keep `TOAST_MS` in `frontend/shell/lib/toast.tsx` equal to the `--toast-duration-*` tokens.
 
 ## 3 Playwright Model Context Protocol Setup Across All Agents
 

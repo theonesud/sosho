@@ -97,7 +97,7 @@ Controls show only when the owner can use them. A hidden control does not take f
   - Wire: Delete wire.
 - The context menu disables an item that cannot run.
 - Camera moves ease. Reduced motion makes the camera jump.
-- Copy and paste use `localStorage` under the key `sosho.clipboard`. Paste acts at once and opens no menu. Paste and duplicate skip Start and End nodes and show a notice.
+- Copy and paste use `localStorage` under the key `sosho.clipboard`. Paste acts at once and opens no menu. Paste and duplicate skip Start and End nodes and show a toast. Call `useToast()` from `frontend/shell/lib/toast.tsx`. See [docs/design.md](../docs/design.md#toasts) for the tones.
 - The zoom controls sit at the bottom right of the canvas. The Shortcuts button sits at the bottom left. It opens a popover that lists keyboard shortcuts only.
 
 ### Wires
