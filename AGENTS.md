@@ -109,7 +109,7 @@ CAUTION: Destructive and outward-facing actions are hard to undo.
 - At pre-push, the hook runs `make test FAST=1`.
 
 5.4 The hooks must pass. Never use `--no-verify`.
-5.5 After a change in `frontend/` that alters layout, styles, or visible controls, inspect both layout and interaction states at `http://127.0.0.1:3000` with the `playwright` MCP server. Follow [docs/standards/design.md](docs/standards/design.md) sections 3 to 6. Use `playwright` MCP for visual inspection only. Do not write browser tests.
+5.5 After a change in `frontend/` that alters layout, styles, or visible controls, inspect both layout and interaction states at `http://127.0.0.1:3000` with the `playwright` MCP server. Follow [docs/standards/design.md](docs/standards/design.md) sections 3 to 6. Use `playwright` MCP for visual inspection only. Include the closing, loading, error, and pending states in the visual inspection. Do not write browser tests.
 
 ## 6 Reference Index
 

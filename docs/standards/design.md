@@ -36,6 +36,15 @@ Read when: You edit a `.css` file, a frontend component, or a design token.
 2.21 **No Silent Failure:** Show a `danger` toast for every failed user action. Never fail silently.
 2.22 **Success After Completion:** Call `success` only after the action completes. Never show success before the result returns.
 2.23 **Toast Tokens Only:** Style toasts with `--toast-*` and `--status-*` tokens. Never write a literal duration, width, or color. Keep `TOAST_MS` in `frontend/shell/lib/toast.tsx` equal to the `--toast-duration-*` tokens.
+2.24 **Interaction State Sweep:** For code rules, follow [typescript.md](typescript.md) section 9. After a UI change, inspect each of these states:
+- Open.
+- Closing.
+- Loading.
+- Empty.
+- Error.
+- Pending.
+- Double click.
+- Focus after close.
 
 ## 3 Playwright Model Context Protocol Setup Across All Agents
 
