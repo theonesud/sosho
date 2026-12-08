@@ -1,5 +1,5 @@
 {
-  "schema": 3,
+  "schema": 4,
   "id": "uc_security",
   "name": "Security Analysis",
   "description": "Analyze a device. A person reviews the report.",

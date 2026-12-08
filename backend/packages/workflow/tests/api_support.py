@@ -48,10 +48,12 @@ class ErrorBody(BaseModel):
 
 
 def list_workflow(
-    workflow_id: str, method: WebhookMethod | ScheduleMethod | None = None
+    workflow_id: str,
+    method: WebhookMethod | ScheduleMethod | None = None,
+    default: str | None = None,
 ) -> Workflow:
     nodes = [
-        start_node(Port(name="topic", type=TEXT)),
+        start_node(Port(name="topic", type=TEXT, default=default)),
         function("pack", "make_list", {"item_type": {"kind": "text"}, "count": 1}),
         end_node(),
     ]

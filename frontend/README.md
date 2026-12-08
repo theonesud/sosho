@@ -131,7 +131,7 @@ The frontend does not derive ports. A stored version and the draft in the editor
 - The hook ignores a stale answer. The last result stays on screen until a newer answer arrives. `parts/draft-check.ts` holds this logic as a pure reducer.
 - The result has `problems`, `derived`, and `updates`. `derived` maps a node ID to its input and output ports. `withPorts` in `model/ports.ts` adds these ports to the draft nodes in memory. The canvas, the wire drag rules, and the panels read the ports from this view.
 - The sub-workflow frames and the run page get their ports from one check of the stored version. The call is `api.portedVersion`.
-- `draftOf` in `model/ports.ts` builds the body for save and check. It has schema 3 and no node ports.
+- `draftOf` in `model/ports.ts` builds the body for save and check. It has schema 4 and no node ports.
 - `withPorts` adds the input of a new wire to an open node at once. The name is the last part of `from_port` and the type is the type of the source output. The next check replaces it. The End node shows no outputs on the canvas, because they equal its inputs.
 - The node-kind registry `model/kinds.ts` holds the label, the icon, the default settings, the unique flag, the open flag, the flag that shows outputs, the rerun flag, and the run lead block of each node type. Code does not switch on the node type for these facts.
 - An input without a default is required. The start run dialog marks an input as required when its default is `null`.
@@ -140,7 +140,17 @@ The frontend does not derive ports. A stored version and the draft in the editor
 
 - The node title is the data name of the node. A new node gets a title that no other node has, for example "Agent 2".
 - The title in the panel is an `InlineName`. It keeps a change on Enter or on blur. It calls `POST /api/workflow/rename-node` through `api.renameNode`. The answer replaces the draft with the `replace` action. This is one undo step. The backend rewrites each reference to the old name. A refused name shows the first problem message in a toast.
-- The End panel lists the workflow outputs from the wires. The list is read only.
+- The End panel has one section, Outputs. It lists each output that a wire brings, with its name, its type, and the link "from <node title> → <name>". A click on the link selects the source node and opens its panel. The list is read only. With no wire, the panel says "Connect a wire to End to make a workflow output."
+
+### Start panel
+
+- The title is an `InlineName`. The sections are Trigger and Inputs.
+- Trigger is a segmented control with Manual, Webhook, and Schedule. Manual says "Press Run to start the workflow."
+- Webhook shows `WebhookUrl` in `view/webhook-url.tsx`. It shows the full URL as read-only text with a copy button, and the hint "Send the API token in the Authorization header." The URL is the browser origin, `/api/workflow/hooks/`, and the path. The Advanced section has the field "Path". An empty path means the workflow id. The `webhook_conflict` problem shows on this field. `webhookUrl` in `model/trigger.ts` builds the URL.
+- Schedule shows `SchedulePicker` in `view/schedule-picker.tsx`. The select "Repeat" offers Every hour, Every day, Every weekday, Every week, and Custom cron. The controls that follow depend on the choice. Hourly has the minute. Daily, weekday, and weekly have the time. Weekly also has the day of week. Custom cron has a cron field. A line below the controls says the schedule in plain words and the time zone, for example "Every day at 09:00, Asia/Kolkata". The functions in `model/trigger.ts` map each control to the structure and make this line.
+- Picking Schedule sets the time zone from `Intl.DateTimeFormat().resolvedOptions().timeZone`. The Advanced section "Time zone" changes it. A cron problem shows on the cron field.
+- The Inputs section has the hint "Values you give when the workflow starts." and the button "Add input". Each input is a summary row with the name, the type, and "default: <value>" when a default exists. When the trigger is Schedule, the row also shows `PortState` as default or missing. One row is open at a time. A new input opens at once with its name field focused. The open row has Name and Type side by side, the nested type editors, and Default. Problems from `problemsAt` show on the matching field.
+- A scheduled run uses the defaults. The panel has no scheduled values.
 
 ### Problems and errors
 

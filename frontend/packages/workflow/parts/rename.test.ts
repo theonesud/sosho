@@ -7,7 +7,7 @@ import { renameFailure, shapedLike } from "./rename";
 describe("rename a node", () => {
   it("replaces the draft as one undoable edit that keeps the shape of the draft", () => {
     const before = plain(makeWorkflow([startNode("s", []), agentNode("a", "Hi")]));
-    const start = initialState({ schema: 3, ...before }, 1);
+    const start = initialState({ schema: 4, ...before }, 1);
     const renamed = {
       ...before,
       nodes: before.nodes.map((node) => (node.id === "a" ? { ...node, title: "Deep dive" } : node)),

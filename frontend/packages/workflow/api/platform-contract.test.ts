@@ -49,8 +49,12 @@ describe("J12 platform contract", () => {
     expect(node && "inputs" in node).toBe(false);
     expect(node?.type === "start" && node.settings.method).toEqual({
       kind: "schedule",
+      every: "day",
+      at: "09:00",
+      minute: 0,
+      weekday: 1,
       cron: "0 9 * * *",
-      values: {},
+      timezone: "UTC",
     });
     expect(record.workflow.wires).toEqual([WIRE]);
   });

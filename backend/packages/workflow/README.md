@@ -41,7 +41,7 @@ A port name matches `^[A-Za-z][A-Za-z0-9_]{0,63}$`. Port names are unique in one
 
 ## Schema version
 
-The workflow document has the top-level key `"schema"`. The current schema is 3. A schema 3 document stores nodes with settings, and wires. It does not store `inputs` or `outputs` of a node, a `required` flag of a port, `prompt_base` of an Agent, or `outputs` of an End node.
+The workflow document has the top-level key `"schema"`. The current schema is 4. A schema 4 document stores nodes with settings, and wires. It does not store `inputs` or `outputs` of a node, a `required` flag of a port, `prompt_base` of an Agent, or `outputs` of an End node.
 
 `upgrade` in `domain/upgrade.py` is a pure function. It runs the steps in order. A document with a higher schema gives a `settings_invalid` problem with the field `schema`.
 
@@ -51,13 +51,14 @@ The workflow document has the top-level key `"schema"`. The current schema is 3.
   2. Rename the output `answer`. A wire from an Agent with no output fields, with `from_port` `answer` or `answer.<field>`, gets the data name of that Agent.
   3. Remove the renames on open nodes. For each wire into an open node, `to_port` becomes the last part of `from_port`. The step rewrites the old name in the node: `{old}` placeholders in the system prompt, the user prompt, the Human message, and typed text values, the typed value keys, and the Human prefill names. The step rewrites all names of one node together, so two names can swap. If the new name is already an input of the node, the step adds `_2`, `_3`, and so on. A suffixed wire shows the problem `renamed_wire`.
   4. Remove `settings.outputs` of the End node.
-- A schema 3 document passes through unchanged.
+- Step 3 to 4 (`domain/upgrade_schedule.py`): a schedule `{cron, values}` becomes `{every: "cron", cron, timezone: "UTC"}`. Each value in `values` becomes the default of the Start input with the same name, when that input has no default.
+- A schema 4 document passes through unchanged.
 
-The system applies `upgrade` when it reads a document: at `parse_workflow`, when it reads a stored version, and when the engine reads a payload. Stored rows do not change. A save stores schema 3 with `stored_form`. The upgrade does not change the node ports in a stored run payload. A run that a schema 2 worker started and a schema 3 worker resumes is not supported.
+The system applies `upgrade` when it reads a document: at `parse_workflow`, when it reads a stored version, and when the engine reads a payload. Stored rows do not change. A save stores schema 4 with `stored_form`. The upgrade does not change the node ports in a stored run payload. A run that a schema 3 worker started and a schema 4 worker resumes is not supported.
 
 A workflow that uses a sub-workflow reads the End outputs of the saved version of the sub-workflow. The upgrade renames these outputs. The upgrade does not rewrite the wires that leave a Workflow node in other workflows.
 
-`load_workflow` in `domain/load.py` upgrades, parses, and fills the node ports with `fill_ports`. The engine runs `fill_ports` before it starts a run or a rerun. The version routes return the stored schema 3 form from `stored_form`, with no node ports. The catalog and library routes return the plain models. A port has no `required` flag in any response.
+`load_workflow` in `domain/load.py` upgrades, parses, and fills the node ports with `fill_ports`. The engine runs `fill_ports` before it starts a run or a rerun. The version routes return the stored schema 4 form from `stored_form`, with no node ports. The catalog and library routes return the plain models. A port has no `required` flag in any response.
 
 ## Data names
 
@@ -144,7 +145,7 @@ There are six node types.
 ### Start
 
 - Settings: the workflow inputs. Each input has a name, a type, and a default. An input without a default is required.
-- Settings: the start method. The methods are `manual`, `webhook`, and `schedule`.
+- Settings: the start method. The methods are `manual`, `webhook`, and `schedule`. See [Triggers](#triggers).
 - Outputs: one output for each workflow input.
 - A workflow needs exactly one Start node.
 
@@ -244,13 +245,24 @@ A custom code item is one Python function. The function item is `code:<id>` for 
 A workflow has one Start method.
 
 - `manual`: `POST /api/workflow/workflows/{workflow_id}/runs` starts a run with input values.
-- `webhook`: `POST /api/workflow/hooks/{path}` starts a run and returns 202. The path matches the identifier pattern.
+- `webhook`: `POST /api/workflow/hooks/{path}` starts a run and returns 202.
+  - The setting `path` is optional. An empty `path` means the workflow ID. The effective path is `hook_path` in `domain/webhook.py`. A non-empty `path` matches the identifier pattern.
+  - The route prefix `/api/workflow/hooks/` is fixed. The editor builds the full URL from the browser origin, the prefix, and the effective path. The check response has no extra field for it.
+  - A webhook call needs the API token in the `Authorization` header. The editor says this. It never shows the token.
   - No workflow has the path: 404.
   - More than one workflow has the path: 409.
-  - At save, a path owned by another workflow adds the problem `webhook_conflict`.
-- `schedule`: a cron text and fixed values for the inputs.
+  - At save, an effective path owned by another workflow adds the problem `webhook_conflict` with the field `["settings", "method", "path"]`.
+- `schedule`: a structure, `ScheduleMethod` in `domain/nodes.py`.
+  - `every` is `hour`, `day`, `weekday`, `week`, or `cron`.
+  - `at` is `HH:MM`. It applies to `day`, `weekday`, and `week`.
+  - `minute` is 0 to 59. It applies to `hour`.
+  - `weekday` is 0 to 6. 0 is Sunday. It applies to `week`.
+  - `cron` is a cron text with 5 fields. It applies to `cron` only.
+  - `timezone` is an IANA time zone name. The editor sets it to the time zone of the browser when the owner picks Schedule.
+  - `schedule_cron` in `domain/schedule.py` turns the structure into a cron text and a time zone.
+  - A scheduled run uses the defaults of the Start inputs. A schedule has no values.
   - A DBOS schedule enqueues the tick on the queue `workflow_ticks` once each minute.
-  - The tick starts each due workflow. The cron text has 5 fields: minute, hour, day of month, month, and day of week.
+  - The tick starts each workflow that is due. `is_due` in `domain/triggers.py` matches the cron text against the minute in the time zone of the schedule.
   - The system makes the run ID from the workflow ID, the version, and the minute. One minute starts one run for one version.
 
 The Start inputs check the values of each run. The system refuses a run with values that do not fit the Start inputs. The message is `The run inputs do not fit the Start inputs.`
@@ -280,7 +292,7 @@ Each problem has these keys:
 
 The check reports these problem codes:
 
-- `settings_invalid`: a setting does not match its schema. A cron text must have 5 fields, and each field must parse. The Agent `role` must be in the role catalog. Each Agent skill must be in the skill catalog.
+- `settings_invalid`: a setting does not match its schema. A cron text must have 5 fields, and `croniter` must accept it. The field is `["settings", "method", "cron"]`. A time zone must exist. The field is `["settings", "method", "timezone"]`. The Agent `role` must be in the role catalog. Each Agent skill must be in the skill catalog.
 - `start_count` and `end_count`: a workflow needs one Start node and at most one End node.
 - `duplicate_node`: two nodes share one ID.
 - `unknown_function` and `unknown_workflow`: a function item or a workflow does not exist.
@@ -288,12 +300,12 @@ The check reports these problem codes:
 - `type_mismatch`: the type of an output does not match the type of an input.
 - `multiple_wires`: an input has more than one wire.
 - `cycle`: a node is part of a cycle.
-- `missing_input`: a required input has no wire, no fixed value, and no default.
+- `missing_input`: a required input has no wire, no fixed value, and no default. On a workflow with a schedule, each Start input without a default gives this problem with the severity `missing`, the field `["settings", "inputs", i, "default"]`, and the message `A scheduled workflow needs a default for this input.`
 - `bad_fixed_value`: a fixed value names no input, or its value does not match the input type.
 - `wired_and_fixed`: an input has a wire and a fixed value.
 - `decision_needs_outputs`: an Agent node with the role `decision` has no output fields.
 - `workflow_cycle`: a workflow contains itself.
-- `webhook_conflict`: a webhook path belongs to another workflow.
+- `webhook_conflict`: an effective webhook path belongs to another workflow.
 - `duplicate_name`: the data name of a node is already in use. The field is `["title"]`.
 - `renamed_wire`: a wire into an open node has a `to_port` that differs from the source name.
 
@@ -347,7 +359,7 @@ Each run has a folder at `runs_dir/<run_id>`. The logs of a node run are in `run
 ## Prebuilt content
 
 - `backend/packages/workflow/prompts/*.md`: prebuilt system prompts. The API lists them.
-- `backend/packages/workflow/workflows/*.json`: predefined workflows. Each file holds `schema`, `id`, `name`, `description`, `nodes`, and `wires`. The `schema` value is 3.
+- `backend/packages/workflow/workflows/*.json`: predefined workflows. Each file holds `schema`, `id`, `name`, `description`, `nodes`, and `wires`. The `schema` value is 4.
 - `make up` runs `bin/workflow-seed.sh`. The script runs `python -m backend seed`. For each file, the command creates the workflow when it does not exist. It saves a version when the workflow has no version. The command keeps a workflow that has a version.
 
 ## Not in scope

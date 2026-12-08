@@ -1,5 +1,5 @@
 {
-  "schema": 3,
+  "schema": 4,
   "id": "uc_assistant",
   "name": "Personal Assistant",
   "description": "Answer personal questions.",

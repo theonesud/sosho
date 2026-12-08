@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from pydantic import JsonValue
 
 from backend.packages.workflow.domain.catalogs import Catalogs
-from backend.packages.workflow.domain.cron import cron_problems
+from backend.packages.workflow.domain.cron import cron_problem
 from backend.packages.workflow.domain.derived import Derived, Feed, add_input, feed_inputs
 from backend.packages.workflow.domain.names import node_data_name
 from backend.packages.workflow.domain.nodes import (
@@ -20,6 +20,7 @@ from backend.packages.workflow.domain.nodes import (
 )
 from backend.packages.workflow.domain.ports import Port
 from backend.packages.workflow.domain.problems import Problem
+from backend.packages.workflow.domain.schedule import schedule_cron, zone_named
 from backend.packages.workflow.domain.signatures import Resolver
 from backend.packages.workflow.domain.types import TextType
 from backend.packages.workflow.domain.values import check_value
@@ -70,18 +71,19 @@ def _start_checks(node: Node, catalogs: Catalogs | None) -> list[Problem]:
 
 
 def _schedule_checks(node: StartNode, method: ScheduleMethod) -> list[Problem]:
-    cron_field = ("settings", "method", "cron")
-    found = [_bad(node, message, cron_field) for _, message in cron_problems(method.cron)]
-    for port in node.settings.inputs:
-        if port.name in method.values:
-            field = ("settings", "method", "values", port.name)
-            found += [
-                _bad(node, m, field, port.name)
-                for m in check_value(port.type, method.values[port.name])
-            ]
-        elif port.default is None:
-            field = ("settings", "method", "values", port.name)
-            found.append(_bad(node, "A schedule needs a value for this input.", field, port.name))
+    found: list[Problem] = []
+    if zone_named(method.timezone) is None:
+        msg = f"The time zone {method.timezone} does not exist."
+        found.append(_bad(node, msg, ("settings", "method", "timezone")))
+    cron, _ = schedule_cron(method)
+    message = cron_problem(cron)
+    if message is not None:
+        found.append(_bad(node, message, ("settings", "method", "cron")))
+    for index, port in enumerate(node.settings.inputs):
+        if port.default is None:
+            field = ("settings", "inputs", index, "default")
+            msg = "A scheduled workflow needs a default for this input."
+            found.append(Problem("missing_input", msg, node.id, port.name, None, field, "missing"))
     return found
 
 

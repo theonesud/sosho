@@ -9,7 +9,9 @@ from backend.packages.workflow.domain.nodes import (
     WebhookMethod,
     Workflow,
 )
+from backend.packages.workflow.domain.schedule import schedule_cron, zone_named
 from backend.packages.workflow.domain.versions import VersionRecord
+from backend.packages.workflow.domain.webhook import hook_path
 
 
 def start_node(workflow: Workflow) -> StartNode | None:
@@ -25,7 +27,9 @@ def hook_owners(latest: list[VersionRecord], exclude: str | None = None) -> dict
             and isinstance(node.settings.method, WebhookMethod)
             and record.workflow_id != exclude
         ):
-            owners.setdefault(node.settings.method.path, record.workflow_id)
+            owners.setdefault(
+                hook_path(record.workflow_id, node.settings.method), record.workflow_id
+            )
     return owners
 
 
@@ -36,7 +40,7 @@ def hook_claims(latest: list[VersionRecord], path: str) -> list[VersionRecord]:
         if (
             node
             and isinstance(node.settings.method, WebhookMethod)
-            and node.settings.method.path == path
+            and hook_path(record.workflow_id, node.settings.method) == path
         ):
             found.append(record)
     return found
@@ -46,9 +50,13 @@ def minute_of(moment: datetime) -> datetime:
     return moment.astimezone(UTC).replace(second=0, microsecond=0)
 
 
-def is_due(cron: str, minute: datetime) -> bool:
+def is_due(method: ScheduleMethod, minute: datetime) -> bool:
+    cron, name = schedule_cron(method)
+    zone = zone_named(name)
+    if zone is None:
+        return False
     try:
-        return croniter.match(cron, minute_of(minute))
+        return croniter.match(cron, minute_of(minute).astimezone(zone))
     except ValueError:
         return False
 
@@ -58,13 +66,11 @@ def schedule_run_id(workflow_id: str, version: int, minute: datetime) -> str:
     return "sched-" + hashlib.sha256(text.encode()).hexdigest()[:32]
 
 
-def due_schedules(
-    latest: list[VersionRecord], minute: datetime
-) -> list[tuple[VersionRecord, ScheduleMethod]]:
-    found: list[tuple[VersionRecord, ScheduleMethod]] = []
+def due_schedules(latest: list[VersionRecord], minute: datetime) -> list[VersionRecord]:
+    found: list[VersionRecord] = []
     for record in latest:
         node = start_node(record.workflow)
         method = node.settings.method if node else None
-        if isinstance(method, ScheduleMethod) and is_due(method.cron, minute):
-            found.append((record, method))
+        if isinstance(method, ScheduleMethod) and is_due(method, minute):
+            found.append(record)
     return found

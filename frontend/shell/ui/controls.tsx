@@ -32,11 +32,20 @@ interface TextProps {
   readonly value: string;
   readonly multiline?: boolean;
   readonly mono?: boolean;
+  readonly type?: "text" | "time";
   readonly placeholder?: string;
   readonly onChange: (value: string) => void;
 }
 
-export function TextField({ label, value, multiline, mono, placeholder, onChange }: TextProps) {
+export function TextField({
+  label,
+  value,
+  multiline,
+  mono,
+  type = "text",
+  placeholder,
+  onChange,
+}: TextProps) {
   const common = {
     "aria-label": label,
     value,
@@ -48,7 +57,7 @@ export function TextField({ label, value, multiline, mono, placeholder, onChange
   return multiline ? (
     <Textarea {...common} rows={3} autoResize />
   ) : (
-    <Input {...common} autoComplete="off" />
+    <Input {...common} type={type} autoComplete="off" />
   );
 }
 

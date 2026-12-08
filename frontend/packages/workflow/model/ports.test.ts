@@ -38,9 +38,9 @@ describe("ports from the check", () => {
     expect(sourceName("topic")).toBe("topic");
   });
 
-  it("sends a draft without node ports and with schema 3", () => {
+  it("sends a draft without node ports and with schema 4", () => {
     const sent = draftOf(makeWorkflow([startNode("s", [port("t")]), endNode("e", [])]));
-    expect(sent.schema).toBe(3);
+    expect(sent.schema).toBe(4);
     for (const node of sent.nodes) {
       expect("inputs" in node).toBe(false);
       expect("outputs" in node).toBe(false);

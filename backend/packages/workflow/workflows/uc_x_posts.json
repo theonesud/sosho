@@ -1,8 +1,8 @@
 {
-  "schema": 3,
+  "schema": 4,
   "id": "uc_x_posts",
   "name": "X Posts Extract",
-  "description": "Extract and process X posts. The old version ran every day at 09:00 UTC. To run it again on a schedule, set the Start method to schedule and give the input a value.",
+  "description": "Extract and process X posts. The old version ran every day at 09:00 UTC. To run it again on a schedule, set the Start method to schedule and give the input a default.",
   "nodes": [
     {
       "id": "start",

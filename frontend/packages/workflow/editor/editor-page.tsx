@@ -313,6 +313,10 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
               onChange={(next) => dispatch({ type: "patch", nodeId: shown.id, change: () => next })}
               onRename={(title) => rename(shown.id, title)}
               onDelete={() => dispatch({ type: "delete-selection" })}
+              onSelectNode={(id) => {
+                dispatch({ type: "select", selection: { kind: "node", id } });
+                setPanelId(id);
+              }}
               onClose={() => dispatch({ type: "select", selection: { kind: "none" } })}
             />
           ) : null

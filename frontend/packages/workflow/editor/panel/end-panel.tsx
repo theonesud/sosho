@@ -1,21 +1,40 @@
-import type { DerivedPorts } from "../../model/schema/workflow";
+import type { DerivedPorts, Wire } from "../../model/schema/workflow";
 import { typeLabel } from "../../model/value-type";
 import { Section } from "../../view/section";
 
-type Props = { readonly ports: DerivedPorts };
+type Props = {
+  readonly nodeId: string;
+  readonly ports: DerivedPorts;
+  readonly wires: readonly Wire[];
+  readonly labelOf: (nodeId: string) => string;
+  readonly onSelectNode: (nodeId: string) => void;
+};
 
-export function EndPanel({ ports }: Props) {
+export function EndPanel({ nodeId, ports, wires, labelOf, onSelectNode }: Props) {
   return (
-    <Section title="Workflow outputs">
+    <Section title="Outputs" hint="The workflow gives back each value that a wire brings here.">
       {ports.inputs.length === 0 ? (
-        <p className="muted">Draw a wire to this node. Each wire gives one output.</p>
+        <p className="muted">Connect a wire to End to make a workflow output.</p>
       ) : (
-        <div className="parse-ports">
-          {ports.inputs.map((port) => (
-            <span className="parse-port" key={port.name}>
-              {port.name} <span className="port-card-type">{typeLabel(port.type)}</span>
-            </span>
-          ))}
+        <div className="output-list">
+          {ports.inputs.map((port) => {
+            const wire = wires.find((w) => w.to_node === nodeId && w.to_port === port.name);
+            return (
+              <div className="output-row" key={port.name}>
+                <span className="summary-name">{port.name}</span>
+                <span className="summary-meta">{typeLabel(port.type)}</span>
+                {wire ? (
+                  <button
+                    type="button"
+                    className="source-link"
+                    onClick={() => onSelectNode(wire.from_node)}
+                  >
+                    from {labelOf(wire.from_node)} → {wire.from_port}
+                  </button>
+                ) : null}
+              </div>
+            );
+          })}
         </div>
       )}
     </Section>

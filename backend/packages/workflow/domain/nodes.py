@@ -18,13 +18,20 @@ class ManualMethod(Loose):
 
 class WebhookMethod(Loose):
     kind: Literal["webhook"] = "webhook"
-    path: str = Field(pattern=IDENTIFIER)
+    path: str = Field(default="", pattern=rf"^$|{IDENTIFIER}")
+
+
+ScheduleEvery = Literal["hour", "day", "weekday", "week", "cron"]
 
 
 class ScheduleMethod(Loose):
     kind: Literal["schedule"] = "schedule"
-    cron: str = Field(min_length=1)
-    values: dict[str, JsonValue] = Field(default_factory=dict[str, JsonValue])
+    every: ScheduleEvery = "day"
+    at: str = Field(default="09:00", pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
+    minute: int = Field(default=0, ge=0, le=59)
+    weekday: int = Field(default=1, ge=0, le=6)
+    cron: str = ""
+    timezone: str = Field(default="UTC", min_length=1)
 
 
 StartMethod = Annotated[ManualMethod | WebhookMethod | ScheduleMethod, Field(discriminator="kind")]
@@ -140,13 +147,13 @@ class Wire(Frozen):
     to_port: str
 
 
-SCHEMA_VERSION: Final = 3
+SCHEMA_VERSION: Final = 4
 
 
 class Workflow(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True, serialize_by_alias=True)
 
-    schema_version: Literal[3] = Field(default=SCHEMA_VERSION, alias="schema")
+    schema_version: Literal[4] = Field(default=SCHEMA_VERSION, alias="schema")
     id: str = Field(min_length=1)
     nodes: list[Node] = Field(default_factory=list[Node])
     wires: list[Wire] = Field(default_factory=list[Wire])

@@ -1,8 +1,8 @@
 {
-  "schema": 3,
+  "schema": 4,
   "id": "uc_youtube",
   "name": "YouTube Digest",
-  "description": "Transcribe and summarize videos. The old version ran every day at 10:00 UTC. To run it again on a schedule, set the Start method to schedule and give the input a value.",
+  "description": "Transcribe and summarize videos. The old version ran every day at 10:00 UTC. To run it again on a schedule, set the Start method to schedule and give the input a default.",
   "nodes": [
     {
       "id": "start",

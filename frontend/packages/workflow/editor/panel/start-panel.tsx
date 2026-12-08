@@ -1,14 +1,16 @@
-import { useEffect, useRef, useState } from "react";
-import { Field, Segmented, TextField } from "../../../../shell/ui/controls";
-import { Icon, IconTip } from "../../../../shell/ui/primitives";
-import { TypeKindSelect, TypeNested } from "../../forms/type-editor";
-import { ValueField } from "../../forms/value-field";
-import type { NodeOf, Port, StartMethod } from "../../model/schema/workflow";
-import { cleanName, TEXT, typeLabel } from "../../model/value-type";
+import { Segmented } from "../../../../shell/ui/controls";
+import { fieldProblem } from "../../model/problems";
+import type { NodeOf, Port, Problem, StartMethod } from "../../model/schema/workflow";
+import { localTimeZone, startMethodFor } from "../../model/trigger";
+import { SchedulePicker } from "../../view/schedule-picker";
 import { Section } from "../../view/section";
+import { WebhookUrl } from "../../view/webhook-url";
+import { StartInputs } from "./start-inputs";
 
 type Props = {
   readonly node: NodeOf<"start">;
+  readonly workflowId: string;
+  readonly problems: readonly Problem[];
   readonly onChange: (node: NodeOf<"start">) => void;
 };
 
@@ -18,227 +20,75 @@ const METHODS = [
   { value: "schedule", label: "Schedule" },
 ] as const;
 
-function freshName(inputs: readonly Port[]): string {
-  const taken = new Set(inputs.map((input) => input.name));
-  let at = 1;
-  while (taken.has(`input${at}`)) at += 1;
-  return `input${at}`;
-}
-
-function InputRow({
-  port,
-  at,
-  open,
-  onToggle,
-  onChange,
-  onRemove,
-}: {
-  readonly port: Port;
-  readonly at: number;
-  readonly open: boolean;
-  readonly onToggle: () => void;
-  readonly onChange: (port: Port) => void;
-  readonly onRemove: () => void;
-}) {
-  const label = `Workflow input ${at + 1}`;
-  return (
-    <div className="summary-item" data-open={open ? "" : undefined}>
-      <div className="summary-head">
-        <button type="button" className="summary-row" aria-expanded={open} onClick={onToggle}>
-          <Icon
-            name="chevronRight"
-            size={14}
-            className="summary-chevron"
-            data-open={open ? "" : undefined}
-          />
-          <span className="summary-name">{port.name}</span>
-          <span className="summary-meta">{typeLabel(port.type)}</span>
-        </button>
-        <IconTip icon="x" label={`Remove ${label}`} onClick={onRemove} />
-      </div>
-      {open ? (
-        <div className="summary-body">
-          <div className="card-row">
-            <div className="value-row-field">
-              <TextField
-                label={`${label} name`}
-                value={port.name}
-                onChange={(name) => onChange({ ...port, name: cleanName(name) })}
-              />
-            </div>
-          </div>
-          <div className="card-grid">
-            <Field label="Type">
-              <TypeKindSelect
-                type={port.type}
-                label={label}
-                onChange={(type) => onChange({ ...port, type, default: null })}
-              />
-            </Field>
-            <Field label="Default">
-              <ValueField
-                type={port.type}
-                value={port.default ?? undefined}
-                label={`${label} default`}
-                onChange={(value) => onChange({ ...port, default: value ?? null })}
-              />
-            </Field>
-          </div>
-          <TypeNested
-            type={port.type}
-            label={label}
-            onChange={(type) => onChange({ ...port, type, default: null })}
-          />
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-function MethodFields({
+function Trigger({
+  nodeId,
   method,
-  inputs,
+  workflowId,
+  problems,
   onChange,
 }: {
+  readonly nodeId: string;
   readonly method: StartMethod;
-  readonly inputs: readonly Port[];
+  readonly workflowId: string;
+  readonly problems: readonly Problem[];
   readonly onChange: (method: StartMethod) => void;
 }) {
-  if (method.kind === "manual") {
-    return <p className="muted">Starts when you click Run.</p>;
-  }
+  const at = (key: string) => fieldProblem(problems, nodeId, ["settings", "method", key]);
   if (method.kind === "webhook") {
     return (
-      <Field label="Webhook path">
-        <div className="prefix-field">
-          <span className="prefix-tag">/webhook/</span>
-          <TextField
-            label="Webhook path"
-            value={method.path}
-            mono
-            onChange={(path) => onChange({ kind: "webhook", path: cleanName(path) })}
-          />
-        </div>
-      </Field>
+      <WebhookUrl
+        workflowId={workflowId}
+        method={method}
+        problem={at("path")}
+        onChange={onChange}
+      />
     );
   }
-  return (
-    <>
-      <Field label="Cron" hint="Five fields, in UTC.">
-        <TextField
-          label="Cron"
-          value={method.cron}
-          mono
-          placeholder="0 9 * * *"
-          onChange={(cron) => onChange({ ...method, cron })}
-        />
-      </Field>
-      {inputs.length > 0 ? (
-        <div className="sub-group">
-          <span className="field-label">Scheduled values</span>
-          {inputs.map((port) => (
-            <Field key={port.name} label={port.name}>
-              <ValueField
-                type={port.type}
-                value={method.values[port.name]}
-                label={`Scheduled value of ${port.name}`}
-                onChange={(value) => {
-                  const rest = Object.fromEntries(
-                    Object.entries(method.values).filter(([name]) => name !== port.name),
-                  );
-                  onChange({
-                    ...method,
-                    values: value === undefined ? rest : { ...rest, [port.name]: value },
-                  });
-                }}
-              />
-            </Field>
-          ))}
-        </div>
-      ) : null}
-    </>
-  );
+  if (method.kind === "schedule") {
+    return (
+      <SchedulePicker
+        method={method}
+        cronProblem={at("cron")}
+        zoneProblem={at("timezone")}
+        onChange={onChange}
+      />
+    );
+  }
+  return <p className="muted">Press Run to start the workflow.</p>;
 }
 
-function nextMethod(kind: StartMethod["kind"]): StartMethod {
-  if (kind === "webhook") return { kind, path: "" };
-  if (kind === "schedule") return { kind, cron: "", values: {} };
-  return { kind };
-}
-
-export function StartPanel({ node, onChange }: Props) {
-  const [openIndex, setOpenIndex] = useState<number | null>(null);
-  const listRef = useRef<HTMLDivElement>(null);
+export function StartPanel({ node, workflowId, problems, onChange }: Props) {
   const { inputs, method } = node.settings;
-  const prevLen = useRef(inputs.length);
-  useEffect(() => {
-    if (inputs.length > prevLen.current) {
-      requestAnimationFrame(() => {
-        listRef.current
-          ?.querySelector<HTMLElement>(".summary-item[data-open]")
-          ?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
-      });
-    }
-    prevLen.current = inputs.length;
-  }, [inputs.length]);
+  const setMethod = (next: StartMethod) =>
+    onChange({ ...node, settings: { ...node.settings, method: next } });
   const setInputs = (next: readonly Port[]) =>
     onChange({ ...node, settings: { ...node.settings, inputs: [...next] } });
-  const removeInput = (at: number) => {
-    setInputs(inputs.filter((_, i) => i !== at));
-    if (openIndex === at) setOpenIndex(null);
-    else if (openIndex !== null && openIndex > at) setOpenIndex(openIndex - 1);
-  };
   return (
     <>
-      <Section
-        title="Workflow inputs"
-        action={
-          <IconTip
-            icon="plus"
-            label="Add workflow input"
-            onClick={() => {
-              setInputs([...inputs, { name: freshName(inputs), type: TEXT, default: null }]);
-              setOpenIndex(inputs.length);
-            }}
-          />
-        }
-      >
-        {inputs.length === 0 ? (
-          <p className="muted">No inputs yet.</p>
-        ) : (
-          <div className="summary-list" ref={listRef}>
-            {inputs.map((port, at) => (
-              <InputRow
-                // biome-ignore lint/suspicious/noArrayIndexKey: names are edited in place
-                key={at}
-                port={port}
-                at={at}
-                open={openIndex === at}
-                onToggle={() => setOpenIndex(openIndex === at ? null : at)}
-                onChange={(next) => setInputs(inputs.map((p, i) => (i === at ? next : p)))}
-                onRemove={() => removeInput(at)}
-              />
-            ))}
-          </div>
-        )}
-      </Section>
-      <Section title="Start method">
+      <Section title="Trigger">
         <Segmented
-          label="Start method"
+          label="Trigger"
           value={method.kind}
           options={METHODS}
           onChange={(kind) => {
-            if (kind !== method.kind) {
-              onChange({ ...node, settings: { ...node.settings, method: nextMethod(kind) } });
-            }
+            if (kind !== method.kind) setMethod(startMethodFor(kind, localTimeZone()));
           }}
         />
-        <MethodFields
+        <Trigger
+          nodeId={node.id}
           method={method}
-          inputs={inputs}
-          onChange={(next) => onChange({ ...node, settings: { ...node.settings, method: next } })}
+          workflowId={workflowId}
+          problems={problems}
+          onChange={setMethod}
         />
       </Section>
+      <StartInputs
+        nodeId={node.id}
+        inputs={inputs}
+        scheduled={method.kind === "schedule"}
+        problems={problems}
+        onChange={setInputs}
+      />
     </>
   );
 }

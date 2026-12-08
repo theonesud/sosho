@@ -29,6 +29,7 @@ from backend.packages.workflow.domain.nodes import (
 from backend.packages.workflow.domain.problems import Problem
 from backend.packages.workflow.domain.signatures import Resolver, WorkflowRef
 from backend.packages.workflow.domain.upgrade import upgrade
+from backend.packages.workflow.domain.webhook import hook_path
 
 
 def _contains(workflow_id: str, start: WorkflowRef, resolver: Resolver) -> bool:
@@ -69,10 +70,12 @@ def _hook_problems(workflow: Workflow, taken: Mapping[str, str]) -> list[Problem
     found: list[Problem] = []
     for node in workflow.nodes:
         if isinstance(node, StartNode) and isinstance(node.settings.method, WebhookMethod):
-            owner = taken.get(node.settings.method.path)
+            path = hook_path(workflow.id, node.settings.method)
+            owner = taken.get(path)
             if owner is not None:
-                msg = f"The webhook path {node.settings.method.path} belongs to workflow {owner}."
-                found.append(Problem("webhook_conflict", msg, node=node.id))
+                msg = f"The webhook path {path} belongs to workflow {owner}."
+                field = ("settings", "method", "path")
+                found.append(Problem("webhook_conflict", msg, node=node.id, field=field))
     return found
 
 

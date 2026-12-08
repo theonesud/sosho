@@ -9,6 +9,7 @@ import steps_derive as derive
 import steps_functions as functions
 import steps_names as names
 import steps_routing as routing
+import steps_schedule as schedule
 import steps_seed as seed
 import steps_values as values
 from capability_support import host
@@ -66,6 +67,12 @@ def test_types_checks_and_functions_journey() -> None:
     check.step_parse_workflow_turns_bad_data_into_problems()
     check.step_problems_carry_field_severity_and_the_derived_ports()
     check.step_value_source_names_the_four_input_states()
+    schedule.step_a_schedule_structure_becomes_a_cron_text_and_a_time_zone()
+    schedule.step_a_schedule_is_due_in_its_own_time_zone()
+    schedule.step_croniter_validates_the_cron_text()
+    schedule.step_a_scheduled_workflow_needs_a_default_for_each_start_input()
+    schedule.step_upgrade_turns_a_schema_three_schedule_into_a_structure_with_defaults()
+    schedule.step_a_webhook_without_a_path_uses_the_workflow_id_and_conflicts_on_it()
     derive.step_derive_ports_matches_every_golden_case()
     functions.step_make_list_signature_and_values()
     functions.step_join_list_uses_the_separator_and_a_newline_by_default()

@@ -48,12 +48,12 @@ def _bad_default(w: Workflow, _r: InMemoryResolver) -> None:
 
 def _bad_schedule(w: Workflow, _r: InMemoryResolver) -> None:
     start = _node(w, "start", StartNode)
-    start.settings.method = ScheduleMethod(cron="every day")
+    start.settings.method = ScheduleMethod(every="cron", cron="every day")
 
 
 def _six_field_schedule(w: Workflow, _r: InMemoryResolver) -> None:
     start = _node(w, "start", StartNode)
-    start.settings.method = ScheduleMethod(cron="0 30 4 * * *", values={"topic": "dawn"})
+    start.settings.method = ScheduleMethod(every="cron", cron="0 30 4 * * *")
 
 
 def _unknown_function(w: Workflow, _r: InMemoryResolver) -> None:
@@ -285,16 +285,17 @@ def step_problems_carry_field_severity_and_the_derived_ports() -> None:
     assert (missing.node, missing.port, missing.severity) == ("writer", "topic", "missing")
 
     start = _node(workflow, "start", StartNode)
-    start.settings.method = ScheduleMethod(cron="61 25 * * *", values={"topic": "x"})
+    start.settings.inputs[0].default = "x"
+    start.settings.method = ScheduleMethod(every="cron", cron="61 25 * * *")
     found = _of(workflow, "settings_invalid")
     assert {p.field for p in found} == {("settings", "method", "cron")}
     assert all(p.severity == "error" and p.node == "start" for p in found)
-    assert len(found) == 2
+    assert len(found) == 1
     for cron in ("*/15 9-17 1,15 jan-jun mon-fri", "0 0 * * 7", "5 4 * * sun"):
-        start.settings.method = ScheduleMethod(cron=cron, values={"topic": "x"})
+        start.settings.method = ScheduleMethod(every="cron", cron=cron)
         assert _of(workflow, "settings_invalid") == []
-    for cron in ("*/0 * * * *", "5-1 * * * *", "* * 0 * *", "* * * 13 *", "a * * * *"):
-        start.settings.method = ScheduleMethod(cron=cron, values={"topic": "x"})
+    for cron in ("*/0 * * * *", "* * 0 * *", "* * * 13 *", "a * * * *"):
+        start.settings.method = ScheduleMethod(every="cron", cron=cron)
         assert _of(workflow, "settings_invalid"), cron
 
     agent = _node(workflow, "writer", AgentNode)
@@ -347,7 +348,7 @@ def step_upgrade_chains_schema_one_to_schema_three_and_keeps_schema_three() -> N
     }
     new = upgrade(old)
     assert isinstance(new, dict)
-    assert new["schema"] == 3
+    assert new["schema"] == 4
     nodes = new["nodes"]
     assert isinstance(nodes, list)
     assert nodes[0] == {
@@ -357,7 +358,7 @@ def step_upgrade_chains_schema_one_to_schema_three_and_keeps_schema_three() -> N
     }
     assert nodes[1] == {"id": "a", "type": "agent", "settings": {"role": "r"}}
     assert upgrade({"schema": 2, "id": "w", "nodes": [], "wires": []}) == {
-        "schema": 3,
+        "schema": 4,
         "id": "w",
         "nodes": [],
         "wires": [],
@@ -374,7 +375,7 @@ def step_upgrade_chains_schema_one_to_schema_three_and_keeps_schema_three() -> N
     assert [p.name for p in loaded.nodes[0].outputs] == ["t"]
     document = stored_form(loaded)
     assert isinstance(document, dict)
-    assert document["schema"] == 3
+    assert document["schema"] == 4
     kept = document["nodes"]
     assert isinstance(kept, list)
     assert all(isinstance(n, dict) and "inputs" not in n and "outputs" not in n for n in kept)

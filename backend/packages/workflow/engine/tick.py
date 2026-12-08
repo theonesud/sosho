@@ -25,7 +25,6 @@ class DueRun(BaseModel):
     run_id: str
     version: int
     workflow: Workflow
-    values: dict[str, JsonValue]
 
 
 DUE_RUNS = TypeAdapter(list[DueRun])
@@ -38,9 +37,8 @@ def _find_due(minute: datetime) -> list[DueRun]:
             run_id=schedule_run_id(record.workflow_id, record.version, minute),
             version=record.version,
             workflow=record.workflow,
-            values=method.values,
         )
-        for record, method in due_schedules(latest, minute)
+        for record in due_schedules(latest, minute)
     ]
 
 
@@ -53,7 +51,7 @@ async def launch_due(due: list[dict[str, JsonValue]]) -> list[str]:
     started: list[str] = []
     for item in DUE_RUNS.validate_python(due):
         resolver = await resolver_for(item.workflow)
-        result = await start_run(item.workflow, item.version, item.values, resolver, item.run_id)
+        result = await start_run(item.workflow, item.version, {}, resolver, item.run_id)
         if isinstance(result, Refusal):
             logger.warning(
                 "schedule skipped workflow=%s reason=%s", item.workflow.id, result.reason

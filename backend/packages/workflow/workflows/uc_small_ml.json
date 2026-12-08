@@ -1,5 +1,5 @@
 {
-  "schema": 3,
+  "schema": 4,
   "id": "uc_small_ml",
   "name": "Small ML Model",
   "description": "Train a small model. A person reviews the metrics.",

@@ -30,6 +30,7 @@ interface Props {
   readonly onChange: (node: WorkflowNode) => void;
   readonly onRename: (title: string) => Promise<string | null>;
   readonly onDelete: () => void;
+  readonly onSelectNode: (nodeId: string) => void;
   readonly onClose: () => void;
 }
 
@@ -37,9 +38,24 @@ function Settings(props: Props) {
   const { node, onChange } = props;
   switch (node.type) {
     case "start":
-      return <StartPanel node={node} onChange={onChange} />;
+      return (
+        <StartPanel
+          node={node}
+          workflowId={props.workflowId}
+          problems={props.problems}
+          onChange={onChange}
+        />
+      );
     case "end":
-      return <EndPanel ports={props.ports} />;
+      return (
+        <EndPanel
+          nodeId={node.id}
+          ports={props.ports}
+          wires={props.wires}
+          labelOf={props.labelOf}
+          onSelectNode={props.onSelectNode}
+        />
+      );
     case "agent":
       return <AgentPanel node={node} ports={props.ports} onChange={onChange} />;
     case "function":
@@ -78,7 +94,7 @@ export function NodePanel(props: Props) {
       actions={<IconTip icon="trash" label="Delete node" danger onClick={props.onDelete} />}
     >
       <Settings {...props} />
-      {node.type === "start" ? null : (
+      {node.type === "start" || node.type === "end" ? null : (
         <InputValues
           node={node}
           inputs={props.ports.inputs}

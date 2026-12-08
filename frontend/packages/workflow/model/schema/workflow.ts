@@ -46,11 +46,15 @@ const nodeBase = {
 
 export const startMethodSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("manual") }),
-  z.object({ kind: z.literal("webhook"), path: z.string() }),
+  z.object({ kind: z.literal("webhook"), path: z.string().default("") }),
   z.object({
     kind: z.literal("schedule"),
-    cron: z.string(),
-    values: z.record(z.string(), jsonValue).default({}),
+    every: z.enum(["hour", "day", "weekday", "week", "cron"]).default("day"),
+    at: z.string().default("09:00"),
+    minute: z.number().default(0),
+    weekday: z.number().default(1),
+    cron: z.string().default(""),
+    timezone: z.string().default("UTC"),
   }),
 ]);
 export type StartMethod = z.infer<typeof startMethodSchema>;

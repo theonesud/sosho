@@ -20,7 +20,7 @@ NOT_FOUND = 404
 class SeedFile(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
-    schema_version: Literal[3] = Field(alias="schema")
+    schema_version: Literal[4] = Field(alias="schema")
     id: str
     name: str
     description: str = ""
