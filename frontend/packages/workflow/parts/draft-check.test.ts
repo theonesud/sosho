@@ -29,21 +29,36 @@ describe("draft check", () => {
   });
 
   it("ignores a stale answer, keeps the last result on a failure, and takes the newest answer", () => {
-    let state = reduceCheck(NO_CHECK, { type: "sent", ticket: 1 });
-    state = reduceCheck(state, { type: "sent", ticket: 2 });
-    state = reduceCheck(state, { type: "received", ticket: 1, result: result("old") });
+    let state = reduceCheck(NO_CHECK, { type: "sent", ticket: 1, loadKey: "a" });
+    state = reduceCheck(state, { type: "sent", ticket: 2, loadKey: "a" });
+    state = reduceCheck(state, {
+      type: "received",
+      ticket: 1,
+      loadKey: "a",
+      result: result("old"),
+    });
     expect(state.result).toBeNull();
-    state = reduceCheck(state, { type: "received", ticket: 2, result: result("new") });
+    state = reduceCheck(state, {
+      type: "received",
+      ticket: 2,
+      loadKey: "a",
+      result: result("new"),
+    });
     expect(state.result?.problems[0]?.message).toBe("new");
-    state = reduceCheck(state, { type: "sent", ticket: 3 });
+    state = reduceCheck(state, { type: "sent", ticket: 3, loadKey: "a" });
     expect(state.result?.problems[0]?.message).toBe("new");
-    state = reduceCheck(state, { type: "failed", ticket: 2, message: "late" });
+    state = reduceCheck(state, { type: "failed", ticket: 2, loadKey: "a", message: "late" });
     expect(state.failure).toBeNull();
-    state = reduceCheck(state, { type: "failed", ticket: 3, message: "offline" });
+    state = reduceCheck(state, { type: "failed", ticket: 3, loadKey: "a", message: "offline" });
     expect(state.failure).toBe("offline");
     expect(state.result?.problems[0]?.message).toBe("new");
-    state = reduceCheck(state, { type: "sent", ticket: 4 });
-    state = reduceCheck(state, { type: "received", ticket: 4, result: result("again") });
+    state = reduceCheck(state, { type: "sent", ticket: 4, loadKey: "a" });
+    state = reduceCheck(state, {
+      type: "received",
+      ticket: 4,
+      loadKey: "a",
+      result: result("again"),
+    });
     expect(state.failure).toBeNull();
     expect(state.result?.problems[0]?.message).toBe("again");
   });

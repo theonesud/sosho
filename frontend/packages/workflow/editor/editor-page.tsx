@@ -53,7 +53,7 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
     [data.catalog, library, refreshLibrary],
   );
   const editor = useEditor(data.workflow, data.latest, data.version);
-  const { state, dispatch, marks, ported, check } = editor;
+  const { state, dispatch, marks, ported, check, ready } = editor;
   const known = useRef({
     opened: state.openedVersion,
     latest: state.baseVersion,
@@ -92,7 +92,7 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
   const { layout, settled, moves } = useNodePositions(
     dagreLayout,
     positions,
-    `${workflowId}:${state.loadId}`,
+    `${workflowId}:${state.loadId}:${ready ? "ready" : "waiting"}`,
     state.tidyId,
   );
   const dirty = editor.dirty;
@@ -284,25 +284,29 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
             </>
           }
         />
-        <Canvas
-          viewKey={`${workflowId}:${state.loadId}`}
-          workflow={ported}
-          layout={layout}
-          settled={settled}
-          marks={marks}
-          selection={state.selection}
-          updates={check.updates}
-          dispatch={dispatch}
-          openBlock={dirty ? OPEN_BLOCK : null}
-          onOpen={onOpenWorkflow}
-          onToggleFrame={collapse.toggle}
-          panelOpen={selected !== undefined}
-          onOpenNode={setPanelId}
-          onContext={openMenu}
-          onDismiss={closeMenu}
-          probe={probe}
-          onMoveNode={moves}
-        />
+        {ready ? (
+          <Canvas
+            viewKey={`${workflowId}:${state.loadId}`}
+            workflow={ported}
+            layout={layout}
+            settled={settled}
+            marks={marks}
+            selection={state.selection}
+            updates={check.updates}
+            dispatch={dispatch}
+            openBlock={dirty ? OPEN_BLOCK : null}
+            onOpen={onOpenWorkflow}
+            onToggleFrame={collapse.toggle}
+            panelOpen={selected !== undefined}
+            onOpenNode={setPanelId}
+            onContext={openMenu}
+            onDismiss={closeMenu}
+            probe={probe}
+            onMoveNode={moves}
+          />
+        ) : (
+          <p className="page-note">Loading</p>
+        )}
         <CanvasMenu
           menu={menu}
           edit={edit}

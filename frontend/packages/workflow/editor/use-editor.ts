@@ -83,6 +83,7 @@ export interface Editor {
   readonly marks: ReturnType<typeof marksOf>;
   readonly ported: PortedWorkflow;
   readonly check: CheckResult;
+  readonly ready: boolean;
   readonly save: () => Promise<number | null>;
 }
 
@@ -109,5 +110,14 @@ export function useEditor(workflow: Workflow, latest: number, opened: number): E
   }, [state]);
 
   const marks = useMemo(() => marksOf(check.problems, ported), [check.problems, ported]);
-  return { state, dispatch, dirty: isDirty(state), marks, ported, check, save };
+  return {
+    state,
+    dispatch,
+    dirty: isDirty(state),
+    marks,
+    ported,
+    check,
+    ready: draft.arrived,
+    save,
+  };
 }
