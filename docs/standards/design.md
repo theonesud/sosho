@@ -178,4 +178,16 @@ Pass criteria: `nodeOverflows` is empty, `hudOverlaps` is empty, `truncatedPorts
 7.4 Read camera tween timing through `tokenTiming`. The wheel and pinch glide in `frontend/shell/canvas/camera-input.ts` is the only exception.
 7.5 Reduced motion removes all motion. Give every looping animation an `animation: none` rule inside `prefers-reduced-motion: reduce`.
 7.6 If no token fits, add a token to `tokens.css`. Do not write a raw value.
-7.7 `bin/check-motion.py` enforces this section. It runs in `make test`.
+7.7 Use darken only for press feedback. Do not scale, move, or translate a control on press.
+7.8 The central press rule in `frontend/shell/styles/motion.css` is the only `:active` rule in frontend CSS.
+7.9 The central press rule sets `background-image: linear-gradient(var(--press-tint), var(--press-tint))`. Define the token `--press-tint` in `frontend/shell/styles/tokens.css`.
+7.10 The central press rule matches these elements:
+- `button` and `a[href]`.
+- Elements with a `role` of `button`, `tab`, `menuitem`, `menuitemcheckbox`, `menuitemradio`, `option`, or `link`.
+- The ui-sdk control `data-slot` values listed in the rule.
+- `.nav-link`, `.sort-button`, and `.node`.
+7.11 Only the innermost pressed control darkens. Disabled controls do not darken.
+7.12 Do not write a new `:active` rule. To cover a new kind of control, add its selector to the central press rule.
+7.13 A new `button` or `a[href]` gets press feedback without more work. A control with another role gets feedback only after you add its role to the central press rule.
+7.14 Use `data-press="none"` only on a background surface that is not a control. The canvas background in `frontend/shell/canvas/canvas-host.tsx` uses it.
+7.15 `bin/check-motion.py` enforces this section. `make test` runs it. `bin/agent-post-edit.sh` runs it after each frontend edit. A failed check blocks the edit.

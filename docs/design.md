@@ -190,3 +190,12 @@ A toast shows a short, temporary result of a user action or a request. Call `use
 - Use an inline Callout in `.notices` for a state that stays true while the user must see it. Examples: "This workflow changed elsewhere.", "Run data did not load.", "Not saved."
 - Use an inline field error with `role="alert"` for a form or field problem. Place it next to the field.
 - Keep a small confirmation on its control. The copy icon swap is an example.
+
+## Press feedback
+
+Pressed controls darken. They do not scale or move.
+
+- Use the `--press-tint` token as the only press color.
+- The central rule in `frontend/shell/styles/motion.css` applies press feedback to every control type it lists.
+- Use `data-press="none"` only on background surfaces that are not controls.
+- Rules: [standards/design.md](standards/design.md#7-motion).
