@@ -1,5 +1,7 @@
 # Workflow package
 
+The target workflow model is in [docs/workflow-ux.md](../../../docs/workflow-ux.md) sections 4, 5, and 9. This file describes the current code. Each step in `docs/todo.md` section "Workflow UX redesign" updates this file when its code lands.
+
 The package `backend/packages/workflow` is the workflow core of sosho. It holds typed values, nodes, wires, the save-time check, and the dataflow runner. A workflow is a graph of nodes. Each node runs when its inputs have values.
 
 For the system design, see [docs/architecture.md](../../../../docs/architecture.md). For the product goals, see [docs/product.md](../../../../docs/product.md). For open work, see [docs/todo.md](../../../../docs/todo.md).

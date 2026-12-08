@@ -61,12 +61,12 @@
   "narrative": {
     "northStar": "The Quiet Workbench",
     "overview": "Sosho is a dark local workbench for AI workflows. Every surface serves an Operate task where scanability, restraint, and precision outrank ornament.",
-    "keyCharacteristics": ["Tonal dark layers with 1px top specular hairlines", "Signal color reserved for node types, active selection, and run status", "Translucent dark recess inside tinted panels", "Minimal vertical nodes with hybrid scannable sidepanels"],
+    "keyCharacteristics": ["Tonal dark layers with 1px top specular hairlines", "Signal color reserved for run status and active selection", "Translucent dark recess inside tinted panels", "Minimal vertical nodes with hybrid scannable sidepanels"],
     "rules": [
-      { "name": "The Signal Color Rule", "body": "Reserve color for node types, active selection, and run status. Keep workflow list names free of background fill.", "section": "colors" },
+      { "name": "The Signal Color Rule", "body": "Reserve color for run status and active selection. A node type shows by its icon on a neutral card. Keep workflow list names free of background fill.", "section": "colors" },
       { "name": "The Single Primary CTA Rule", "body": "Allow only one stark white primary button per viewport, which is Run in the HUD.", "section": "colors" },
       { "name": "The Translucent Recess Rule", "body": "Use translucent dark recess and hue-mixed hairline borders inside tinted panels instead of opaque grey boxes.", "section": "colors" },
-      { "name": "The Node-Tinted Selection Rule", "body": "Highlight selected canvas nodes with their own node-accent border and soft halo.", "section": "colors" },
+      { "name": "The Accent Selection Rule", "body": "Highlight selected canvas nodes with the shared accent border and soft halo.", "section": "colors" },
       { "name": "The Specular Edge Rule", "body": "Apply a 1px top inner highlight on node cards and floating chrome.", "section": "elevation" },
       { "name": "The Concentric Radius Rule", "body": "Set outerRadius = innerRadius + padding across floating containers.", "section": "elevation" },
       { "name": "The Box-Model Border Rule", "body": "Reserve vertical border thickness in fixed-height nodes so child strips never cover outer borders.", "section": "elevation" },
@@ -76,6 +76,6 @@
       { "name": "The Scroll-Safe Overlay Rule", "body": "Never run scrollIntoView while a menu is open, and scroll new summary rows into view.", "section": "motion" }
     ],
     "dos": ["Keep workflow name rows free of background fill.", "Use --recess inside tinted panels.", "Keep Run as the sole primary CTA.", "Verify static layouts, interaction states, and DOM audit in Playwright MCP with zero console warnings."],
-    "donts": ["Never place opaque grey boxes inside colored panels.", "Never leave dead layout gaps for hidden hover controls.", "Never let fixed-height children overlap outer borders.", "Never display internal identifiers in the UI.", "Never allow focus rings to vanish or @ui-sdk console warnings to fire."]
+    "donts": ["Never place opaque grey boxes inside colored panels.", "Never leave dead layout gaps for hidden hover controls.", "Never let fixed-height children overlap outer borders.", "Never display internal identifiers in the UI. Exception: a webhook URL shows the workflow id.", "Never allow focus rings to vanish or @ui-sdk console warnings to fire."]
   }
 }

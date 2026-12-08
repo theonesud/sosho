@@ -1,5 +1,7 @@
 # Frontend
 
+The design standard for the editor, the node panels, the canvas, the wires, and the run view is [docs/workflow-ux.md](../docs/workflow-ux.md). Where this file differs from it, this file describes the current code. Follow `docs/workflow-ux.md` for new work.
+
 The `frontend/` folder is the browser user interface for sosho. The owner uses it to edit workflows on a canvas, start runs, and follow run progress. It calls the API under the `/api/workflow` path. The browser URL of a workflow is `/workflow/w/:id`.
 
 Related documents:
@@ -160,7 +162,7 @@ Controls:
 - Paste acts at once.
 - Triggers have no enable switch. A trigger is always live.
 - Use a number input for number fields.
-- Do not add an Advanced section to a node form.
+- Put each non-obvious choice in a closed Advanced section with a one-line summary.
 - Do not show a run delete control.
 
 Run button and run state:

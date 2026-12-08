@@ -139,9 +139,10 @@ Don't:
 - Never place opaque grey boxes or bright `--edge` wireframes inside colored panels.
 - Never leave dead layout gaps for invisible hover icons.
 - Never truncate short port labels when empty strip width remains.
-- Never show a red outline box on header delete at rest or orphaned ghost action links in `RunPanel`.
-- Never display internal identifiers in the user interface.
+- Never show a red outline box on header delete at rest or orphaned ghost action links in the run panel.
+- Never display internal identifiers in the user interface. Exception: a webhook URL shows the workflow id, because the owner copies the URL.
 Do:
+- Color shows status only. A node type shows by its icon on a neutral card. `docs/workflow-ux.md` section 7 is the rule. The per-type `node-*` tokens describe the current CSS. Step 7 in `docs/todo.md` section "Workflow UX redesign" removes them.
 - Keep workflow name rows free of background fill.
 - Keep more space above section headings (`16px`) than below them (`8px`).
 - Use `--recess` and hue-mixed borders inside tinted panels.

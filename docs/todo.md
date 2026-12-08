@@ -18,8 +18,6 @@ This file lists open work only. Each item has one line. The file groups the item
 
 ## 2 Workflow UI
 
-- Node colors. The owner decides the colors later.
-
 ## 3 Models and GPU
 
 - The YuE2 gateway waits up to `YUE2_LLAMA_UNLOAD_TIMEOUT_SECONDS`, default 960, before a music job. RustingStrata has no unload call. Code path: `packages/yue2/gateway/app.py:56`. Idea: add an unload endpoint to the RustingStrata fork. The owner approves first.
@@ -36,7 +34,7 @@ This file lists open work only. Each item has one line. The file groups the item
 
 ## 5 Dev tools
 
-- Alembic migrations. Add them after development ends. Until then, drop and recreate the database on a schema change. No Alembic code exists in the repository.
+- Alembic migrations. Add them after development ends. Until then, drop and recreate the database on a schema change. This rule applies to database tables. The saved workflow document has its own schema version and an upgrade on read. See `docs/workflow-ux.md` section 9. No Alembic code exists in the repository.
 - Review the tests outside the coverage set. Check each test by hand before deletion. The coverage data cannot see child processes.
 - Legacy paths in the `LEGACY` variable at `Makefile:13` must meet the standards. Otherwise, delete them. The paths are `packages/memory`, `packages/yue2`, `docker/Dockerfile.yue2-gateway`, `.pi`, `.agents/skills`, and `models`.
 - Inside the repository, `LLM_CTX_SIZE` in `.env` has no effect. The launcher runs `sync_llama_context` only when `ROOT_STATE` is 0. Code path: `bin/pi-launcher.sh:205`.
@@ -69,3 +67,16 @@ Each item is a feature of the old Studio app that the current packages lack.
 - Regenerate `backend/uv.lock` and `frontend/pnpm-lock.yaml`. Not verified: the locks match the new layout.
 - Run `make fix` and `make test FAST=1` on the restructure. Not verified: the checks pass.
 - Move the memory package into the new layout. The memory package has no new location yet.
+
+## 8 Workflow UX redesign
+
+The design is in [workflow-ux.md](workflow-ux.md). Do the steps in this order. Finish, verify, and commit each step before the next step. When a step lands, update the docs that it names.
+
+1. Backend rules core. Add the node-kind registry `domain/kinds.py`. Derive ports and do not store them. Add schema version 2 and the upgrade on read. Give each problem a field path and a severity. Add one `value_source` function for the wired, typed, default, and missing states. Derive one time for each check. Docs: `backend/packages/workflow/README.md`.
+2. Frontend rules core. Add the registry `model/kinds.ts`. Delete `model/derive/`. Add `useDraftCheck` on `POST /api/workflow/check`. Add `problemsAt(node, field)`. Remove the code that reads locations from message text. Docs: `frontend/README.md`, `docs/architecture.md`.
+3. Data names. Make node names unique. Give the single Agent output the node name. Remove wire renames on open nodes. Let wires create inputs on open nodes. Add `rename_node` in the backend. Rewrite the 22 seed workflows. Docs: `backend/packages/workflow/README.md`.
+4. One workflow view. Add `WorkflowView` with an edit mode and a run mode. Move the shared parts to `workflow/view/`. Add the panel parts `InlineName`, `Field`, `Advanced`, `PortState`, `PromptEditor`, `SchedulePicker`, and `WebhookUrl`. Docs: `frontend/README.md`, `docs/architecture.md`.
+5. Start and End panels.
+6. Agent, Human, Function, and Workflow panels. Store the schedule as a structure in the local time zone, and check the cron with `croniter`. Make the webhook path from the workflow id. Make the sub-workflow follow the latest version. Add a purpose label and a node flag to each role in `models.yaml`. Docs: `backend/packages/workflow/README.md`.
+7. Canvas. Give the node card a fixed size. Add the input state dots. Use color for status only. Show wire labels on hover only. Place a new node below the selection. Docs: `docs/design.md`, `docs/standards/design.md`, `.impeccable/design.json`.
+8. Run view. Show the record in the panel sections. Add the Results layer and the run-folder file routes. Return the outputs, the failed node, the stop reason, and the tokens in the run detail. Notify the owner, and mark "waiting for you" in the workflow list. Add Ctrl+S and the unload warning. Docs: `frontend/README.md`, `backend/packages/workflow/README.md`.

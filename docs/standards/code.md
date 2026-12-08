@@ -72,7 +72,7 @@ WARNING: A secret in source code can leak to other people.
 ## 9 Names
 
 9.1 Use one term for one meaning.
-9.2 Use the terms from the documentation glossary.
+9.2 Use the terms in `docs/workflow-ux.md` section 10.
 
 ## 10 Cross-Platform
 

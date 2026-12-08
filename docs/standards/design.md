@@ -21,7 +21,7 @@ Read when: You edit a `.css` file, a frontend component, or a design token.
 2.6 **Port Pill Fit and Anchors:** Size port pills generously (`CHAR_WIDTH >= 8.4` and `PILL_PAD >= 26`, or measured width) so normal names never truncate when empty strip width remains. Seat `.dot` anchors on the outer node border with a `2px` `--bg` halo.
 2.7 **Header Symmetry and Section Rhythm:** Keep `padding-right` balanced on run-mode node headers with no trailing button. Lock `.panel-section-head` to `24px` height. Set `min-height: 4.5rem` on prompt textareas.
 2.8 **Local Variable Fonts:** Bundle `Inter Variable`, `JetBrains Mono Variable`, and `Source Serif 4 Variable` locally. Never load external fonts. Apply `Source Serif 4 Variable` only to long-form prose reading blocks.
-2.9 **Inspector Mode Parity:** Pass node type and status badges into `.panel-badge-slot` in `RunPanel`. Style `Rerun this node` as a secondary button or header action, never as orphaned ghost text.
+2.9 **Inspector Mode Parity:** In run mode, show the node type icon and the status badge in the panel header. Style `Rerun this node` as a secondary button or header action, never as orphaned ghost text.
 2.10 **Token Hygiene:** Remove unused tokens from `frontend/shell/styles/tokens.css` and keep `tokens.css` synced with [docs/design.md](../design.md).
 2.11 **Box-Model Border Reservation:** Reserve vertical border thickness (`2px` on `1px` nodes, `4px` on `2px` frames) in layout height so child strips and headers never cover outer borders. Set child corner radii to `outerRadius - borderWidth`.
 2.12 **Overflow Clip on Non-Scrolling Shells:** Use `overflow: clip`, never `overflow: hidden`, on non-scrolling layout containers such as `.workspace-panel`.
@@ -48,7 +48,7 @@ Read when: You edit a `.css` file, a frontend component, or a design token.
 
 2.25 **Camera stability.** Move the canvas camera only on a user action or when a version loads. A user action is a pan, a zoom, a fit, or a zoom key. Do not move the camera when a panel opens or closes, when the selection changes, or when the scene changes.
 2.26 **Node stability.** Run the automatic layout only when a version loads, when a run page opens, and when the user selects Tidy layout. Do not move a node that the user did not move. Allow a partial overlap. Move a new node away when it almost fully covers another node.
-2.27 **Placement at the action point.** Place a node from the context menu at the click point. Place a pasted or duplicated group at the cursor, and keep the spacing of the group. Place a node from the HUD add button at the center of the visible canvas.
+2.27 **Placement at the action point.** Place a node from the context menu at the click point. Place a pasted or duplicated group at the cursor, and keep the spacing of the group. Place a node from the HUD add button below the selected node, and open its panel. With no selection, place it at the center of the visible canvas.
 
 ## 3 Playwright Model Context Protocol Setup Across All Agents
 

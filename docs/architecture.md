@@ -400,6 +400,8 @@ Inside `packages/workflow/`, the folders form this ladder from bottom to top:
 6. `run/`.
 7. `tabs/`.
 
+Step 4 in `docs/todo.md` section "Workflow UX redesign" replaces the separate `editor` and `run` layers with one workflow view.
+
 A folder imports only the folders below it in the ladder. `index.ts` imports any folder. Tests import any folder.
 
 ### 11.5 Add a package

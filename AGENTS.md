@@ -126,6 +126,7 @@ CAUTION: Destructive and outward-facing actions are hard to undo.
 | You edit code in `frontend/` | [frontend/README.md](frontend/README.md) |
 | You edit code in `frontend/` | [docs/design.md](docs/design.md) |
 | You edit a `.css` file, UI layout, or design token | [docs/standards/design.md](docs/standards/design.md) and [docs/design.md](docs/design.md) |
+| You change the workflow editor, node panels, canvas, wires, run view, or workflow model | [docs/workflow-ux.md](docs/workflow-ux.md) |
 | You edit code in `frontend/` | `frontend/node_modules/@ui-sdk/react/docs/llms.txt` |
 | You edit `packages/memory-graph` or memory bridge code | [packages/memory-graph/README.md](packages/memory-graph/README.md) |
 | You add a package, move code between folders, or add an import across folders | [docs/architecture.md](docs/architecture.md) section "Code structure" |
@@ -133,6 +134,8 @@ CAUTION: Destructive and outward-facing actions are hard to undo.
 6.1 Before you use ui-sdk, follow the `ui-sdk` skill when your tool lists the skill. Read `frontend/node_modules/@ui-sdk/react/docs/llms.txt`.
 
 6.2 To build a new component, search `frontend/node_modules/@ui-sdk/react/docs/core.md` by heading. Read `rendering.md` in the same folder.
+
+6.3 `docs/design.md` is the visual design authority. Do not replace it during a redesign. Update it in place.
 
 ## 7 Tool Adapters
 
@@ -200,9 +203,11 @@ CAUTION: Destructive and outward-facing actions are hard to undo.
 - The ports.
 - The docs.
 
+The owner approved the changes to the UI shell and the docs that `docs/workflow-ux.md` specifies. Make them only inside a step of the section "Workflow UX redesign" in `docs/todo.md`.
+
 In a subagent brief, list the parts that must stay unchanged. Check the diff for changes outside the scope.
 
-9.2 Before a non-trivial task, state the plan. Ask the open questions. Wait for the answers. Ask only the decisions that belong to the owner. For other decisions, pick a sensible default. State the default.
+9.2 Before a non-trivial task, state the plan. Ask the open questions. Wait for the answers. Ask only the decisions that belong to the owner. For other decisions, pick a sensible default. State the default. Do not ask again about a rule in `docs/workflow-ux.md`. The owner already decided it.
 
 9.3 Number every question and every option. The owner answers by number.
 

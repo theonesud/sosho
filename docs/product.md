@@ -114,9 +114,11 @@ Rules for the UI:
 - Use the fewest controls that do the most work.
 - Prefer automatic behavior over switches.
 - Show a control only when the user can use it. Otherwise hide the control and set `inert`.
-- Show names. Do not show internal identifiers.
+- Show names. Do not show internal identifiers. Exception: a webhook URL shows the workflow id, because the owner copies the URL.
 - Use icon buttons with tooltips for actions.
 - Use glass only on floating layers.
 - Keep text and item sizes fixed on a state change. Nothing jumps.
+
+The design standard for the workflow editor and the run view is in [workflow-ux.md](workflow-ux.md).
 
 The layout rules are in [frontend/README.md](../frontend/README.md).
