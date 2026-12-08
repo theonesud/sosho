@@ -7,7 +7,7 @@ from backend.tests.conftest import ROOT
 MOTION = ROOT / "bin" / "check-motion.py"
 
 GOOD_CSS = """@layer motion {
-  .a { transition: opacity var(--duration-fast) var(--ease-out); scale: var(--press-scale); }
+  .a { transition: opacity var(--duration-fast) var(--ease-out); }
   .b { scale: 1; transition: scale var(--duration-instant) var(--ease-linear); }
   .c { &[data-on] { animation: spin var(--duration-spin) var(--ease-linear) infinite; } }
   @keyframes spin { to { transform: rotate(360deg); } }
@@ -19,10 +19,25 @@ GOOD_TS = (
     'const a = { transition: "opacity var(--duration-fast) var(--ease-out)" };\n'
     "const b = Math.max(1, 2);\n"
 )
+GOOD_PRESS = """@layer motion {
+  :is(button, a[href]):active:not(:disabled):not(:has(:is(button):active)) {
+    background-image: linear-gradient(var(--press-tint), var(--press-tint));
+  }
+}
+"""
+GOOD_TSX = (
+    'const a = <div onClick={() => go()} role="button" />;\n'
+    "const b = <button onClick={() => go()}>x</button>;\n"
+    "const c = <Card onClick={() => go()} />;\n"
+    'const e = <div data-press="none" onClick={() => go()} />;\n'
+    'const d = <div className="a" onKeyDown={() => go()} />;\n'
+)
 GOOD_FILES: tuple[tuple[str, str], ...] = (
     ("frontend/shell/styles/a.css", GOOD_CSS),
     ("frontend/shell/styles/tokens.css", GOOD_TOKENS),
     ("frontend/shell/a.ts", GOOD_TS),
+    ("frontend/shell/styles/motion.css", GOOD_PRESS),
+    ("frontend/shell/b.tsx", GOOD_TSX),
     ("frontend/shell/canvas/camera.ts", "const f = requestAnimationFrame(() => 1);\n"),
     ("frontend/node_modules/p/a.css", ".a { transition: all 1s ease; }\n"),
     ("frontend/shell/a.test.ts", 'const x = { transition: "all 200ms ease" };\n'),
@@ -60,6 +75,27 @@ BAD_CASES: tuple[tuple[str, str, str, int], ...] = (
         "@media (prefers-reduced-motion: reduce) { .a { animation: none; } }\n",
         "raw time",
         1,
+    ),
+    ("frontend/a.css", ".a:active { opacity: 0.5; }\n", "do not add :active rules", 1),
+    (
+        "frontend/shell/styles/motion.css",
+        ".a:active { background-image: var(--x); opacity: 0.5; }\n",
+        "do not add :active rules",
+        1,
+    ),
+    ("frontend/a.css", ".a { --b: var(--press-scale); }\n", "--press-scale and --grow-scale", 1),
+    (
+        "frontend/a.css",
+        ".a {\n  scale: var(--grow-scale);\n}\n",
+        "--press-scale and --grow-scale",
+        2,
+    ),
+    ("frontend/a.tsx", "const a = <div onClick={() => go()} />;\n", "clickable <div>", 1),
+    (
+        "frontend/a.tsx",
+        "const a = (\n  <span\n    className={`a ${b}`}\n    onClick={(e) => go(e)}\n  />\n);\n",
+        "clickable <span>",
+        2,
     ),
     ("frontend/a.ts", 'const a = { transition: "opacity 200ms ease" };\n', "raw duration", 1),
     ("frontend/a.tsx", "const a = { transition: `opacity ${ms}ms` };\n", "raw duration", 1),

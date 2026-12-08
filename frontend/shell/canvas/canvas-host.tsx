@@ -193,6 +193,7 @@ export function CanvasHost(props: CanvasHostProps) {
     // biome-ignore lint/a11y/noStaticElementInteractions: the background pans and clears the selection
     <div
       className="canvas"
+      data-press="none"
       ref={frame}
       data-dragging={wire.dragging ? "" : undefined}
       data-panning={camera.panning ? "" : undefined}

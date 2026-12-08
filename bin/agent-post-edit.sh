@@ -58,7 +58,14 @@ fi
 case "$REL" in
   frontend/*.test.ts | frontend/*.test.tsx) ;;
   frontend/*.css | frontend/*.tsx | frontend/*.ts)
+    if [ -f "$ROOT/$REL" ]; then
+      if ! out="$(cd "$ROOT" && uv run --project backend python bin/check-motion.py "$REL" 2>&1)"; then
+        printf '%s\n' "$out" >&2
+        exit 2
+      fi
+    fi
     printf '%s\n' "Reminder: Verify layout and interaction states in Playwright MCP per docs/standards/design.md sections 4 to 6." >&2
     printf '%s\n' "Reminder: Check each transition the change touches: load, save, undo, redo, cancel, a second toggle, and a version switch. Do not move the camera or a node without a user action. See docs/standards/typescript.md 9.28 to 9.31 and docs/standards/design.md 2.25 to 2.27." >&2
+    printf '%s\n' "Reminder: Press feedback is darken only, from the central rule in frontend/shell/styles/motion.css. Use <button>, <a href>, or a role. See docs/standards/design.md section 7." >&2
     ;;
 esac

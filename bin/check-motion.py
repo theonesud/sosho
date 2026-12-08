@@ -35,6 +35,14 @@ TS_TIMING = re.compile(
 )
 TS_SUFFIXES = {".ts", ".tsx", ".mts"}
 RAF_PATTERN = re.compile(r"\brequestAnimationFrame\b")
+PRESS_FILE = "frontend/shell/styles/motion.css"
+PRESS_TINT = "var(--press-tint)"
+REMOVED_SCALE = re.compile(r"--(?:press|grow)-scale\b")
+JSX_TAG = re.compile(r"(?<![\w)\]}.$])<([a-z][\w.-]*)(?=[\s/>])")
+JSX_NATIVE_PRESS = {"button", "a", "input", "select", "textarea", "label", "summary", "option"}
+ON_CLICK = re.compile(r"(?<![\w-])onClick(?![\w-])")
+ROLE_PROP = re.compile(r"(?<![\w-])role(?![\w-])")
+PRESS_NONE = re.compile(r"(?<![\w-])data-press=\"none\"")
 
 
 @dataclass
@@ -181,6 +189,76 @@ def css_violations(path: Path, blocks: list[Block], stopped: set[str]) -> list[s
     return found
 
 
+def press_violations(path: Path, blocks: list[Block]) -> list[str]:
+    found: list[str] = []
+    for block in blocks:
+        if block.keyframes or not block.declarations:
+            continue
+        if not any(":active" in selector for selector in block.selectors):
+            continue
+        only = len(block.declarations) == 1 and block.declarations[0][1:] == (
+            "background-image",
+            f"linear-gradient({PRESS_TINT}, {PRESS_TINT})",
+        )
+        if path.as_posix() == PRESS_FILE and only:
+            continue
+        found.append(
+            f"{path}:{block.declarations[0][0]}: press feedback: do not add :active rules. "
+            f"The central press rule in {PRESS_FILE} darkens every button, link, and role "
+            "control. Use a <button>, <a href>, or a role, or add the selector to that rule."
+        )
+    return found
+
+
+def scale_token_violations(path: Path, source: str) -> list[str]:
+    return [
+        f"{path}:{number}: press feedback: --press-scale and --grow-scale are removed. "
+        "Press feedback is darken only. Use --press-tint."
+        for number, line in enumerate(blank_comments(source).splitlines(), start=1)
+        if REMOVED_SCALE.search(line)
+    ]
+
+
+def jsx_tag_end(source: str, start: int) -> tuple[int, str]:
+    depth = 0
+    quote = ""
+    top: list[str] = []
+    for index in range(start, len(source)):
+        char = source[index]
+        if quote:
+            quote = "" if char == quote else quote
+        elif char in "\"'`":
+            quote = char
+        elif char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+        elif char == ">" and depth == 0 and source[index - 1] != "=":
+            return index, "".join(top)
+        if depth == 0 and not quote and char not in "{}\"'`":
+            top.append(char)
+    return len(source), "".join(top)
+
+
+def press_tag_violations(path: Path, source: str) -> list[str]:
+    found: list[str] = []
+    for match in JSX_TAG.finditer(source):
+        tag = match.group(1)
+        if tag in JSX_NATIVE_PRESS:
+            continue
+        end, attrs = jsx_tag_end(source, match.end())
+        if PRESS_NONE.search(source[match.end() : end]):
+            continue
+        if ON_CLICK.search(attrs) and not ROLE_PROP.search(attrs):
+            number = source.count("\n", 0, match.start()) + 1
+            found.append(
+                f"{path}:{number}: clickable <{tag}> gets no press feedback. "
+                "Use <button> or <a href>, or add a role. "
+                'Use data-press="none" only on a background surface that is not a control.'
+            )
+    return found
+
+
 def ts_violations(path: Path, source: str) -> list[str]:
     found: list[str] = []
     allowed = path.as_posix() in RAF_ALLOWED
@@ -220,9 +298,16 @@ def violations(names: list[str]) -> list[str]:
     found: list[str] = []
     for path, blocks in parsed.items():
         found += css_violations(path, blocks, stopped)
+        found += press_violations(path, blocks)
+    for path in paths:
+        if path.suffix == ".css":
+            found += scale_token_violations(path, path.read_text(encoding="utf-8"))
     for path in paths:
         if path.suffix in TS_SUFFIXES and ".test." not in path.name:
-            found += ts_violations(path, path.read_text(encoding="utf-8"))
+            source = path.read_text(encoding="utf-8")
+            found += ts_violations(path, source)
+            if path.suffix == ".tsx":
+                found += press_tag_violations(path, source)
     return found
 
 

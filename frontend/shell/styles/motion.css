@@ -49,7 +49,7 @@
     .nav-link,
     .sort-button,
     .node
-  ):active:not([data-disabled]):not(:disabled):not([aria-disabled="true"]):not(
+  ):active:not([data-press="none"]):not([data-disabled]):not(:disabled):not([aria-disabled="true"]):not(
     :has(:is(button, a[href], [role="button"], [role="tab"], [role^="menuitem"], [role="option"], [role="link"], .nav-link, .node):active)
   ) {
     background-image: linear-gradient(var(--press-tint), var(--press-tint));
