@@ -11,9 +11,48 @@
     .nav-link,
     .sort-button
   ) {
-    transition: var(--transition-press);
+    transition: var(--transition-interactive);
+  }
 
-    &:active:not([data-disabled]) { scale: var(--press-scale); }
+  :is(
+    button,
+    a[href],
+    [role="button"],
+    [role="tab"],
+    [role="menuitem"],
+    [role="menuitemcheckbox"],
+    [role="menuitemradio"],
+    [role="option"],
+    [role="link"],
+    [data-slot="button"],
+    [data-slot="toggle"],
+    [data-slot="toolbar-button"],
+    [data-slot="tabs-tab"],
+    [data-slot="alert-dialog-close"],
+    [data-slot="dialog-close"],
+    [data-slot="toast-close"],
+    [data-slot="number-input-decrement"],
+    [data-slot="number-input-increment"],
+    [data-slot="pagination-link"],
+    [data-slot="pagination-previous"],
+    [data-slot="pagination-next"],
+    [data-slot="select-item"],
+    [data-slot="combobox-item"],
+    [data-slot="menu-item"],
+    [data-slot="command-item"],
+    [data-slot="trigger-menu-item"],
+    [data-slot="listbox-item"],
+    [data-slot="tree-label"],
+    [data-slot="accordion-trigger"],
+    [data-slot="segmented-control-item"],
+    [data-slot="slider-thumb"],
+    .nav-link,
+    .sort-button,
+    .node
+  ):active:not([data-disabled]):not(:disabled):not([aria-disabled="true"]):not(
+    :has(:is(button, a[href], [role="button"], [role="tab"], [role^="menuitem"], [role="option"], [role="link"], .nav-link, .node):active)
+  ) {
+    background-image: linear-gradient(var(--press-tint), var(--press-tint));
   }
 
   :where(
@@ -51,12 +90,11 @@
 
   [data-slot="slider-thumb"] {
     transition:
-      var(--transition-press),
+      var(--transition-interactive),
       inset-inline var(--duration-base) var(--ease-out);
 
     &:hover:not([data-disabled]) { box-shadow: 0 0 0 1px var(--edge), 0 0 0 5px var(--accent-soft); }
-    &:active:not([data-disabled]) { scale: var(--grow-scale); }
-    &[data-dragging] { transition: var(--transition-press); }
+    &[data-dragging] { transition: var(--transition-interactive); }
   }
 
   [data-slot="slider-indicator"] {

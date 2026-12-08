@@ -15,10 +15,6 @@
       border-color: var(--line-3);
     }
 
-    &:active:not([data-disabled]) {
-      background: var(--surface-1);
-    }
-
     &[data-disabled] {
       color: var(--text-disabled);
       border-color: var(--line-1);
