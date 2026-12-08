@@ -23,6 +23,13 @@
           }
         ]
       }
+    ],
+    "PostInvocation": [
+      {
+        "type": "command",
+        "command": "../bin/agent-hook-antigravity.sh turn",
+        "timeout": 30
+      }
     ]
   }
 }

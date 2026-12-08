@@ -27,8 +27,34 @@ print(json.dumps({"decision": "deny", "reason": sys.stdin.read().strip()}))
     fi
     ;;
   post)
-    printf '%s' "$mapped" | "$root/bin/agent-post-edit.sh" >/dev/null 2>&1
+    errfile=$(mktemp) || {
+      printf '{}\n'
+      exit 0
+    }
+    printf '%s' "$mapped" | "$root/bin/agent-post-edit.sh" >/dev/null 2>"$errfile"
+    code=$?
     printf '%s' "$mapped" | "$root/bin/agent-format.sh" >/dev/null 2>&1
+    printf '%s' "$input" | python3 -c '
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import antigravity_state as st
+code, errfile = int(sys.argv[2]), sys.argv[3]
+st.record_post(json.loads(sys.stdin.read() or "{}"), code, open(errfile).read())
+' "$root/bin" "$code" "$errfile" 2>/dev/null
+    rm -f "$errfile"
+    printf '{}\n'
+    ;;
+  turn)
+    printf '%s' "$input" | python3 -c '
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import antigravity_state as st
+try:
+    out = st.turn(json.loads(sys.stdin.read() or "{}"))
+except Exception:
+    out = {"injectSteps": [], "terminationBehavior": ""}
+print(json.dumps(out))
+' "$root/bin" 2>/dev/null || printf '{"injectSteps": [], "terminationBehavior": ""}\n'
     ;;
 esac
 
