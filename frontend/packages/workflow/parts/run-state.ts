@@ -2,7 +2,7 @@ import type { JsonValue } from "../model/schema/json";
 import type { EventStatus, RunEvent } from "../model/schema/run";
 import type { PanelStatus } from "./status-badge";
 
-export type NodeStatus = EventStatus;
+export type NodeStatus = EventStatus | "pending";
 
 export interface RunAvailability {
   readonly cancel: boolean;
@@ -151,7 +151,7 @@ export function statusOf(run: RunData | undefined, nodeId: string): NodeStatus {
   const latest = latestAttempt(run, nodeId);
   if (latest) return latest.status;
   const status = run?.status ?? null;
-  return status === null || status === "running" ? "waiting" : "not_run";
+  return status === null || status === "running" ? "pending" : "not_run";
 }
 
 export interface ScopeRun {

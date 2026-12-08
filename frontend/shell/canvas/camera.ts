@@ -90,6 +90,18 @@ export function revealView(
   return dx === 0 && dy === 0 ? view : { ...view, x: view.x + dx, y: view.y + dy };
 }
 
+export function centerView(
+  view: View,
+  rect: Rect,
+  frame: { readonly width: number; readonly height: number },
+): View {
+  return {
+    ...view,
+    x: frame.width / 2 - (rect.x + rect.width / 2) * view.k,
+    y: frame.height / 2 - (rect.y + rect.height / 2) * view.k,
+  };
+}
+
 export function zoomAt(view: View, factor: number, at: Point): View {
   const k = clamp(view.k * factor);
   const ratio = k / view.k;
@@ -193,6 +205,7 @@ export interface Camera {
   readonly onPointerDown: (event: ReactPointerEvent) => void;
   readonly fit: () => void;
   readonly reveal: (rect: Rect) => void;
+  readonly centerOn: (rect: Rect) => void;
   readonly pin: (path: string) => void;
   readonly hold: () => void;
   readonly zoomIn: () => void;
@@ -497,6 +510,16 @@ export function useCamera(
     [frame, motion],
   );
 
+  const centerOn = useCallback(
+    (rect: Rect) => {
+      const size = frameSize(frame, latest.current.panelOpen);
+      if (!size) return;
+      moved.current = true;
+      motion.jump(centerView(motion.target(), rect, size));
+    },
+    [frame, motion],
+  );
+
   const seenKey = useRef(viewKey);
   useLayoutEffect(() => {
     if (seenKey.current !== viewKey) {
@@ -551,6 +574,7 @@ export function useCamera(
     onPointerDown,
     fit,
     reveal,
+    centerOn,
     pin,
     hold,
     zoomIn,

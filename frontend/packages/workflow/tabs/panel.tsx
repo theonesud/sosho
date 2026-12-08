@@ -394,6 +394,15 @@ function Header(props: WorkflowGroupProps) {
       >
         <Icon name="chevronRight" size={12} className="wp-chevron" />
         <span className="wp-name">{item.name}</span>
+        {item.waiting_runs > 0 ? (
+          <span
+            className="wp-waiting-dot"
+            data-status="waiting"
+            role="img"
+            aria-label={waitingLabel(item.waiting_runs)}
+            title={waitingLabel(item.waiting_runs)}
+          />
+        ) : null}
       </TooltipTrigger>
       <RowMenu
         label={item.name}

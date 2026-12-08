@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { type JsonValue, jsonValue } from "./json";
-import { valueTypeSchema } from "./workflow";
+import { valueTypeSchema, workflowSchema } from "./workflow";
 
 const values = z.record(z.string(), jsonValue).default({});
 
@@ -58,8 +58,37 @@ export const runRecordSchema = z.object({
 });
 export type RunRecord = z.infer<typeof runRecordSchema>;
 
+export const stopCodeSchema = z.enum(["completed", "failed", "rejected", "cancelled", "stopped"]);
+export type StopCode = z.infer<typeof stopCodeSchema>;
+
+export const stopReasonSchema = z.object({
+  code: stopCodeSchema,
+  error: z.string().nullable().default(null),
+});
+export type StopReason = z.infer<typeof stopReasonSchema>;
+
+export const tokensSchema = z.object({
+  total: usageSchema,
+  nodes: z.record(z.string(), usageSchema).default({}),
+});
+export type Tokens = z.infer<typeof tokensSchema>;
+
+export const runFileSchema = z.object({
+  path: z.string(),
+  name: z.string(),
+  size: z.number(),
+  media_type: z.string(),
+  modified_at: z.string(),
+});
+export type RunFile = z.infer<typeof runFileSchema>;
+
 export const runDetailSchema = z.object({
   run: runRecordSchema,
+  outputs: values,
+  failed_node: z.string().nullable().default(null),
+  stop_reason: stopReasonSchema.nullable().default(null),
+  tokens: tokensSchema.nullable().default(null),
+  workflow: workflowSchema.nullable().default(null),
   node_runs: z.array(nodeRunSchema),
   history: z.array(nodeRunSchema).default([]),
   dbos_status: z.string().nullable().default(null),

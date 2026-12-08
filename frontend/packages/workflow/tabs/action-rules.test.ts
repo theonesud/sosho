@@ -21,6 +21,7 @@ const summary = (id: string): WorkflowSummary => ({
   description: "",
   created_at: "2026-01-01T00:00:00Z",
   latest_version: 1,
+  waiting_runs: 0,
 });
 const clash = () => new ApiError(409, "conflict", "exists", null, []);
 const WORKFLOW = plain(makeWorkflow([startNode("s", []), endNode("e", [])]));

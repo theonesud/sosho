@@ -1,4 +1,3 @@
-import { Button } from "@ui-sdk/react/button";
 import { NodeShell } from "../../../shell/canvas/node-shell";
 import { Hint, Icon, IconTip } from "../../../shell/ui/primitives";
 import { KINDS } from "../model/kinds";
@@ -8,11 +7,10 @@ import type { WorkflowNode } from "../model/schema/workflow";
 import { previewValue } from "../model/value-type";
 import { nodeLabel } from "../model/workflow-ops";
 import type { Attempt, NodeStatus } from "../parts/run-state";
-import { formatCost, formatDuration, STATUS_LABELS, valueText } from "../parts/values";
+import { formatCost, formatDuration, STATUS_LABELS } from "../parts/values";
 import { BODY_PAD, HEADER_HEIGHT, type NodeLayout, PILL_GAP, STRIP_PAD } from "../scene/layout";
 import { type FrameActions, FrameControls, FrameMessage } from "../view/frame-controls";
-import { expandKey, LIVE_HEIGHT, leadBlock } from "./shape";
-import { ValueBlock } from "./value-block";
+import { LINE_ROW, nodeLine } from "./shape";
 
 export interface RunNodeProps {
   readonly node: WorkflowNode;
@@ -22,68 +20,26 @@ export interface RunNodeProps {
   readonly usage: Usage | null;
   readonly now: number;
   readonly selected: boolean;
-  readonly expanded: ReadonlySet<string>;
   readonly canRerun: boolean;
   readonly runId: string | null;
   readonly actions: FrameActions | null;
   readonly wired: ReadonlySet<string>;
   readonly inputValue: (port: string) => JsonValue | undefined;
   readonly onSelect: () => void;
-  readonly onToggle: (key: string) => void;
   readonly onRerun: () => void;
 }
 
-function Live({ attempt }: { readonly attempt: Attempt }) {
-  const steps = attempt.steps.slice(-2);
+function Line({ node, attempt }: Pick<RunNodeProps, "node" | "attempt">) {
+  const line = nodeLine(node, attempt);
   return (
-    <div className="live" style={{ height: LIVE_HEIGHT }} data-no-pan="">
-      <div className="live-steps">
-        {steps.length === 0 ? <span className="muted">Working</span> : null}
-        {steps.map((line, at) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: step lines repeat
-          <span key={`${attempt.steps.length - steps.length + at}`} className="live-step">
-            {line}
-          </span>
-        ))}
-      </div>
-      <div className="live-text">
-        <div>{attempt.text}</div>
-      </div>
-    </div>
-  );
-}
-
-function Lead(props: RunNodeProps) {
-  const { node, attempt, expanded, onToggle, onSelect } = props;
-  const block = leadBlock(node, attempt);
-  if (block === null || attempt === undefined) return null;
-  if (block.kind === "live") return <Live attempt={attempt} />;
-  if (block.kind === "ask") {
-    return (
-      <div className="ask" data-no-pan="">
-        <span>Waiting for an answer</span>
-        <Button
-          data-variant="primary"
-          onPointerDown={(event) => event.stopPropagation()}
-          onClick={(event) => {
-            event.stopPropagation();
-            onSelect();
-          }}
-        >
-          Answer
-        </Button>
-      </div>
-    );
-  }
-  const key = expandKey(node.id, "error");
-  return (
-    <ValueBlock
-      text={block.text}
-      tone="danger"
-      label={`Error of ${nodeLabel(node)}`}
-      expanded={expanded.has(key)}
-      onToggle={() => onToggle(key)}
-    />
+    <span
+      className="node-line"
+      data-tone={line.tone ?? undefined}
+      style={{ lineHeight: `${LINE_ROW}px`, height: LINE_ROW }}
+      title={line.text === "" ? undefined : line.text}
+    >
+      {line.text}
+    </span>
   );
 }
 
@@ -219,34 +175,9 @@ function OutStrip(props: RunNodeProps) {
   );
 }
 
-function OutBlocks(props: RunNodeProps) {
-  const { node, layout, attempt, expanded, onToggle } = props;
-  if (layout.frame?.expanded || attempt?.status !== "done") return null;
-  return layout.outputs.map((row) => {
-    const value = row.depth === 0 ? attempt.outputs[row.path] : undefined;
-    if (value === undefined) return null;
-    const key = expandKey(node.id, row.path);
-    return (
-      <div className="out-group" key={row.path}>
-        <ValueBlock
-          text={valueText(value)}
-          label={`Value of ${row.name}`}
-          expanded={expanded.has(key)}
-          onToggle={() => onToggle(key)}
-        />
-      </div>
-    );
-  });
-}
-
 export function RunNode(props: RunNodeProps) {
   const { node, layout, status, selected, onSelect } = props;
   const framed = layout.frame?.expanded === true;
-  const hasLead = leadBlock(node, props.attempt) !== null;
-  const hasOutputs =
-    !framed &&
-    props.attempt?.status === "done" &&
-    layout.outputs.some((row) => row.depth === 0 && props.attempt?.outputs[row.path] !== undefined);
   return (
     <NodeShell
       path={layout.path}
@@ -264,18 +195,17 @@ export function RunNode(props: RunNodeProps) {
       onSelect={() => onSelect()}
     >
       {framed ? (
-        <div className="frame-body" style={hasLead ? { paddingTop: BODY_PAD } : undefined}>
+        <div className="frame-body">
           <div className="frame-lead">
-            <Lead {...props} />
+            <Line node={node} attempt={props.attempt} />
           </div>
           {layout.frame ? <FrameMessage frame={layout.frame} /> : null}
         </div>
-      ) : hasLead || hasOutputs ? (
+      ) : (
         <div className="run-body" style={{ padding: `${BODY_PAD}px 0` }}>
-          <Lead {...props} />
-          <OutBlocks {...props} />
+          <Line node={node} attempt={props.attempt} />
         </div>
-      ) : null}
+      )}
       <OutStrip {...props} />
     </NodeShell>
   );

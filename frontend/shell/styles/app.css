@@ -248,6 +248,7 @@
     color: var(--text-2);
     font-size: var(--text-xs);
   }
+  .field-tools { display: flex; align-items: center; }
   .field-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
   .summary-list { display: grid; }
   .wired-list {
@@ -310,6 +311,17 @@
   .wired-row { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2); min-width: 0; }
   .text-expand-dialog,
   .code-dialog { width: min(44rem, calc(100vw - 2rem)); }
+  .focus-dialog[data-slot="dialog-content"] { width: min(60rem, calc(100vw - 2rem)); max-height: calc(100dvh - 4rem); grid-template-rows: auto minmax(0, 1fr) auto; }
+  .focus-body { min-height: 8rem; overflow: auto; }
+  .focus-text {
+    margin: 0;
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+  .focus-image { max-width: 100%; max-height: 60vh; object-fit: contain; display: block; margin: 0 auto; }
   .code-dialog [data-slot="textarea"] { min-height: 14rem; font-family: var(--font-mono); }
   .prompt-insert { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
   .chip-insert, .chip-missing {

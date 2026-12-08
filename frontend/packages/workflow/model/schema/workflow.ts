@@ -188,6 +188,7 @@ export const summarySchema = z.object({
   description: z.string(),
   created_at: z.string(),
   latest_version: z.number().nullable(),
+  waiting_runs: z.number().default(0),
 });
 export type WorkflowSummary = z.infer<typeof summarySchema>;
 

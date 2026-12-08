@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clipboardAllowed, resolveShortcut } from "../parts/shortcuts";
+import { clipboardAllowed, isSaveKey, resolveShortcut } from "../parts/shortcuts";
 import { type HudState, hudHistory } from "./hud-tools";
 
 const press = (name: string, extra: Partial<Record<string, boolean>> = {}) => ({
@@ -60,5 +60,14 @@ describe("J3 editor keyboard and HUD", () => {
     const busy = { ...idle, canUndo: true, canRedo: true };
     expect(hudHistory({ ...busy, runMode: true }).show).toBe(false);
     expect(hudHistory({ ...busy, editable: false }).show).toBe(false);
+  });
+
+  it("takes Ctrl+S and Cmd+S as save, and nothing else", () => {
+    expect(isSaveKey(press("s", { ctrlKey: true }))).toBe(true);
+    expect(isSaveKey(press("S", { metaKey: true }))).toBe(true);
+    expect(isSaveKey(press("s"))).toBe(false);
+    expect(isSaveKey(press("s", { ctrlKey: true, shiftKey: true }))).toBe(false);
+    expect(isSaveKey(press("s", { ctrlKey: true, altKey: true }))).toBe(false);
+    expect(isSaveKey(press("a", { ctrlKey: true }))).toBe(false);
   });
 });

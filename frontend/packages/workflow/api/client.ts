@@ -1,14 +1,17 @@
 import { z } from "zod";
 import { ApiError, request, requestEmpty } from "../../../shell/api/http";
+import { API_PREFIX } from "../../../shell/api/paths";
 import { draftOf, type PortedWorkflow, withPorts } from "../model/ports";
 import type { JsonValue } from "../model/schema/json";
 import {
   type HumanRequest,
   humanRequestSchema,
   type RunDetail,
+  type RunFile,
   type RunRecord,
   rerunStartedSchema,
   runDetailSchema,
+  runFileSchema,
   runRecordSchema,
   runRefSchema,
 } from "../model/schema/run";
@@ -118,6 +121,7 @@ export const calls = {
     post(`/workflows/${enc(id)}/runs`, { version, inputs }),
   listRuns: (id: string) => get(`/workflows/${enc(id)}/runs?limit=50`),
   run: (runId: string) => get(`/runs/${enc(runId)}`),
+  runFiles: (runId: string) => get(`/runs/${enc(runId)}/files`),
   cancelRun: (runId: string) => post(`/runs/${enc(runId)}/cancel`, {}),
   resumeRun: (runId: string) => post(`/runs/${enc(runId)}/resume`, {}),
   rerun: (runId: string, nodeId: string) =>
@@ -154,6 +158,10 @@ export const api = {
     call(calls.listAllRuns(limit), z.array(runRecordSchema)),
   latest: (id: string) => call(calls.latest(id), versionRecordSchema),
   version: (id: string, version: number) => call(calls.version(id, version), versionRecordSchema),
+  portedFrom: async (workflow: Workflow): Promise<PortedWorkflow> => {
+    const checked = await call(calls.check(workflow), checkResultSchema);
+    return withPorts(workflow, checked.derived);
+  },
   portedVersion: async (id: string, version: number | null): Promise<PortedWorkflow> => {
     const record =
       version === null
@@ -182,6 +190,8 @@ export const api = {
   listRuns: (id: string): Promise<RunRecord[]> =>
     call(calls.listRuns(id), z.array(runRecordSchema)),
   run: (runId: string): Promise<RunDetail> => call(calls.run(runId), runDetailSchema),
+  runFiles: (runId: string): Promise<RunFile[]> =>
+    call(calls.runFiles(runId), z.array(runFileSchema)),
   cancelRun: (runId: string): Promise<RunDetail> => call(calls.cancelRun(runId), runDetailSchema),
   resumeRun: (runId: string): Promise<RunDetail> => call(calls.resumeRun(runId), runDetailSchema),
   rerun: (runId: string, nodeId: string) => call(calls.rerun(runId, nodeId), rerunReply),
@@ -196,3 +206,8 @@ export const api = {
   codeVersion: (id: string, version: number): Promise<CodeItem> =>
     call(calls.codeVersion(id, version), codeItemSchema),
 };
+
+export function runFileUrl(runId: string, path: string): string {
+  const parts = path.split("/").map(enc).join("/");
+  return `${API_PREFIX}${WORKFLOW_PATH}/runs/${enc(runId)}/files/${parts}`;
+}

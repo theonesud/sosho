@@ -3,6 +3,7 @@ import { isBoxDrag, nodesInBox, screenBox } from "./box-select";
 import {
   anchorView,
   CANVAS_FIT_INSET,
+  centerView,
   fitView,
   frameDims,
   layoutMove,
@@ -117,5 +118,15 @@ describe("revealView", () => {
     );
     expect(next.x + 100).toBe(24);
     expect(next.y + 100).toBe(76);
+  });
+});
+
+describe("centerView", () => {
+  it("puts the middle of the card in the middle of the frame and keeps the zoom", () => {
+    const rect = { x: 100, y: 200, width: 200, height: 100 };
+    const next = centerView({ x: 5, y: 9, k: 0.5 }, rect, { width: 800, height: 600 });
+    expect(next.k).toBe(0.5);
+    expect(next.x + (100 + 100) * 0.5).toBe(400);
+    expect(next.y + (200 + 50) * 0.5).toBe(300);
   });
 });

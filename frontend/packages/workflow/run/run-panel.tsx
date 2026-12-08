@@ -1,22 +1,16 @@
 import { Button } from "@ui-sdk/react/button";
-import { useEffect, useState } from "react";
-import { Callout } from "../../../shell/ui/callout";
-import { Icon, IconTip } from "../../../shell/ui/primitives";
+import { useState } from "react";
+import { Icon } from "../../../shell/ui/primitives";
 import type { JsonValue } from "../model/schema/json";
 import type { HumanRequest, NodeRun } from "../model/schema/run";
 import type { WorkflowNode } from "../model/schema/workflow";
 import { nodeLabel } from "../model/workflow-ops";
 import type { Attempt, NodeStatus } from "../parts/run-state";
-import { formatCost, formatDuration, STATUS_LABELS, valueText } from "../parts/values";
+import { formatCost, formatDuration, STATUS_LABELS } from "../parts/values";
 import { PanelShell } from "../view/panel-shell";
 import { Section } from "../view/section";
 import { HumanForm } from "./human-form";
-
-const ERROR_TITLES: Readonly<Partial<Record<NodeStatus, string>>> = {
-  failed: "This node failed.",
-  stopped: "This node was stopped.",
-  not_run: "This node did not run.",
-};
+import { NodeRecord } from "./run-record";
 
 interface Props {
   readonly node: WorkflowNode;
@@ -25,62 +19,14 @@ interface Props {
   readonly history: readonly NodeRun[];
   readonly request: HumanRequest | undefined;
   readonly now: number;
+  readonly stopCode: string | null;
+  readonly runInputs: Readonly<Record<string, JsonValue>>;
+  readonly runOutputs: Readonly<Record<string, JsonValue>>;
+  readonly onOpenRun: (workflowId: string, runId: string) => void;
   readonly canRerun: boolean;
   readonly onRerun: () => void;
   readonly onAnswered: () => void;
   readonly onClose: () => void;
-}
-
-function CopyValue({ label, text }: { readonly label: string; readonly text: string }) {
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const id = window.setTimeout(() => setCopied(false), 1200);
-    return () => window.clearTimeout(id);
-  }, [copied]);
-  return (
-    <IconTip
-      icon={copied ? "tick" : "copy"}
-      label={copied ? `Copied ${label}` : `Copy ${label}`}
-      onClick={() => {
-        void navigator.clipboard?.writeText(text);
-        setCopied(true);
-      }}
-    />
-  );
-}
-
-function isProse(text: string): boolean {
-  const trimmed = text.trim();
-  if (trimmed === "" || trimmed.startsWith("{") || trimmed.startsWith("[")) return false;
-  return trimmed.length > 120 || trimmed.includes("\n");
-}
-
-function Values({
-  title,
-  values,
-}: {
-  readonly title: string;
-  readonly values: Readonly<Record<string, JsonValue>>;
-}) {
-  const names = Object.keys(values);
-  if (names.length === 0) return null;
-  return (
-    <Section title={title}>
-      {names.map((name) => {
-        const text = valueText(values[name] ?? null);
-        return (
-          <div className="field" key={name}>
-            <div className="field-head">
-              <span className="field-label">{name}</span>
-              <CopyValue label={name} text={text} />
-            </div>
-            <pre className={isProse(text) ? "value-pre prose" : "value-pre"}>{text}</pre>
-          </div>
-        );
-      })}
-    </Section>
-  );
 }
 
 function AttemptList({
@@ -123,54 +69,6 @@ function AttemptList({
   );
 }
 
-function AttemptView({
-  attempt,
-  run,
-  node,
-}: {
-  readonly attempt: Attempt;
-  readonly run: NodeRun | undefined;
-  readonly node: WorkflowNode;
-}) {
-  const values = Object.values(attempt.outputs);
-  const duplicateAnswer =
-    attempt.steps.length === 0 &&
-    attempt.text.trim() !== "" &&
-    values.length === 1 &&
-    attempt.text === String(values[0]);
-  const showAgent =
-    node.type === "agent" && (attempt.steps.length > 0 || (attempt.text && !duplicateAnswer));
-  return (
-    <>
-      {attempt.error ? (
-        <Callout tone="danger" title={ERROR_TITLES[attempt.status] ?? "This node has an error."}>
-          {attempt.error}
-        </Callout>
-      ) : null}
-      {showAgent ? (
-        <Section
-          title="Agent"
-          action={attempt.text ? <CopyValue label="agent output" text={attempt.text} /> : undefined}
-        >
-          {attempt.steps.map((line, at) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: step lines repeat
-            <span className="step-line" key={at}>
-              {line}
-            </span>
-          ))}
-          {attempt.text ? (
-            <pre className={isProse(attempt.text) ? "value-pre prose" : "value-pre"}>
-              {attempt.text}
-            </pre>
-          ) : null}
-        </Section>
-      ) : null}
-      <Values title="Inputs" values={run?.inputs ?? {}} />
-      <Values title="Outputs" values={attempt.outputs} />
-    </>
-  );
-}
-
 export function RunPanel(props: Props) {
   const { node, status, attempts, history, request, now, canRerun } = props;
   const latest = attempts.at(-1);
@@ -195,10 +93,17 @@ export function RunPanel(props: Props) {
         </Section>
       ) : null}
       {picked ? (
-        <AttemptView
+        <NodeRecord
           attempt={picked}
           node={node}
           run={history.find((run) => run.attempt === picked.attempt)}
+          now={now}
+          stopCode={props.stopCode}
+          waiting={request !== undefined}
+          requestMessage={request?.message ?? null}
+          runInputs={props.runInputs}
+          runOutputs={props.runOutputs}
+          onOpenRun={props.onOpenRun}
         />
       ) : (
         <p className="muted">This node has not run yet.</p>

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { IconTip } from "../../../shell/ui/primitives";
 import type { RunAvailability } from "../parts/run-state";
 import { type PanelStatus, RunStatusBadge } from "../parts/status-badge";
+import type { StopLine } from "./run-facts";
 
 export interface RunBarProps {
   readonly status: PanelStatus | null;
@@ -9,7 +10,13 @@ export interface RunBarProps {
   readonly updatedAt: number | null;
   readonly actions: RunAvailability;
   readonly busy: boolean;
+  readonly stop: StopLine | null;
+  readonly chip: string | null;
+  readonly tokens: string | null;
+  readonly notify: "ask" | "on" | "blocked";
   readonly onResume: () => void;
+  readonly onResults: () => void;
+  readonly onNotify: () => void;
 }
 
 const isTerminal = (status: PanelStatus | null): boolean =>
@@ -53,8 +60,26 @@ export function RunBar(props: RunBarProps) {
   const { status, actions, busy } = props;
   return (
     <>
-      {status ? <RunStatusBadge status={status} /> : <span className="badge">Run mode</span>}
+      {status ? (
+        <RunStatusBadge status={status} label={props.chip} />
+      ) : (
+        <span className="badge">Run mode</span>
+      )}
       <Elapsed status={status} createdAt={props.createdAt} updatedAt={props.updatedAt} />
+      {props.stop ? (
+        <span
+          className="hud-stop"
+          data-tone={props.stop.tone}
+          title={props.stop.detail ?? undefined}
+        >
+          {props.stop.text}
+        </span>
+      ) : null}
+      {props.tokens ? <span className="hud-tokens mono muted">{props.tokens}</span> : null}
+      <IconTip icon="list" label="Results" onClick={props.onResults} />
+      {props.notify === "ask" ? (
+        <IconTip icon="bell" label="Notify me when a run waits or ends" onClick={props.onNotify} />
+      ) : null}
       {actions.resume ? (
         <IconTip icon="refresh" label="Resume" disabled={busy} onClick={props.onResume} />
       ) : null}

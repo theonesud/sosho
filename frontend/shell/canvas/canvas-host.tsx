@@ -27,6 +27,7 @@ export interface CanvasProbe {
   readonly pointer: () => Point | null;
   readonly center: () => Point;
   readonly reveal: (rect: Rect) => void;
+  readonly centerOn: (rect: Rect) => void;
 }
 
 interface CanvasHostProps {
@@ -146,6 +147,7 @@ function useProbe(
       world,
       pointer: () => (last.current ? world(last.current.x, last.current.y) : null),
       reveal: camera.reveal,
+      centerOn: camera.centerOn,
       center: () => {
         const element = frame.current;
         if (!element) return world(0, 0);

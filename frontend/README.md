@@ -60,6 +60,7 @@ The test files sit next to the code that they check.
 - The panel has two tabs: Workflows and Runs. The Workflows tab is the first tab.
 - The Workflows tab shows one group for each workflow. The group header shows the workflow name. A click opens the latest version and expands its saved versions while closing other workflows. The version rows under the header list the saved versions, newest first.
 - The group header has a menu with Rename, Duplicate, and Delete. Delete asks for confirmation. If the API returns 409, the dialog shows "This workflow has an active run. Cancel the run, then delete the workflow."
+- A workflow row shows an amber dot when `waiting_runs` in the workflow list is above 0. The dot has the label "N runs wait for you".
 - The Runs tab shows a count of waiting runs. The panel checks for waiting runs every 5 seconds.
 
 ### Heads-up display
@@ -69,6 +70,7 @@ The HUD floats at the top of the canvas. It holds these controls:
 - The workflow name. A pencil icon appears on hover and on focus. A click opens an input. Enter or blur keeps the change. Escape cancels. The input has no save icon.
 - Undo and redo. They show while the owner can edit. They are disabled when idle.
 - Add node.
+- `Ctrl+S` and `Cmd+S` save the draft, also while a field has focus, and block the browser save dialog (`isSaveKey` in `parts/shortcuts.ts`). Closing the tab with unsaved changes shows the browser warning (`useLeaveGuard` and `unloadBlocked`).
 - The save icon button. It shows only when the owner has unsaved edits or the opened version is 0.
 - The run button. It reads "Run" for a saved version and "Save and run" when the owner has unsaved edits. It saves the edit first, then runs it. It reads "Cancel" while a run is active and "Edit" after the run ends or stops.
 
@@ -197,6 +199,22 @@ The frontend does not derive ports. A stored version and the draft in the editor
 - `Field` in `shell/ui/controls.tsx` shows a label above the control, an optional hint, and an optional problem line. An error problem uses the danger color. A missing problem uses the warning color. `fieldProblem` in `model/problems.ts` picks the problem of a node and a field path.
 - `Advanced` in `view/advanced.tsx` is a section that starts closed and shows a one-line summary. `PortState` in `view/port-state.tsx` shows one input state as a dot. The check result `sources` maps a node ID and an input name to `wired`, `typed`, `default`, or `missing`. The Inputs section of the edit panel shows `PortState` next to each input.
 - The editor shows a callout named "Workflow problem" when the workflow has problems.
+
+### Run view
+
+- The run page draws the run from the stored `workflow` of the run detail. It reads the workflow version only when `workflow` is `null` (`drawnSource` in `run/run-facts.ts`).
+- A run node card has a fixed size. It shows the status dot, the time, the cost, and one line of output with an ellipsis (`nodeLine` in `run/shape.ts`). Long values show in the panel and in the focus view.
+- The panel shows the record in the section order of edit mode (`run/run-record.tsx`):
+  - Start: the trigger and the start values.
+  - Agent: the prompt as sent, the inputs, the outputs, the transcript, and the details (time, model, tokens, cost).
+  - Human: the request, the data to review, and the answer or the rejection.
+  - Function: the inputs, the outputs, and the error.
+  - Workflow: the inner run status and a button to open the inner run.
+  - End: the outputs.
+- `FocusView` in `view/focus-view.tsx` is the focus view. `TextBlock` in `run/value-rows.tsx` opens a long value in it.
+- The run bar shows the stop reason in plain words, the total tokens, the Results button, and a bell button. A failed run selects the failed node on open and centers the camera on it (`centerOn` in the canvas probe).
+- The Results view (`run/results.tsx`) shows the workflow outputs first. Then it lists the run folder files with name, size, and time. A click opens a file in the focus view. Text and JSON show as text, images show inline, and other types give a download link. A text file above 1 MB gives a download link. The view shows loading, empty, and error states.
+- The bell button asks for browser notification permission. It runs only from a click. When permission is granted and the page is hidden or not focused, a notice shows when the open run starts to wait for a person or ends (`noticeFor`).
 
 ### Save conflicts
 

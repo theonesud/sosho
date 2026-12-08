@@ -14,6 +14,7 @@ import { useEditing } from "../parts/editing";
 import type { EditorAction } from "../parts/editor-state";
 import { openPanelId } from "../parts/panel-target";
 import { RENAME_STALE, renameFailure, shapedLike } from "../parts/rename";
+import { isSaveKey } from "../parts/shortcuts";
 import { useCollapse } from "../parts/use-collapse";
 import { useSubs } from "../parts/use-subs";
 import { HEADER_HEIGHT, layoutGraph, NODE_WIDTH } from "../scene/layout";
@@ -201,6 +202,19 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
     }
     return version;
   };
+  const saveKey = useRef(() => {});
+  saveKey.current = () => {
+    if (needsSave && state.status.kind !== "saving") void saveNow();
+  };
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!isSaveKey(event)) return;
+      event.preventDefault();
+      saveKey.current();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
   const where = useMemo(() => {
     const found = new Map<string, Point>();
     for (const node of state.workflow.nodes) {

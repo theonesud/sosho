@@ -9,7 +9,7 @@ export async function rootOf(runId: string) {
     if (detail.run.parent_node_id !== null) prefix.unshift(detail.run.parent_node_id);
     detail = await api.run(detail.run.parent_run_id);
   }
-  return { run: detail.run, prefix };
+  return { run: detail.run, detail, prefix };
 }
 
 const roots = new Map<string, string>();

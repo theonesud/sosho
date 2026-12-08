@@ -41,6 +41,15 @@ export function resolveShortcut(input: KeyInput, context: ShortcutContext): Shor
   return null;
 }
 
+export function isSaveKey(input: KeyInput): boolean {
+  return (
+    (input.ctrlKey || input.metaKey) &&
+    !input.shiftKey &&
+    !input.altKey &&
+    input.key.toLowerCase() === "s"
+  );
+}
+
 export function clipboardAllowed(context: ShortcutContext): boolean {
   return context.editable && !context.typing;
 }

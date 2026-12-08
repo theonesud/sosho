@@ -19,15 +19,8 @@ import {
   reduceStream,
   scopeRun,
 } from "../parts/run-state";
-import {
-  formatCost,
-  formatDuration,
-  previewShape,
-  valueAt,
-  wireLabel,
-  wireValue,
-} from "../parts/values";
-import { layoutGraph, type NodeShape, type Rect, wireEnds } from "../scene/layout";
+import { formatCost, formatDuration, valueAt, wireLabel, wireValue } from "../parts/values";
+import { layoutGraph, type Rect, wireEnds } from "../scene/layout";
 import { helpRows } from "../view/help-rows";
 import {
   CHIP_HEIGHT,
@@ -37,7 +30,7 @@ import {
   placeLabels,
 } from "./label-layout";
 import { attemptAt, labelScopes, scopeAt, selectedPath, statusAt } from "./scope-view";
-import { shapeOf } from "./shape";
+import { FIXED_SHAPE, LINE_ROW, nodeLine } from "./shape";
 
 type Raw = Record<string, unknown>;
 
@@ -86,7 +79,6 @@ function done(outputs: Attempt["outputs"], status: Attempt["status"] = "done"): 
 }
 
 const WIRE = { from_node: "s", from_port: "doc.title", to_node: "e", to_port: "out" };
-const EMPTY: NodeShape = { lead: 0, outputExtra: new Map() };
 
 describe("J8 run view", () => {
   it("routes each frame path to its sub-run, two levels deep, and keeps the selected node in the address", () => {
@@ -103,7 +95,7 @@ describe("J8 run view", () => {
     expect(attemptAt(state, "f/deep/x")?.outputs).toEqual({ v: "two" });
     expect(attemptAt(state, "f/start")?.outputs).toEqual({ v: "one" });
     expect(statusAt(state, "f")).toBe("running");
-    expect(statusAt(state, "f/deep/end")).toBe("waiting");
+    expect(statusAt(state, "f/deep/end")).toBe("pending");
     expect(selectedPath(["f", "deep"], "ask")).toBe("f/deep/ask");
     expect(selectedPath([], "ask")).toBe("ask");
     expect(selectedPath(["f"], null)).toBeNull();
@@ -235,15 +227,9 @@ describe("J8 run view", () => {
     expect(wireValue(WIRE, undefined)).toBeUndefined();
   });
 
-  it("shortens labels, previews three lines, expands in place, and formats time and cost", () => {
+  it("shortens labels and formats time and cost", () => {
     expect(wireLabel("a short one")).toBe("a short one");
     expect(wireLabel({ a: "x".repeat(40) })).toHaveLength(14);
-    const long = Array.from({ length: 9 }, (_, at) => `line ${at}`).join("\n");
-    const closed = previewShape(long, false);
-    const open = previewShape(long, true);
-    expect([closed.lines, closed.overflow, open.lines]).toEqual([3, true, 9]);
-    expect(open.height).toBeGreaterThan(closed.height);
-    expect(previewShape("one", false).overflow).toBe(false);
     expect(formatDuration("2026-12-04T10:00:00Z", "2026-12-04T10:00:01.500Z", 0)).toBe("1.5s");
     expect(formatDuration("2026-12-04T10:00:00Z", null, Date.parse("2026-12-04T10:01:05Z"))).toBe(
       "1m 5s",
@@ -256,27 +242,18 @@ describe("J8 run view", () => {
     ]);
   });
 
-  it("grows a node for its previews and keeps the output dot below the lead block", () => {
-    const start = { ...startNode("s", [port("t")]), outputs: [port("t")] };
+  it("gives every node the same fixed height and keeps one line of output", () => {
     const agent = { ...agentNode("a", "x"), outputs: [port("answer")] };
-    const workflow = makeWorkflow([start, agent, endNode("e", [])]);
     const text = "w ".repeat(120);
-    const plain = layoutGraph(workflow, new Map(), {
-      shape: () => shapeOf(agent, undefined, new Set()),
+    expect(FIXED_SHAPE.lead).toBe(LINE_ROW);
+    expect(FIXED_SHAPE.outputExtra.size).toBe(0);
+    expect(nodeLine(agent, undefined)).toEqual({ text: "", tone: null });
+    expect(nodeLine(agent, done({ answer: `${text}\nsecond` })).text).toBe(text.trim());
+    expect(nodeLine(agent, { ...done({}, "failed"), error: "boom\nmore" })).toEqual({
+      text: "boom",
+      tone: "danger",
     });
-    const shown = shapeOf(agent, done({ answer: text }), new Set());
-    const grown = layoutGraph(workflow, new Map(), {
-      shape: (path) => (path === "a" ? shown : EMPTY),
-    });
-    const expanded = shapeOf(agent, done({ answer: text }), new Set(["a:answer"]));
-    expect(grown.nodes.get("a")?.rect.height).toBeGreaterThan(
-      plain.nodes.get("a")?.rect.height ?? 0,
-    );
-    expect(expanded.outputExtra.get("answer")).toBeGreaterThan(
-      shown.outputExtra.get("answer") ?? 0,
-    );
-    const failed = shapeOf(agent, { ...done({}, "failed"), error: "boom" }, new Set());
-    expect(failed.lead).toBeGreaterThan(0);
+    expect(nodeLine(agent, { ...done({}, "running"), steps: ["a", "b"] }).text).toBe("b");
   });
 
   it("fills typed run form defaults, drops unset fields on submit, and groups reply problems by field", () => {

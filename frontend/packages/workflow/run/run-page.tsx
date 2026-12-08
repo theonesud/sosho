@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { CanvasProbe } from "../../../shell/canvas/canvas-host";
 import { navigate } from "../../../shell/frame/router";
 import { messageOf } from "../../../shell/lib/message-of";
 import { singleFlight } from "../../../shell/lib/single-flight";
@@ -18,14 +19,18 @@ import { useSubs } from "../parts/use-subs";
 import { wireValue } from "../parts/values";
 import { type NodeLayout, type Placement, wiredKeys } from "../scene/layout";
 import { useNodePositions, useScopedPositions } from "../scene/use-node-positions";
+import { useWorkspace } from "../tabs/workspace-context";
 import type { FrameActions } from "../view/frame-controls";
 import { RunButton, runButtonView } from "../view/run-button";
 import { WorkflowView } from "../view/workflow-view";
+import { Results } from "./results";
 import { RunBar } from "./run-bar";
+import { chipLabel, startNode, stopLine, tokensText } from "./run-facts";
 import { RunNode } from "./run-node";
 import { RunPanel } from "./run-panel";
-import { attemptAt, labelScopes, scopeAt, selectedPath, statusAt } from "./scope-view";
+import { attemptAt, labelScopes, scopeAt, statusAt } from "./scope-view";
 import { useHistory } from "./use-detail";
+import { useNotifyPermission, useRunNotice } from "./use-notice";
 import { type RunView, useRun } from "./use-run";
 import { useRunLayout } from "./use-run-layout";
 import { type Target, useTarget } from "./use-target";
@@ -141,7 +146,7 @@ function RunBody({ target, node, name, onRename, onEditor, onOpenRun, onOpenWork
   const { rootRunId, workflow } = target;
   const toast = useToast();
   const view = useRun(rootRunId);
-  const start = selectedPath(target.prefix, node);
+  const start = startNode(target.prefix, node, target.failedNode);
   useEffect(() => {
     navigate(
       {
@@ -161,20 +166,20 @@ function RunBody({ target, node, name, onRename, onEditor, onOpenRun, onOpenWork
   const [selection, setSelection] = useState<Selection>(
     start ? { kind: "node", id: start } : { kind: "none" },
   );
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const [resultsOpen, setResultsOpen] = useState(false);
+  const notify = useNotifyPermission();
+  useRunNotice(panelStatus, name ?? target.name);
+  const { refresh: refreshWorkflows } = useWorkspace();
+  const seenStatus = useRef(panelStatus);
+  useEffect(() => {
+    if (seenStatus.current === panelStatus) return;
+    seenStatus.current = panelStatus;
+    void refreshWorkflows();
+  }, [panelStatus, refreshWorkflows]);
   const rerun = useRerun(view, toast, (id) => setSelection({ kind: "node", id }));
-  const toggle = useCallback(
-    (key: string) =>
-      setExpanded((current) => {
-        const next = new Set(current);
-        if (!next.delete(key)) next.add(key);
-        return next;
-      }),
-    [],
-  );
   const subs = useSubs(workflow);
   const collapse = useCollapse();
-  const runLayout = useRunLayout(workflow, state, expanded, subs, collapse.collapsed);
+  const runLayout = useRunLayout(workflow, subs, collapse.collapsed);
   const scope = `${target.workflowId}@${target.version}`;
   const positions = useScopedPositions(scope);
   const { layout, settled, moves } = useNodePositions(runLayout, positions, scope);
@@ -188,6 +193,15 @@ function RunBody({ target, node, name, onRename, onEditor, onOpenRun, onOpenWork
     },
     [layout],
   );
+  const probe = useRef<CanvasProbe | null>(null);
+  const centered = useRef(false);
+  useEffect(() => {
+    if (centered.current || node !== null || target.failedNode === null) return;
+    const rect = layout.nodes.get(startNode([], target.failedNode, null) ?? "")?.rect;
+    if (!rect) return;
+    centered.current = true;
+    probe.current?.centerOn(rect);
+  }, [layout, node, target.failedNode]);
   const { scopes } = layout;
   const wired = useMemo(() => wiredKeys(scopes), [scopes]);
   const pinned = selection.kind === "wire" ? selection.id : null;
@@ -229,14 +243,12 @@ function RunBody({ target, node, name, onRename, onEditor, onOpenRun, onOpenWork
         usage={item.depth === 0 ? usageOf(item.node.id) : null}
         now={now}
         selected={selection.kind === "node" && selection.id === item.path}
-        expanded={expanded}
         canRerun={canRerun(item.path, item.node.type)}
         runId={scopeRun.runId}
         actions={actions}
         wired={wired}
         inputValue={inputValue}
         onSelect={() => setSelection({ kind: "node", id: item.path })}
-        onToggle={toggle}
         onRerun={() => void rerun(item.path)}
       />
     );
@@ -276,7 +288,19 @@ function RunBody({ target, node, name, onRename, onEditor, onOpenRun, onOpenWork
           updatedAt={stamp(detail?.run.finished_at ?? null)}
           actions={availableActions(panelStatus, detail?.dbos_status ?? null)}
           busy={controls.busy}
+          chip={chipLabel(detail?.stop_reason?.code ?? null)}
+          stop={stopLine(detail?.stop_reason ?? null)}
+          tokens={tokensText(detail?.tokens ?? null)}
+          notify={
+            notify.permission === "default"
+              ? "ask"
+              : notify.permission === "granted"
+                ? "on"
+                : "blocked"
+          }
           onResume={() => void controls.onResume()}
+          onResults={() => setResultsOpen(true)}
+          onNotify={notify.ask}
         />
       }
       undo={NO_UNDO}
@@ -323,6 +347,7 @@ function RunBody({ target, node, name, onRename, onEditor, onOpenRun, onOpenWork
         sources: NO_SOURCES,
         dispatch,
         view: canvasView,
+        probe,
         openBlock: null,
         onOpen: onOpenWorkflow,
         onToggleFrame: collapse.toggle,
@@ -345,6 +370,10 @@ function RunBody({ target, node, name, onRename, onEditor, onOpenRun, onOpenWork
               (item) => item.node_id === pickedId && item.run_id === pickedScope?.runId,
             )}
             now={now}
+            stopCode={detail?.stop_reason?.code ?? null}
+            runInputs={shown.depth === 0 ? (detail?.run.inputs ?? {}) : {}}
+            runOutputs={shown.depth === 0 ? (detail?.outputs ?? {}) : {}}
+            onOpenRun={(id, runId) => onOpenRun(id, runId)}
             canRerun={canRerun(shown.path, picked.type)}
             onRerun={() => void rerun(shown.path)}
             onAnswered={view.refresh}
@@ -354,6 +383,13 @@ function RunBody({ target, node, name, onRename, onEditor, onOpenRun, onOpenWork
       }
       notices={
         <>
+          <Results
+            runId={rootRunId}
+            open={resultsOpen}
+            outputs={detail?.outputs ?? {}}
+            running={run?.status === "running"}
+            onOpenChange={setResultsOpen}
+          />
           {view.failure ? (
             <Callout tone="danger" title="Run data did not load.">
               {view.failure}

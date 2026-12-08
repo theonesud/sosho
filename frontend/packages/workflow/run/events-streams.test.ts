@@ -67,7 +67,7 @@ describe("J7 run events and streams", () => {
     expect(latestAttempt(run, "a")?.attempt).toBe(2);
     expect(statusOf(run, "h")).toBe("waiting");
     expect(latestAttempt(run, "b")?.error).toBe("bad input");
-    expect(statusOf(run, "never")).toBe("waiting");
+    expect(statusOf(run, "never")).toBe("pending");
     expect(state.lastSeq).toBe(events.length);
   });
 

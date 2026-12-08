@@ -47,6 +47,7 @@ const iconPaths = {
   ring: "M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14",
   pause: "M8 5v14M16 5v14",
   ban: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M6 6l12 12",
+  bell: "M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0",
   success: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M8 12.5l3 3 5-6",
 } as const;
 
