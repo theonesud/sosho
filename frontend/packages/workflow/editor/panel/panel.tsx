@@ -14,6 +14,7 @@ import { PanelShell } from "../../view/panel-shell";
 import { AgentPanel } from "./agent-panel";
 import { EndPanel } from "./end-panel";
 import { FunctionPanel } from "./function-panel";
+import { unwiredInputs } from "./human-logic";
 import { HumanPanel } from "./human-panel";
 import { InputValues } from "./sections";
 import { StartPanel } from "./start-panel";
@@ -69,15 +70,30 @@ function Settings(props: Props & { readonly inputs: ReactNode }) {
         />
       );
     case "function":
-      return <FunctionPanel node={node} onChange={onChange} />;
+      return (
+        <FunctionPanel node={node} ports={props.ports} inputs={props.inputs} onChange={onChange} />
+      );
     case "human":
-      return <HumanPanel node={node} ports={props.ports} onChange={onChange} />;
+      return (
+        <HumanPanel
+          node={node}
+          ports={props.ports}
+          sources={props.sources}
+          wires={props.wires}
+          problems={props.problems}
+          labelOf={props.labelOf}
+          inputs={props.inputs}
+          onChange={onChange}
+        />
+      );
     case "workflow":
       return (
         <WorkflowPanel
           node={node}
           workflowId={props.workflowId}
+          ports={props.ports}
           update={props.update}
+          inputs={props.inputs}
           onChange={onChange}
         />
       );
@@ -90,10 +106,16 @@ export function NodePanel(props: Props) {
     node.type === "start" || node.type === "end" ? null : (
       <InputValues
         node={node}
-        inputs={props.ports.inputs}
+        inputs={
+          node.type === "human"
+            ? unwiredInputs(node.id, props.ports.inputs, props.wires)
+            : props.ports.inputs
+        }
         sources={props.sources}
         wires={props.wires}
         labelOf={props.labelOf}
+        slots={node.type === "function" || node.type === "workflow"}
+        title={node.type === "human" ? "Other inputs" : "Inputs"}
         onChange={onChange}
       />
     );
@@ -115,7 +137,6 @@ export function NodePanel(props: Props) {
       actions={<IconTip icon="trash" label="Delete node" danger onClick={props.onDelete} />}
     >
       <Settings {...props} inputs={inputs} />
-      {node.type === "agent" ? null : inputs}
     </PanelShell>
   );
 }

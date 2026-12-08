@@ -59,7 +59,7 @@ const KNOWN: Readonly<Record<string, PortedWorkflow>> = {
   "inner@1": INNER,
   "middle@1": middle(),
 };
-const resolve = (id: string, version: number) => KNOWN[`${id}@${version}`];
+const resolve = (id: string, version: number | null) => KNOWN[`${id}@${version}`];
 
 function laid(collapsed: readonly string[] = []): GraphLayout {
   return layoutGraph(root(), new Map(), {
@@ -269,6 +269,10 @@ describe("J5 frames and sub-workflows", () => {
     expect(pendingUpdate(node, undefined)).toBeNull();
     expect(pendingUpdate(workflowNode("f", "other", 1, SIG), update(2))).toBeNull();
     expect(pendingUpdate(workflowNode("f", "sub", 2, SIG), update(2))).toBeNull();
+  });
+
+  it("never offers an update to a node that follows the latest version", () => {
+    expect(pendingUpdate(workflowNode("f", "sub", null, SIG), update(2))).toBeNull();
   });
 
   it("switches the node as a local edit that the next save applies", () => {

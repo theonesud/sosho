@@ -85,7 +85,7 @@ def save_conflict_problems_and_check(client: TestClient) -> None:
     first = SaveResponse.model_validate(response.json())
     assert first.version == 1
     assert set(first.derived) == {"start", "pack", "end"}
-    assert [p.name for p in first.derived["pack"].inputs] == ["item1"]
+    assert [p.name for p in first.derived["pack"].inputs] == ["item1", "item2"]
     assert (
         client.post("/api/workflow/workflows", json={"id": "alpha", "name": "x"}).status_code == 409
     )
@@ -162,7 +162,9 @@ def catalog_lists_library_roles_skills_and_tools(client: TestClient) -> None:
         "write_file",
         "read_file",
     }
-    assert library["make_list"].settings_schema["required"] == ["item_type", "count"]
+    properties = library["make_list"].settings_schema["properties"]
+    assert isinstance(properties, dict)
+    assert set(properties) == {"item_type", "count"}
     assert [p.name for p in library["make_list"].example_outputs] == ["list"]
     roles = {
         r.name: r for r in ROLES.validate_python(client.get("/api/workflow/catalog/roles").json())
@@ -381,7 +383,7 @@ def schema_one_document_is_upgraded_on_read_and_never_rewritten(client: TestClie
     assert reply.status_code == 200
     stored = VersionOut.model_validate(reply.json()).workflow
     shown = ShownWorkflow.model_validate(stored)
-    assert shown.schema_version == 4
+    assert shown.schema_version == 5
     writer = next(n for n in shown.nodes if n.id == "writer")
     assert "prompt_base" not in writer.settings
     reviewer = next(n for n in shown.nodes if n.id == "reviewer")
@@ -422,7 +424,7 @@ def rename_node_route_rewrites_references_and_refuses_a_taken_name(client: TestC
     done = client.post(url, json={"workflow": document, "node": "research", "title": "Deep dive"})
     assert done.status_code == 200
     shown = ShownWorkflow.model_validate(done.json()["workflow"])
-    assert shown.schema_version == 4
+    assert shown.schema_version == 5
     node = next(n for n in shown.nodes if n.id == "summary")
     assert node.settings["user_prompt"] == "Short: {deep_dive}"
     taken = client.post(url, json={"workflow": document, "node": "research", "title": "Summary"})

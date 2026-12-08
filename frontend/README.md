@@ -131,7 +131,7 @@ The frontend does not derive ports. A stored version and the draft in the editor
 - The hook ignores a stale answer. The last result stays on screen until a newer answer arrives. `parts/draft-check.ts` holds this logic as a pure reducer.
 - The result has `problems`, `derived`, and `updates`. `derived` maps a node ID to its input and output ports. `withPorts` in `model/ports.ts` adds these ports to the draft nodes in memory. The canvas, the wire drag rules, and the panels read the ports from this view.
 - The sub-workflow frames and the run page get their ports from one check of the stored version. The call is `api.portedVersion`.
-- `draftOf` in `model/ports.ts` builds the body for save and check. It has schema 4 and no node ports.
+- `draftOf` in `model/ports.ts` builds the body for save and check. It has schema 5 and no node ports.
 - `withPorts` adds the input of a new wire to an open node at once. The name is the last part of `from_port` and the type is the type of the source output. The next check replaces it. The End node shows no outputs on the canvas, because they equal its inputs.
 - The node-kind registry `model/kinds.ts` holds the label, the icon, the default settings, the unique flag, the open flag, the flag that shows outputs, the rerun flag, and the run lead block of each node type. Code does not switch on the node type for these facts.
 - An input without a default is required. The start run dialog marks an input as required when its default is `null`.
@@ -157,11 +157,38 @@ The frontend does not derive ports. A stored version and the draft in the editor
 `editor/panel/agent-panel.tsx` has these sections in this order:
 
 - Task: the `PromptEditor` for the user prompt, in `editor/panel/prompt-editor.tsx`. The text is plain `{name}` text. The Insert row has one chip for each input whose check state is `wired`. A click on a chip puts `{name}` at the cursor of the text area (`insertAtCursor` in `editor/panel/agent-logic.ts`). Below the text area, an amber chip "{name} not connected" shows for each input whose state is `missing`. The expand icon opens the focus dialog. Problems at `["settings", "user_prompt"]` show under the text area.
-- Model: a select that lists only the roles with `node` set to `true` (`nodeRoles` in `editor/catalog.ts`). It shows the role `label` and uses the role description as the hint. There is no prompt template.
-- Skills: the chip picker. Each chip shows the skill description in a tooltip.
+- Model: a select with no field label under the heading. The control keeps the accessible name "Model". It lists only the roles with `node` set to `true` (`nodeRoles` in `editor/catalog.ts`). It shows the role `label` and uses the role description as the hint. There is no prompt template.
+- Skills: the chip picker with no field label under the heading. The controls keep an accessible name. Each chip shows the skill description in a tooltip.
 - Outputs: `OutputFields` in `editor/panel/output-fields.tsx`. With no output fields, it says "Gives one output: <data name>." and offers the button "Add output fields". With output fields, each field is a summary row with the name and the type. The open row has Name and Type side by side. The plus icon adds a field. The remove icon removes it.
 - Inputs: `InputValues` with `PortState`. The panel passes it in, so it shows before Advanced.
 - Advanced: the system prompt and the extra tools. Skills bring their tools. The summary is "Nothing set" or text such as "System prompt set, 2 tools".
+
+### Human panel
+
+`editor/panel/human-panel.tsx` has these sections in this order. The panel has no Behavior section. A review can always reject.
+
+- Message: the `PromptEditor`, as in the Agent panel.
+- Data to review: a read-only list of the wired inputs, each with its state dot, its type, and its source. The reviewer can edit each value. `reviewRows` in `editor/panel/human-logic.ts` builds the list.
+- Other inputs: `InputValues` for the inputs that no wire gives, for example a `{name}` in the message. It shows only when such an input exists.
+- Extra questions: add or remove a question. Each question has a name and a type. The answers are outputs. A name that an input already has shows the problem "This name is already in use."
+
+### Function panel
+
+`editor/panel/function-panel.tsx` has these sections in this order:
+
+- What it does: the select "Function" for the library item, with its description. A custom code item shows a preview and the button "Edit code".
+- Inputs: `InputValues` with `slots` set. A wired slot shows its source, for example `url ← video_link`.
+- Outputs: `OutputSlots` in `editor/panel/slot-lists.tsx` lists the output slots.
+- Advanced: the tuning settings, each with its default as the hint. The summary is "Defaults" or "<names> changed". The items `make_list` and `convert_type` have no setting here. The backend derives their settings from the wire types.
+
+### Workflow panel
+
+`editor/panel/workflow-panel.tsx` has these sections in this order:
+
+- What it does: the select "Workflow".
+- Inputs: `InputValues` with `slots` set.
+- Outputs: the End outputs of the chosen workflow, as read-only output slots.
+- Advanced: the select "Version". A `version` of `null` means the node follows the latest version. The summary reads "Follows the latest version" or "Pinned to vN". The button "Use version N" shows when a pinned node has a newer version. The sub-workflow frame shows "Latest" for a node with no pinned version, and `useSubs` loads the latest version for it.
 
 ### Problems and errors
 

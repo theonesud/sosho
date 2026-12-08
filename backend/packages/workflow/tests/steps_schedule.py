@@ -123,7 +123,7 @@ def step_upgrade_turns_a_schema_three_schedule_into_a_structure_with_defaults() 
     }
     new = upgrade(old)
     assert new == {
-        "schema": 4,
+        "schema": 5,
         "id": "w",
         "nodes": [
             {
@@ -149,7 +149,7 @@ def step_upgrade_turns_a_schema_three_schedule_into_a_structure_with_defaults() 
         "id": "h",
         "nodes": [{"id": "start", "type": "start", "settings": {"method": hook}}],
     }
-    assert upgrade(other) == {**other, "schema": 4}
+    assert upgrade(other) == {**other, "schema": 5}
 
 
 def step_a_webhook_without_a_path_uses_the_workflow_id_and_conflicts_on_it() -> None:

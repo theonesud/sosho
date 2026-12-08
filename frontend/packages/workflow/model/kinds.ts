@@ -100,7 +100,7 @@ export const KINDS: Kinds = {
     make: (base) => ({
       ...base,
       type: "human",
-      settings: { message: "", fields: [], allow_reject: false },
+      settings: { message: "", questions: [] },
     }),
   },
   workflow: {
@@ -111,7 +111,7 @@ export const KINDS: Kinds = {
     showsOutputs: true,
     canRerun: true,
     lead: null,
-    make: (base) => ({ ...base, type: "workflow", settings: { workflow_id: "", version: 0 } }),
+    make: (base) => ({ ...base, type: "workflow", settings: { workflow_id: "", version: null } }),
   },
 };
 

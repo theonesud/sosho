@@ -1,5 +1,5 @@
 {
-  "schema": 4,
+  "schema": 5,
   "id": "uc_quick_script",
   "name": "Quick Script",
   "description": "Write a small script. A person reviews the script.",
@@ -45,16 +45,7 @@
       "type": "human",
       "settings": {
         "message": "Review the script.",
-        "fields": [
-          {
-            "name": "approved_script",
-            "type": {
-              "kind": "text"
-            },
-            "prefill": "write"
-          }
-        ],
-        "allow_reject": true
+        "questions": []
       }
     },
     {
@@ -80,9 +71,9 @@
     },
     {
       "from_node": "review",
-      "from_port": "approved_script",
+      "from_port": "write",
       "to_node": "end",
-      "to_port": "approved_script"
+      "to_port": "write"
     }
   ]
 }

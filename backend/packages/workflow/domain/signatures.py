@@ -1,4 +1,4 @@
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -7,12 +7,13 @@ from pydantic import JsonValue
 from backend.packages.workflow.domain.derived import Derived
 from backend.packages.workflow.domain.nodes import EndNode, StartNode, Workflow, WorkflowNode
 from backend.packages.workflow.domain.ports import Port
+from backend.packages.workflow.domain.types import ValueType
 
 
 @dataclass(frozen=True)
 class WorkflowRef:
     workflow_id: str
-    version: int
+    version: int | None
 
 
 @dataclass(frozen=True)
@@ -31,10 +32,14 @@ class WorkflowSignature:
 
 class Resolver(Protocol):
     def function(
-        self, item_id: str, settings: dict[str, JsonValue]
+        self,
+        item_id: str,
+        settings: dict[str, JsonValue],
+        wired: Mapping[str, ValueType] | None = None,
+        typed: Collection[str] = (),
     ) -> FunctionSignature | None: ...
 
-    def workflow(self, workflow_id: str, version: int) -> WorkflowSignature | None: ...
+    def workflow(self, workflow_id: str, version: int | None) -> WorkflowSignature | None: ...
 
 
 def workflow_signature(workflow: Workflow, derived: Mapping[str, Derived]) -> WorkflowSignature:

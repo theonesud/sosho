@@ -1,5 +1,5 @@
 {
-  "schema": 4,
+  "schema": 5,
   "id": "uc_lean_proof",
   "name": "Lean Proof",
   "description": "Write and verify a proof. A person reviews the proof.",
@@ -47,16 +47,7 @@
       "type": "human",
       "settings": {
         "message": "Review proof.",
-        "fields": [
-          {
-            "name": "reviewed_proof",
-            "type": {
-              "kind": "text"
-            },
-            "prefill": "prove"
-          }
-        ],
-        "allow_reject": true
+        "questions": []
       }
     },
     {
@@ -82,9 +73,9 @@
     },
     {
       "from_node": "review",
-      "from_port": "reviewed_proof",
+      "from_port": "prove",
       "to_node": "end",
-      "to_port": "reviewed_proof"
+      "to_port": "prove"
     }
   ]
 }

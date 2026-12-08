@@ -41,7 +41,7 @@ A port name matches `^[A-Za-z][A-Za-z0-9_]{0,63}$`. Port names are unique in one
 
 ## Schema version
 
-The workflow document has the top-level key `"schema"`. The current schema is 4. A schema 4 document stores nodes with settings, and wires. It does not store `inputs` or `outputs` of a node, a `required` flag of a port, `prompt_base` of an Agent, or `outputs` of an End node.
+The workflow document has the top-level key `"schema"`. The current schema is 5. A schema 5 document stores nodes with settings, and wires. It does not store `inputs` or `outputs` of a node, a `required` flag of a port, `prompt_base` of an Agent, or `outputs` of an End node.
 
 `upgrade` in `domain/upgrade.py` is a pure function. It runs the steps in order. A document with a higher schema gives a `settings_invalid` problem with the field `schema`.
 
@@ -52,13 +52,18 @@ The workflow document has the top-level key `"schema"`. The current schema is 4.
   3. Remove the renames on open nodes. For each wire into an open node, `to_port` becomes the last part of `from_port`. The step rewrites the old name in the node: `{old}` placeholders in the system prompt, the user prompt, the Human message, and typed text values, the typed value keys, and the Human prefill names. The step rewrites all names of one node together, so two names can swap. If the new name is already an input of the node, the step adds `_2`, `_3`, and so on. A suffixed wire shows the problem `renamed_wire`.
   4. Remove `settings.outputs` of the End node.
 - Step 3 to 4 (`domain/upgrade_schedule.py`): a schedule `{cron, values}` becomes `{every: "cron", cron, timezone: "UTC"}`. Each value in `values` becomes the default of the Start input with the same name, when that input has no default.
-- A schema 4 document passes through unchanged.
+- Step 4 to 5 (`domain/upgrade_human.py`): the Human node loses `allow_reject` and `fields`, and gets `questions`.
+  1. A field with a `prefill` that a wire feeds is dropped. The prefill input is now review data. Each wire that leaves the node with the old field name uses the prefill name instead.
+  2. Any other field becomes a question with the same name and type. A field with an unwired `prefill` also becomes a question, with no `prefill`.
+  3. If a question name equals the name of a wired input, the question gets `_2`, `_3`, and so on. The wires from the old name use the new name.
+  4. A wire from the Human node into an open node that now has a different `to_port` is renamed in the same way as in step 2 to 3, with its prompt placeholders.
+- A schema 5 document passes through unchanged.
 
-The system applies `upgrade` when it reads a document: at `parse_workflow`, when it reads a stored version, and when the engine reads a payload. Stored rows do not change. A save stores schema 4 with `stored_form`. The upgrade does not change the node ports in a stored run payload. A run that a schema 3 worker started and a schema 4 worker resumes is not supported.
+The system applies `upgrade` when it reads a document: at `parse_workflow`, when it reads a stored version, and when the engine reads a payload. Stored rows do not change. A save stores schema 5 with `stored_form`. The upgrade does not change the node ports in a stored run payload. A run that a schema 4 worker started and a schema 5 worker resumes is not supported.
 
 A workflow that uses a sub-workflow reads the End outputs of the saved version of the sub-workflow. The upgrade renames these outputs. The upgrade does not rewrite the wires that leave a Workflow node in other workflows.
 
-`load_workflow` in `domain/load.py` upgrades, parses, and fills the node ports with `fill_ports`. The engine runs `fill_ports` before it starts a run or a rerun. The version routes return the stored schema 4 form from `stored_form`, with no node ports. The catalog and library routes return the plain models. A port has no `required` flag in any response.
+`load_workflow` in `domain/load.py` upgrades, parses, and fills the node ports with `fill_ports`. The engine runs `fill_ports` before it starts a run or a rerun. The version routes return the stored schema 5 form from `stored_form`, with no node ports. The catalog and library routes return the plain models. A port has no `required` flag in any response.
 
 ## Data names
 
@@ -100,7 +105,7 @@ An open node takes its inputs from its wires. The name of an input is `to_port` 
 - `default`: the port has a default.
 - `missing`: no source gives a value.
 
-The check rule `missing_input`, the input fit in `domain/fit.py`, and the input bind in `domain/readiness.py` use this function. A port has no `required` flag. An input without a default is required. An input with a default is optional. A port is missing when `value_source` gives `missing`. The check response has `sources`. It maps a node ID and an input name to one of the four states.
+The check rule `missing_input`, the input fit in `domain/fit.py`, and the input bind in `domain/readiness.py` use this function. A port has no `required` flag. A derived port can have `optional` set to `true`. The system sets it for the free trailing slot of `make_list`. `value_source` gives `default` for such a port. An input without a default is required. An input with a default is optional. A port is missing when `value_source` gives `missing`. The check response has `sources`. It maps a node ID and an input name to one of the four states.
 
 ## Values and types
 
@@ -196,23 +201,33 @@ The run stores each progress event from pi. The events show each step of the age
 
 - Settings: one library item and its settings.
 - Inputs and outputs come from the library item.
+- The wires decide some settings. The derive step passes the type of each wire into a slot to the library item as `wired`. `wired_settings` of the item then gives the effective settings.
+  - `make_list`: a slot is filled when a wire or a typed value gives it a value. `item_type` is the type of the wire into the lowest wired slot `itemN`. The slot count is the larger of 2 and the highest filled `N` plus 1. A stored `count` has no effect.
+    - A slot below the highest filled slot that is not filled is missing.
+    - A slot after the highest filled slot is free. Its port has `optional` set to `true`. It has the state `default`, gives no problem, and the run skips it.
+    - A wire on the free trailing slot fills it, and the next slot is free.
+    - The `list` output holds the filled slots in the order of their index.
+  - `convert_type`: `source` is the kind of the wire into `value`. `target` follows from the source: `text` gives `number`, `number` gives `text`, `yes_no` gives `text`.
+  - The engine applies `wired_settings` with the node input ports before it runs the item.
 - The item is either a library item or a custom code item. See [Function library](#function-library).
 
 ### Human
 
-- Settings: `message`, `fields`, and `allow_reject`.
+- Settings: `message` and `questions`. Each question has a name and a type.
 - Inputs: the incoming wires and the `{name}` placeholders in the message.
-- Each field has a name, a type, and an optional prefill. A prefill names an input.
-- Outputs: one output for each form field.
+- The review form is the data that the node receives through its wires. The reviewer can edit each value. The form also has one field for each question.
+- Outputs: one output for each wired input, with the same name and type, then one output for each question. A question with the name of a wired input gives the check problem `settings_invalid`.
+- The request that the run sends has one field for each output. A field of a wired input holds the received value. A question field holds no value.
 - The person sends one of these replies:
   - `reply`: the run continues with the values.
-  - `reject`: the node stops. The node status becomes `stopped`. The error text is `Rejected by person`. The reject action works only when the node sets `allow_reject`.
+  - `reject`: the node stops. The node status becomes `stopped`. The error text is `Rejected by person`. A review can always reject.
   - `cancel`: the run stops. The node status becomes `not_run`. The error text is `Run stopped by person`.
 
 ### Workflow
 
 - Settings: `workflow_id` and `version`.
-- The node runs a saved workflow at a fixed version.
+- A `version` of `null` means the node follows the latest version. The check and the run resolve it to the latest saved version at that time. A number pins the node to that version. The check response `updates` gives `update_available` `false` for a node with a `null` version.
+- The node runs a saved workflow.
 - The inputs of the node are the Start inputs of the sub-workflow.
 - The outputs of the node are the End outputs of the sub-workflow.
 - A workflow cannot contain itself, directly or through other workflows. The check reports `workflow_cycle`.
@@ -223,7 +238,7 @@ The library has these items:
 
 | Item | Purpose |
 | :--- | :--- |
-| `make_list` | Make one list from a fixed number of values of one type. |
+| `make_list` | Make one list from the filled item slots of one type. |
 | `convert_type` | Convert one value to `text`, or to a number. |
 | `join_list` | Join a list of text into one text with a separator. |
 | `youtube_transcript` | Read a transcript of a YouTube video. |
@@ -372,7 +387,7 @@ Each run has a folder at `runs_dir/<run_id>`. The logs of a node run are in `run
 
 ## Prebuilt content
 
-- `backend/packages/workflow/workflows/*.json`: predefined workflows. Each file holds `schema`, `id`, `name`, `description`, `nodes`, and `wires`. The `schema` value is 4.
+- `backend/packages/workflow/workflows/*.json`: predefined workflows. Each file holds `schema`, `id`, `name`, `description`, `nodes`, and `wires`. The `schema` value is 5.
 - `make up` runs `bin/workflow-seed.sh`. The script runs `python -m backend seed`. For each file, the command creates the workflow when it does not exist. It saves a version when the workflow has no version. The command keeps a workflow that has a version.
 
 ## Not in scope

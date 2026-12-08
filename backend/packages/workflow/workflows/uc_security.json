@@ -1,5 +1,5 @@
 {
-  "schema": 4,
+  "schema": 5,
   "id": "uc_security",
   "name": "Security Analysis",
   "description": "Analyze a device. A person reviews the report.",
@@ -61,16 +61,7 @@
       "type": "human",
       "settings": {
         "message": "Review report.",
-        "fields": [
-          {
-            "name": "reviewed_report",
-            "type": {
-              "kind": "text"
-            },
-            "prefill": "report"
-          }
-        ],
-        "allow_reject": true
+        "questions": []
       }
     },
     {
@@ -102,9 +93,9 @@
     },
     {
       "from_node": "review",
-      "from_port": "reviewed_report",
+      "from_port": "report",
       "to_node": "end",
-      "to_port": "reviewed_report"
+      "to_port": "report"
     }
   ]
 }

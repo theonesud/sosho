@@ -24,7 +24,7 @@ def rename_changes_the_name_and_rejects_bad_requests(client: TestClient) -> None
 
 
 def delete_is_refused_while_a_run_is_waiting_then_allowed(client: TestClient) -> str:
-    run_id = start(client, "gate_workflow", True)
+    run_id = start(client, "gate_workflow")
     (request,) = wait_pending(client, run_id)
     refused = client.delete("/api/workflow/workflows/gate_workflow")
     assert refused.status_code == 409

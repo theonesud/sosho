@@ -22,7 +22,7 @@ class DerivedPorts(BaseModel):
 
 class NodeUpdate(BaseModel):
     workflow_id: str
-    version: int
+    version: int | None
     latest_version: int | None
     update_available: bool
 
@@ -56,7 +56,7 @@ def _updates(workflow: Workflow) -> dict[str, NodeUpdate]:
                 workflow_id=node.settings.workflow_id,
                 version=version,
                 latest_version=latest,
-                update_available=latest is not None and latest > version,
+                update_available=latest is not None and version is not None and latest > version,
             )
     return found
 

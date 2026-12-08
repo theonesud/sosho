@@ -154,8 +154,11 @@ export const api = {
     call(calls.listAllRuns(limit), z.array(runRecordSchema)),
   latest: (id: string) => call(calls.latest(id), versionRecordSchema),
   version: (id: string, version: number) => call(calls.version(id, version), versionRecordSchema),
-  portedVersion: async (id: string, version: number): Promise<PortedWorkflow> => {
-    const record = await call(calls.version(id, version), versionRecordSchema);
+  portedVersion: async (id: string, version: number | null): Promise<PortedWorkflow> => {
+    const record =
+      version === null
+        ? await call(calls.latest(id), versionRecordSchema)
+        : await call(calls.version(id, version), versionRecordSchema);
     const checked = await call(calls.check(record.workflow), checkResultSchema);
     return withPorts(record.workflow, checked.derived);
   },

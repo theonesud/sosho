@@ -3,13 +3,13 @@ import type { Workflow } from "../model/schema/workflow";
 
 export interface SubRef {
   readonly workflowId: string;
-  readonly version: number;
+  readonly version: number | null;
 }
 
-export type Resolve = (workflowId: string, version: number) => PortedWorkflow | undefined;
+export type Resolve = (workflowId: string, version: number | null) => PortedWorkflow | undefined;
 
-export function subKey(workflowId: string, version: number): string {
-  return `${workflowId}@${version}`;
+export function subKey(workflowId: string, version: number | null): string {
+  return `${workflowId}@${version ?? "latest"}`;
 }
 
 export function missingRefs(workflow: Workflow, resolve: Resolve, depth = 0): readonly SubRef[] {
@@ -18,7 +18,7 @@ export function missingRefs(workflow: Workflow, resolve: Resolve, depth = 0): re
   for (const node of workflow.nodes) {
     if (node.type !== "workflow") continue;
     const { workflow_id: workflowId, version } = node.settings;
-    if (workflowId === "" || version <= 0) continue;
+    if (workflowId === "" || (version !== null && version <= 0)) continue;
     const inner = resolve(workflowId, version);
     if (inner === undefined) {
       found.set(subKey(workflowId, version), { workflowId, version });

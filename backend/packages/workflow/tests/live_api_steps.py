@@ -8,7 +8,6 @@ from sub_scenarios import wrap
 from backend.packages.workflow.domain.nodes import (
     AgentNode,
     AgentSettings,
-    HumanField,
     HumanNode,
     HumanSettings,
 )
@@ -75,16 +74,14 @@ def step_sub_workflow(live: Live) -> None:
 def _start_human(live: Live, label: str) -> tuple[str, str, list[dict[str, object]]]:
     ask = HumanNode(
         id="ask",
-        settings=HumanSettings(
-            message="Check {topic}", fields=[HumanField(name="edit", type=TEXT, prefill="topic")]
-        ),
+        settings=HumanSettings(message="Check {topic}"),
     )
     nodes = [
         start_node(Port(name="topic", type=TEXT)),
         ask,
         end_node(),
     ]
-    wires = [wire("start", "topic", "ask", "topic"), wire("ask", "edit", "end", "edit")]
+    wires = [wire("start", "topic", "ask", "topic"), wire("ask", "topic", "end", "topic")]
     workflow = build(live.name(label), nodes, wires)
     live.save(workflow)
     run_id = live.start(workflow.id, {"topic": "tea"})
@@ -103,12 +100,12 @@ def step_human_reply(live: Live) -> None:
     assert pending[0]["message"] == "Check tea"
     assert live.detail(run_id).run.status == "running"
     url = f"/api/workflow/human/requests/{pending[0]['id']}/reply"
-    assert live.client.post(url, json={"values": {"edit": 5}}).status_code == 422
-    assert live.client.post(url, json={"values": {"edit": "tea, hot"}}).status_code == 200
-    assert live.client.post(url, json={"values": {"edit": "again"}}).status_code == 409
+    assert live.client.post(url, json={"values": {"topic": 5}}).status_code == 422
+    assert live.client.post(url, json={"values": {"topic": "tea, hot"}}).status_code == 200
+    assert live.client.post(url, json={"values": {"topic": "again"}}).status_code == 409
     detail = live.wait(run_id)
     assert detail.run.status == "done", detail.run.error
-    assert detail.run.outputs == {"edit": "tea, hot"}
+    assert detail.run.outputs == {"topic": "tea, hot"}
 
 
 def step_human_cancel(live: Live) -> None:
@@ -128,7 +125,7 @@ def step_human_cancel(live: Live) -> None:
     assert live.client.get(f"/api/workflow/runs/{run_id}/human/requests").json() == []
     assert live.client.post(f"/api/workflow/runs/{run_id}/cancel").status_code == 409
     assert (
-        live.client.post(f"{request_url}/reply", json={"values": {"edit": "x"}}).status_code == 409
+        live.client.post(f"{request_url}/reply", json={"values": {"topic": "x"}}).status_code == 409
     )
     live.delete(workflow_id)
     assert live.client.get(f"/api/workflow/runs/{run_id}").status_code == 404

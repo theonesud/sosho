@@ -1,5 +1,5 @@
 {
-  "schema": 4,
+  "schema": 5,
   "id": "uc_small_ml",
   "name": "Small ML Model",
   "description": "Train a small model. A person reviews the metrics.",
@@ -47,16 +47,7 @@
       "type": "human",
       "settings": {
         "message": "Review metrics.",
-        "fields": [
-          {
-            "name": "approved_metrics",
-            "type": {
-              "kind": "text"
-            },
-            "prefill": "train"
-          }
-        ],
-        "allow_reject": true
+        "questions": []
       }
     },
     {
@@ -82,9 +73,9 @@
     },
     {
       "from_node": "review",
-      "from_port": "approved_metrics",
+      "from_port": "train",
       "to_node": "end",
-      "to_port": "approved_metrics"
+      "to_port": "train"
     }
   ]
 }

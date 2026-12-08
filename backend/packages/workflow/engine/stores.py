@@ -45,7 +45,7 @@ class VersionStore:
         row = self._repo.add_version(workflow_id, base_version, stored_form(workflow), now)
         return _record(row)
 
-    def get_version(self, workflow_id: str, version: int) -> VersionRecord | None:
+    def get_version(self, workflow_id: str, version: int | None) -> VersionRecord | None:
         row = self._repo.get_version(workflow_id, version)
         return _record(row) if row else None
 

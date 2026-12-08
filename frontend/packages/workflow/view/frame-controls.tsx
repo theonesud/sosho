@@ -51,7 +51,9 @@ export function FrameControls({ frame, actions }: Props) {
   const { update, onSwitch } = actions;
   return (
     <span className="frame-controls" onPointerDown={(event) => event.stopPropagation()}>
-      <span className="frame-version">v{frame.version}</span>
+      <span className="frame-version">
+        {frame.version === null ? "Latest" : `v${frame.version}`}
+      </span>
       {update !== null && onSwitch ? (
         <Button
           data-variant="secondary"

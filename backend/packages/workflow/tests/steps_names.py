@@ -136,7 +136,7 @@ def step_upgrade_renames_answer_and_downstream_references() -> None:
     assert report.settings.user_prompt == "Use {scan} and {scan_2}."
     assert isinstance(ask, HumanNode)
     assert ask.settings.message == "See {scan_2}"
-    assert [f.prefill for f in ask.settings.fields] == ["scan_2"]
+    assert ask.settings.questions == []
     assert ask.fixed == {"scan_2": "keep", "scan": "x"}
     wires = {(w.from_node, w.from_port, w.to_node, w.to_port) for w in parsed.wires}
     assert wires == {

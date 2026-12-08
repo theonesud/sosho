@@ -1,5 +1,5 @@
 {
-  "schema": 4,
+  "schema": 5,
   "id": "uc_host_opt",
   "name": "Host Optimization",
   "description": "Optimize host machine. A person approves the changes before they run.",
@@ -39,16 +39,7 @@
       "type": "human",
       "settings": {
         "message": "Apply changes?\n\n{diagnose}",
-        "fields": [
-          {
-            "name": "approved_changes",
-            "type": {
-              "kind": "text"
-            },
-            "prefill": "diagnose"
-          }
-        ],
-        "allow_reject": true
+        "questions": []
       }
     },
     {
@@ -59,7 +50,7 @@
       "settings": {
         "role": "subagent",
         "system_prompt": "",
-        "user_prompt": "Apply approved changes.\n\n{approved_changes}",
+        "user_prompt": "Apply approved changes.\n\n{diagnose}",
         "skills": [
           "sys-admin"
         ],
@@ -84,9 +75,9 @@
     },
     {
       "from_node": "confirm",
-      "from_port": "approved_changes",
+      "from_port": "diagnose",
       "to_node": "apply",
-      "to_port": "approved_changes"
+      "to_port": "diagnose"
     },
     {
       "from_node": "apply",

@@ -14,6 +14,6 @@ def value_source(port: Port, wire: Wire | None, fixed: Mapping[str, JsonValue]) 
         return "wired"
     if port.name in fixed:
         return "typed"
-    if port.default is not None:
+    if port.default is not None or port.optional:
         return "default"
     return "missing"

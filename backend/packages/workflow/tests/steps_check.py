@@ -7,6 +7,7 @@ from workflow_support import TEXT, make_resolver, make_workflow
 from backend.packages.workflow.domain.catalogs import Catalogs
 from backend.packages.workflow.domain.check import check_workflow, parse_workflow
 from backend.packages.workflow.domain.derive import Derived, derive_ports, placeholder_names
+from backend.packages.workflow.domain.derived import Feed
 from backend.packages.workflow.domain.kinds import KINDS
 from backend.packages.workflow.domain.load import load_workflow, stored_form
 from backend.packages.workflow.domain.nodes import (
@@ -14,8 +15,8 @@ from backend.packages.workflow.domain.nodes import (
     EndNode,
     EndSettings,
     FunctionNode,
-    HumanField,
     HumanNode,
+    HumanQuestion,
     HumanSettings,
     NodeType,
     ScheduleMethod,
@@ -217,17 +218,17 @@ def step_human_node_ports_workflow_node_ports_and_conflicts() -> None:
         id="h",
         settings=HumanSettings(
             message="Review {draft}",
-            fields=[HumanField(name="ok", type=YesNoType(), prefill="flag")],
+            questions=[HumanQuestion(name="ok", type=YesNoType())],
         ),
     )
     derived = derive_ports(human, make_resolver())
     assert isinstance(derived, Derived)
-    assert [p.name for p in derived.inputs] == ["flag", "draft"]
+    assert [p.name for p in derived.inputs] == ["draft"]
     assert [p.name for p in derived.outputs] == ["ok"]
-    clash = human.model_copy(update={"fixed": {"draft": "{flag}"}})
-    clashed = derive_ports(clash, make_resolver())
+    wire_ok = Wire(from_node="s", from_port="ok", to_node="h", to_port="ok")
+    clashed = derive_ports(human, make_resolver(), [Feed(wire_ok, YesNoType())])
     assert isinstance(clashed, Derived)
-    assert clashed.conflicts
+    assert clashed.conflicts == ["question ok has the name of an input"]
 
     resolver = make_resolver()
     resolver.add_workflow(make_workflow(), 1)
@@ -365,7 +366,7 @@ def step_upgrade_chains_schema_one_to_schema_three_and_keeps_schema_three() -> N
     }
     new = upgrade(old)
     assert isinstance(new, dict)
-    assert new["schema"] == 4
+    assert new["schema"] == 5
     nodes = new["nodes"]
     assert isinstance(nodes, list)
     assert nodes[0] == {
@@ -375,7 +376,7 @@ def step_upgrade_chains_schema_one_to_schema_three_and_keeps_schema_three() -> N
     }
     assert nodes[1] == {"id": "a", "type": "agent", "settings": {"role": "r"}}
     assert upgrade({"schema": 2, "id": "w", "nodes": [], "wires": []}) == {
-        "schema": 4,
+        "schema": 5,
         "id": "w",
         "nodes": [],
         "wires": [],
@@ -392,7 +393,7 @@ def step_upgrade_chains_schema_one_to_schema_three_and_keeps_schema_three() -> N
     assert [p.name for p in loaded.nodes[0].outputs] == ["t"]
     document = stored_form(loaded)
     assert isinstance(document, dict)
-    assert document["schema"] == 4
+    assert document["schema"] == 5
     kept = document["nodes"]
     assert isinstance(kept, list)
     assert all(isinstance(n, dict) and "inputs" not in n and "outputs" not in n for n in kept)

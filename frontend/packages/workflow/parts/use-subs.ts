@@ -6,7 +6,8 @@ import { missingRefs, type Resolve, subKey } from "../scene/subs";
 
 const cache = new Map<string, Promise<PortedWorkflow>>();
 
-function fetchVersion(workflowId: string, version: number): Promise<PortedWorkflow> {
+function fetchVersion(workflowId: string, version: number | null): Promise<PortedWorkflow> {
+  if (version === null) return api.portedVersion(workflowId, null);
   const key = subKey(workflowId, version);
   const hit = cache.get(key);
   if (hit) return hit;

@@ -1,5 +1,5 @@
 {
-  "schema": 4,
+  "schema": 5,
   "id": "uc_webscraper",
   "name": "Web Scraper",
   "description": "Scrape a website. The old version ran every day at 09:00 UTC. To run it again on a schedule, set the Start method to schedule and give the input a default.",

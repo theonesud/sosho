@@ -3,7 +3,6 @@ import time
 from api_support import (
     Json,
     create_and_save,
-    error_of,
     read_events,
     wait_finished,
 )
@@ -12,7 +11,7 @@ from pydantic import TypeAdapter
 from runner_support import build, convert, end_node, start_node, wire
 
 from backend.database.workflow.records import HumanRequest, NodeRunRecord
-from backend.packages.workflow.domain.nodes import HumanField, HumanNode, HumanSettings, Workflow
+from backend.packages.workflow.domain.nodes import HumanNode, HumanQuestion, HumanSettings, Workflow
 from backend.packages.workflow.domain.ports import Port
 from backend.packages.workflow.domain.types import NumberType, TextType
 from backend.routes.workflow.runs import RunRef
@@ -21,16 +20,12 @@ TEXT = TextType()
 REQUESTS = TypeAdapter(list[HumanRequest])
 
 
-def human_workflow(workflow_id: str, allow_reject: bool) -> Workflow:
+def human_workflow(workflow_id: str) -> Workflow:
     ask = HumanNode(
         id="ask",
         settings=HumanSettings(
             message="Review {topic} please",
-            fields=[
-                HumanField(name="edit", type=TEXT, prefill="topic"),
-                HumanField(name="count", type=NumberType()),
-            ],
-            allow_reject=allow_reject,
+            questions=[HumanQuestion(name="count", type=NumberType())],
         ),
     )
     nodes = [
@@ -44,14 +39,14 @@ def human_workflow(workflow_id: str, allow_reject: bool) -> Workflow:
         wire("start", "topic", "ask", "topic"),
         wire("start", "num", "side", "value"),
         wire("ask", "count", "conv", "value"),
-        wire("ask", "edit", "end", "edit"),
+        wire("ask", "topic", "end", "topic"),
         wire("conv", "result", "end", "result"),
     ]
     return build(workflow_id, nodes, wires)
 
 
-def start(client: TestClient, workflow_id: str, allow_reject: bool) -> str:
-    assert create_and_save(client, human_workflow(workflow_id, allow_reject)).status_code == 201
+def start(client: TestClient, workflow_id: str) -> str:
+    assert create_and_save(client, human_workflow(workflow_id)).status_code == 201
     inputs: Json = {"topic": "tea", "num": 7}
     started = client.post(f"/api/workflow/workflows/{workflow_id}/runs", json={"inputs": inputs})
     assert started.status_code == 202
@@ -74,14 +69,14 @@ def statuses(client: TestClient, run_id: str, node_id: str) -> list[tuple[int | 
 
 
 def reply_continues_the_run_and_a_rerun_asks_again(client: TestClient) -> None:
-    run_id = start(client, "human_a", True)
+    run_id = start(client, "human_a")
     (request,) = wait_pending(client, run_id)
     assert request.id == f"{run_id}:ask:1"
     assert (request.workflow_id, request.dbos_id) == ("human_a", request.id)
-    assert (request.run_id, request.node_id, request.allow_reject) == (run_id, "ask", True)
+    assert (request.run_id, request.node_id) == (run_id, "ask")
     assert request.message == "Review tea please"
     assert [(f.name, f.type, f.value) for f in request.fields] == [
-        ("edit", TEXT.model_dump(mode="json"), "tea"),
+        ("topic", TEXT.model_dump(mode="json"), "tea"),
         ("count", NumberType().model_dump(mode="json"), None),
     ]
     assert REQUESTS.validate_python(client.get("/api/workflow/human/requests").json()) == [request]
@@ -91,33 +86,33 @@ def reply_continues_the_run_and_a_rerun_asks_again(client: TestClient) -> None:
     assert client.get("/api/workflow/runs/none/human/requests").status_code == 404
 
     url = f"/api/workflow/human/requests/{request.id}/reply"
-    wrong = client.post(url, json={"values": {"edit": 5, "count": "x"}})
+    wrong = client.post(url, json={"values": {"topic": 5, "count": "x"}})
     assert wrong.status_code == 422
     body = wrong.json()["error"]
     assert body["code"] == "reply_invalid"
     assert body["problems"] == [
-        "value.edit: expected text",
+        "value.topic: expected text",
         "value.count: expected a finite number",
     ]
-    assert client.post(url, json={"values": {"edit": "a"}}).status_code == 422
-    extra = client.post(url, json={"values": {"edit": "a", "count": 1, "more": 1}})
+    assert client.post(url, json={"values": {"topic": "a"}}).status_code == 422
+    extra = client.post(url, json={"values": {"topic": "a", "count": 1, "more": 1}})
     assert extra.status_code == 422
     assert client.get(f"/api/workflow/runs/{run_id}").json()["run"]["status"] == "running"
     assert len(wait_pending(client, run_id)) == 1
 
-    done = client.post(url, json={"values": {"edit": "tea!", "count": 3}})
+    done = client.post(url, json={"values": {"topic": "tea!", "count": 3}})
     assert done.status_code == 200
     answered = HumanRequest.model_validate(done.json())
-    assert (answered.status, answered.values) == ("replied", {"edit": "tea!", "count": 3})
-    assert client.post(url, json={"values": {"edit": "b", "count": 4}}).status_code == 409
+    assert (answered.status, answered.values) == ("replied", {"topic": "tea!", "count": 3})
+    assert client.post(url, json={"values": {"topic": "b", "count": 4}}).status_code == 409
     assert client.post(f"/api/workflow/human/requests/{request.id}/reject").status_code == 409
     detail_done = wait_finished(client, run_id)
     assert detail_done.run.status == "done"
-    assert detail_done.run.outputs == {"edit": "tea!", "result": "3"}
+    assert detail_done.run.outputs == {"topic": "tea!", "result": "3"}
     ask = next(r for r in detail_done.node_runs if r.node_id == "ask")
     assert (ask.status, ask.outputs, ask.inputs) == (
         "done",
-        {"edit": "tea!", "count": 3},
+        {"topic": "tea!", "count": 3},
         {"topic": "tea"},
     )
     assert statuses(client, run_id, "ask") == [(1, "waiting"), (1, "done")]
@@ -131,7 +126,7 @@ def rerun_asks_again(client: TestClient, run_id: str) -> None:
     second = HumanRequest.model_validate(again.json())
     assert (second.attempt, second.status, second.id) == (2, "pending", f"{run_id}:ask:2")
     assert second.fields[0].value == "tea"
-    values: Json = {"edit": "z", "count": 1}
+    values: Json = {"topic": "z", "count": 1}
     reply = client.post(f"/api/workflow/human/requests/{second.id}/reply", json={"values": values})
     assert reply.status_code == 200
     later: list[Json] = []
@@ -146,13 +141,13 @@ def rerun_asks_again(client: TestClient, run_id: str) -> None:
 
 
 def reject_stops_the_run_and_marks_unstarted_nodes_not_run(client: TestClient) -> None:
-    run_id = start(client, "human_b", True)
+    run_id = start(client, "human_b")
     (request,) = wait_pending(client, run_id)
     rejected = client.post(f"/api/workflow/human/requests/{request.id}/reject")
     assert rejected.status_code == 200
     assert HumanRequest.model_validate(rejected.json()).status == "rejected"
     assert client.post(f"/api/workflow/human/requests/{request.id}/reject").status_code == 409
-    late: Json = {"values": {"edit": "a", "count": 1}}
+    late: Json = {"values": {"topic": "a", "count": 1}}
     assert (
         client.post(f"/api/workflow/human/requests/{request.id}/reply", json=late).status_code
         == 409
@@ -175,19 +170,3 @@ def reject_stops_the_run_and_marks_unstarted_nodes_not_run(client: TestClient) -
     last = [(e.kind, e.status) for e in events if e.node_id is None][-1]
     assert last == ("run_status", "stopped")
     assert {e.node_id for e in events if e.status == "not_run"} == {"conv", "end"}
-
-
-def reject_is_refused_when_not_allowed(client: TestClient) -> None:
-    run_id = start(client, "human_c", False)
-    (request,) = wait_pending(client, run_id)
-    assert not request.allow_reject
-    refused = client.post(f"/api/workflow/human/requests/{request.id}/reject")
-    assert refused.status_code == 409
-    assert error_of(refused.json()).code == "conflict"
-    assert len(wait_pending(client, run_id)) == 1
-    values: Json = {"values": {"edit": "ok", "count": 2}}
-    assert (
-        client.post(f"/api/workflow/human/requests/{request.id}/reply", json=values).status_code
-        == 200
-    )
-    assert wait_finished(client, run_id).run.status == "done"

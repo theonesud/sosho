@@ -545,7 +545,7 @@
       "feeds": []
     },
     {
-      "name": "human message and prefill",
+      "name": "human data to review and extra question",
       "node": {
         "id": "n1",
         "type": "human",
@@ -555,22 +555,14 @@
         "fixed": {},
         "settings": {
           "message": "Check {draft}",
-          "fields": [
-            {
-              "name": "ok",
-              "type": {
-                "kind": "yes_no"
-              },
-              "prefill": "ok_start"
-            },
+          "questions": [
             {
               "name": "note",
               "type": {
                 "kind": "text"
               }
             }
-          ],
-          "allow_reject": true
+          ]
         }
       },
       "functions": {},
@@ -594,7 +586,7 @@
         ],
         "outputs": [
           {
-            "name": "ok",
+            "name": "ok_start",
             "type": {
               "kind": "yes_no"
             },
@@ -610,10 +602,17 @@
         ],
         "conflicts": []
       },
-      "feeds": []
+      "feeds": [
+        {
+          "name": "ok_start",
+          "type": {
+            "kind": "yes_no"
+          }
+        }
+      ]
     },
     {
-      "name": "human prefill conflicts with a placeholder type",
+      "name": "human question with the name of an input",
       "node": {
         "id": "n1",
         "type": "human",
@@ -622,14 +621,13 @@
         "outputs": [],
         "fixed": {},
         "settings": {
-          "message": "Value {note}",
-          "fields": [
+          "message": "",
+          "questions": [
             {
               "name": "note",
               "type": {
                 "kind": "number"
-              },
-              "prefill": "note"
+              }
             }
           ]
         }
@@ -641,12 +639,19 @@
           {
             "name": "note",
             "type": {
-              "kind": "number"
+              "kind": "text"
             },
             "default": null
           }
         ],
         "outputs": [
+          {
+            "name": "note",
+            "type": {
+              "kind": "text"
+            },
+            "default": null
+          },
           {
             "name": "note",
             "type": {
@@ -656,59 +661,17 @@
           }
         ],
         "conflicts": [
-          "input note is used with two different types"
+          "question note has the name of an input"
         ]
       },
-      "feeds": []
-    },
-    {
-      "name": "human prefill name used by the message with another type",
-      "node": {
-        "id": "n1",
-        "type": "human",
-        "title": "",
-        "inputs": [],
-        "outputs": [],
-        "fixed": {},
-        "settings": {
-          "message": "{x}",
-          "fields": [
-            {
-              "name": "f",
-              "type": {
-                "kind": "number"
-              },
-              "prefill": "x"
-            }
-          ]
+      "feeds": [
+        {
+          "name": "note",
+          "type": {
+            "kind": "text"
+          }
         }
-      },
-      "functions": {},
-      "workflows": [],
-      "expect": {
-        "inputs": [
-          {
-            "name": "x",
-            "type": {
-              "kind": "number"
-            },
-            "default": null
-          }
-        ],
-        "outputs": [
-          {
-            "name": "f",
-            "type": {
-              "kind": "number"
-            },
-            "default": null
-          }
-        ],
-        "conflicts": [
-          "input x is used with two different types"
-        ]
-      },
-      "feeds": []
+      ]
     },
     {
       "name": "function from library",
@@ -793,7 +756,7 @@
       "feeds": []
     },
     {
-      "name": "function make_list built in",
+      "name": "function make_list shows two free slots when nothing is filled",
       "node": {
         "id": "n1",
         "type": "function",
@@ -820,21 +783,16 @@
             "type": {
               "kind": "text"
             },
-            "default": null
+            "default": null,
+            "optional": true
           },
           {
             "name": "item2",
             "type": {
               "kind": "text"
             },
-            "default": null
-          },
-          {
-            "name": "item3",
-            "type": {
-              "kind": "text"
-            },
-            "default": null
+            "default": null,
+            "optional": true
           }
         ],
         "outputs": [
@@ -865,7 +823,9 @@
         "settings": {
           "item": "make_list",
           "settings": {
-            "count": 0
+            "item_type": {
+              "kind": "nope"
+            }
           }
         }
       },
@@ -875,8 +835,7 @@
         "inputs": [],
         "outputs": [],
         "conflicts": [
-          "item_type: Field required",
-          "count: Input should be greater than or equal to 1"
+          "item_type: Input tag 'nope' found using 'kind' does not match any of the expected tags: 'text', 'number', 'yes_no', 'choice', 'list', 'object'"
         ]
       },
       "loose_conflicts": true,
@@ -1089,6 +1048,327 @@
         }
       },
       "feeds": []
+    },
+    {
+      "name": "function make_list gap is required and the trailing free slot is optional",
+      "node": {
+        "id": "n1",
+        "type": "function",
+        "title": "",
+        "inputs": [],
+        "outputs": [],
+        "fixed": {},
+        "settings": {
+          "item": "make_list",
+          "settings": {}
+        }
+      },
+      "functions": {},
+      "workflows": [],
+      "expect": {
+        "inputs": [
+          {
+            "name": "item1",
+            "type": {
+              "kind": "number"
+            },
+            "default": null
+          },
+          {
+            "name": "item2",
+            "type": {
+              "kind": "number"
+            },
+            "default": null
+          },
+          {
+            "name": "item3",
+            "type": {
+              "kind": "number"
+            },
+            "default": null
+          },
+          {
+            "name": "item4",
+            "type": {
+              "kind": "number"
+            },
+            "default": null,
+            "optional": true
+          }
+        ],
+        "outputs": [
+          {
+            "name": "list",
+            "type": {
+              "kind": "list",
+              "item": {
+                "kind": "number"
+              }
+            },
+            "default": null
+          }
+        ],
+        "conflicts": []
+      },
+      "feeds": [
+        {
+          "name": "item1",
+          "type": {
+            "kind": "number"
+          }
+        },
+        {
+          "name": "item3",
+          "type": {
+            "kind": "number"
+          }
+        }
+      ]
+    },
+    {
+      "name": "function convert_type takes its pair from the wire",
+      "node": {
+        "id": "n1",
+        "type": "function",
+        "title": "",
+        "inputs": [],
+        "outputs": [],
+        "fixed": {},
+        "settings": {
+          "item": "convert_type",
+          "settings": {}
+        }
+      },
+      "functions": {},
+      "workflows": [],
+      "expect": {
+        "inputs": [
+          {
+            "name": "value",
+            "type": {
+              "kind": "text"
+            },
+            "default": null
+          }
+        ],
+        "outputs": [
+          {
+            "name": "result",
+            "type": {
+              "kind": "number"
+            },
+            "default": null
+          }
+        ],
+        "conflicts": []
+      },
+      "feeds": [
+        {
+          "name": "value",
+          "type": {
+            "kind": "text"
+          }
+        }
+      ]
+    },
+    {
+      "name": "workflow node follows the latest version",
+      "node": {
+        "id": "n1",
+        "type": "workflow",
+        "title": "",
+        "inputs": [],
+        "outputs": [],
+        "fixed": {},
+        "settings": {
+          "workflow_id": "sub",
+          "version": null
+        }
+      },
+      "functions": {},
+      "workflows": [
+        {
+          "id": "sub",
+          "version": null,
+          "inputs": [
+            {
+              "name": "a",
+              "type": {
+                "kind": "text"
+              },
+              "default": null
+            }
+          ],
+          "outputs": [
+            {
+              "name": "b",
+              "type": {
+                "kind": "number"
+              },
+              "default": null
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "inputs": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "text"
+            },
+            "default": null
+          }
+        ],
+        "outputs": [
+          {
+            "name": "b",
+            "type": {
+              "kind": "number"
+            },
+            "default": null
+          }
+        ],
+        "conflicts": []
+      },
+      "feeds": []
+    },
+    {
+      "name": "function make_list counts a typed slot as filled",
+      "node": {
+        "id": "n1",
+        "type": "function",
+        "title": "",
+        "inputs": [],
+        "outputs": [],
+        "fixed": {
+          "item2": "x"
+        },
+        "settings": {
+          "item": "make_list",
+          "settings": {}
+        }
+      },
+      "functions": {},
+      "workflows": [],
+      "expect": {
+        "inputs": [
+          {
+            "name": "item1",
+            "type": {
+              "kind": "number"
+            },
+            "default": null
+          },
+          {
+            "name": "item2",
+            "type": {
+              "kind": "number"
+            },
+            "default": null
+          },
+          {
+            "name": "item3",
+            "type": {
+              "kind": "number"
+            },
+            "default": null,
+            "optional": true
+          }
+        ],
+        "outputs": [
+          {
+            "name": "list",
+            "type": {
+              "kind": "list",
+              "item": {
+                "kind": "number"
+              }
+            },
+            "default": null
+          }
+        ],
+        "conflicts": []
+      },
+      "feeds": [
+        {
+          "name": "item1",
+          "type": {
+            "kind": "number"
+          }
+        }
+      ]
+    },
+    {
+      "name": "function make_list shows a free slot after each filled slot",
+      "node": {
+        "id": "n1",
+        "type": "function",
+        "title": "",
+        "inputs": [],
+        "outputs": [],
+        "fixed": {},
+        "settings": {
+          "item": "make_list",
+          "settings": {}
+        }
+      },
+      "functions": {},
+      "workflows": [],
+      "expect": {
+        "inputs": [
+          {
+            "name": "item1",
+            "type": {
+              "kind": "text"
+            },
+            "default": null
+          },
+          {
+            "name": "item2",
+            "type": {
+              "kind": "text"
+            },
+            "default": null
+          },
+          {
+            "name": "item3",
+            "type": {
+              "kind": "text"
+            },
+            "default": null,
+            "optional": true
+          }
+        ],
+        "outputs": [
+          {
+            "name": "list",
+            "type": {
+              "kind": "list",
+              "item": {
+                "kind": "text"
+              }
+            },
+            "default": null
+          }
+        ],
+        "conflicts": []
+      },
+      "feeds": [
+        {
+          "name": "item1",
+          "type": {
+            "kind": "text"
+          }
+        },
+        {
+          "name": "item2",
+          "type": {
+            "kind": "text"
+          }
+        }
+      ]
     }
   ]
 }

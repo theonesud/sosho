@@ -32,13 +32,14 @@ def build_request(
     inputs: dict[str, JsonValue],
 ) -> HumanRequest:
     settings = node.settings
+    asked = {question.name for question in settings.questions}
     fields = [
         RequestField(
-            name=field.name,
-            type=field.type.model_dump(mode="json"),
-            value=inputs.get(field.prefill) if field.prefill else None,
+            name=port.name,
+            type=port.type.model_dump(mode="json"),
+            value=None if port.name in asked else inputs.get(port.name),
         )
-        for field in settings.fields
+        for port in node.outputs
     ]
     return HumanRequest(
         id=node_run_id(context.run_id, node.id, context.attempt),
@@ -49,7 +50,6 @@ def build_request(
         attempt=context.attempt,
         message=render_text(settings.message, inputs),
         fields=fields,
-        allow_reject=settings.allow_reject,
         created_at=context.started_at,
     )
 

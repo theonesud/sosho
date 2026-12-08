@@ -1,5 +1,6 @@
 from pydantic import JsonValue
 
+from backend.packages.workflow.domain.upgrade_human import to_schema_5
 from backend.packages.workflow.domain.upgrade_names import drop_end_outputs, to_schema_3
 from backend.packages.workflow.domain.upgrade_schedule import to_schema_4
 
@@ -61,7 +62,10 @@ def _upgrade(data: JsonValue, keep_ports: bool) -> JsonValue:
         data = to_schema_3(data)
         schema = 3
     if schema == 3:
-        return to_schema_4(data)
+        data = to_schema_4(data)
+        schema = 4
+    if schema == 4:
+        return to_schema_5(data)
     return data
 
 

@@ -5,14 +5,17 @@ from runner_support import (
     RESOLVER,
     build,
     convert,
+    end_node,
     function,
     main_workflow,
+    start_node,
     wire,
 )
 
 from backend.packages.workflow.domain.check import check_workflow
 from backend.packages.workflow.domain.fit import fit_outputs
-from backend.packages.workflow.domain.nodes import FunctionNode
+from backend.packages.workflow.domain.nodes import FunctionNode, FunctionSettings
+from backend.packages.workflow.domain.ports import Port
 from backend.packages.workflow.domain.problems import Refusal
 from backend.packages.workflow.domain.template import render_fixed_values, render_text
 from backend.packages.workflow.domain.types import ListType, NumberType, TextType
@@ -25,17 +28,69 @@ from backend.packages.workflow.library.registry import LIBRARY
 
 def step_make_list_signature_and_values() -> None:
     node = function("pack", "make_list", {"item_type": {"kind": "number"}, "count": 3})
-    signature = RESOLVER.function("make_list", {"item_type": {"kind": "number"}, "count": 3})
+    wired = {"item1": NumberType(), "item2": NumberType()}
+    signature = RESOLVER.function("make_list", {}, wired)
     assert signature is not None
     assert [p.name for p in signature.inputs] == ["item1", "item2", "item3"]
     assert signature.outputs[0].name == "list"
     assert signature.outputs[0].type == ListType(item=NumberType())
-    bad = RESOLVER.function("make_list", {"count": 0})
+    bad = RESOLVER.function("make_list", {"item_type": {"kind": "nope"}})
     assert bad is not None
     assert bad.problems
     assert asyncio.run(
         engine_executors()["function"].run(node, {"item1": 1, "item2": 2, "item3": 3})
     ) == {"list": [1, 2, 3]}
+
+
+def step_function_settings_come_from_the_wire_types() -> None:
+    pack = FunctionNode(
+        id="pack",
+        settings=FunctionSettings(item="make_list", settings={}),
+        inputs=[Port(name="item1", type=NumberType()), Port(name="item2", type=NumberType())],
+    )
+    run = engine_executors()["function"].run
+    assert asyncio.run(run(pack, {"item1": 1, "item2": 2})) == {"list": [1, 2]}
+    text_in = FunctionNode(
+        id="conv",
+        settings=FunctionSettings(item="convert_type", settings={}),
+        inputs=[Port(name="value", type=TextType())],
+    )
+    assert asyncio.run(run(text_in, {"value": "4"})) == {"result": 4}
+    wired = {"item1": TextType(), "item3": TextType()}
+    signature = LIBRARY["make_list"].signature({}, wired)
+    assert [(p.name, p.optional) for p in signature.inputs] == [
+        ("item1", False),
+        ("item2", False),
+        ("item3", False),
+        ("item4", True),
+    ]
+    assert signature.outputs[0].type == ListType(item=TextType())
+
+
+def _pack(wired: dict[str, str]) -> list[tuple[str, str | None]]:
+    nodes = [
+        start_node(*(Port(name=name, type=NumberType()) for name in ("a", "b"))),
+        function("pack", "make_list", {}),
+        end_node(),
+    ]
+    wires = [wire("start", source, "pack", slot) for slot, source in wired.items()]
+    wires.append(wire("pack", "list", "end", "list"))
+    workflow = build("packed", nodes, wires)
+    return [(p.code, p.port) for p in check_workflow(workflow, RESOLVER).problems]
+
+
+def step_make_list_grows_by_wiring_and_skips_the_free_slot() -> None:
+    assert _pack({"item1": "a"}) == []
+    assert _pack({"item1": "a", "item2": "b"}) == []
+    assert _pack({"item1": "a", "item3": "b"}) == [("missing_input", "item2")]
+    pack = FunctionNode(
+        id="pack",
+        settings=FunctionSettings(item="make_list", settings={}),
+        inputs=[Port(name=f"item{i}", type=NumberType()) for i in (1, 2, 3)],
+    )
+    run = engine_executors()["function"].run
+    assert asyncio.run(run(pack, {"item1": 1, "item2": 2})) == {"list": [1, 2]}
+    assert asyncio.run(run(pack, {"item1": 1, "item2": 2, "item3": 3})) == {"list": [1, 2, 3]}
 
 
 def _join(settings: dict[str, JsonValue], items: JsonValue) -> JsonValue:
@@ -75,6 +130,7 @@ def step_convert_type_pairs_and_refused_pair() -> None:
     node = next(n for n in workflow.nodes if n.id == "conv")
     assert isinstance(node, FunctionNode)
     node.settings.settings = {"source": "text", "target": "yes_no"}
+    workflow.wires = [w for w in workflow.wires if w.to_node != "conv"]
     problems = [p for p in check_workflow(workflow, RESOLVER).problems if p.node == "conv"]
     assert any(p.code == "settings_invalid" and "cannot convert" in p.message for p in problems)
 

@@ -22,6 +22,8 @@ interface InputsProps {
   readonly sources: Readonly<Record<string, ValueSource>>;
   readonly wires: readonly Wire[];
   readonly labelOf: (nodeId: string) => string;
+  readonly slots?: boolean;
+  readonly title?: string;
   readonly onChange: (node: WorkflowNode) => void;
 }
 
@@ -66,38 +68,57 @@ function stateOf(
   port: Port,
   fixed: boolean,
 ): ValueSource {
-  return sources[port.name] ?? (fixed ? "typed" : port.default === null ? "missing" : "default");
+  const known = sources[port.name];
+  if (known !== undefined) return known;
+  if (fixed) return "typed";
+  return port.default === null && port.optional !== true ? "missing" : "default";
 }
 
-function WiredBucket({
+export function WiredRows({
   items,
   sources,
   labelOf,
+  slots = false,
 }: {
   readonly items: readonly { readonly port: Port; readonly wire: Wire }[];
   readonly sources: Readonly<Record<string, ValueSource>>;
   readonly labelOf: (nodeId: string) => string;
+  readonly slots?: boolean;
 }) {
   return (
-    <div className="input-bucket">
-      <span className="bucket-label">Wired</span>
-      <div className="wired-list">
-        {items.map(({ port, wire }) => (
-          <div className="wired-row" key={port.name}>
-            <PortState state={stateOf(sources, port, false)} />
-            <span className="port-card-name">{port.name}</span>
-            <span className="port-card-type">{typeLabel(port.type)}</span>
-            <span className="wired-pill">
-              {labelOf(wire.from_node)} → <span className="mono">{wire.from_port}</span>
-            </span>
-          </div>
-        ))}
-      </div>
+    <div className="wired-list">
+      {items.map(({ port, wire }) => (
+        <div className="wired-row" key={port.name}>
+          <PortState state={stateOf(sources, port, false)} />
+          <span className="port-card-name">{port.name}</span>
+          <span className="port-card-type">{typeLabel(port.type)}</span>
+          <span className="wired-pill">
+            {slots ? (
+              <>
+                ← <span className="mono">{wire.from_port}</span>
+              </>
+            ) : (
+              <>
+                {labelOf(wire.from_node)} → <span className="mono">{wire.from_port}</span>
+              </>
+            )}
+          </span>
+        </div>
+      ))}
     </div>
   );
 }
 
-export function InputValues({ node, inputs, sources, wires, labelOf, onChange }: InputsProps) {
+export function InputValues({
+  node,
+  inputs,
+  sources,
+  wires,
+  labelOf,
+  slots = false,
+  title = "Inputs",
+  onChange,
+}: InputsProps) {
   if (inputs.length === 0) return null;
   const setFixed = (name: string, value: JsonValue | undefined) => {
     const rest = Object.fromEntries(Object.entries(node.fixed).filter(([key]) => key !== name));
@@ -111,8 +132,13 @@ export function InputValues({ node, inputs, sources, wires, labelOf, onChange }:
     else unwired.push(port);
   }
   return (
-    <Section title="Inputs">
-      {wired.length > 0 ? <WiredBucket items={wired} sources={sources} labelOf={labelOf} /> : null}
+    <Section title={title}>
+      {wired.length > 0 ? (
+        <div className="input-bucket">
+          <span className="bucket-label">Wired</span>
+          <WiredRows items={wired} sources={sources} labelOf={labelOf} slots={slots} />
+        </div>
+      ) : null}
       {unwired.length > 0 ? (
         <div className="input-bucket">
           {wired.length > 0 ? <span className="bucket-label">Values</span> : null}
@@ -152,6 +178,7 @@ export function InputValues({ node, inputs, sources, wires, labelOf, onChange }:
 
 interface ChipProps {
   readonly label: string;
+  readonly hideLabel?: boolean;
   readonly noun: string;
   readonly hint?: string;
   readonly options: readonly {
@@ -163,11 +190,19 @@ interface ChipProps {
   readonly onChange: (value: readonly string[]) => void;
 }
 
-export function ChipPicker({ label, noun, hint, options, value, onChange }: ChipProps) {
+export function ChipPicker({
+  label,
+  hideLabel = false,
+  noun,
+  hint,
+  options,
+  value,
+  onChange,
+}: ChipProps) {
   const remaining = options.filter((option) => !value.includes(option.value));
   const describe = (entry: string) => options.find((option) => option.value === entry)?.description;
   return (
-    <Field label={label} {...(hint === undefined ? {} : { hint })}>
+    <Field label={hideLabel ? undefined : label} {...(hint === undefined ? {} : { hint })}>
       {value.length === 0 ? null : (
         <div className="chips">
           {value.map((entry) => (

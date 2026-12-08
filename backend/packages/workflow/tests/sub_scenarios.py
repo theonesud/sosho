@@ -44,18 +44,18 @@ def built_signature(child: Workflow) -> WorkflowSignature:
     return WorkflowSignature(list(start.settings.inputs), list(end.outputs))
 
 
-def known_resolver(child: Workflow, version: int) -> LibraryResolver:
+def known_resolver(child: Workflow, version: int | None) -> LibraryResolver:
     known = InMemoryResolver()
     known.workflows[(child.id, version)] = built_signature(child)
     return LibraryResolver(known)
 
 
-def workflow_node(node_id: str, child: Workflow, version: int = 1) -> WorkflowNode:
+def workflow_node(node_id: str, child: Workflow, version: int | None = 1) -> WorkflowNode:
     settings = WorkflowSettings(workflow_id=child.id, version=version)
     return WorkflowNode(id=node_id, settings=settings)
 
 
-def wrap(workflow_id: str, child: Workflow, version: int = 1) -> Workflow:
+def wrap(workflow_id: str, child: Workflow, version: int | None = 1) -> Workflow:
     signature = built_signature(child)
     nodes = [start_node(*signature.inputs), workflow_node("sub", child, version), end_node()]
     wires = [wire("start", p.name, "sub", p.name) for p in signature.inputs]
@@ -73,7 +73,7 @@ def build_two(workflow_id: str, child: Workflow) -> Workflow:
     wires = [
         wire("start", "topic", "a", "topic"),
         wire("start", "topic", "b", "topic"),
-        wire("a", "edit", "end", "edit"),
+        wire("a", "topic", "end", "topic"),
     ]
     return build(workflow_id, nodes, wires, known_resolver(child, 1))
 
@@ -266,3 +266,12 @@ def update_available_is_reported_by_save_and_check(client: TestClient) -> None:
         client.post("/api/workflow/check", json={"workflow": dump(list_workflow("x"))}).json()
     )
     assert plain.updates == {}
+    follower = wrap("follower", list_workflow("source"), None)
+    saved = SaveResponse.model_validate(create_and_save(client, follower).json())
+    note = saved.updates["sub"]
+    assert (note.version, note.latest_version, note.update_available) == (None, 2, False)
+    done = wait_finished(client, start_run(client, "follower", {"topic": "tea"}))
+    assert (done.run.status, done.run.outputs) == ("done", {"list": ["tea"]})
+    inner = node_runs(client, done.run.id)["sub"].sub_run_id
+    assert inner is not None
+    assert wait_finished(client, inner).run.version == 2

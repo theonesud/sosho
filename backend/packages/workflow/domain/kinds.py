@@ -5,7 +5,7 @@ from pydantic import JsonValue
 
 from backend.packages.workflow.domain.catalogs import Catalogs
 from backend.packages.workflow.domain.cron import cron_problem
-from backend.packages.workflow.domain.derived import Derived, Feed, add_input, feed_inputs
+from backend.packages.workflow.domain.derived import Derived, Feed, feed_inputs
 from backend.packages.workflow.domain.names import node_data_name
 from backend.packages.workflow.domain.nodes import (
     AgentNode,
@@ -136,19 +136,22 @@ def _human_ports(node: Node, resolver: Resolver, feeds: list[Feed]) -> Base:
     node = _as(node, HumanNode)
     s = node.settings
     derived = feed_inputs(feeds)
-    derived.outputs = [Port(name=f.name, type=f.type) for f in s.fields]
-    for f in s.fields:
-        if f.prefill:
-            add_input(derived, f.prefill, f.type)
+    reviewed = [Port(name=p.name, type=p.type) for p in derived.inputs]
+    asked = [Port(name=q.name, type=q.type) for q in s.questions]
+    derived.outputs = reviewed + asked
+    for port in reviewed:
+        if any(port.name == q.name for q in asked):
+            derived.conflicts.append(f"question {port.name} has the name of an input")
     return derived, [s.message]
 
 
 def _function_ports(node: Node, resolver: Resolver, feeds: list[Feed]) -> Base:
-    del feeds
     node = _as(node, FunctionNode)
     item = node.settings.item
     settings: dict[str, JsonValue] = node.settings.settings
-    sig = resolver.function(item, settings)
+    wired = {feed.name: feed.type for feed in feeds}
+    typed = [name for name in node.fixed if name not in wired]
+    sig = resolver.function(item, settings, wired, typed)
     if sig is None:
         return Problem("unknown_function", f"Library item {item} was not found.", node=node.id)
     return Derived(list(sig.inputs), list(sig.outputs), list(sig.problems)), []

@@ -120,7 +120,12 @@ class WorkflowRepo:
             workflow_id=workflow_id, version=version, workflow=workflow, created_at=now
         )
 
-    def get_version(self, workflow_id: str, version: int) -> VersionRow | None:
+    def get_version(self, workflow_id: str, version: int | None) -> VersionRow | None:
+        if version is None:
+            summary = self.get(workflow_id)
+            version = summary.latest_version if summary else None
+        if version is None:
+            return None
         row = self._versions.get_row(workflow_id, version)
         return _version(row) if row else None
 

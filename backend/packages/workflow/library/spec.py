@@ -1,4 +1,5 @@
 from abc import ABC, abstractmethod
+from collections.abc import Collection, Mapping
 from typing import ClassVar, Literal, Protocol
 
 from pydantic import BaseModel, JsonValue, ValidationError
@@ -25,7 +26,19 @@ class ItemSpec(Protocol):
     @property
     def placement(self) -> Placement: ...
 
-    def signature(self, settings: dict[str, JsonValue]) -> FunctionSignature: ...
+    def wired_settings(
+        self,
+        settings: dict[str, JsonValue],
+        wired: Mapping[str, ValueType],
+        typed: Collection[str] = (),
+    ) -> dict[str, JsonValue]: ...
+
+    def signature(
+        self,
+        settings: dict[str, JsonValue],
+        wired: Mapping[str, ValueType] | None = None,
+        typed: Collection[str] = (),
+    ) -> FunctionSignature: ...
 
 
 def problems_of(error: ValidationError) -> list[str]:
@@ -46,9 +59,24 @@ class SpecBase[S: BaseModel](ABC):
     @abstractmethod
     def ports(self, settings: S) -> tuple[list[Port], list[Port]]: ...
 
-    def signature(self, settings: dict[str, JsonValue]) -> FunctionSignature:
+    def wired_settings(
+        self,
+        settings: dict[str, JsonValue],
+        wired: Mapping[str, ValueType],
+        typed: Collection[str] = (),
+    ) -> dict[str, JsonValue]:
+        del wired, typed
+        return settings
+
+    def signature(
+        self,
+        settings: dict[str, JsonValue],
+        wired: Mapping[str, ValueType] | None = None,
+        typed: Collection[str] = (),
+    ) -> FunctionSignature:
         try:
-            parsed = self.settings_model.model_validate(settings)
+            effective = self.wired_settings(settings, wired or {}, typed)
+            parsed = self.settings_model.model_validate(effective)
         except ValidationError as error:
             return FunctionSignature([], [], problems=problems_of(error))
         inputs, outputs = self.ports(parsed)

@@ -64,7 +64,7 @@ def _event(row: RowMapping) -> EventRecord:
 
 
 def _request(row: RowMapping) -> HumanRequest:
-    values = {k: v for k, v in row.items() if k not in ("fields", "answer")}
+    values = {k: v for k, v in row.items() if k not in ("fields", "answer", "allow_reject")}
     return HumanRequest.model_validate(
         {**values, "fields": json.loads(row["fields"]), "values": load_json(row["answer"])}
     )
@@ -334,6 +334,7 @@ class WorkflowStore:
             "answered_at": None,
             "fields": json.dumps([f.model_dump(mode="json") for f in request.fields]),
             "answer": dump_json(request.values),
+            "allow_reject": True,
         }
         waiting = _event_of(
             request.run_id,

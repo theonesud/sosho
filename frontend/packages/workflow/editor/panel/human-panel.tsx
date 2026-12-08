@@ -1,53 +1,53 @@
+import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
-import { Field, SelectField, SwitchField, TextField } from "../../../../shell/ui/controls";
+import { Field, TextField } from "../../../../shell/ui/controls";
 import { Icon, IconTip } from "../../../../shell/ui/primitives";
 import { TypeKindSelect, TypeNested } from "../../forms/type-editor";
-import type { DerivedPorts, HumanField, NodeOf } from "../../model/schema/workflow";
-import { cleanName, sameType, TEXT, typeLabel } from "../../model/value-type";
+import { fieldProblem } from "../../model/problems";
+import type {
+  DerivedPorts,
+  HumanQuestion,
+  NodeOf,
+  Problem,
+  ValueSource,
+  Wire,
+} from "../../model/schema/workflow";
+import { cleanName, typeLabel } from "../../model/value-type";
 import { Section } from "../../view/section";
-import { ExpandableText } from "./sections";
+import { missingNames, wiredNames } from "./agent-logic";
+import { freshQuestion, questionNameTaken, reviewRows } from "./human-logic";
+import { PromptEditor } from "./prompt-editor";
+import { ExpandableText, WiredRows } from "./sections";
 
 type Props = {
   readonly node: NodeOf<"human">;
   readonly ports: DerivedPorts;
+  readonly sources: Readonly<Record<string, ValueSource>>;
+  readonly wires: readonly Wire[];
+  readonly problems: readonly Problem[];
+  readonly labelOf: (nodeId: string) => string;
+  readonly inputs: ReactNode;
   readonly onChange: (node: NodeOf<"human">) => void;
 };
 
-const NO_PREFILL = "__none__";
-
-function freshName(fields: readonly HumanField[]): string {
-  const taken = new Set(fields.map((field) => field.name));
-  let at = 1;
-  while (taken.has(`answer${at}`)) at += 1;
-  return `answer${at}`;
-}
-
-function FieldRow({
-  field,
+function QuestionRow({
+  question,
   at,
-  inputs,
   open,
+  taken,
   onToggle,
   onChange,
   onRemove,
 }: {
-  readonly field: HumanField;
+  readonly question: HumanQuestion;
   readonly at: number;
-  readonly inputs: DerivedPorts["inputs"];
   readonly open: boolean;
+  readonly taken: boolean;
   readonly onToggle: () => void;
-  readonly onChange: (field: HumanField) => void;
+  readonly onChange: (question: HumanQuestion) => void;
   readonly onRemove: () => void;
 }) {
-  const label = `Form field ${at + 1}`;
-  const reusable = inputs.filter(
-    (port) => port.name !== field.prefill && sameType(port.type, field.type),
-  );
-  const options = [
-    { value: NO_PREFILL, label: "No prefill" },
-    { value: field.name, label: `New input ${field.name}` },
-    ...reusable.map((port) => ({ value: port.name, label: `Input ${port.name}` })),
-  ];
+  const label = `Question ${at + 1}`;
   return (
     <div className="summary-item" data-open={open ? "" : undefined}>
       <div className="summary-head">
@@ -58,42 +58,34 @@ function FieldRow({
             className="summary-chevron"
             data-open={open ? "" : undefined}
           />
-          <span className="summary-name">{field.name}</span>
-          <span className="summary-meta">{typeLabel(field.type)}</span>
-          {field.prefill ? <span className="summary-tag">Prefill: {field.prefill}</span> : null}
+          <span className="summary-name">{question.name}</span>
+          <span className="summary-meta">{typeLabel(question.type)}</span>
         </button>
         <IconTip icon="x" label={`Remove ${label}`} onClick={onRemove} />
       </div>
       {open ? (
         <div className="summary-body">
-          <TextField
-            label={`${label} name`}
-            value={field.name}
-            onChange={(name) => onChange({ ...field, name: cleanName(name) })}
-          />
-          <div className="card-grid">
-            <Field label="Type">
-              <TypeKindSelect
-                type={field.type}
-                label={label}
-                onChange={(type) => onChange({ ...field, type, prefill: null })}
-              />
-            </Field>
-            <Field label="Prefill">
-              <SelectField
-                label={`${label} prefill`}
-                value={field.prefill ?? NO_PREFILL}
-                options={options}
-                onChange={(next) =>
-                  onChange({ ...field, prefill: next === NO_PREFILL ? null : next })
-                }
-              />
-            </Field>
-          </div>
+          <Field
+            label="Name"
+            problem={taken ? { severity: "error", message: "This name is already in use." } : null}
+          >
+            <TextField
+              label={`${label} name`}
+              value={question.name}
+              onChange={(name) => onChange({ ...question, name: cleanName(name) })}
+            />
+          </Field>
+          <Field label="Type">
+            <TypeKindSelect
+              type={question.type}
+              label={label}
+              onChange={(type) => onChange({ ...question, type })}
+            />
+          </Field>
           <TypeNested
-            type={field.type}
+            type={question.type}
             label={label}
-            onChange={(type) => onChange({ ...field, type, prefill: null })}
+            onChange={(type) => onChange({ ...question, type })}
           />
         </div>
       ) : null}
@@ -101,98 +93,103 @@ function FieldRow({
   );
 }
 
-export function HumanPanel({ node, ports, onChange }: Props) {
+export function HumanPanel({
+  node,
+  ports,
+  sources,
+  wires,
+  problems,
+  labelOf,
+  inputs,
+  onChange,
+}: Props) {
   const [openIndex, setOpenIndex] = useState<number | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const { settings } = node;
-  const prevLen = useRef(settings.fields.length);
+  const prevLen = useRef(settings.questions.length);
   useEffect(() => {
-    if (settings.fields.length > prevLen.current) {
+    if (settings.questions.length > prevLen.current) {
       requestAnimationFrame(() => {
         listRef.current
           ?.querySelector<HTMLElement>(".summary-item[data-open]")
           ?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
       });
     }
-    prevLen.current = settings.fields.length;
-  }, [settings.fields.length]);
-  const setFields = (fields: readonly HumanField[]) =>
-    onChange({ ...node, settings: { ...settings, fields: [...fields] } });
-  const removeField = (at: number) => {
-    setFields(settings.fields.filter((_, i) => i !== at));
+    prevLen.current = settings.questions.length;
+  }, [settings.questions.length]);
+  const setQuestions = (questions: readonly HumanQuestion[]) =>
+    onChange({ ...node, settings: { ...settings, questions: [...questions] } });
+  const removeQuestion = (at: number) => {
+    setQuestions(settings.questions.filter((_, i) => i !== at));
     if (openIndex === at) setOpenIndex(null);
     else if (openIndex !== null && openIndex > at) setOpenIndex(openIndex - 1);
   };
+  const setMessage = (message: string) => onChange({ ...node, settings: { ...settings, message } });
+  const rows = reviewRows(node.id, ports.inputs, wires);
   return (
     <>
       <Section
         title="Message"
-        action={
-          <ExpandableText
-            label="Message"
-            value={settings.message}
-            onChange={(message) => onChange({ ...node, settings: { ...settings, message } })}
-          />
-        }
+        action={<ExpandableText label="Message" value={settings.message} onChange={setMessage} />}
       >
-        <TextField
+        <PromptEditor
           label="Message"
           value={settings.message}
-          multiline
-          onChange={(message) => onChange({ ...node, settings: { ...settings, message } })}
+          insertable={wiredNames(ports.inputs, sources)}
+          missing={missingNames(ports.inputs, sources)}
+          problem={fieldProblem(problems, node.id, ["settings", "message"])}
+          onChange={setMessage}
         />
-        <p className="muted">Each {"{name}"} makes an input.</p>
       </Section>
       <Section
-        title="Form fields"
+        title="Data to review"
+        hint="The reviewer sees each value below and can edit it. A reviewer can also reject."
+      >
+        {rows.length === 0 ? (
+          <p className="muted">Connect a wire to Human to put its data in the review form.</p>
+        ) : (
+          <WiredRows items={rows} sources={sources} labelOf={labelOf} />
+        )}
+      </Section>
+      {inputs}
+      <Section
+        title="Extra questions"
+        hint="Questions to ask besides the data. Each answer is an output."
         action={
           <IconTip
             icon="plus"
-            label="Add form field"
+            label="Add question"
             onClick={() => {
-              setFields([
-                ...settings.fields,
-                { name: freshName(settings.fields), type: TEXT, prefill: null },
+              setQuestions([
+                ...settings.questions,
+                freshQuestion(settings.questions, ports.inputs),
               ]);
-              setOpenIndex(settings.fields.length);
+              setOpenIndex(settings.questions.length);
             }}
           />
         }
       >
-        {settings.fields.length === 0 ? (
-          <p className="muted">No form fields.</p>
+        {settings.questions.length === 0 ? (
+          <p className="muted">No extra questions.</p>
         ) : (
           <div className="summary-list" ref={listRef}>
-            {settings.fields.map((field, at) => (
-              <FieldRow
+            {settings.questions.map((question, at) => (
+              <QuestionRow
                 // biome-ignore lint/suspicious/noArrayIndexKey: names are edited in place
                 key={at}
-                field={field}
+                question={question}
                 at={at}
-                inputs={ports.inputs}
                 open={openIndex === at}
+                taken={questionNameTaken(settings.questions, ports.inputs, at, question.name)}
                 onToggle={() => setOpenIndex(openIndex === at ? null : at)}
-                onChange={(next) => setFields(settings.fields.map((f, i) => (i === at ? next : f)))}
-                onRemove={() => removeField(at)}
+                onChange={(next) =>
+                  setQuestions(settings.questions.map((q, i) => (i === at ? next : q)))
+                }
+                onRemove={() => removeQuestion(at)}
               />
             ))}
           </div>
         )}
-      </Section>
-      <Section title="Behavior">
-        <div className="behavior-card">
-          <div className="behavior-copy">
-            <span className="field-label">Allow reject</span>
-            <span className="field-hint">Lets the human stop the run.</span>
-          </div>
-          <SwitchField
-            label="Allow reject"
-            checked={settings.allow_reject}
-            onChange={(allow_reject) =>
-              onChange({ ...node, settings: { ...settings, allow_reject } })
-            }
-          />
-        </div>
       </Section>
     </>
   );

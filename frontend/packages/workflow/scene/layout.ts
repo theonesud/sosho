@@ -4,6 +4,7 @@ import type { PortedNode, PortedWorkflow } from "../model/ports";
 import type { Wire } from "../model/schema/workflow";
 import { type Route, type Routes, routeKey, shiftRoute, viaPoints } from "./routes";
 import { inputRows, outputRows, type Row, wiredPaths } from "./rows";
+import { subKey } from "./subs";
 
 export const NODE_WIDTH = 264;
 export const HEADER_HEIGHT = 48;
@@ -42,7 +43,7 @@ export interface FrameProblem {
 
 export interface FrameInfo {
   readonly workflowId: string;
-  readonly version: number;
+  readonly version: number | null;
   readonly expanded: boolean;
   readonly problem: FrameProblem | null;
 }
@@ -86,7 +87,7 @@ export interface GraphLayout {
 export type OpenPaths = ReadonlyMap<string, ReadonlySet<string>>;
 
 export interface FrameContext {
-  readonly resolve: (workflowId: string, version: number) => PortedWorkflow | undefined;
+  readonly resolve: (workflowId: string, version: number | null) => PortedWorkflow | undefined;
   readonly collapsed: ReadonlySet<string>;
   readonly failures?: ReadonlyMap<string, string>;
 }
@@ -189,7 +190,7 @@ function frameTarget(node: PortedNode, where: Where, ctx: Context): Target | nul
   const frames = ctx.options.frames;
   if (!frames || node.type !== "workflow" || where.depth >= MAX_DEPTH) return null;
   const { workflow_id: workflowId, version } = node.settings;
-  const ref = `${workflowId}@${version}`;
+  const ref = subKey(workflowId, version);
   const found = frames.resolve(workflowId, version);
   const expanded = !frames.collapsed.has(where.path);
   const make = (problem: FrameProblem | null, workflow: PortedWorkflow | null): Target => ({

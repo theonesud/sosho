@@ -35,7 +35,8 @@ class EngineFunctionExecutor:
         item_id = node.settings.item
         item = ENGINE_ITEMS.get(item_id)
         if item is not None:
-            return await item.run(dict(node.settings.settings), inputs)
+            wired = {port.name: port.type for port in node.inputs}
+            return await item.run(item.wired_settings(dict(node.settings.settings), wired), inputs)
         if is_code_item(item_id):
             raise NodeError("Code nodes run only in the workflow host worker.")
         if item_id in LIBRARY:

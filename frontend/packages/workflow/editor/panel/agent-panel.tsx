@@ -49,7 +49,7 @@ export function AgentPanel({ node, ports, sources, problems, inputs, onChange }:
         />
       </Section>
       <Section title="Model">
-        <Field label="Model" problem={issue("role")} {...(role ? { hint: role.description } : {})}>
+        <Field problem={issue("role")} {...(role ? { hint: role.description } : {})}>
           <SelectField
             label="Model"
             value={settings.role}
@@ -61,6 +61,7 @@ export function AgentPanel({ node, ports, sources, problems, inputs, onChange }:
       <Section title="Skills">
         <ChipPicker
           label="Skills"
+          hideLabel
           noun="skill"
           options={catalog.skills.map((skill) => ({
             value: skill.name,

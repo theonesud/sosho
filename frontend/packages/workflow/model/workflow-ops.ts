@@ -76,7 +76,8 @@ export function pendingUpdate(node: WorkflowNode, update: NodeUpdate | undefined
   if (node.type !== "workflow" || !update?.update_available) return null;
   const latest = update.latest_version;
   const same = update.workflow_id === node.settings.workflow_id;
-  return same && latest !== null && latest > node.settings.version ? latest : null;
+  const pinned = node.settings.version;
+  return same && latest !== null && pinned !== null && latest > pinned ? latest : null;
 }
 
 export function switchVersion(node: WorkflowNode, version: number): WorkflowNode {

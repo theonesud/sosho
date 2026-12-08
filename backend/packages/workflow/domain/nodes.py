@@ -70,25 +70,23 @@ class FunctionSettings(Loose):
     settings: dict[str, JsonValue] = Field(default_factory=dict[str, JsonValue])
 
 
-class HumanField(NamedType):
+class HumanQuestion(NamedType):
     type: ValueType
-    prefill: str | None = Field(default=None, pattern=IDENTIFIER)
 
 
 class HumanSettings(Loose):
     message: str = ""
-    fields: list[HumanField] = Field(default_factory=list[HumanField])
-    allow_reject: bool = False
+    questions: list[HumanQuestion] = Field(default_factory=list[HumanQuestion])
 
     @model_validator(mode="after")
     def _unique(self) -> Self:
-        ensure_unique_names([f.name for f in self.fields], "form field")
+        ensure_unique_names([q.name for q in self.questions], "question")
         return self
 
 
 class WorkflowSettings(Loose):
     workflow_id: str = Field(min_length=1)
-    version: int = Field(ge=1)
+    version: int | None = Field(default=None, ge=1)
 
 
 NodeType = Literal["start", "end", "agent", "function", "human", "workflow"]
@@ -147,13 +145,13 @@ class Wire(Frozen):
     to_port: str
 
 
-SCHEMA_VERSION: Final = 4
+SCHEMA_VERSION: Final = 5
 
 
 class Workflow(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True, serialize_by_alias=True)
 
-    schema_version: Literal[4] = Field(default=SCHEMA_VERSION, alias="schema")
+    schema_version: Literal[5] = Field(default=SCHEMA_VERSION, alias="schema")
     id: str = Field(min_length=1)
     nodes: list[Node] = Field(default_factory=list[Node])
     wires: list[Wire] = Field(default_factory=list[Wire])

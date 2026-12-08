@@ -74,7 +74,7 @@ async def run_and_rerun(tmp_path: Path, url: str | None = None) -> None:
 
         refused = await rerun_node(main_workflow(narrow=True), run_id, "pack", RESOLVER)
         assert isinstance(refused, Refusal)
-        assert {p.port for p in refused.inputs} == {"item2", "name"}
+        assert {p.port for p in refused.inputs} == {"name"}
         unknown = await rerun_node(workflow, run_id, "ghost", RESOLVER)
         assert isinstance(unknown, Refusal)
         await forget(store, run_id)

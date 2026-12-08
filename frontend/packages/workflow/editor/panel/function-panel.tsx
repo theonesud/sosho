@@ -1,21 +1,31 @@
 import { Button } from "@ui-sdk/react/button";
+import type { ReactNode } from "react";
 import { useState } from "react";
 import { Field, SelectField } from "../../../../shell/ui/controls";
 import { SchemaForm } from "../../forms/schema-form";
-import { isJsonObject } from "../../model/schema/json";
-import type { NodeOf } from "../../model/schema/workflow";
+import type { DerivedPorts, NodeOf } from "../../model/schema/workflow";
+import { Advanced } from "../../view/advanced";
 import { Section } from "../../view/section";
 import { libraryLabel, useCatalog } from "../catalog";
 import { type CodeChoice, CustomCodeDialog } from "./custom-code";
+import {
+  changedTuning,
+  functionAdvancedSummary,
+  startingSettings,
+  tuningProperties,
+} from "./function-logic";
+import { OutputSlots } from "./slot-lists";
 
 type Props = {
   readonly node: NodeOf<"function">;
+  readonly ports: DerivedPorts;
+  readonly inputs: ReactNode;
   readonly onChange: (node: NodeOf<"function">) => void;
 };
 
 const CUSTOM = "__custom__";
 
-export function FunctionPanel({ node, onChange }: Props) {
+export function FunctionPanel({ node, ports, inputs, onChange }: Props) {
   const catalog = useCatalog();
   const [creating, setCreating] = useState(false);
   const { item, settings } = node.settings;
@@ -23,11 +33,8 @@ export function FunctionPanel({ node, onChange }: Props) {
   const inline = item === "code:inline";
   const inlineCode = inline && typeof settings.code === "string" ? settings.code : "";
   const preview = inlineCode.split("\n").slice(0, 5).join("\n");
-  const hasSettings =
-    found !== undefined &&
-    !inline &&
-    isJsonObject(found.settings_schema.properties) &&
-    Object.keys(found.settings_schema.properties).length > 0;
+  const tuning = found === undefined ? {} : tuningProperties(item, found.settings_schema);
+  const tuningCount = Object.keys(tuning).length;
   const choose = (choice: CodeChoice) => {
     onChange({ ...node, settings: { item: choice.item, settings: { ...choice.settings } } });
     void catalog.refreshLibrary();
@@ -39,10 +46,10 @@ export function FunctionPanel({ node, onChange }: Props) {
   ];
   return (
     <>
-      <Section title="Function">
-        <Field label="Library item" hint={found?.description}>
+      <Section title="What it does">
+        <Field label="Function" {...(found ? { hint: found.description } : {})}>
           <SelectField
-            label="Library item"
+            label="Function"
             value={item}
             options={options}
             onChange={(next) => {
@@ -54,7 +61,10 @@ export function FunctionPanel({ node, onChange }: Props) {
               if (picked) {
                 onChange({
                   ...node,
-                  settings: { item: picked.id, settings: { ...picked.example_settings } },
+                  settings: {
+                    item: picked.id,
+                    settings: startingSettings(picked.id, picked.example_settings),
+                  },
                 });
               }
             }}
@@ -69,14 +79,25 @@ export function FunctionPanel({ node, onChange }: Props) {
           </div>
         ) : null}
       </Section>
-      {hasSettings ? (
-        <Section title="Settings">
+      {inputs}
+      <OutputSlots
+        outputs={ports.outputs}
+        hint="The values that this function gives back."
+        empty="This function has no outputs."
+      />
+      {found !== undefined && tuningCount > 0 ? (
+        <Advanced
+          summary={functionAdvancedSummary(
+            changedTuning(item, found.settings_schema, settings),
+            tuningCount,
+          )}
+        >
           <SchemaForm
             schema={found.settings_schema}
             value={settings}
             onChange={(next) => onChange({ ...node, settings: { item, settings: { ...next } } })}
           />
-        </Section>
+        </Advanced>
       ) : null}
       <CustomCodeDialog
         open={creating}

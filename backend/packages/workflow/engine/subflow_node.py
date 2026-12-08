@@ -50,7 +50,8 @@ async def _open_body(
     if bad:
         return {**opened, "error": problem_text(node, "input", bad)}
     settings = node.settings
-    where = f"workflow {settings.workflow_id} version {settings.version}"
+    pinned = "the latest version" if settings.version is None else f"version {settings.version}"
+    where = f"workflow {settings.workflow_id} {pinned}"
     found = await asyncio.to_thread(
         engine_context.current().workflows.get_version, settings.workflow_id, settings.version
     )

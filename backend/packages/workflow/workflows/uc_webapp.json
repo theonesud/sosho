@@ -1,5 +1,5 @@
 {
-  "schema": 4,
+  "schema": 5,
   "id": "uc_webapp",
   "name": "Small Web App",
   "description": "Build a small web app.",

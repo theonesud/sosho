@@ -66,20 +66,20 @@ def resume_reopens_a_cancelled_run_and_asks_the_person_again(
     assert detail["run"]["error"] is None
     assert detail["run"]["finished_at"] is None
     assert [n["node_id"] for n in detail["node_runs"]] == ["start"]
-    go: Json = {"values": {"edit": "go"}}
+    go: Json = {"values": {"topic": "go"}}
     assert client.post(f"/api/workflow/human/requests/{again.id}/reply", json=go).status_code == 200
     (late,) = wait_pending(client, run_id)
     assert late.node_id == "late"
-    fin: Json = {"values": {"edit": "fin"}}
+    fin: Json = {"values": {"topic": "fin"}}
     assert client.post(f"/api/workflow/human/requests/{late.id}/reply", json=fin).status_code == 200
     finished = wait_finished(client, run_id)
-    assert (finished.run.status, finished.run.outputs) == ("done", {"edit": "fin"})
+    assert (finished.run.status, finished.run.outputs) == ("done", {"topic": "fin"})
     assert client.post(f"/api/workflow/runs/{run_id}/resume").status_code == 409
     assert client.post("/api/workflow/runs/ghost/resume").status_code == 404
 
 
 def resume_restarts_a_run_that_ran_out_of_recovery_attempts(client: TestClient) -> None:
-    run_id = start(client, "retry_workflow", True)
+    run_id = start(client, "retry_workflow")
     (request,) = wait_pending(client, run_id)
     assert client.get(f"/api/workflow/runs/{run_id}").json()["dbos_status"] is None
     run_in_app(client, lambda: DBOS.cancel_workflow_async(run_id, cancel_children=True))
@@ -89,7 +89,7 @@ def resume_restarts_a_run_that_ran_out_of_recovery_attempts(client: TestClient) 
         conn.execute(set_state, {"state": EXHAUSTED, "id": run_id})
     assert client.get(f"/api/workflow/runs/{run_id}").json()["dbos_status"] == EXHAUSTED
     assert client.post(f"/api/workflow/runs/{run_id}/resume").status_code == 202
-    values: Json = {"values": {"edit": "ok", "count": 2}}
+    values: Json = {"values": {"topic": "ok", "count": 2}}
     assert (
         client.post(f"/api/workflow/human/requests/{request.id}/reply", json=values).status_code
         == 200

@@ -59,5 +59,5 @@ export function withPorts(
 }
 
 export function draftOf(workflow: Workflow): Workflow {
-  return { ...workflowSchema.parse(workflow), schema: 4 };
+  return { ...workflowSchema.parse(workflow), schema: 5 };
 }

@@ -11,6 +11,7 @@ import steps_names as names
 import steps_routing as routing
 import steps_schedule as schedule
 import steps_seed as seed
+import steps_upgrade_human as upgrade_human
 import steps_values as values
 from capability_support import host
 
@@ -59,6 +60,7 @@ def test_types_checks_and_functions_journey() -> None:
     names.step_upgrade_renames_answer_and_downstream_references()
     names.step_upgrade_of_schema_one_with_answer_and_scan_results_is_clean()
     names.step_rename_node_rewrites_every_downstream_reference()
+    upgrade_human.step_schema_five_drops_reject_and_turns_prefill_into_review_data()
     check.step_every_problem_code_is_covered()
     check.step_upgrade_chains_schema_one_to_schema_three_and_keeps_schema_three()
     check.step_check_reports_each_problem_code()
@@ -75,6 +77,8 @@ def test_types_checks_and_functions_journey() -> None:
     schedule.step_a_webhook_without_a_path_uses_the_workflow_id_and_conflicts_on_it()
     derive.step_derive_ports_matches_every_golden_case()
     functions.step_make_list_signature_and_values()
+    functions.step_function_settings_come_from_the_wire_types()
+    functions.step_make_list_grows_by_wiring_and_skips_the_free_slot()
     functions.step_join_list_uses_the_separator_and_a_newline_by_default()
     functions.step_convert_type_pairs_and_refused_pair()
     functions.step_render_fills_names_and_chained_fixed_values()

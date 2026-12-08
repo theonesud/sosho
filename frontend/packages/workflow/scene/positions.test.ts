@@ -26,7 +26,7 @@ function root(withEnd: boolean): PortedWorkflow {
 }
 
 function laid(withEnd: boolean, collapsed: readonly string[] = []): GraphLayout {
-  const resolve = (id: string, version: number) =>
+  const resolve = (id: string, version: number | null) =>
     `${id}@${version}` === "inner@1" ? INNER : undefined;
   return layoutGraph(root(withEnd), new Map(), {
     frames: { resolve, collapsed: new Set(collapsed) },

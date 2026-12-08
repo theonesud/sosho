@@ -63,15 +63,13 @@ export function HumanForm({ request, onDone }: Props) {
         </p>
       ) : null}
       <div className="dialog-actions">
-        {request.allow_reject ? (
-          <Button
-            data-variant="danger"
-            disabled={locked}
-            onClick={() => void run(() => api.reject(request.id))}
-          >
-            Reject
-          </Button>
-        ) : null}
+        <Button
+          data-variant="danger"
+          disabled={locked}
+          onClick={() => void run(() => api.reject(request.id))}
+        >
+          Reject
+        </Button>
         <Button
           data-variant="primary"
           disabled={locked}

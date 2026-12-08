@@ -29,19 +29,19 @@ describe("J11 workflow api calls", () => {
     expect(calls.check(ported)).toEqual({
       method: "POST",
       path: "/check",
-      body: { workflow: { ...workflow, schema: 4 } },
+      body: { workflow: { ...workflow, schema: 5 } },
     });
     expect(calls.renameNode(workflow, "start", "Begin")).toEqual({
       method: "POST",
       path: "/rename-node",
-      body: { workflow: { ...workflow, schema: 4 }, node: "start", title: "Begin" },
+      body: { workflow: { ...workflow, schema: 5 }, node: "start", title: "Begin" },
     });
     expect(calls.versions("a").path).toBe("/workflows/a/versions");
     expect(calls.summary("a").path).toBe("/workflows/a");
     expect(calls.save("w a", workflow, 4)).toEqual({
       method: "POST",
       path: "/workflows/w%20a/versions",
-      body: { workflow: { ...workflow, schema: 4 }, base_version: 4 },
+      body: { workflow: { ...workflow, schema: 5 }, base_version: 4 },
     });
     expect(calls.library()).toEqual({ method: "GET", path: "/catalog/library" });
     for (const name of ["roles", "skills", "tools"] as const) {

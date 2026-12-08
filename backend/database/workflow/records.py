@@ -98,7 +98,6 @@ class HumanRequest(Record):
     attempt: int = Field(ge=1)
     message: str
     fields: list[RequestField] = Field(default_factory=list[RequestField])
-    allow_reject: bool = False
     status: RequestStatus = "pending"
     values: dict[str, JsonValue] = Field(default_factory=dict[str, JsonValue])
     created_at: datetime

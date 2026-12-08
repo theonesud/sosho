@@ -91,6 +91,4 @@ async def reject(request_id: str) -> HumanRequest:
     request = await _get(request_id)
     if request.status != "pending":
         await _refuse_answered(request, Reply(action="reject"))
-    if not request.allow_reject:
-        raise ConflictError(f"Request {request_id} does not allow reject.")
     return await _answer(request, "rejected", Reply(action="reject"))

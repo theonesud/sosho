@@ -94,7 +94,13 @@ export function SchemaForm({ schema, value, onChange }: Props) {
       {Object.entries(properties).map(([name, raw]) => {
         const spec = resolve(raw, defs);
         return (
-          <Field key={name} label={label(name, spec)}>
+          <Field
+            key={name}
+            label={label(name, spec)}
+            {...(spec.default === undefined
+              ? {}
+              : { hint: `Default: ${JSON.stringify(spec.default)}` })}
+          >
             <Control
               name={name}
               spec={spec}

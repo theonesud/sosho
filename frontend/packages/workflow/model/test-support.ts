@@ -66,7 +66,7 @@ export function makeWorkflow(
 export function workflowNode(
   id: string,
   workflowId: string,
-  version: number,
+  version: number | null,
   signature: { readonly inputs: readonly Port[]; readonly outputs: readonly Port[] },
 ): PortedNode {
   return withPorts(

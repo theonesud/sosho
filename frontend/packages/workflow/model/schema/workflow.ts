@@ -33,6 +33,7 @@ export const portSchema = z.object({
   name: z.string(),
   type: valueTypeSchema,
   default: jsonValue.nullable().default(null),
+  optional: z.boolean().optional(),
 });
 export type Port = z.infer<typeof portSchema>;
 
@@ -59,12 +60,11 @@ export const startMethodSchema = z.discriminatedUnion("kind", [
 ]);
 export type StartMethod = z.infer<typeof startMethodSchema>;
 
-export const humanFieldSchema = z.object({
+export const humanQuestionSchema = z.object({
   name: z.string(),
   type: valueTypeSchema,
-  prefill: z.string().nullable().default(null),
 });
-export type HumanField = z.infer<typeof humanFieldSchema>;
+export type HumanQuestion = z.infer<typeof humanQuestionSchema>;
 
 export const nodeSchema = z.discriminatedUnion("type", [
   z.object({
@@ -102,14 +102,16 @@ export const nodeSchema = z.discriminatedUnion("type", [
     type: z.literal("human"),
     settings: z.object({
       message: z.string().default(""),
-      fields: z.array(humanFieldSchema).default([]),
-      allow_reject: z.boolean().default(false),
+      questions: z.array(humanQuestionSchema).default([]),
     }),
   }),
   z.object({
     ...nodeBase,
     type: z.literal("workflow"),
-    settings: z.object({ workflow_id: z.string(), version: z.number() }),
+    settings: z.object({
+      workflow_id: z.string(),
+      version: z.number().nullable().default(null),
+    }),
   }),
 ]);
 export type WorkflowNode = z.infer<typeof nodeSchema>;
@@ -155,7 +157,7 @@ export type DerivedPorts = z.infer<typeof derivedSchema>;
 
 export const updateSchema = z.object({
   workflow_id: z.string(),
-  version: z.number(),
+  version: z.number().nullable(),
   latest_version: z.number().nullable(),
   update_available: z.boolean(),
 });

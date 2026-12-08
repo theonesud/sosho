@@ -5,7 +5,7 @@ from runner_support import build, end_node, start_node, wire
 
 from backend.common.clock import utc_now
 from backend.database.workflow.records import HumanRequest
-from backend.packages.workflow.domain.nodes import HumanField, HumanNode, HumanSettings, Workflow
+from backend.packages.workflow.domain.nodes import HumanNode, HumanSettings, Workflow
 from backend.packages.workflow.domain.ports import Port
 from backend.packages.workflow.domain.types import TextType
 from backend.packages.workflow.engine import context as engine_context
@@ -20,22 +20,18 @@ FIELD = {"a": "x", "b": "y"}
 
 def two_asks(workflow_id: str) -> Workflow:
     def ask(node_id: str) -> HumanNode:
-        settings = HumanSettings(
-            message="Check {topic}",
-            fields=[HumanField(name=FIELD[node_id], type=TEXT, prefill="topic")],
-            allow_reject=True,
-        )
+        settings = HumanSettings(message="Check {" + FIELD[node_id] + "}")
         return HumanNode(id=node_id, settings=settings)
 
     nodes = [
-        start_node(Port(name="topic", type=TEXT)),
+        start_node(Port(name="x", type=TEXT), Port(name="y", type=TEXT)),
         ask("a"),
         ask("b"),
         end_node(),
     ]
     wires = [
-        wire("start", "topic", "a", "topic"),
-        wire("start", "topic", "b", "topic"),
+        wire("start", "x", "a", "x"),
+        wire("start", "y", "b", "y"),
         wire("a", "x", "end", "x"),
         wire("b", "y", "end", "y"),
     ]
@@ -44,7 +40,7 @@ def two_asks(workflow_id: str) -> Workflow:
 
 def start_two(client: TestClient, workflow_id: str) -> tuple[str, dict[str, HumanRequest]]:
     assert create_and_save(client, two_asks(workflow_id)).status_code == 201
-    inputs: Json = {"topic": "tea"}
+    inputs: Json = {"x": "tea", "y": "tea"}
     started = client.post(f"/api/workflow/workflows/{workflow_id}/runs", json={"inputs": inputs})
     assert started.status_code == 202
     run_id = RunRef.model_validate(started.json()).run_id
@@ -112,24 +108,19 @@ def same_reply_again_repairs_a_claimed_request(client: TestClient) -> None:
 
 
 def gated_ask(workflow_id: str) -> Workflow:
-    def ask(node_id: str, source: str) -> HumanNode:
-        settings = HumanSettings(
-            message="Check {" + source + "}",
-            fields=[HumanField(name="edit", type=TEXT, prefill=source)],
-            allow_reject=True,
-        )
-        return HumanNode(id=node_id, settings=settings)
+    def ask(node_id: str) -> HumanNode:
+        return HumanNode(id=node_id, settings=HumanSettings(message="Check {topic}"))
 
     nodes = [
         start_node(Port(name="topic", type=TEXT)),
-        ask("gate", "topic"),
-        ask("late", "edit"),
+        ask("gate"),
+        ask("late"),
         end_node(),
     ]
     wires = [
         wire("start", "topic", "gate", "topic"),
-        wire("gate", "edit", "late", "edit"),
-        wire("late", "edit", "end", "edit"),
+        wire("gate", "topic", "late", "topic"),
+        wire("late", "topic", "end", "topic"),
     ]
     return build(workflow_id, nodes, wires)
 
@@ -143,7 +134,7 @@ def request_that_opens_after_a_stop_is_not_opened(client: TestClient) -> None:
     store = engine_context.current().store
     store.mark_stopping(run_id)
     assert store.is_stopping(run_id)
-    reply: Json = {"values": {"edit": "go"}}
+    reply: Json = {"values": {"topic": "go"}}
     assert (
         client.post(f"/api/workflow/human/requests/{gate.id}/reply", json=reply).status_code == 200
     )

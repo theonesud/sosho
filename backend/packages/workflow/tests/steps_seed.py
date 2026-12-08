@@ -13,7 +13,7 @@ from fastapi import FastAPI
 from backend.common.paths import REPO_ROOT
 from backend.packages.workflow.domain.catalogs import Catalogs
 from backend.packages.workflow.domain.check import check_workflow, parse_workflow
-from backend.packages.workflow.domain.nodes import AgentNode, HumanNode, Workflow
+from backend.packages.workflow.domain.nodes import AgentNode, Workflow
 from backend.packages.workflow.library.resolver import LibraryResolver
 from backend.packages.workflow.library.roles import read_roles
 from backend.packages.workflow.services.catalog import read_skills
@@ -43,8 +43,6 @@ def step_every_seed_file_is_loaded_and_passes_the_check() -> None:
             if isinstance(node, AgentNode):
                 assert node.settings.role in ROLES, seed.id
                 assert node.settings.user_prompt, seed.id
-            if isinstance(node, HumanNode):
-                assert node.settings.allow_reject, seed.id
 
 
 @contextmanager

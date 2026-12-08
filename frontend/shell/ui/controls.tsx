@@ -196,7 +196,7 @@ export interface FieldIssue {
 }
 
 interface FieldProps {
-  readonly label: string;
+  readonly label?: string | undefined;
   readonly hint?: ReactNode;
   readonly problem?: FieldIssue | null | undefined;
   readonly inline?: boolean;
@@ -210,7 +210,7 @@ export function Field({ label, hint, problem, inline = false, children }: FieldP
       data-inline={inline ? "" : undefined}
       data-severity={problem ? problem.severity : undefined}
     >
-      <span className="field-label">{label}</span>
+      {label === undefined ? null : <span className="field-label">{label}</span>}
       {children}
       {hint === undefined ? null : <span className="field-hint">{hint}</span>}
       {problem ? (

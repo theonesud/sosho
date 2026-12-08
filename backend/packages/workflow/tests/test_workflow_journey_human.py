@@ -6,7 +6,6 @@ from cancel_steps import (
 )
 from fastapi.testclient import TestClient
 from human_scenarios import (
-    reject_is_refused_when_not_allowed,
     reject_stops_the_run_and_marks_unstarted_nodes_not_run,
     reply_continues_the_run_and_a_rerun_asks_again,
 )
@@ -27,7 +26,6 @@ from sub_scenarios import (
 def test_human_reply_and_reject_journey(api: TestClient) -> None:
     reply_continues_the_run_and_a_rerun_asks_again(api)
     reject_stops_the_run_and_marks_unstarted_nodes_not_run(api)
-    reject_is_refused_when_not_allowed(api)
     delete_created_rows(api)
 
 

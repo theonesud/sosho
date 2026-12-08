@@ -102,7 +102,6 @@ export const humanRequestSchema = z.object({
   attempt: z.number(),
   message: z.string(),
   fields: z.array(requestFieldSchema).default([]),
-  allow_reject: z.boolean().default(false),
   status: z.enum(["pending", "replied", "rejected", "cancelled"]),
   created_at: z.string(),
 });

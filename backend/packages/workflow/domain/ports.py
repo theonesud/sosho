@@ -11,6 +11,7 @@ class Port(Loose):
     name: str = Field(pattern=IDENTIFIER)
     type: ValueType
     default: JsonValue | None = None
+    optional: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 def unique_port_names(ports: list[Port]) -> None:

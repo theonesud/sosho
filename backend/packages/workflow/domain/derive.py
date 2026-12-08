@@ -47,7 +47,8 @@ def derive_ports(
     if isinstance(base, Problem):
         return base
     derived, texts = base
-    _from_texts(derived, texts, node, {feed.name for feed in found})
+    wired = {feed.name for feed in found} if KINDS[node.type].open else set[str]()
+    _from_texts(derived, texts, node, wired)
     return derived
 
 
@@ -92,7 +93,7 @@ def derive_workflow(workflow: Workflow, resolver: Resolver) -> dict[str, Derived
         incoming[wire.to_node].append(wire)
     results: dict[str, Derived | Problem] = {}
     for node in _order(workflow):
-        feeds = _feeds(incoming[node.id], results) if KINDS[node.type].open else []
+        feeds = _feeds(incoming[node.id], results)
         derived = derive_ports(node, resolver, feeds)
         results.setdefault(node.id, derived)
     return results
