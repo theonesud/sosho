@@ -5,18 +5,18 @@ from pydantic import BaseModel
 from backend.packages.workflow.domain.catalogs import Catalogs
 from backend.packages.workflow.domain.check import check_workflow
 from backend.packages.workflow.domain.nodes import Workflow, WorkflowNode
-from backend.packages.workflow.domain.ports import Port
 from backend.packages.workflow.domain.problems import Problem
 from backend.packages.workflow.domain.triggers import hook_owners
 from backend.packages.workflow.engine import context as engine_context
 from backend.packages.workflow.engine.resolvers import store_resolver
 from backend.packages.workflow.library.roles import read_roles
 from backend.packages.workflow.services.catalog import read_skills
+from backend.packages.workflow.services.compat import PortOut, ports_out
 
 
 class DerivedPorts(BaseModel):
-    inputs: list[Port]
-    outputs: list[Port]
+    inputs: list[PortOut]
+    outputs: list[PortOut]
 
 
 class NodeUpdate(BaseModel):
@@ -63,7 +63,7 @@ def _check(workflow: Workflow) -> Checked:
     taken = hook_owners(active.workflows.latest_versions(), exclude=workflow.id)
     result = check_workflow(workflow, resolver, taken, _catalogs())
     derived = {
-        node_id: DerivedPorts(inputs=info.inputs, outputs=info.outputs)
+        node_id: DerivedPorts(inputs=ports_out(info.inputs), outputs=ports_out(info.outputs))
         for node_id, info in result.derived.items()
     }
     return Checked(problems=result.problems, derived=derived, updates=_updates(workflow))

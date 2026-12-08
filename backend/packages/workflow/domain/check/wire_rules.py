@@ -62,7 +62,7 @@ def missing_input_problems(workflow: Workflow, derived: dict[str, Derived]) -> l
         info = derived.get(node.id)
         for port in info.inputs if info else []:
             wire = wires.get((node.id, port.name))
-            if port.required and value_source(port, wire, node.fixed) == "missing":
+            if value_source(port, wire, node.fixed) == "missing":
                 msg = f"Input {port.name} needs a wire, a fixed value, or a default."
                 found.append(
                     Problem("missing_input", msg, node=node.id, port=port.name, severity="missing")

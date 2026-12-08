@@ -12,6 +12,7 @@ from backend.database.workflow.records import NodeRunRecord, NodeStatus, RunDeta
 from backend.packages.workflow.domain.check import check_workflow
 from backend.packages.workflow.domain.errors import NotInWorkflowError
 from backend.packages.workflow.domain.fit import fit_inputs, fit_outputs, input_ports
+from backend.packages.workflow.domain.load import fill_ports
 from backend.packages.workflow.domain.nodes import WorkflowNode
 from backend.packages.workflow.engine import context as engine_context
 from backend.packages.workflow.engine.ids import node_run_id, sub_run_id
@@ -56,7 +57,8 @@ async def _open_body(
     if found is None:
         return {**opened, "error": f"Node {node.id}: {where} was not found.", "inputs": inputs}
     resolver = await resolver_for(found.workflow)
-    problems = check_workflow(found.workflow, resolver).problems
+    workflow = fill_ports(found.workflow, resolver)
+    problems = check_workflow(workflow, resolver).problems
     if problems:
         text = "; ".join(f"{p.code}: {p.message}" for p in problems)
         return {
@@ -65,7 +67,7 @@ async def _open_body(
             "inputs": inputs,
         }
     payload = RunPayload(
-        workflow=found.workflow,
+        workflow=workflow,
         version=found.version,
         inputs=inputs,
         parent_run_id=run_id,

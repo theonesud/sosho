@@ -5,6 +5,7 @@ from pydantic import JsonValue, TypeAdapter
 
 from backend.common.clock import utc_now
 from backend.packages.workflow.domain.nodes import HumanNode, Node, WorkflowNode
+from backend.packages.workflow.domain.upgrade import upgrade_node
 from backend.packages.workflow.engine import context as engine_context
 from backend.packages.workflow.engine import human_node, subflow_node
 from backend.packages.workflow.engine.dbos_admin import NODE_NAME, RERUN_NAME
@@ -18,7 +19,7 @@ NODE = TypeAdapter[Node](Node)
 async def _node_body(
     run_id: str, node: dict[str, JsonValue], values: dict[str, JsonValue], attempt: int
 ) -> dict[str, JsonValue]:
-    parsed = NODE.validate_python(node)
+    parsed = NODE.validate_python(upgrade_node(node, keep_ports=True))
     store = engine_context.current().store
     await asyncio.to_thread(store.mark_node_running, run_id, parsed.id, attempt, utc_now())
     record = await execute_node(run_id, parsed, values, attempt)

@@ -15,24 +15,23 @@ from api_support import (
 )
 from dbos import DBOS
 from fastapi.testclient import TestClient
-from pydantic import BaseModel, JsonValue, TypeAdapter
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter
 
 from backend.database.workflow.records import RunRecord
-from backend.database.workflow.versions import WorkflowSummary
+from backend.database.workflow.versions import WorkflowRepo, WorkflowSummary
 from backend.packages.workflow.domain.nodes import ScheduleMethod, WebhookMethod
-from backend.packages.workflow.domain.versions import VersionRecord
 from backend.packages.workflow.engine import context as engine_context
 from backend.packages.workflow.engine import tick
 from backend.packages.workflow.engine.reruns import RerunStarted
-from backend.packages.workflow.library.catalog import LibraryItem
 from backend.packages.workflow.library.roles import Role
 from backend.packages.workflow.services.catalog import Prompt, Skill
 from backend.packages.workflow.services.checking import Checked
+from backend.packages.workflow.services.compat import LibraryItemOut, VersionOut
 from backend.routes.workflow.runs import RunRef
 from backend.routes.workflow.workflows import SaveResponse
 
 MINUTE = datetime(2026, 12, 4, 4, 30, tzinfo=UTC)
-LIBRARY = TypeAdapter(list[LibraryItem])
+LIBRARY = TypeAdapter(list[LibraryItemOut])
 ROLES = TypeAdapter(list[Role])
 SKILLS = TypeAdapter(list[Skill])
 PROMPTS = TypeAdapter(list[Prompt])
@@ -41,6 +40,28 @@ RUNS = TypeAdapter(list[RunRecord])
 
 class RawProblems(BaseModel):
     problems: list[dict[str, JsonValue]]
+
+
+class ShownPort(BaseModel):
+    name: str
+    required: bool
+
+
+class ShownNode(BaseModel):
+    id: str
+    type: str
+    inputs: list[ShownPort]
+    outputs: list[ShownPort]
+    settings: dict[str, JsonValue]
+
+
+class ShownWorkflow(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    schema_version: int = Field(alias="schema")
+    id: str
+    nodes: list[ShownNode]
+    wires: list[JsonValue]
 
 
 class RawEnvelope(BaseModel):
@@ -79,9 +100,7 @@ def save_conflict_problems_and_check(client: TestClient) -> None:
     raw = RawEnvelope.model_validate(broken.json()).error.problems
     assert all({"field", "severity"} <= set(problem) for problem in raw)
     assert (
-        VersionRecord.model_validate(
-            client.get("/api/workflow/workflows/alpha/latest").json()
-        ).version
+        VersionOut.model_validate(client.get("/api/workflow/workflows/alpha/latest").json()).version
         == 1
     )
     checked = Checked.model_validate(
@@ -109,15 +128,11 @@ def save_conflict_problems_and_check(client: TestClient) -> None:
         == 1
     )
     assert (
-        VersionRecord.model_validate(
-            client.get("/api/workflow/workflows/alpha/latest").json()
-        ).version
+        VersionOut.model_validate(client.get("/api/workflow/workflows/alpha/latest").json()).version
         == 1
     )
-    original = VersionRecord.model_validate(
-        client.get("/api/workflow/workflows/alpha/versions/1").json()
-    )
-    assert original.workflow.wires[1].from_port == "list"
+    original = client.get("/api/workflow/workflows/alpha/versions/1").json()
+    assert original["workflow"]["wires"][1]["from_port"] == "list"
     assert client.get("/api/workflow/workflows/alpha/versions/9").status_code == 404
     assert client.get("/api/workflow/workflows/ghost/latest").status_code == 404
     assert (
@@ -282,3 +297,78 @@ def prune_removes_only_finished_ticks_older_than_one_day(client: TestClient) -> 
     assert run_in_app(client, lambda: tick.prune_ticks(long_ago)) == 0
     assert run_in_app(client, lambda: tick.prune_ticks(far_ahead)) >= 1
     assert run_in_app(client, lambda: tick.prune_ticks(far_ahead)) == 0
+
+
+def _schema_one_document() -> JsonValue:
+    text: JsonValue = {"kind": "text"}
+    topic: JsonValue = {"name": "topic", "type": text, "required": True, "default": None}
+    answer: JsonValue = {"name": "answer", "type": text, "required": True, "default": None}
+    return {
+        "id": "legacy",
+        "nodes": [
+            {
+                "id": "start",
+                "type": "start",
+                "inputs": [],
+                "outputs": [topic],
+                "settings": {"inputs": [topic], "method": {"kind": "manual"}},
+            },
+            {
+                "id": "writer",
+                "type": "agent",
+                "inputs": [topic],
+                "outputs": [answer],
+                "settings": {
+                    "role": "local-uncensored",
+                    "prompt_base": "Calm",
+                    "user_prompt": "Write about {topic}.",
+                },
+            },
+            {
+                "id": "end",
+                "type": "end",
+                "inputs": [answer],
+                "outputs": [],
+                "settings": {"outputs": [{"name": "answer", "type": text}]},
+            },
+        ],
+        "wires": [
+            {"from_node": "start", "from_port": "topic", "to_node": "writer", "to_port": "topic"},
+            {"from_node": "writer", "from_port": "answer", "to_node": "end", "to_port": "answer"},
+        ],
+    }
+
+
+def schema_one_document_is_upgraded_on_read_and_never_rewritten(client: TestClient) -> None:
+    document = _schema_one_document()
+    base = "/api/workflow/workflows"
+    assert client.post(base, json={"id": "legacy", "name": "legacy"}).status_code == 201
+    engine = engine_context.current().store.engine
+    repo = WorkflowRepo(engine)
+    repo.add_version("legacy", 1, document, datetime.now(UTC))
+    row = repo.get_version("legacy", 2)
+    assert row is not None
+    assert row.workflow == document
+    reply = client.get(f"{base}/legacy/versions/2")
+    assert reply.status_code == 200
+    stored = VersionOut.model_validate(reply.json()).workflow
+    shown = ShownWorkflow.model_validate(stored)
+    assert shown.schema_version == 2
+    writer = next(n for n in shown.nodes if n.id == "writer")
+    assert [(p.name, p.required) for p in writer.inputs] == [("topic", True)]
+    assert [p.name for p in writer.outputs] == ["answer"]
+    assert writer.settings["prompt_base"] is None
+    sent = {"id": shown.id, "nodes": [n.model_dump() for n in shown.nodes], "wires": shown.wires}
+    body = {"workflow": document}
+    checked = Checked.model_validate(client.post("/api/workflow/check", json=body).json())
+    assert checked.problems == []
+    assert [p.name for p in checked.derived["writer"].inputs] == ["topic"]
+    assert [p.name for p in checked.derived["writer"].outputs] == ["answer"]
+    again = client.post("/api/workflow/check", json={"workflow": sent})
+    assert Checked.model_validate(again.json()).problems == []
+    unchanged = repo.get_version("legacy", 2)
+    assert unchanged is not None
+    assert unchanged.workflow == document
+    newer = client.post("/api/workflow/check", json={"workflow": {**sent, "schema": 3}}).json()
+    first = RawProblems.model_validate(newer).problems[0]
+    assert (first["code"], first["field"]) == ("settings_invalid", ["schema"])

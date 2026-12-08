@@ -4,19 +4,20 @@ from fastapi import APIRouter
 
 from backend.packages.workflow.engine import context as engine_context
 from backend.packages.workflow.library import catalog
-from backend.packages.workflow.library.catalog import LibraryItem
 from backend.packages.workflow.library.roles import Role, read_roles
 from backend.packages.workflow.library.tools import TOOLS_ENTRY, ToolInfo, parse_tools
 from backend.packages.workflow.services import catalog as services_catalog
 from backend.packages.workflow.services.catalog import Prompt, Skill
+from backend.packages.workflow.services.compat import LibraryItemOut, library_item_out
 
 router = APIRouter(prefix="/catalog")
 
 
 @router.get("/library")
-async def library() -> list[LibraryItem]:
+async def library() -> list[LibraryItemOut]:
     latest = await asyncio.to_thread(engine_context.current().library.latest_all)
-    return [*catalog.library_items(), *catalog.custom_items(latest)]
+    items = [*catalog.library_items(), *catalog.custom_items(latest)]
+    return [library_item_out(item) for item in items]
 
 
 @router.get("/roles")

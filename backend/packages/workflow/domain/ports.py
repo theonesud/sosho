@@ -10,7 +10,6 @@ class Loose(BaseModel):
 class Port(Loose):
     name: str = Field(pattern=IDENTIFIER)
     type: ValueType
-    required: bool = True
     default: JsonValue | None = None
 
 

@@ -1,12 +1,14 @@
 from collections.abc import Callable
 from typing import get_args
 
+from pydantic import JsonValue
 from workflow_support import TEXT, make_resolver, make_workflow
 
 from backend.packages.workflow.domain.catalogs import Catalogs
 from backend.packages.workflow.domain.check import check_workflow, parse_workflow
 from backend.packages.workflow.domain.derive import Derived, derive_ports, placeholder_names
 from backend.packages.workflow.domain.kinds import KINDS
+from backend.packages.workflow.domain.load import load_workflow, stored_form
 from backend.packages.workflow.domain.nodes import (
     AgentNode,
     EndNode,
@@ -28,6 +30,7 @@ from backend.packages.workflow.domain.ports import Port
 from backend.packages.workflow.domain.problems import Problem, ProblemCode
 from backend.packages.workflow.domain.sources import value_source
 from backend.packages.workflow.domain.types import YesNoType
+from backend.packages.workflow.domain.upgrade import upgrade
 from backend.packages.workflow.library.resolver import InMemoryResolver
 
 Mutate = Callable[[Workflow, InMemoryResolver], None]
@@ -59,10 +62,6 @@ def _unknown_function(w: Workflow, _r: InMemoryResolver) -> None:
 
 def _unknown_workflow(w: Workflow, _r: InMemoryResolver) -> None:
     w.nodes.append(WorkflowNode(id="sub", settings=WorkflowSettings(workflow_id="x", version=1)))
-
-
-def _stale_ports(w: Workflow, _r: InMemoryResolver) -> None:
-    _node(w, "writer", AgentNode).settings.user_prompt += " {extra}"
 
 
 def _broken_wire(w: Workflow, _r: InMemoryResolver) -> None:
@@ -141,7 +140,6 @@ CASES: list[tuple[ProblemCode, Mutate, str | None]] = [
     ("settings_invalid", _six_field_schedule, "start"),
     ("unknown_function", _unknown_function, "up"),
     ("unknown_workflow", _unknown_workflow, "sub"),
-    ("ports_out_of_date", _stale_ports, "writer"),
     ("broken_wire", _broken_wire, None),
     ("broken_wire", _broken_node, None),
     ("type_mismatch", _type_mismatch, None),
@@ -256,23 +254,6 @@ def step_parse_workflow_turns_bad_data_into_problems() -> None:
     assert isinstance(parse_workflow(dup), list)
 
 
-def step_prompt_base_round_trips_and_creates_no_input() -> None:
-    workflow = make_workflow()
-    writer = _node(workflow, "writer", AgentNode)
-    writer.settings.system_prompt = "You are calm."
-    writer.settings.prompt_base = "Calm {persona}"
-    before = derive_ports(writer, make_resolver())
-    again = parse_workflow(workflow.model_dump(mode="json"))
-    assert isinstance(again, Workflow)
-    copy = _node(again, "writer", AgentNode)
-    assert copy.settings.prompt_base == "Calm {persona}"
-    after = derive_ports(copy, make_resolver())
-    assert isinstance(before, Derived)
-    assert isinstance(after, Derived)
-    assert [p.name for p in after.inputs] == [p.name for p in before.inputs]
-    assert "persona" not in [p.name for p in after.inputs]
-
-
 CATALOGS = Catalogs(roles=frozenset({"local-uncensored"}), skills=frozenset({"data-lab"}))
 
 
@@ -335,3 +316,48 @@ def step_value_source_names_the_four_input_states() -> None:
     assert value_source(plain, None, {"p": "v"}) == "typed"
     assert value_source(with_default, None, {}) == "default"
     assert value_source(plain, None, {}) == "missing"
+
+
+def step_upgrade_turns_schema_one_into_schema_two_and_keeps_schema_two() -> None:
+    port: JsonValue = {"name": "t", "type": {"kind": "text"}, "required": False, "default": "x"}
+    old: JsonValue = {
+        "id": "w",
+        "nodes": [
+            {
+                "id": "start",
+                "type": "start",
+                "inputs": [port],
+                "outputs": [port],
+                "settings": {"inputs": [port]},
+            },
+            {"id": "a", "type": "agent", "settings": {"role": "r", "prompt_base": "b"}},
+        ],
+        "wires": [],
+    }
+    new = upgrade(old)
+    assert isinstance(new, dict)
+    assert new["schema"] == 2
+    nodes = new["nodes"]
+    assert isinstance(nodes, list)
+    assert nodes[0] == {
+        "id": "start",
+        "type": "start",
+        "settings": {"inputs": [{"name": "t", "type": {"kind": "text"}, "default": "x"}]},
+    }
+    assert nodes[1] == {"id": "a", "type": "agent", "settings": {"role": "r"}}
+    assert upgrade(new) == new
+    assert upgrade(5) == 5
+    future: JsonValue = {"schema": 9, "id": "w", "nodes": [{"inputs": []}]}
+    assert upgrade(future) == future
+    problems = parse_workflow(future)
+    assert isinstance(problems, list)
+    assert [(p.code, p.field) for p in problems] == [("settings_invalid", ("schema",))]
+    loaded = load_workflow(old, make_resolver())
+    assert isinstance(loaded, Workflow)
+    assert [p.name for p in loaded.nodes[0].outputs] == ["t"]
+    document = stored_form(loaded)
+    assert isinstance(document, dict)
+    assert document["schema"] == 2
+    kept = document["nodes"]
+    assert isinstance(kept, list)
+    assert all(isinstance(n, dict) and "inputs" not in n and "outputs" not in n for n in kept)

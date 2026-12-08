@@ -27,10 +27,11 @@ def fit_inputs(
     fitted: dict[str, JsonValue] = {}
     for port in ports:
         source = value_source(port, None, values)
+        if source == "missing":
+            problems.append(InputProblem(port=port.name, message=f"{port.name}: no value."))
+            continue
         value = values[port.name] if source == "typed" else port.default
         if value is None:
-            if port.required:
-                problems.append(InputProblem(port=port.name, message=f"{port.name}: no value."))
             continue
         found = check_value(port.type, value, port.name)
         problems += [InputProblem(port=port.name, message=message) for message in found]

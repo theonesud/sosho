@@ -7,7 +7,6 @@ ProblemCode = Literal[
     "settings_invalid",
     "unknown_function",
     "unknown_workflow",
-    "ports_out_of_date",
     "broken_wire",
     "type_mismatch",
     "multiple_wires",

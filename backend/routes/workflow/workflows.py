@@ -8,18 +8,21 @@ from backend.common.errors import ConflictError
 from backend.database.workflow.versions import VersionSummary, WorkflowSummary
 from backend.packages.workflow.domain.check import parse_workflow
 from backend.packages.workflow.domain.errors import NotFoundError
+from backend.packages.workflow.domain.load import fill_ports
 from backend.packages.workflow.domain.nodes import Workflow
 from backend.packages.workflow.domain.problems import Problem
 from backend.packages.workflow.domain.seed import seed_workflow
 from backend.packages.workflow.domain.types import IDENTIFIER
 from backend.packages.workflow.domain.versions import VersionRecord
 from backend.packages.workflow.engine import context as engine_context
+from backend.packages.workflow.engine.resolvers import resolver_for
 from backend.packages.workflow.services.checking import (
     Checked,
     DerivedPorts,
     NodeUpdate,
     check_draft,
 )
+from backend.packages.workflow.services.compat import VersionOut, version_out
 from backend.packages.workflow.services.workflows import delete_workflow
 from backend.routes.workflow.errors import ProblemsError
 
@@ -130,17 +133,22 @@ async def read_version(workflow_id: str, version: int) -> VersionRecord:
     return record
 
 
+async def _version_out(record: VersionRecord) -> VersionOut:
+    resolver = await resolver_for(record.workflow)
+    return version_out(record, fill_ports(record.workflow, resolver))
+
+
 @router.get("/workflows/{workflow_id}/latest")
-async def get_latest(workflow_id: str) -> VersionRecord:
+async def get_latest(workflow_id: str) -> VersionOut:
     summary = await _summary(workflow_id)
     if summary.latest_version is None:
         raise NotFoundError(f"Workflow {workflow_id} has no version yet.")
-    return await read_version(workflow_id, summary.latest_version)
+    return await _version_out(await read_version(workflow_id, summary.latest_version))
 
 
 @router.get("/workflows/{workflow_id}/versions/{version}")
-async def get_version(workflow_id: str, version: int) -> VersionRecord:
-    return await read_version(workflow_id, version)
+async def get_version(workflow_id: str, version: int) -> VersionOut:
+    return await _version_out(await read_version(workflow_id, version))
 
 
 @router.post("/workflows/{workflow_id}/versions", status_code=201)

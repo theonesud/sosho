@@ -160,7 +160,6 @@ def _port(arg: ast.arg, default: ast.expr | None, types: _Types) -> Port:
     return Port(
         name=arg.arg,
         type=value_type,
-        required=False,
         default=_default(default, value_type, where),
     )
 

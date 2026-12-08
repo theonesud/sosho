@@ -79,7 +79,7 @@ def main_workflow(narrow: bool = False) -> Workflow:
         start_node(
             Port(name="person", type=PERSON),
             Port(name="topic", type=TEXT),
-            Port(name="name", type=TEXT, required=False, default="world"),
+            Port(name="name", type=TEXT, default="world"),
         ),
         function(
             "pack",
@@ -125,7 +125,7 @@ def failing_workflow() -> Workflow:
 def optional_start_workflow() -> Workflow:
     item: dict[str, JsonValue] = {"item_type": {"kind": "text"}, "count": 2}
     nodes = [
-        start_node(Port(name="word", type=TEXT), Port(name="note", type=TEXT, required=False)),
+        start_node(Port(name="word", type=TEXT), Port(name="note", type=TEXT, default="")),
         function("pack", "make_list", item),
         end_node(),
     ]

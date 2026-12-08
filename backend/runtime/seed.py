@@ -8,6 +8,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
 
 from backend.common.paths import WORKFLOW_PACKAGE_DIR
+from backend.packages.workflow.domain.upgrade import upgrade
 
 SEED_DIR = WORKFLOW_PACKAGE_DIR / "workflows"
 DEFAULT_URL = "http://127.0.0.1:3000"
@@ -25,7 +26,7 @@ class SeedFile(BaseModel):
     wires: list[JsonValue]
 
     def draft(self) -> JsonValue:
-        return {"id": self.id, "nodes": self.nodes, "wires": self.wires}
+        return upgrade({"id": self.id, "nodes": self.nodes, "wires": self.wires})
 
 
 @dataclass

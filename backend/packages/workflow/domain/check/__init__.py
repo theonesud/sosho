@@ -16,6 +16,7 @@ from backend.packages.workflow.domain.check.wire_rules import (
 )
 from backend.packages.workflow.domain.derived import Derived
 from backend.packages.workflow.domain.nodes import (
+    SCHEMA_VERSION,
     NodeType,
     StartNode,
     WebhookMethod,
@@ -24,6 +25,7 @@ from backend.packages.workflow.domain.nodes import (
 )
 from backend.packages.workflow.domain.problems import Problem
 from backend.packages.workflow.domain.signatures import Resolver, WorkflowRef
+from backend.packages.workflow.domain.upgrade import upgrade
 
 
 def _contains(workflow_id: str, start: WorkflowRef, resolver: Resolver) -> bool:
@@ -124,7 +126,19 @@ def _located(data: JsonValue, location: tuple[str | int, ...], message: str) -> 
     return Problem("settings_invalid", text, field=location or None)
 
 
-def parse_workflow(data: JsonValue) -> Workflow | list[Problem]:
+def _newer_schema(data: JsonValue) -> Problem | None:
+    schema = data.get("schema") if isinstance(data, dict) else None
+    if isinstance(schema, int) and not isinstance(schema, bool) and schema > SCHEMA_VERSION:
+        msg = f"The workflow schema {schema} is newer than schema {SCHEMA_VERSION}."
+        return Problem("settings_invalid", msg, field=("schema",))
+    return None
+
+
+def parse_workflow(raw: JsonValue) -> Workflow | list[Problem]:
+    newer = _newer_schema(raw)
+    if newer is not None:
+        return [newer]
+    data = upgrade(raw)
     try:
         return TypeAdapter(Workflow).validate_python(data)
     except ValidationError as error:

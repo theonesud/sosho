@@ -71,7 +71,7 @@ def step_parser_other_return_is_one_result_output() -> None:
     parsed = parse("def f(a: int) -> list[str]:" + ONE)
     assert [(o.name, o.type) for o in parsed.outputs] == [("result", ListType(item=TEXT))]
     assert parsed.object_result is False
-    assert [p.required for p in parsed.inputs] == [True]
+    assert [p.default for p in parsed.inputs] == [None]
 
 
 def step_parser_default_makes_an_input_optional_with_that_default() -> None:
@@ -80,12 +80,12 @@ def step_parser_default_makes_an_input_optional_with_that_default() -> None:
         " -> int:" + ONE
     )
     assert parsed.problems == []
-    assert [(p.name, p.required, p.default) for p in parsed.inputs] == [
-        ("a", False, 3),
-        ("b", False, "x"),
-        ("c", False, [1]),
-        ("d", False, False),
-        ("e", False, -1.5),
+    assert [(p.name, p.default) for p in parsed.inputs] == [
+        ("a", 3),
+        ("b", "x"),
+        ("c", [1]),
+        ("d", False),
+        ("e", -1.5),
     ]
 
 
@@ -94,7 +94,7 @@ def step_parser_allows_private_helpers_and_typed_dict_classes() -> None:
     assert parsed.problems == []
     assert parsed.function == "go"
     assert [o.name for o in parsed.outputs] == ["total", "who"]
-    assert [(p.name, p.required) for p in parsed.inputs] == [
+    assert [(p.name, p.default is None) for p in parsed.inputs] == [
         ("a", True),
         ("who", True),
         ("tag", False),

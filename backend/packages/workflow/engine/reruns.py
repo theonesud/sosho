@@ -7,6 +7,7 @@ from pydantic import Field
 from backend.database.workflow.records import HumanRequest, NodeRunRecord, Record, RunDetail
 from backend.packages.workflow.domain.errors import ConflictError
 from backend.packages.workflow.domain.fit import fit_inputs, input_ports
+from backend.packages.workflow.domain.load import fill_ports
 from backend.packages.workflow.domain.nodes import HumanNode, Workflow
 from backend.packages.workflow.domain.problems import Refusal
 from backend.packages.workflow.domain.signatures import Resolver
@@ -48,6 +49,7 @@ async def rerun_node(
     refusal = check_refusal(workflow, resolver)
     if refusal is not None:
         return refusal
+    workflow = fill_ports(workflow, resolver)
     detail = await read_run(run_id)
     node = next((n for n in workflow.nodes if n.id == node_id), None)
     if detail is None or node is None:

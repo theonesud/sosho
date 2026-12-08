@@ -35,9 +35,19 @@ Source code is in `backend/packages/workflow`. Tests are in `backend/packages/wo
 5. A setting cannot take a wire.
 6. Each node has a title.
 
-A node stores its input list and output list with its settings. The check uses these lists to match wires.
+A saved node does not store its input list or output list. The system derives the ports from the settings and fills them in memory when it loads a workflow. The check uses the derived ports to match wires.
 
 A port name matches `^[A-Za-z][A-Za-z0-9_]{0,63}$`. Port names are unique in one node.
+
+## Schema version
+
+The workflow document has the top-level key `"schema"`. The current schema is 2. A schema 2 document stores nodes with settings, and wires. It does not store `inputs` or `outputs` of a node, a `required` flag of a port, or `prompt_base` of an Agent.
+
+`upgrade` in `domain/upgrade.py` is a pure function. It turns a document with no `schema` key into schema 2. It removes the node ports, the `required` flags, and `prompt_base`. A schema 2 document passes through unchanged. A document with a higher schema gives a `settings_invalid` problem with the field `schema`.
+
+The system applies `upgrade` when it reads a document: at `parse_workflow`, when it reads a stored version, and when the engine reads a payload. Stored rows do not change. A save stores schema 2 with `stored_form`.
+
+`load_workflow` in `domain/load.py` upgrades, parses, and fills the node ports with `fill_ports`. The engine runs `fill_ports` before it starts a run or a rerun. `services/compat.py` holds the response shims for the frontend. The shims add the derived node ports, the `required` flag, and `prompt_base` to a response.
 
 ## Node kinds
 
@@ -58,7 +68,7 @@ A port name matches `^[A-Za-z][A-Za-z0-9_]{0,63}$`. Port names are unique in one
 - `default`: the port has a default.
 - `missing`: no source gives a value.
 
-The check rule `missing_input`, the input fit in `domain/fit.py`, and the input bind in `domain/readiness.py` use this function. A port with `required` false and no default is not a problem. It binds to no value.
+The check rule `missing_input`, the input fit in `domain/fit.py`, and the input bind in `domain/readiness.py` use this function. A port has no `required` flag. An input without a default is required. An input with a default is optional. A port is missing when `value_source` gives `missing`.
 
 ## Values and types
 
@@ -100,7 +110,7 @@ There are six node types.
 
 ### Start
 
-- Settings: the workflow inputs. Each input has a name, a type, a required flag, and a default.
+- Settings: the workflow inputs. Each input has a name, a type, and a default. An input without a default is required.
 - Settings: the start method. The methods are `manual`, `webhook`, and `schedule`.
 - Outputs: one output for each workflow input.
 - A workflow needs exactly one Start node.
@@ -238,7 +248,6 @@ The check reports these problem codes:
 - `start_count` and `end_count`: a workflow needs one Start node and at most one End node.
 - `duplicate_node`: two nodes share one ID.
 - `unknown_function` and `unknown_workflow`: a function item or a workflow does not exist.
-- `ports_out_of_date`: the saved inputs or outputs of a node do not match the ports derived from its settings.
 - `broken_wire`: a wire uses a node, an output, or an input that does not exist.
 - `type_mismatch`: the type of an output does not match the type of an input.
 - `multiple_wires`: an input has more than one wire.

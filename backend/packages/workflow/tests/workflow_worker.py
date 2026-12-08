@@ -108,13 +108,17 @@ async def failure(tmp_path: Path, url: str | None = None) -> None:
 
 async def optional_start(tmp_path: Path, url: str | None = None) -> None:
     async with workflow_runtime(tmp_path, url) as store:
+        refused = await start_run(optional_start_workflow(), 1, {"note": "x"}, RESOLVER)
+        assert isinstance(refused, Refusal)
+        assert [p.port for p in refused.inputs] == ["word"]
         run_id = await start_run(optional_start_workflow(), 1, {"word": "tea"}, RESOLVER)
         assert isinstance(run_id, str)
         detail = await wait_run(run_id)
         nodes = {r.node_id: r for r in detail.node_runs}
-        assert (nodes["start"].status, nodes["start"].outputs) == ("done", {"word": "tea"})
-        assert nodes["pack"].status == "failed"
-        assert nodes["pack"].error is not None
-        assert "item2: no value" in nodes["pack"].error
-        assert (detail.run.status, detail.run.failed_node) == ("failed", "pack")
+        assert (nodes["start"].status, nodes["start"].outputs) == (
+            "done",
+            {"word": "tea", "note": ""},
+        )
+        assert nodes["pack"].outputs == {"list": ["tea", ""]}
+        assert detail.run.status == "done"
         await forget(store, run_id)

@@ -11,6 +11,7 @@ from api_scenarios import (
     run_streams_events_refuses_bad_input_and_reruns_a_node,
     save_conflict_problems_and_check,
     schedule_starts_a_due_run_once,
+    schema_one_document_is_upgraded_on_read_and_never_rewritten,
     webhook_starts_a_run_and_a_second_workflow_cannot_take_the_path,
 )
 from api_support import delete_created_rows, wait_finished
@@ -24,6 +25,7 @@ from fastapi.testclient import TestClient
 
 def test_workflow_lifecycle_journey(api: TestClient) -> None:
     save_conflict_problems_and_check(api)
+    schema_one_document_is_upgraded_on_read_and_never_rewritten(api)
     rename_changes_the_name_and_rejects_bad_requests(api)
     run_streams_events_refuses_bad_input_and_reruns_a_node(api)
     beta_run = api.get("/api/workflow/workflows/beta/runs").json()[0]["id"]

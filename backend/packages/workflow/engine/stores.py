@@ -8,6 +8,7 @@ from backend.database.workflow.versions import (
     WorkflowRepo,
     WorkflowSummary,
 )
+from backend.packages.workflow.domain.load import stored_form
 from backend.packages.workflow.domain.nodes import Workflow
 from backend.packages.workflow.domain.versions import VersionRecord
 
@@ -23,9 +24,7 @@ class VersionStore:
     def create(
         self, workflow_id: str, name: str, description: str, workflow: Workflow, now: datetime
     ) -> VersionRecord:
-        row = self._repo.create(
-            workflow_id, name, description, workflow.model_dump(mode="json"), now
-        )
+        row = self._repo.create(workflow_id, name, description, stored_form(workflow), now)
         return _record(row)
 
     def rename(self, workflow_id: str, name: str) -> bool:
@@ -43,9 +42,7 @@ class VersionStore:
     def add_version(
         self, workflow_id: str, base_version: int, workflow: Workflow, now: datetime
     ) -> VersionRecord:
-        row = self._repo.add_version(
-            workflow_id, base_version, workflow.model_dump(mode="json"), now
-        )
+        row = self._repo.add_version(workflow_id, base_version, stored_form(workflow), now)
         return _record(row)
 
     def get_version(self, workflow_id: str, version: int) -> VersionRecord | None:

@@ -7,6 +7,7 @@ from pydantic import JsonValue
 from backend.database.workflow.records import RunDetail
 from backend.packages.workflow.domain.check import check_workflow
 from backend.packages.workflow.domain.fit import fit_inputs, input_ports
+from backend.packages.workflow.domain.load import fill_ports
 from backend.packages.workflow.domain.nodes import StartNode, Workflow
 from backend.packages.workflow.domain.problems import Refusal
 from backend.packages.workflow.domain.signatures import Resolver
@@ -32,6 +33,7 @@ async def start_run(
     refusal = check_refusal(workflow, resolver)
     if refusal is not None:
         return refusal
+    workflow = fill_ports(workflow, resolver)
     start = next(node for node in workflow.nodes if isinstance(node, StartNode))
     fitted, bad = fit_inputs(input_ports(start), inputs)
     if bad:

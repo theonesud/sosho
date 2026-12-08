@@ -178,7 +178,7 @@ def failures_name_the_inner_node_and_a_bad_sub_workflow_never_starts(client: Tes
 
     broken = list_workflow("broken")
     pack = next(n for n in broken.nodes if n.id == "pack")
-    pack.outputs = []
+    pack.fixed = {"nope": 1}
     assert (
         client.post("/api/workflow/workflows", json={"id": "broken", "name": "broken"}).status_code
         == 201
@@ -188,7 +188,7 @@ def failures_name_the_inner_node_and_a_bad_sub_workflow_never_starts(client: Tes
     assert create_and_save(client, held_wrap).status_code == 201
     held = wait_finished(client, start_run(client, "holder", {"topic": "tea"}))
     assert held.run.status == "failed"
-    assert "ports_out_of_date" in (held.run.error or "")
+    assert "bad_fixed_value" in (held.run.error or "")
     assert node_runs(client, held.run.id)["sub"].sub_run_id is not None
     sub_id = str(node_runs(client, held.run.id)["sub"].sub_run_id)
     assert client.get(f"/api/workflow/runs/{sub_id}").status_code == 404

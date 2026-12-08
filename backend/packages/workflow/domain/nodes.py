@@ -1,4 +1,4 @@
-from typing import Annotated, Literal, Self
+from typing import Annotated, Final, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
@@ -52,7 +52,6 @@ class EndSettings(Loose):
 class AgentSettings(Loose):
     role: str = Field(min_length=1)
     system_prompt: str = ""
-    prompt_base: str | None = None
     user_prompt: str = ""
     skills: list[str] = Field(default_factory=list[str])
     tools: list[str] = Field(default_factory=list[str])
@@ -146,9 +145,13 @@ class Wire(Frozen):
     to_port: str
 
 
-class Workflow(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+SCHEMA_VERSION: Final = 2
 
+
+class Workflow(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True, serialize_by_alias=True)
+
+    schema_version: Literal[2] = Field(default=SCHEMA_VERSION, alias="schema")
     id: str = Field(min_length=1)
     nodes: list[Node] = Field(default_factory=list[Node])
     wires: list[Wire] = Field(default_factory=list[Wire])
