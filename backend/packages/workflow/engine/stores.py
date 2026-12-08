@@ -1,5 +1,6 @@
 from datetime import datetime
 
+from pydantic import JsonValue
 from sqlalchemy import Engine
 
 from backend.database.workflow.versions import (
@@ -48,6 +49,10 @@ class VersionStore:
     def get_version(self, workflow_id: str, version: int | None) -> VersionRecord | None:
         row = self._repo.get_version(workflow_id, version)
         return _record(row) if row else None
+
+    def raw_version(self, workflow_id: str, version: int) -> JsonValue:
+        row = self._repo.get_version(workflow_id, version)
+        return row.workflow if row else None
 
     def latest_versions(self) -> list[VersionRecord]:
         return [_record(row) for row in self._repo.latest_versions()]

@@ -357,6 +357,30 @@ A rerun repeats one node with the input values stored in the run. Use `POST /api
 
 Each run record stores the workflow ID and the version it used. Each node run record stores its input values and its output values.
 
+## Run view
+
+`GET /api/workflow/runs/{run_id}` (also `cancel` and `resume`) returns the run record, `node_runs`, `history`, and `dbos_status`. It also returns these fields:
+
+| Field | Shape |
+| :--- | :--- |
+| `outputs` | The End values of the run, by name. The same object as `run.outputs`. |
+| `failed_node` | The ID of the node that failed, or `null`. |
+| `stop_reason` | `null` while the run is `running`. Else `{"code": ..., "error": text or null}`. |
+| `tokens` | `{"total": Usage, "nodes": {node_id: Usage}}`. |
+| `workflow` | The workflow document of the run, with the node ports filled in. `null` if the version no longer exists. |
+
+- `stop_reason.code` is one of `completed`, `failed`, `rejected`, `cancelled`, `stopped`. A `stopped` run with a rejected node gives `rejected`. A `stopped` run with a cancelled node gives `cancelled`. Any other `stopped` run gives `stopped`. `error` is `run.error`.
+- `Usage` is `{"input_tokens", "output_tokens", "total_tokens", "cost"}`. The engine stores it on each node run (`usage`) from the pi session result or from the `decision` call. `tokens` adds the usage of all attempts in `history`. A node with no usage is not in `nodes`.
+- `workflow` is the stored version of the run, read through `upgrade` and `load_workflow`. The run view draws from this document and from the stored node runs, not from the latest version.
+- A run that an older schema recorded can hold old port names. When the stored version has a schema below 5 and the keys of a node run do not match the upgraded document, `node_runs`, `history`, and `run.outputs` use the upgraded names. The system pairs each stored wire with its upgraded wire, and maps the old `answer` output of an Agent to its data name. Stored rows do not change.
+
+The run folder is `runs_dir/workflow/<run_id>`. Two routes read it. Both return 404 for an unknown run.
+
+- `GET /api/workflow/runs/{run_id}/files` returns a list of `{"path", "name", "size", "media_type", "modified_at"}`. It walks the folder, sorted by `path`, with at most 1000 entries. `path` is relative with `/` separators. A symlink that points outside the folder is not listed.
+- `GET /api/workflow/runs/{run_id}/files/{path}` returns the bytes of one file with its media type and `X-Content-Type-Options: nosniff`. The route resolves the path. A path outside the run folder, an absolute path, or a symlink that points outside gives 422 with the error code `path_refused`. A missing file or a folder gives 404.
+
+`GET /api/workflow/workflows` returns each workflow summary with `waiting_runs`. It counts the root runs that have at least one pending Human request, including requests in sub-runs. The count goes to the workflow of the root run.
+
 ## Workflow versions
 
 - A save creates the next version number. The request sends `base_version`, the version the editor loaded.

@@ -28,6 +28,19 @@ class Usage(Record):
     cost: float | None = None
 
 
+StopCode = Literal["completed", "failed", "rejected", "cancelled", "stopped"]
+
+
+class RunStop(Record):
+    code: StopCode
+    error: str | None = None
+
+
+class RunTokens(Record):
+    total: Usage = Field(default_factory=Usage)
+    nodes: dict[str, Usage] = Field(default_factory=dict[str, Usage])
+
+
 class NodeRunRecord(Record):
     id: str
     run_id: str
@@ -109,3 +122,8 @@ class RunDetail(Record):
     dbos_status: str | None = None
     node_runs: list[NodeRunRecord]
     history: list[NodeRunRecord] = Field(default_factory=list[NodeRunRecord])
+    outputs: dict[str, JsonValue] = Field(default_factory=dict[str, JsonValue])
+    failed_node: str | None = None
+    stop_reason: RunStop | None = None
+    tokens: RunTokens = Field(default_factory=RunTokens)
+    workflow: JsonValue = None

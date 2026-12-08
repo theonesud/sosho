@@ -2,7 +2,7 @@ import asyncio
 from typing import Annotated
 
 from fastapi import APIRouter, Header, Query
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, JsonValue
 
 from backend.database.workflow.records import HumanRequest, RunDetail, RunRecord, RunStatus
@@ -14,6 +14,13 @@ from backend.packages.workflow.engine.control import cancel_run, resume_run
 from backend.packages.workflow.engine.dbos_admin import RESUMABLE, dbos_status
 from backend.packages.workflow.engine.reruns import RerunStarted, rerun_node
 from backend.packages.workflow.engine.resolvers import resolver_for
+from backend.packages.workflow.engine.run_files import (
+    RunFile,
+    list_run_files,
+    media_type_of,
+    resolve_run_file,
+)
+from backend.packages.workflow.engine.run_view import run_view
 from backend.packages.workflow.engine.starts import read_run, start_run
 from backend.routes.workflow.errors import ProblemsError, RefusedError
 from backend.routes.workflow.events import event_frames, parse_last_event_id
@@ -22,6 +29,7 @@ from backend.routes.workflow.workflows import read_version
 router = APIRouter()
 RECORD_WAIT_ATTEMPTS = 250
 RECORD_WAIT_SECONDS = 0.02
+NO_SNIFF = {"X-Content-Type-Options": "nosniff"}
 
 
 class StartRequest(BaseModel):
@@ -98,21 +106,22 @@ async def list_all_runs(
 async def get_run(run_id: str) -> RunDetail:
     detail = await _detail(run_id)
     if detail.run.status != "running":
-        return detail
+        return await run_view(detail)
     state = await dbos_status(run_id)
-    return detail.model_copy(update={"dbos_status": state if state in RESUMABLE else None})
+    shown = detail.model_copy(update={"dbos_status": state if state in RESUMABLE else None})
+    return await run_view(shown)
 
 
 @router.post("/runs/{run_id}/cancel", status_code=202)
 async def cancel(run_id: str) -> RunDetail:
     await cancel_run(run_id)
-    return await _detail(run_id)
+    return await run_view(await _detail(run_id))
 
 
 @router.post("/runs/{run_id}/resume", status_code=202)
 async def resume(run_id: str) -> RunDetail:
     await resume_run(run_id)
-    return await _detail(run_id)
+    return await run_view(await _detail(run_id))
 
 
 @router.post("/runs/{run_id}/nodes/{node_id}/rerun", status_code=202)
@@ -133,3 +142,18 @@ async def events(
     await _detail(run_id)
     frames = event_frames(run_id, parse_last_event_id(last_event_id))
     return StreamingResponse(frames, media_type="text/event-stream")
+
+
+@router.get("/runs/{run_id}/files")
+async def list_files(run_id: str) -> list[RunFile]:
+    await _detail(run_id)
+    runs_dir = engine_context.current().settings.runs_dir
+    return await asyncio.to_thread(list_run_files, runs_dir, run_id)
+
+
+@router.get("/runs/{run_id}/files/{path:path}")
+async def get_file(run_id: str, path: str) -> FileResponse:
+    await _detail(run_id)
+    runs_dir = engine_context.current().settings.runs_dir
+    found = await asyncio.to_thread(resolve_run_file, runs_dir, run_id, path)
+    return FileResponse(found, media_type=media_type_of(found), headers=NO_SNIFF)

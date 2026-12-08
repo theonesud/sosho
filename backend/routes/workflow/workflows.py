@@ -28,6 +28,10 @@ from backend.routes.workflow.errors import ProblemsError
 router = APIRouter()
 
 
+class WorkflowListItem(WorkflowSummary):
+    waiting_runs: int = 0
+
+
 class WorkflowCreate(BaseModel):
     id: str = Field(pattern=IDENTIFIER, max_length=64)
     name: str = Field(min_length=1, max_length=200)
@@ -91,8 +95,14 @@ async def _summary(workflow_id: str) -> WorkflowSummary:
 
 
 @router.get("/workflows")
-async def list_workflows() -> list[WorkflowSummary]:
-    return await asyncio.to_thread(engine_context.current().workflows.list_all)
+async def list_workflows() -> list[WorkflowListItem]:
+    context = engine_context.current()
+    found = await asyncio.to_thread(context.workflows.list_all)
+    waiting = await asyncio.to_thread(context.store.waiting_counts)
+    return [
+        WorkflowListItem(**item.model_dump(), waiting_runs=waiting.get(item.id, 0))
+        for item in found
+    ]
 
 
 @router.post("/workflows", status_code=201)

@@ -363,6 +363,30 @@ class WorkflowStore:
         with self._engine.connect() as conn:
             return [_request(row) for row in conn.execute(query).mappings()]
 
+    def waiting_counts(self) -> dict[str, int]:
+        pending = select(HUMAN_REQUESTS.c.run_id).where(HUMAN_REQUESTS.c.status == "pending")
+        roots: dict[str, set[str]] = {}
+        with self._engine.connect() as conn:
+            for run_id in set(conn.execute(pending).scalars()):
+                root = self._root_run(conn, run_id)
+                if root is not None:
+                    roots.setdefault(root[1], set()).add(root[0])
+        return {workflow_id: len(runs) for workflow_id, runs in roots.items()}
+
+    def _root_run(self, conn: Connection, run_id: str) -> tuple[str, str] | None:
+        found: tuple[str, str] | None = None
+        current: str | None = run_id
+        seen: set[str] = set()
+        while current is not None and current not in seen:
+            seen.add(current)
+            query = select(RUNS.c.id, RUNS.c.workflow_id, RUNS.c.parent_run_id)
+            row = conn.execute(query.where(RUNS.c.id == current)).first()
+            if row is None:
+                break
+            found = (row[0], row[1])
+            current = row[2]
+        return found
+
     def answer_request(
         self, request_id: str, status: str, values: dict[str, JsonValue], answered_at: datetime
     ) -> bool:
