@@ -15,7 +15,7 @@ from api_support import (
 )
 from dbos import DBOS
 from fastapi.testclient import TestClient
-from pydantic import TypeAdapter
+from pydantic import BaseModel, JsonValue, TypeAdapter
 
 from backend.database.workflow.records import RunRecord
 from backend.database.workflow.versions import WorkflowSummary
@@ -37,6 +37,14 @@ ROLES = TypeAdapter(list[Role])
 SKILLS = TypeAdapter(list[Skill])
 PROMPTS = TypeAdapter(list[Prompt])
 RUNS = TypeAdapter(list[RunRecord])
+
+
+class RawProblems(BaseModel):
+    problems: list[dict[str, JsonValue]]
+
+
+class RawEnvelope(BaseModel):
+    error: RawProblems
 
 
 def save_conflict_problems_and_check(client: TestClient) -> None:
@@ -68,6 +76,8 @@ def save_conflict_problems_and_check(client: TestClient) -> None:
     assert broken.status_code == 422
     assert error_of(broken.json()).code == "workflow_invalid"
     assert "broken_wire" in codes(error_of(broken.json()).problems)
+    raw = RawEnvelope.model_validate(broken.json()).error.problems
+    assert all({"field", "severity"} <= set(problem) for problem in raw)
     assert (
         VersionRecord.model_validate(
             client.get("/api/workflow/workflows/alpha/latest").json()
@@ -81,6 +91,8 @@ def save_conflict_problems_and_check(client: TestClient) -> None:
     assert set(checked.derived) == {"start", "pack", "end"}
     garbage = client.post("/api/workflow/check", json={"workflow": {"id": "alpha", "nodes": 3}})
     assert codes(Checked.model_validate(garbage.json()).problems) == {"settings_invalid"}
+    first_problem = RawProblems.model_validate(garbage.json()).problems[0]
+    assert (first_problem["field"], first_problem["severity"]) == (["nodes"], "error")
     empty = save(client, workflow.model_copy(update={"nodes": []}), 1)
     assert empty.status_code == 422
     assert "start_count" in codes(error_of(empty.json()).problems)

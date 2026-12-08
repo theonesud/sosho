@@ -56,7 +56,7 @@ async def _open_body(
     if found is None:
         return {**opened, "error": f"Node {node.id}: {where} was not found.", "inputs": inputs}
     resolver = await resolver_for(found.workflow)
-    problems = check_workflow(found.workflow, resolver)
+    problems = check_workflow(found.workflow, resolver).problems
     if problems:
         text = "; ".join(f"{p.code}: {p.message}" for p in problems)
         return {

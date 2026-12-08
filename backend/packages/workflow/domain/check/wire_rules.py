@@ -1,10 +1,11 @@
 from collections import Counter
 
-from backend.packages.workflow.domain.derive import Derived
+from backend.packages.workflow.domain.derived import Derived
 from backend.packages.workflow.domain.nodes import Wire, Workflow
 from backend.packages.workflow.domain.ports import Port
 from backend.packages.workflow.domain.problems import Problem
-from backend.packages.workflow.domain.types import ObjectType, ValueType
+from backend.packages.workflow.domain.sources import value_source
+from backend.packages.workflow.domain.types import ObjectType, ValueType, same_type
 
 
 def resolve_output(outputs: list[Port], path: str) -> ValueType | None:
@@ -39,7 +40,7 @@ def wire_problems(workflow: Workflow, derived: dict[str, Derived]) -> list[Probl
             found.append(_broken(wire, f"Output {wire.from_port} does not exist."))
         if in_port is None:
             found.append(_broken(wire, f"Input {wire.to_port} does not exist."))
-        if out_type is not None and in_port is not None and out_type != in_port.type:
+        if out_type is not None and in_port is not None and not same_type(out_type, in_port.type):
             msg = f"The output type does not match the input type of {wire.to_port}."
             found.append(Problem("type_mismatch", msg, wire=wire))
     return found
@@ -55,15 +56,17 @@ def multiple_wire_problems(workflow: Workflow) -> list[Problem]:
 
 
 def missing_input_problems(workflow: Workflow, derived: dict[str, Derived]) -> list[Problem]:
-    wired = {(w.to_node, w.to_port) for w in workflow.wires}
+    wires = {(w.to_node, w.to_port): w for w in workflow.wires}
     found: list[Problem] = []
     for node in workflow.nodes:
         info = derived.get(node.id)
         for port in info.inputs if info else []:
-            has_value = (node.id, port.name) in wired or port.name in node.fixed
-            if port.required and not has_value and port.default is None:
+            wire = wires.get((node.id, port.name))
+            if port.required and value_source(port, wire, node.fixed) == "missing":
                 msg = f"Input {port.name} needs a wire, a fixed value, or a default."
-                found.append(Problem("missing_input", msg, node=node.id, port=port.name))
+                found.append(
+                    Problem("missing_input", msg, node=node.id, port=port.name, severity="missing")
+                )
     return found
 
 

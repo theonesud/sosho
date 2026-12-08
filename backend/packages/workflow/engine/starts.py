@@ -16,7 +16,7 @@ from backend.packages.workflow.engine.run_loop import run_workflow
 
 
 def check_refusal(workflow: Workflow, resolver: Resolver) -> Refusal | None:
-    problems = check_workflow(workflow, resolver)
+    problems = check_workflow(workflow, resolver).problems
     if problems:
         return Refusal("The workflow has problems. Fix them first.", problems=problems)
     return None

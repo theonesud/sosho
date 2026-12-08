@@ -1,8 +1,11 @@
 from collections import Counter
 from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import get_args
 
 from pydantic import JsonValue, TypeAdapter, ValidationError
 
+from backend.packages.workflow.domain.catalogs import Catalogs
 from backend.packages.workflow.domain.check.node_rules import check_node
 from backend.packages.workflow.domain.check.wire_rules import (
     cycle_problems,
@@ -11,8 +14,14 @@ from backend.packages.workflow.domain.check.wire_rules import (
     wire_problems,
     wired_and_fixed_problems,
 )
-from backend.packages.workflow.domain.derive import Derived
-from backend.packages.workflow.domain.nodes import StartNode, WebhookMethod, Workflow, WorkflowNode
+from backend.packages.workflow.domain.derived import Derived
+from backend.packages.workflow.domain.nodes import (
+    NodeType,
+    StartNode,
+    WebhookMethod,
+    Workflow,
+    WorkflowNode,
+)
 from backend.packages.workflow.domain.problems import Problem
 from backend.packages.workflow.domain.signatures import Resolver, WorkflowRef
 
@@ -62,18 +71,27 @@ def _hook_problems(workflow: Workflow, taken: Mapping[str, str]) -> list[Problem
     return found
 
 
+@dataclass(frozen=True)
+class CheckResult:
+    problems: list[Problem]
+    derived: dict[str, Derived]
+
+
 def check_workflow(
-    workflow: Workflow, resolver: Resolver, taken_hooks: Mapping[str, str] | None = None
-) -> list[Problem]:
+    workflow: Workflow,
+    resolver: Resolver,
+    taken_hooks: Mapping[str, str] | None = None,
+    catalogs: Catalogs | None = None,
+) -> CheckResult:
     found = _structure_problems(workflow, resolver)
     found += _hook_problems(workflow, taken_hooks or {})
     derived: dict[str, Derived] = {}
     for node in workflow.nodes:
-        node_found, info = check_node(node, resolver)
+        node_found, info = check_node(node, resolver, catalogs)
         found += node_found
         if info is not None:
             derived.setdefault(node.id, info)
-    return [
+    problems = [
         *found,
         *wire_problems(workflow, derived),
         *multiple_wire_problems(workflow),
@@ -81,13 +99,33 @@ def check_workflow(
         *wired_and_fixed_problems(workflow),
         *cycle_problems(workflow),
     ]
+    return CheckResult(problems, derived)
+
+
+NODE_TYPES: tuple[str, ...] = get_args(NodeType)
+
+
+def _node_id(data: JsonValue, index: int) -> str | None:
+    nodes = data.get("nodes") if isinstance(data, dict) else None
+    node = nodes[index] if isinstance(nodes, list) and index < len(nodes) else None
+    found = node.get("id") if isinstance(node, dict) else None
+    return found if isinstance(found, str) else None
+
+
+def _located(data: JsonValue, location: tuple[str | int, ...], message: str) -> Problem:
+    text = f"{'.'.join(map(str, location))}: {message}"
+    if len(location) >= 2 and location[0] == "nodes" and isinstance(location[1], int):
+        rest = location[2:]
+        if rest and rest[0] in NODE_TYPES:
+            rest = rest[1:]
+        return Problem(
+            "settings_invalid", text, node=_node_id(data, location[1]), field=rest or None
+        )
+    return Problem("settings_invalid", text, field=location or None)
 
 
 def parse_workflow(data: JsonValue) -> Workflow | list[Problem]:
     try:
         return TypeAdapter(Workflow).validate_python(data)
     except ValidationError as error:
-        return [
-            Problem("settings_invalid", f"{'.'.join(map(str, e['loc']))}: {e['msg']}")
-            for e in error.errors()
-        ]
+        return [_located(data, e["loc"], e["msg"]) for e in error.errors()]

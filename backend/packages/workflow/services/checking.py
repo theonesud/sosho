@@ -2,15 +2,16 @@ import asyncio
 
 from pydantic import BaseModel
 
+from backend.packages.workflow.domain.catalogs import Catalogs
 from backend.packages.workflow.domain.check import check_workflow
-from backend.packages.workflow.domain.derive import Derived, derive_ports
 from backend.packages.workflow.domain.nodes import Workflow, WorkflowNode
 from backend.packages.workflow.domain.ports import Port
 from backend.packages.workflow.domain.problems import Problem
-from backend.packages.workflow.domain.signatures import Resolver
 from backend.packages.workflow.domain.triggers import hook_owners
 from backend.packages.workflow.engine import context as engine_context
 from backend.packages.workflow.engine.resolvers import store_resolver
+from backend.packages.workflow.library.roles import read_roles
+from backend.packages.workflow.services.catalog import read_skills
 
 
 class DerivedPorts(BaseModel):
@@ -31,13 +32,12 @@ class Checked(BaseModel):
     updates: dict[str, NodeUpdate] = {}
 
 
-def _derived(workflow: Workflow, resolver: Resolver) -> dict[str, DerivedPorts]:
-    found: dict[str, DerivedPorts] = {}
-    for node in workflow.nodes:
-        derived = derive_ports(node, resolver)
-        if isinstance(derived, Derived):
-            found.setdefault(node.id, DerivedPorts(inputs=derived.inputs, outputs=derived.outputs))
-    return found
+def _catalogs() -> Catalogs:
+    settings = engine_context.current().settings
+    return Catalogs(
+        roles=frozenset(role.name for role in read_roles(settings.models_file)),
+        skills=frozenset(skill.name for skill in read_skills(settings.skills_dir)),
+    )
 
 
 def _updates(workflow: Workflow) -> dict[str, NodeUpdate]:
@@ -61,10 +61,12 @@ def _check(workflow: Workflow) -> Checked:
     active = engine_context.current()
     resolver = store_resolver(workflow)
     taken = hook_owners(active.workflows.latest_versions(), exclude=workflow.id)
-    problems = check_workflow(workflow, resolver, taken)
-    return Checked(
-        problems=problems, derived=_derived(workflow, resolver), updates=_updates(workflow)
-    )
+    result = check_workflow(workflow, resolver, taken, _catalogs())
+    derived = {
+        node_id: DerivedPorts(inputs=info.inputs, outputs=info.outputs)
+        for node_id, info in result.derived.items()
+    }
+    return Checked(problems=result.problems, derived=derived, updates=_updates(workflow))
 
 
 async def check_draft(workflow: Workflow) -> Checked:

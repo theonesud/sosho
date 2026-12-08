@@ -55,6 +55,8 @@ def test_types_checks_and_functions_journey() -> None:
     check.step_human_node_ports_workflow_node_ports_and_conflicts()
     check.step_parse_workflow_turns_bad_data_into_problems()
     check.step_prompt_base_round_trips_and_creates_no_input()
+    check.step_problems_carry_field_severity_and_the_derived_ports()
+    check.step_value_source_names_the_four_input_states()
     derive.step_derive_ports_matches_every_golden_case()
     functions.step_make_list_signature_and_values()
     functions.step_join_list_uses_the_separator_and_a_newline_by_default()

@@ -1,0 +1,167 @@
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from pydantic import JsonValue
+
+from backend.packages.workflow.domain.catalogs import Catalogs
+from backend.packages.workflow.domain.cron import cron_problems
+from backend.packages.workflow.domain.derived import Derived, add_input
+from backend.packages.workflow.domain.nodes import (
+    AgentNode,
+    EndNode,
+    FunctionNode,
+    HumanNode,
+    Node,
+    NodeType,
+    ScheduleMethod,
+    StartNode,
+    WorkflowNode,
+)
+from backend.packages.workflow.domain.ports import Port
+from backend.packages.workflow.domain.problems import Problem
+from backend.packages.workflow.domain.signatures import Resolver
+from backend.packages.workflow.domain.types import TextType
+from backend.packages.workflow.domain.values import check_value
+
+Base = tuple[Derived, list[str]] | Problem
+PortsRule = Callable[[Node, Resolver], Base]
+SettingsRule = Callable[[Node, Catalogs | None], list[Problem]]
+
+
+@dataclass(frozen=True)
+class Kind:
+    ports: PortsRule
+    checks: SettingsRule
+    open: bool
+
+
+def _as[N: Node](node: Node, kind: type[N]) -> N:
+    if not isinstance(node, kind):
+        raise TypeError(f"expected a {kind.__name__}, got {type(node).__name__}")
+    return node
+
+
+def _bad(
+    node: Node, message: str, field: tuple[str | int, ...], port: str | None = None
+) -> Problem:
+    return Problem("settings_invalid", message, node=node.id, port=port, field=field)
+
+
+def _start_ports(node: Node, resolver: Resolver) -> Base:
+    del resolver
+    node = _as(node, StartNode)
+    return Derived([], [Port(name=p.name, type=p.type) for p in node.settings.inputs]), []
+
+
+def _start_checks(node: Node, catalogs: Catalogs | None) -> list[Problem]:
+    del catalogs
+    node = _as(node, StartNode)
+    found: list[Problem] = []
+    inputs = ("settings", "inputs")
+    for index, port in enumerate(node.settings.inputs):
+        if port.default is not None:
+            field = (*inputs, index, "default")
+            found += [_bad(node, m, field, port.name) for m in check_value(port.type, port.default)]
+    method = node.settings.method
+    if isinstance(method, ScheduleMethod):
+        found += _schedule_checks(node, method)
+    return found
+
+
+def _schedule_checks(node: StartNode, method: ScheduleMethod) -> list[Problem]:
+    cron_field = ("settings", "method", "cron")
+    found = [_bad(node, message, cron_field) for _, message in cron_problems(method.cron)]
+    for port in node.settings.inputs:
+        if port.name in method.values:
+            field = ("settings", "method", "values", port.name)
+            found += [
+                _bad(node, m, field, port.name)
+                for m in check_value(port.type, method.values[port.name])
+            ]
+        elif port.default is None:
+            field = ("settings", "method", "values", port.name)
+            found.append(_bad(node, "A schedule needs a value for this input.", field, port.name))
+    return found
+
+
+def _end_ports(node: Node, resolver: Resolver) -> Base:
+    del resolver
+    node = _as(node, EndNode)
+    return Derived([Port(name=o.name, type=o.type) for o in node.settings.outputs], []), []
+
+
+def _agent_ports(node: Node, resolver: Resolver) -> Base:
+    del resolver
+    node = _as(node, AgentNode)
+    s = node.settings
+    outputs = [Port(name=f.name, type=f.type) for f in s.output_fields]
+    outputs = outputs or [Port(name="answer", type=TextType())]
+    return Derived([], outputs), [s.system_prompt, s.user_prompt]
+
+
+def _agent_checks(node: Node, catalogs: Catalogs | None) -> list[Problem]:
+    node = _as(node, AgentNode)
+    s = node.settings
+    found: list[Problem] = []
+    if s.role == "decision" and not s.output_fields:
+        msg = "The decision role needs output fields."
+        found.append(
+            Problem(
+                "decision_needs_outputs", msg, node=node.id, field=("settings", "output_fields")
+            )
+        )
+    if catalogs is None:
+        return found
+    if s.role not in catalogs.roles:
+        found.append(_bad(node, f"The role {s.role} does not exist.", ("settings", "role")))
+    for index, skill in enumerate(s.skills):
+        if skill not in catalogs.skills:
+            msg = f"The skill {skill} does not exist."
+            found.append(_bad(node, msg, ("settings", "skills", index)))
+    return found
+
+
+def _human_ports(node: Node, resolver: Resolver) -> Base:
+    del resolver
+    node = _as(node, HumanNode)
+    s = node.settings
+    derived = Derived([], [Port(name=f.name, type=f.type) for f in s.fields])
+    for f in s.fields:
+        if f.prefill:
+            add_input(derived, f.prefill, f.type)
+    return derived, [s.message]
+
+
+def _function_ports(node: Node, resolver: Resolver) -> Base:
+    node = _as(node, FunctionNode)
+    item = node.settings.item
+    settings: dict[str, JsonValue] = node.settings.settings
+    sig = resolver.function(item, settings)
+    if sig is None:
+        return Problem("unknown_function", f"Library item {item} was not found.", node=node.id)
+    return Derived(list(sig.inputs), list(sig.outputs), list(sig.problems)), []
+
+
+def _workflow_ports(node: Node, resolver: Resolver) -> Base:
+    node = _as(node, WorkflowNode)
+    workflow_id, version = node.settings.workflow_id, node.settings.version
+    sig = resolver.workflow(workflow_id, version)
+    if sig is None:
+        msg = f"Workflow {workflow_id} version {version} was not found."
+        return Problem("unknown_workflow", msg, node=node.id)
+    return Derived(list(sig.inputs), list(sig.outputs)), []
+
+
+def _no_checks(node: Node, catalogs: Catalogs | None) -> list[Problem]:
+    del node, catalogs
+    return []
+
+
+KINDS: dict[NodeType, Kind] = {
+    "start": Kind(_start_ports, _start_checks, open=False),
+    "end": Kind(_end_ports, _no_checks, open=True),
+    "agent": Kind(_agent_ports, _agent_checks, open=True),
+    "function": Kind(_function_ports, _no_checks, open=False),
+    "human": Kind(_human_ports, _no_checks, open=True),
+    "workflow": Kind(_workflow_ports, _no_checks, open=False),
+}

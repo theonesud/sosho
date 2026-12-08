@@ -75,7 +75,7 @@ def step_convert_type_pairs_and_refused_pair() -> None:
     node = next(n for n in workflow.nodes if n.id == "conv")
     assert isinstance(node, FunctionNode)
     node.settings.settings = {"source": "text", "target": "yes_no"}
-    problems = [p for p in check_workflow(workflow, RESOLVER) if p.node == "conv"]
+    problems = [p for p in check_workflow(workflow, RESOLVER).problems if p.node == "conv"]
     assert any(p.code == "settings_invalid" and "cannot convert" in p.message for p in problems)
 
 

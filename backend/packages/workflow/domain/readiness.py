@@ -3,6 +3,7 @@ from collections.abc import Mapping
 from pydantic import JsonValue
 
 from backend.packages.workflow.domain.nodes import Node, Workflow
+from backend.packages.workflow.domain.sources import value_source
 from backend.packages.workflow.domain.template import render_fixed_values
 from backend.packages.workflow.domain.types import TextType
 
@@ -27,15 +28,18 @@ def bind_inputs(
     templated: set[str] = set()
     for port in node.inputs:
         wire = wires.get(port.name)
-        found: JsonValue | None
-        if wire is not None:
-            found = field_value(produced.get(wire.from_node, {}), wire.from_port)
-        elif port.name in node.fixed:
-            found = node.fixed[port.name]
-            if isinstance(port.type, TextType) and isinstance(found, str):
-                templated.add(port.name)
-        else:
-            found = port.default
+        found: JsonValue | None = None
+        match value_source(port, wire, node.fixed):
+            case "wired" if wire is not None:
+                found = field_value(produced.get(wire.from_node, {}), wire.from_port)
+            case "typed":
+                found = node.fixed[port.name]
+                if isinstance(port.type, TextType) and isinstance(found, str):
+                    templated.add(port.name)
+            case "default":
+                found = port.default
+            case _:
+                pass
         if found is not None:
             values[port.name] = found
     return render_fixed_values(values, templated)

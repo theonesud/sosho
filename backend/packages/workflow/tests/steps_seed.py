@@ -10,9 +10,13 @@ import uvicorn
 from api_support import AUTH, leftover_rows, workflow_settings
 from fastapi import FastAPI
 
+from backend.common.paths import REPO_ROOT
+from backend.packages.workflow.domain.catalogs import Catalogs
 from backend.packages.workflow.domain.check import check_workflow, parse_workflow
 from backend.packages.workflow.domain.nodes import AgentNode, HumanNode, Workflow
 from backend.packages.workflow.library.resolver import LibraryResolver
+from backend.packages.workflow.library.roles import read_roles
+from backend.packages.workflow.services.catalog import read_skills
 from backend.runtime.api import create_app
 from backend.runtime.context import build as build_context
 from backend.runtime.seed import SEED_DIR, SeedError, load_seed_files, seed_workflows
@@ -26,10 +30,14 @@ def step_every_seed_file_is_loaded_and_passes_the_check() -> None:
     assert files
     assert len(SEEDS) == len(files)
     assert len({seed.name for seed in SEEDS}) == len(files)
+    catalogs = Catalogs(
+        roles=frozenset(r.name for r in read_roles(REPO_ROOT / "models.yaml")),
+        skills=frozenset(k.name for k in read_skills(REPO_ROOT / ".agents" / "skills")),
+    )
     for seed in SEEDS:
         workflow = parse_workflow(seed.draft())
         assert isinstance(workflow, Workflow), (seed.id, workflow)
-        assert check_workflow(workflow, LibraryResolver()) == [], seed.id
+        assert check_workflow(workflow, LibraryResolver(), None, catalogs).problems == [], seed.id
         assert any(isinstance(n, AgentNode) for n in workflow.nodes), seed.id
         for node in workflow.nodes:
             if isinstance(node, AgentNode):

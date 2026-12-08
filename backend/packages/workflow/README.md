@@ -39,6 +39,27 @@ A node stores its input list and output list with its settings. The check uses t
 
 A port name matches `^[A-Za-z][A-Za-z0-9_]{0,63}$`. Port names are unique in one node.
 
+## Node kinds
+
+`domain/kinds.py` holds the node-kind registry `KINDS`. It has one entry for each node type. Each entry has:
+
+- `ports`: the function that derives the inputs and outputs from the settings.
+- `checks`: the function that checks the settings of the node.
+- `open`: `True` for Agent, Human, and End. `False` for Start, Function, and Workflow.
+
+`derive_ports` and the settings check read the registry. Code does not switch on the node type.
+
+## Input states
+
+`value_source(port, wire, fixed)` in `domain/sources.py` gives the state of one input:
+
+- `wired`: a wire gives the value.
+- `typed`: a fixed value exists.
+- `default`: the port has a default.
+- `missing`: no source gives a value.
+
+The check rule `missing_input`, the input fit in `domain/fit.py`, and the input bind in `domain/readiness.py` use this function. A port with `required` false and no default is not a problem. It binds to no value.
+
 ## Values and types
 
 A value has one of these types:
@@ -54,7 +75,7 @@ The code has no `any` type. The code has no file type. A file path travels as `t
 
 Nodes in one run share one workspace folder. Each run folder is `runs_dir/<run_id>`. An Agent node uses this folder as its working folder.
 
-Types match exactly. The code does not convert a type between nodes. The library has explicit conversion items.
+Types match exactly. `same_type` in `domain/types.py` compares them. The code does not convert a type between nodes. The library has explicit conversion items.
 
 ## Wires
 
@@ -197,9 +218,23 @@ The check runs at two times:
 - Save: `POST /api/workflow/workflows/{workflow_id}/versions` returns HTTP 422 with the code `workflow_invalid` when the check finds problems. The system stores nothing.
 - Run: the system refuses a run of a workflow with problems. The message is `The workflow has problems. Fix them first.`
 
+The function returns the problems and the ports that it derived for each node. The service reuses these ports. Derive runs one time for each check.
+
+The check reads the role names and the skill names from catalogs that the service passes in. When no catalogs are passed, the check skips the role and skill rules. The run check passes none.
+
+Each problem has these keys:
+
+- `code`: the problem code.
+- `message`: the text.
+- `node`: the node ID, or `null`.
+- `port`: the input or output name, or `null`.
+- `wire`: the wire, or `null`.
+- `field`: the path inside the node, for example `["settings", "method", "cron"]`, or `null`. A Pydantic error that has no node gives the full location.
+- `severity`: `error`, or `missing` for `missing_input`.
+
 The check reports these problem codes:
 
-- `settings_invalid`: a setting does not match its schema.
+- `settings_invalid`: a setting does not match its schema. A cron text must have 5 fields, and each field must parse. The Agent `role` must be in the role catalog. Each Agent skill must be in the skill catalog.
 - `start_count` and `end_count`: a workflow needs one Start node and at most one End node.
 - `duplicate_node`: two nodes share one ID.
 - `unknown_function` and `unknown_workflow`: a function item or a workflow does not exist.

@@ -5,6 +5,7 @@ from pydantic import JsonValue
 from backend.packages.workflow.domain.nodes import Node, StartNode
 from backend.packages.workflow.domain.ports import Port
 from backend.packages.workflow.domain.problems import InputProblem
+from backend.packages.workflow.domain.sources import value_source
 from backend.packages.workflow.domain.values import check_value
 
 
@@ -25,7 +26,8 @@ def fit_inputs(
     ]
     fitted: dict[str, JsonValue] = {}
     for port in ports:
-        value = values.get(port.name, port.default)
+        source = value_source(port, None, values)
+        value = values[port.name] if source == "typed" else port.default
         if value is None:
             if port.required:
                 problems.append(InputProblem(port=port.name, message=f"{port.name}: no value."))

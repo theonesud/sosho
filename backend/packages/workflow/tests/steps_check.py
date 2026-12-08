@@ -3,8 +3,10 @@ from typing import get_args
 
 from workflow_support import TEXT, make_resolver, make_workflow
 
+from backend.packages.workflow.domain.catalogs import Catalogs
 from backend.packages.workflow.domain.check import check_workflow, parse_workflow
 from backend.packages.workflow.domain.derive import Derived, derive_ports, placeholder_names
+from backend.packages.workflow.domain.kinds import KINDS
 from backend.packages.workflow.domain.nodes import (
     AgentNode,
     EndNode,
@@ -13,6 +15,7 @@ from backend.packages.workflow.domain.nodes import (
     HumanField,
     HumanNode,
     HumanSettings,
+    NodeType,
     ScheduleMethod,
     StartNode,
     WebhookMethod,
@@ -23,6 +26,7 @@ from backend.packages.workflow.domain.nodes import (
 )
 from backend.packages.workflow.domain.ports import Port
 from backend.packages.workflow.domain.problems import Problem, ProblemCode
+from backend.packages.workflow.domain.sources import value_source
 from backend.packages.workflow.domain.types import YesNoType
 from backend.packages.workflow.library.resolver import InMemoryResolver
 
@@ -162,9 +166,9 @@ def step_every_problem_code_is_covered() -> None:
 
 def check_reports_problem_code(code: ProblemCode, mutate: Mutate, node: str | None) -> None:
     workflow, resolver = make_workflow(), make_resolver()
-    assert check_workflow(workflow, resolver, TAKEN_HOOKS) == []
+    assert check_workflow(workflow, resolver, TAKEN_HOOKS).problems == []
     mutate(workflow, resolver)
-    found = [p for p in check_workflow(workflow, resolver, TAKEN_HOOKS) if p.code == code]
+    found = [p for p in check_workflow(workflow, resolver, TAKEN_HOOKS).problems if p.code == code]
     assert found
     assert all(p.message for p in found)
     if node is not None:
@@ -235,7 +239,7 @@ def step_human_node_ports_workflow_node_ports_and_conflicts() -> None:
         ],
         wires=[Wire(from_node="s", from_port="topic", to_node="sub", to_port="topic")],
     )
-    assert check_workflow(outer, resolver) == []
+    assert check_workflow(outer, resolver).problems == []
 
 
 def step_parse_workflow_turns_bad_data_into_problems() -> None:
@@ -267,3 +271,67 @@ def step_prompt_base_round_trips_and_creates_no_input() -> None:
     assert isinstance(after, Derived)
     assert [p.name for p in after.inputs] == [p.name for p in before.inputs]
     assert "persona" not in [p.name for p in after.inputs]
+
+
+CATALOGS = Catalogs(roles=frozenset({"local-uncensored"}), skills=frozenset({"data-lab"}))
+
+
+def _of(workflow: Workflow, code: ProblemCode) -> list[Problem]:
+    result = check_workflow(workflow, make_resolver(), None, CATALOGS)
+    return [p for p in result.problems if p.code == code]
+
+
+def step_problems_carry_field_severity_and_the_derived_ports() -> None:
+    workflow = make_workflow()
+    result = check_workflow(workflow, make_resolver(), None, CATALOGS)
+    assert result.problems == []
+    assert set(result.derived) == {"start", "writer", "up", "end"}
+    assert [p.name for p in result.derived["writer"].inputs] == ["topic"]
+
+    workflow.wires.pop(0)
+    (missing,) = _of(workflow, "missing_input")
+    assert (missing.node, missing.port, missing.severity) == ("writer", "topic", "missing")
+
+    start = _node(workflow, "start", StartNode)
+    start.settings.method = ScheduleMethod(cron="61 25 * * *", values={"topic": "x"})
+    found = _of(workflow, "settings_invalid")
+    assert {p.field for p in found} == {("settings", "method", "cron")}
+    assert all(p.severity == "error" and p.node == "start" for p in found)
+    assert len(found) == 2
+    for cron in ("*/15 9-17 1,15 jan-jun mon-fri", "0 0 * * 7", "5 4 * * sun"):
+        start.settings.method = ScheduleMethod(cron=cron, values={"topic": "x"})
+        assert _of(workflow, "settings_invalid") == []
+    for cron in ("*/0 * * * *", "5-1 * * * *", "* * 0 * *", "* * * 13 *", "a * * * *"):
+        start.settings.method = ScheduleMethod(cron=cron, values={"topic": "x"})
+        assert _of(workflow, "settings_invalid"), cron
+
+    agent = _node(workflow, "writer", AgentNode)
+    agent.settings.role = "ghost"
+    agent.settings.skills = ["data-lab", "nope"]
+    found = _of(workflow, "settings_invalid")
+    assert {p.field for p in found if p.node == "writer"} == {
+        ("settings", "role"),
+        ("settings", "skills", 1),
+    }
+
+    data = make_workflow().model_dump(mode="json")
+    data["nodes"][1]["settings"]["role"] = ""
+    data["wires"][0]["from_node"] = 5
+    problems = parse_workflow(data)
+    assert isinstance(problems, list)
+    by_node = {p.node: p.field for p in problems}
+    assert by_node["writer"] == ("settings", "role")
+    assert by_node[None] == ("wires", 0, "from_node")
+    assert all(KINDS[kind].open for kind in ("agent", "human", "end"))
+    assert not any(KINDS[kind].open for kind in ("start", "function", "workflow"))
+    assert set(KINDS) == set(get_args(NodeType))
+
+
+def step_value_source_names_the_four_input_states() -> None:
+    wire = Wire(from_node="a", from_port="x", to_node="b", to_port="p")
+    plain = Port(name="p", type=TEXT)
+    with_default = Port(name="p", type=TEXT, default="d")
+    assert value_source(plain, wire, {"p": "v"}) == "wired"
+    assert value_source(plain, None, {"p": "v"}) == "typed"
+    assert value_source(with_default, None, {}) == "default"
+    assert value_source(plain, None, {}) == "missing"

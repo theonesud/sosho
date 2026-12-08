@@ -31,6 +31,8 @@ class Problem:
     node: str | None = None
     port: str | None = None
     wire: Wire | None = None
+    field: tuple[str | int, ...] | None = None
+    severity: Literal["error", "missing"] = "error"
 
 
 @dataclass(frozen=True)
