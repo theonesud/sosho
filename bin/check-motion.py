@@ -40,8 +40,15 @@ PRESS_TINT = "var(--press-tint)"
 REMOVED_SCALE = re.compile(r"--(?:press|grow)-scale\b")
 JSX_TAG = re.compile(r"(?<![\w)\]}.$])<([a-z][\w.-]*)(?=[\s/>])")
 JSX_NATIVE_PRESS = {"button", "a", "input", "select", "textarea", "label", "summary", "option"}
-ON_CLICK = re.compile(r"(?<![\w-])onClick(?![\w-])")
+ON_CLICK = re.compile(r"(?<![\w-])on(?:Double)?Click(?![\w-])")
 ROLE_PROP = re.compile(r"(?<![\w-])role(?![\w-])")
+ROLE_LITERAL = re.compile(
+    r"(?<![\w-])role=(?:\"([^\"]*)\"|'([^']*)'|\{\s*[\"']([^\"']*)[\"']\s*\})"
+)
+CLASS_PROP = re.compile(r"(?<![\w-])className=")
+LITERAL_TEXT = re.compile(r"\"([^\"]*)\"|'([^']*)'|`([^`]*)`")
+RULE_ROLE = re.compile(r"\[role=\"([^\"]+)\"\]")
+RULE_CLASS = re.compile(r"(?<![\w\[\"-])\.([A-Za-z_][\w-]*)")
 PRESS_NONE = re.compile(r"(?<![\w-])data-press=\"none\"")
 
 
@@ -240,20 +247,80 @@ def jsx_tag_end(source: str, start: int) -> tuple[int, str]:
     return len(source), "".join(top)
 
 
+def press_rule_lists() -> tuple[set[str], set[str]]:
+    press_file = Path(PRESS_FILE)
+    if not press_file.is_file():
+        return set(), set()
+    for block in parse_css(press_file.read_text(encoding="utf-8")):
+        if block.keyframes or not _is_press_block(block):
+            continue
+        selector = ", ".join(block.selectors)
+        start = selector.find(":is(")
+        if start < 0:
+            continue
+        depth = 0
+        for index in range(start + 3, len(selector)):
+            depth += {"(": 1, ")": -1}.get(selector[index], 0)
+            if depth == 0:
+                inner = selector[start + 4 : index]
+                return set(RULE_ROLE.findall(inner)), set(RULE_CLASS.findall(inner))
+    return set(), set()
+
+
+def _is_press_block(block: Block) -> bool:
+    return (
+        any(":active" in selector for selector in block.selectors)
+        and len(block.declarations) == 1
+        and block.declarations[0][1:]
+        == ("background-image", f"linear-gradient({PRESS_TINT}, {PRESS_TINT})")
+    )
+
+
+def jsx_value(text: str, start: int) -> tuple[int, str]:
+    if text[start : start + 1] != "{":
+        end = text.find(text[start : start + 1], start + 1)
+        return end, text[start : end + 1]
+    depth = 0
+    for index in range(start, len(text)):
+        depth += {"{": 1, "}": -1}.get(text[index], 0)
+        if depth == 0:
+            return index, text[start : index + 1]
+    return len(text), text[start:]
+
+
+def press_covered(attrs: str, text: str, roles: set[str], classes: set[str]) -> bool:
+    if ROLE_PROP.search(attrs):
+        literal = ROLE_LITERAL.search(text)
+        if literal and next(group for group in literal.groups() if group is not None) in roles:
+            return True
+    for match in CLASS_PROP.finditer(text):
+        _, expression = jsx_value(text, match.end())
+        for literal in LITERAL_TEXT.finditer(expression):
+            names = re.sub(r"\$\{[^}]*\}", " ", next(g for g in literal.groups() if g is not None))
+            if classes.intersection(names.split()):
+                return True
+    return False
+
+
 def press_tag_violations(path: Path, source: str) -> list[str]:
     found: list[str] = []
+    roles, classes = press_rule_lists()
     for match in JSX_TAG.finditer(source):
         tag = match.group(1)
         if tag in JSX_NATIVE_PRESS:
             continue
         end, attrs = jsx_tag_end(source, match.end())
-        if PRESS_NONE.search(source[match.end() : end]):
+        text = source[match.end() : end]
+        if PRESS_NONE.search(text):
             continue
-        if ON_CLICK.search(attrs) and not ROLE_PROP.search(attrs):
+        if ON_CLICK.search(attrs) and not press_covered(attrs, text, roles, classes):
             number = source.count("\n", 0, match.start()) + 1
+            dynamic = bool(ROLE_PROP.search(attrs) and not ROLE_LITERAL.search(text))
+            hint = " Write the role as a literal string." if dynamic else ""
             found.append(
                 f"{path}:{number}: clickable <{tag}> gets no press feedback. "
-                "Use <button> or <a href>, or add a role. "
+                "Use <button> or <a href>, or a role from the central press rule in "
+                f"{PRESS_FILE} ({', '.join(sorted(roles))}).{hint} "
                 'Use data-press="none" only on a background surface that is not a control.'
             )
     return found

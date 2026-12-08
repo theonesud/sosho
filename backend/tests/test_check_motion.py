@@ -20,7 +20,7 @@ GOOD_TS = (
     "const b = Math.max(1, 2);\n"
 )
 GOOD_PRESS = """@layer motion {
-  :is(button, a[href]):active:not(:disabled):not(:has(:is(button):active)) {
+  :is(button, a[href], [role="button"], [role="tab"], .nav-link):active:not(:disabled) {
     background-image: linear-gradient(var(--press-tint), var(--press-tint));
   }
 }
@@ -30,6 +30,8 @@ GOOD_TSX = (
     "const b = <button onClick={() => go()}>x</button>;\n"
     "const c = <Card onClick={() => go()} />;\n"
     'const e = <div data-press="none" onClick={() => go()} />;\n'
+    'const f = <div role="tab" onDoubleClick={() => go()} />;\n'
+    'const g = <div className={on ? `x nav-link ${y}` : "x"} onClick={() => go()} />;\n'
     'const d = <div className="a" onKeyDown={() => go()} />;\n'
 )
 GOOD_FILES: tuple[tuple[str, str], ...] = (
@@ -141,6 +143,26 @@ def step_bad_files(tmp_path: Path) -> None:
         assert "1 motion problem(s)" in result.stderr, result.stderr
 
 
+def step_press_roles(tmp_path: Path) -> None:
+    cases = (
+        ('<div role="group" onClick={() => go()} />', 1),
+        ('<div role="tab" onClick={() => go()} />', 0),
+        ('<div className="a nav-link" onClick={() => go()} />', 0),
+        ("<div role={x} onClick={() => go()} />", 1),
+        ('<div role="group" onDoubleClick={() => go()} />', 1),
+    )
+    for index, (element, code) in enumerate(cases):
+        folder = tmp_path / f"role-{index}"
+        write(folder, "frontend/shell/styles/motion.css", GOOD_PRESS)
+        write(folder, "frontend/b.tsx", f"const a = {element};\n")
+        result = run(folder, "frontend/b.tsx")
+        assert result.returncode == code, (element, result.stderr)
+        if code:
+            assert "clickable <div>" in result.stderr, result.stderr
+            assert "(nav-link, tab)" not in result.stderr
+            assert "(button, tab)" in result.stderr, result.stderr
+
+
 def step_cross_file_reduced_block(tmp_path: Path) -> None:
     folder = tmp_path / "cross"
     write(
@@ -167,5 +189,6 @@ def step_allow_list(tmp_path: Path) -> None:
 def test_motion_checker_journey(tmp_path: Path) -> None:
     step_good_files(tmp_path)
     step_bad_files(tmp_path)
+    step_press_roles(tmp_path)
     step_cross_file_reduced_block(tmp_path)
     step_allow_list(tmp_path)
