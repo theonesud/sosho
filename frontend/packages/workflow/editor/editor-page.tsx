@@ -17,9 +17,11 @@ import { RENAME_STALE, renameFailure, shapedLike } from "../parts/rename";
 import { useCollapse } from "../parts/use-collapse";
 import { useSubs } from "../parts/use-subs";
 import { HEADER_HEIGHT, layoutGraph, NODE_WIDTH } from "../scene/layout";
+import { placeBelow } from "../scene/placement";
 import type { Overrides } from "../scene/positions";
 import { useNodePositions } from "../scene/use-node-positions";
 import { WorkflowView } from "../view/workflow-view";
+import { addableTypes } from "./addable";
 import { CanvasMenu, type CanvasMenuState } from "./canvas-menu";
 import { type Catalog, CatalogContext, nodeRoles } from "./catalog";
 import { AddNodeMenu, SaveButton } from "./hud-parts";
@@ -120,6 +122,15 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
     [state.workflow.nodes],
   );
 
+  const [revealId, setRevealId] = useState<string | null>(null);
+  useEffect(() => {
+    if (revealId === null) return;
+    const rect = settled.nodes.get(revealId)?.rect;
+    if (!rect || check.derived[revealId] === undefined) return;
+    probe.current?.reveal(rect);
+    setRevealId(null);
+  }, [revealId, settled, check.derived]);
+  const types = useMemo(() => addableTypes(state.workflow), [state.workflow]);
   const probe = useRef<CanvasProbe | null>(null);
   const middle = (): Point | undefined => {
     const center = probe.current?.center();
@@ -130,6 +141,14 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
       }
     );
   };
+  const below = (): Point | undefined => {
+    const taken = [...settled.nodes.values()].filter((n) => n.depth === 0).map((n) => n.rect);
+    const picked =
+      state.selection.kind === "node"
+        ? (settled.nodes.get(state.selection.id)?.rect ?? null)
+        : null;
+    return placeBelow(picked, taken) ?? middle();
+  };
   const add = (type: NodeType, at?: Point) => {
     const defaults = {
       role: nodeRoles(catalog.roles)[0]?.name ?? "",
@@ -138,6 +157,8 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
     };
     const node = newNode(type, state.workflow, nodeId(), defaults);
     placeAway(at ? { type: "add-node", node, at } : { type: "add-node", node });
+    setPanelId(node.id);
+    setRevealId(node.id);
   };
 
   const currentRoute = useRoute();
@@ -238,7 +259,7 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
         version={state.openedVersion === 0 ? null : state.openedVersion}
         dirty={dirty}
         onRename={props.onRename}
-        lead={<AddNodeMenu onAdd={(type) => add(type, middle())} />}
+        lead={<AddNodeMenu types={types} onAdd={(type) => add(type, below())} />}
         undo={{
           canUndo: state.past.length > 0,
           canRedo: state.future.length > 0,
@@ -275,6 +296,7 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
                 marks,
                 selection: state.selection,
                 updates: check.updates,
+                sources: check.sources,
                 dispatch,
                 openBlock: dirty ? OPEN_BLOCK : null,
                 onOpen: onOpenWorkflow,
@@ -292,6 +314,7 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
           <CanvasMenu
             menu={menu}
             edit={edit}
+            types={types}
             onAdd={(type) => add(type, menu ? probe.current?.world(menu.x, menu.y) : undefined)}
             place={(x, y) => probe.current?.world(x, y)}
             onClose={closeMenu}

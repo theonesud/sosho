@@ -2,6 +2,7 @@ import dagre from "@dagrejs/dagre";
 import type { Point, Rect } from "../../../shell/canvas/scene";
 import type { PortedNode, PortedWorkflow } from "../model/ports";
 import type { Wire } from "../model/schema/workflow";
+import { fitWidths } from "./pill-widths";
 import { type Route, type Routes, routeKey, shiftRoute, viaPoints } from "./routes";
 import { inputRows, outputRows, type Row, wiredPaths } from "./rows";
 import { subKey } from "./subs";
@@ -102,15 +103,13 @@ function pillWidth(row: Row): number {
   return Math.max(MIN_PILL_WIDTH, Math.ceil(row.name.length * CHAR_WIDTH + PILL_PAD + extra));
 }
 
-function stripWidth(rows: readonly Row[]): number {
-  if (rows.length === 0) return 0;
-  const pills = rows.reduce((sum, row) => sum + pillWidth(row), 0);
-  return STRIP_PAD * 2 + pills + PILL_GAP * (rows.length - 1);
+function naturalWidths(rows: readonly Row[]): readonly number[] {
+  return rows.map(pillWidth);
 }
 
 function layoutSlots(rows: readonly Row[], nodeWidth: number): readonly PortSlot[] {
   if (rows.length === 0) return [];
-  const widths = rows.map(pillWidth);
+  const widths = fitWidths(naturalWidths(rows), nodeWidth - STRIP_PAD * 2, PILL_GAP);
   const total = widths.reduce((sum, w) => sum + w, 0) + PILL_GAP * (rows.length - 1);
   let x = (nodeWidth - total) / 2;
   return widths.map((width) => {
@@ -222,7 +221,7 @@ function sizeNode(node: PortedNode, where: Where, ctx: Context): Sized {
   const outHeight = outputs.length > 0 ? STRIP_HEIGHT : 0;
   const target = frameTarget(node, where, ctx);
   const frame = target?.info ?? null;
-  const baseWidth = Math.max(NODE_WIDTH, stripWidth(inputs), stripWidth(outputs));
+  const baseWidth = NODE_WIDTH;
   if (target?.info.expanded) {
     const trail = [...where.trail, target.ref];
     const block: Block = target.workflow

@@ -18,7 +18,7 @@ Read when: You edit a `.css` file, a frontend component, or a design token.
 2.3 **Concentric Geometry:** Set `outerRadius = innerRadius + padding` on floating chrome. Align sibling floating clusters (`Shortcuts` and zoom bar) on the same height (`36px`), outer radius (`10px`), and baseline.
 2.4 **Uniform Toolbar Chrome:** Keep all HUD icon buttons, including `Run history`, on `data-variant="ghost"`. Keep header delete icons as quiet ghost buttons at rest that shift to danger red only on hover or focus.
 2.5 **Zero Dead Layout Gaps:** Never reserve empty width for invisible hover icons such as `.hud-name-pencil`.
-2.6 **Port Pill Fit and Anchors:** Size port pills generously (`CHAR_WIDTH >= 8.4` and `PILL_PAD >= 26`, or measured width) so normal names never truncate when empty strip width remains. Seat `.dot` anchors on the outer node border with a `2px` `--bg` halo.
+2.6 **Fixed Node Card and Port Pills:** Draw every node card at `NODE_WIDTH`. Set the height from the fixed header and the port strips. Share the strip width between the pills, and truncate a long name with an ellipsis. Show the full name in a tooltip. Never wrap a name. Seat `.dot` anchors on the outer node border with a `2px` `--bg` halo.
 2.7 **Header Symmetry and Section Rhythm:** Keep `padding-right` balanced on run-mode node headers with no trailing button. Lock `.panel-section-head` to `24px` height. Set `min-height: 4.5rem` on prompt textareas.
 2.8 **Local Variable Fonts:** Bundle `Inter Variable`, `JetBrains Mono Variable`, and `Source Serif 4 Variable` locally. Never load external fonts. Apply `Source Serif 4 Variable` only to long-form prose reading blocks.
 2.9 **Inspector Mode Parity:** In run mode, show the node type icon and the status badge in the panel header. Style `Rerun this node` as a secondary button or header action, never as orphaned ghost text.
@@ -28,7 +28,7 @@ Read when: You edit a `.css` file, a frontend component, or a design token.
 2.13 **Compound Control Harmony:** Step `--recess` upward on Function panels and tint `NumberInput` steppers, `.prefix-field` tags, `SegmentedControl` thumbs, and `.code-preview` blocks from `--node-head` or `--recess`.
 2.14 **Context-Scoped Textarea Height:** Apply `min-height: 4.5rem` only to primary prose prompt and message fields; keep `port-card` and list textareas at `var(--control-height)`.
 2.15 **Overlay Clearance:** Center bottom toasts and `.notices` in the open canvas when the right sidepanel is open. Keep toasts above the canvas bottom bar with `--toast-bottom`. Keep `InlineRename` save buttons `secondary`, and stop wire arrowheads outside dot cutout halos.
-2.16 **Focus-Visible Floor:** Keep a visible `--focus-ring` border and halo (`>= 3:1` contrast) on every interactive control, including inside `.panel[data-type]`.
+2.16 **Focus-Visible Floor:** Keep a visible `--focus-ring` border and halo (`>= 3:1` contrast) on every interactive control, including inside `.panel[data-type]`. Use the neutral `--focus-ring` token only. Never use amber for focus.
 2.17 **Camera HUD Clearance and Scroll-Safe Overlays:** Reserve `76px` top inset and `56px` bottom inset on graph fit so top nodes never sit behind the HUD. Never call `scrollIntoView` while a `[role="menu"]` is open, and scroll new summary rows into view.
 2.18 **Zero Console Warnings and Pinned Card Parity:** Set `aria-label` on every port or icon tooltip trigger, and call `details.cancel()` in `Select` `onValueChange` for non-value trigger options. Give `.pinned` wire cards floating glass, a copy button, and no duplicate hover tooltip.
 2.19 **Toasts Through One Hook:** Call `useToast()` from `frontend/shell/lib/toast.tsx` for every transient message. Never keep local state or a timer for a transient message.
@@ -48,7 +48,10 @@ Read when: You edit a `.css` file, a frontend component, or a design token.
 
 2.25 **Camera stability.** Move the canvas camera only on a user action or when a version loads. A user action is a pan, a zoom, a fit, or a zoom key. Do not move the camera when a panel opens or closes, when the selection changes, or when the scene changes.
 2.26 **Node stability.** Run the automatic layout only when a version loads, when a run page opens, and when the user selects Tidy layout. Do not move a node that the user did not move. Allow a partial overlap. Move a new node away when it almost fully covers another node.
-2.27 **Placement at the action point.** Place a node from the context menu at the click point. Place a pasted or duplicated group at the cursor, and keep the spacing of the group. Place a node from the HUD add button below the selected node, and open its panel. With no selection, place it at the center of the visible canvas.
+2.27 **Placement at the action point.** Place a node from the context menu at the click point. Place a pasted or duplicated group at the cursor, and keep the spacing of the group. Place a node from the HUD add button below the selected node, and open its panel. With no selection, place it below the lowest node. With no node, place it at the center of the visible canvas. Never place the new node on another card. Hide Start and End in the Add node menu when the workflow has one of each.
+2.28 **Color for status only.** Draw every node card in neutral surface colors. Show the node type with its icon. Use red for an error problem, amber for a missing input or a warning, and green for done in the run view. Never tint a card by node type.
+2.29 **Input state dots.** Draw the `.dot` of each input port from the check `value_source`: filled for wired, filled with a ring for typed, hollow for default, amber for missing. Match the `PortState` dot in the panel. Never put a problem mark inside a port pill.
+2.30 **Wire labels on demand.** Show a wire label only on hover of the wire or of either end node, and for the selected wire.
 
 ## 3 Playwright Model Context Protocol Setup Across All Agents
 

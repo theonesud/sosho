@@ -6,12 +6,7 @@
     "colorMeta": {
       "accent": { "role": "primary", "displayName": "Workbench Indigo", "canonical": "oklch(0.72 0.13 265)", "tonalRamp": ["oklch(0.22 0.05 265)", "oklch(0.38 0.09 265)", "oklch(0.55 0.12 265)", "oklch(0.72 0.13 265)", "oklch(0.82 0.1 265)", "oklch(0.92 0.04 265)"] },
       "canvas-bg": { "role": "neutral", "displayName": "Obsidian Slate", "canonical": "oklch(0.145 0.006 260)", "tonalRamp": ["oklch(0.11 0.005 260)", "oklch(0.145 0.006 260)", "oklch(0.18 0.007 260)", "oklch(0.215 0.008 260)", "oklch(0.265 0.009 260)"] },
-      "recess": { "role": "recessed-surface", "displayName": "Translucent Recess", "canonical": "oklch(0.08 0.006 260 / 0.45)", "tonalRamp": ["oklch(0.06 0.004 260 / 0.5)", "oklch(0.08 0.006 260 / 0.45)", "oklch(0.11 0.007 260 / 0.4)"] },
-      "node-green-bg": { "role": "node-start-end", "displayName": "Terminal Green", "canonical": "oklch(0.185 0.032 152)", "tonalRamp": ["oklch(0.15 0.024 152)", "oklch(0.185 0.032 152)", "oklch(0.22 0.042 152)", "oklch(0.55 0.1 152)", "oklch(0.8 0.13 152)"] },
-      "node-blue-bg": { "role": "node-agent", "displayName": "Agent Cobalt", "canonical": "oklch(0.185 0.032 252)", "tonalRamp": ["oklch(0.15 0.024 252)", "oklch(0.185 0.032 252)", "oklch(0.22 0.042 252)", "oklch(0.55 0.1 252)", "oklch(0.8 0.13 252)"] },
-      "node-black-bg": { "role": "node-function", "displayName": "Function Obsidian", "canonical": "oklch(0.09 0.004 260)", "tonalRamp": ["oklch(0.07 0.003 260)", "oklch(0.09 0.004 260)", "oklch(0.125 0.005 260)", "oklch(0.45 0.006 260)", "oklch(0.88 0.006 260)"] },
-      "node-red-bg": { "role": "node-human", "displayName": "Human Crimson", "canonical": "oklch(0.185 0.036 24)", "tonalRamp": ["oklch(0.15 0.026 24)", "oklch(0.185 0.036 24)", "oklch(0.22 0.046 24)", "oklch(0.55 0.12 24)", "oklch(0.79 0.14 24)"] },
-      "node-grey-bg": { "role": "node-workflow", "displayName": "Subflow Slate", "canonical": "oklch(0.195 0.007 260)", "tonalRamp": ["oklch(0.16 0.006 260)", "oklch(0.195 0.007 260)", "oklch(0.23 0.008 260)", "oklch(0.52 0.008 260)", "oklch(0.82 0.008 260)"] }
+      "recess": { "role": "recessed-surface", "displayName": "Translucent Recess", "canonical": "oklch(0.08 0.006 260 / 0.45)", "tonalRamp": ["oklch(0.06 0.004 260 / 0.5)", "oklch(0.08 0.006 260 / 0.45)", "oklch(0.11 0.007 260 / 0.4)"] }
     },
     "typographyMeta": {
       "title": { "displayName": "Title", "purpose": "Inter Variable for panel titles and workflow headers." },
@@ -55,7 +50,7 @@
       "refersTo": "node-card",
       "description": "Minimal vertical node with top specular highlight, icon, title, and mono port pills.",
       "html": "<div class=\"ds-node\"><div class=\"ds-node-head\">Agent</div></div>",
-      "css": ".ds-node { border: 1px solid var(--node-blue-border); border-radius: var(--radius-2); background: var(--node-blue-bg); box-shadow: inset 0 1px 0 var(--specular-top); color: var(--text-1); }"
+      "css": ".ds-node { border: 1px solid var(--line-2); border-radius: var(--radius-2); background: var(--surface-1); box-shadow: inset 0 1px 0 var(--specular-top); color: var(--text-1); }"
     }
   ],
   "narrative": {
@@ -66,7 +61,8 @@
       { "name": "The Signal Color Rule", "body": "Reserve color for run status and active selection. A node type shows by its icon on a neutral card. Keep workflow list names free of background fill.", "section": "colors" },
       { "name": "The Single Primary CTA Rule", "body": "Allow only one stark white primary button per viewport, which is Run in the HUD.", "section": "colors" },
       { "name": "The Translucent Recess Rule", "body": "Use translucent dark recess and hue-mixed hairline borders inside tinted panels instead of opaque grey boxes.", "section": "colors" },
-      { "name": "The Accent Selection Rule", "body": "Highlight selected canvas nodes with the shared accent border and soft halo.", "section": "colors" },
+      { "name": "The Accent Selection Rule", "body": "Highlight selected canvas nodes with the neutral focus-ring border and soft halo. Amber means needs you and is never used for focus.", "section": "colors" },
+      { "name": "The Fixed Card Rule", "body": "Draw every node card at one fixed width. Truncate long names with an ellipsis and a tooltip. Show input state dots: filled for wired, ringed for typed, hollow for default, amber for missing. Show a wire label only on hover or selection.", "section": "components" },
       { "name": "The Specular Edge Rule", "body": "Apply a 1px top inner highlight on node cards and floating chrome.", "section": "elevation" },
       { "name": "The Concentric Radius Rule", "body": "Set outerRadius = innerRadius + padding across floating containers.", "section": "elevation" },
       { "name": "The Box-Model Border Rule", "body": "Reserve vertical border thickness in fixed-height nodes so child strips never cover outer borders.", "section": "elevation" },

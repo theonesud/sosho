@@ -7,6 +7,7 @@ import { wireKey } from "../model/workflow-ops";
 import { tooltipText, valueText, wireLabel, wireValue } from "../parts/values";
 import { type GraphLayout, type Rect, type WireEnds, wireEnds } from "../scene/layout";
 import { labelObstacles, placeLabels } from "./label-layout";
+import { type Hovered, hoverOf, labelVisible, NOTHING_HOVERED } from "./label-visibility";
 import type { LabelScope } from "./scope-view";
 
 const PIN_GAP = 12;
@@ -71,9 +72,31 @@ function placedLabels(scopes: readonly LabelScope[], layout: GraphLayout): reado
   return raw.map((item) => ({ ...item, ...(spots.get(item.id) ?? { x: item.x, y: item.y }) }));
 }
 
+function useHovered(): Hovered {
+  const [hovered, setHovered] = useState<Hovered>(NOTHING_HOVERED);
+  useEffect(() => {
+    const onOver = (event: PointerEvent) => {
+      const next = hoverOf(event.target);
+      setHovered((last) => (last.wire === next.wire && last.node === next.node ? last : next));
+    };
+    document.addEventListener("pointerover", onOver);
+    return () => document.removeEventListener("pointerover", onOver);
+  }, []);
+  return hovered;
+}
+
 export function WireLabels({ scopes, layout, pinned, labelOf, onPin }: Props) {
+  const hovered = useHovered();
   return placedLabels(scopes, layout).map(({ wire, prefix, id, x, y, value, text, bottom }) => {
     const isPinned = pinned === id;
+    const shown = labelVisible({
+      id,
+      fromPath: `${prefix}${wire.from_node}`,
+      toPath: `${prefix}${wire.to_node}`,
+      selected: isPinned,
+      hovered,
+    });
+    if (!shown) return null;
     const full = tooltipText(value);
     const chip = (
       <button
@@ -93,6 +116,7 @@ export function WireLabels({ scopes, layout, pinned, labelOf, onPin }: Props) {
       <Fragment key={id}>
         <div
           className="wire-badges wire-label"
+          data-wire={id}
           style={{ left: x, top: y }}
           data-no-pan=""
           data-pinned={isPinned ? "" : undefined}

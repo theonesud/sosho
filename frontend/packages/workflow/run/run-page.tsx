@@ -53,6 +53,7 @@ type BodyProps = Props & { readonly target: Ready };
 
 const NO_MARKS = marksOf([], { id: "", nodes: [], wires: [] });
 const NO_UPDATES = {};
+const NO_SOURCES = {};
 const NO_UNDO = {
   canUndo: false,
   canRedo: false,
@@ -319,6 +320,7 @@ function RunBody({ target, node, name, onRename, onEditor, onOpenRun, onOpenWork
         marks: NO_MARKS,
         selection,
         updates: NO_UPDATES,
+        sources: NO_SOURCES,
         dispatch,
         view: canvasView,
         openBlock: null,

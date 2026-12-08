@@ -70,6 +70,26 @@ export function fitView(
   };
 }
 
+function slide(low: number, high: number, min: number, max: number): number {
+  if (high - low > max - min) return min - low;
+  if (low < min) return min - low;
+  if (high > max) return max - high;
+  return 0;
+}
+
+export function revealView(
+  view: View,
+  rect: Rect,
+  frame: { readonly width: number; readonly height: number },
+  inset: FitInset = CANVAS_FIT_INSET,
+): View {
+  const left = view.x + rect.x * view.k;
+  const top = view.y + rect.y * view.k;
+  const dx = slide(left, left + rect.width * view.k, inset.left, frame.width - inset.right);
+  const dy = slide(top, top + rect.height * view.k, inset.top, frame.height - inset.bottom);
+  return dx === 0 && dy === 0 ? view : { ...view, x: view.x + dx, y: view.y + dy };
+}
+
 export function zoomAt(view: View, factor: number, at: Point): View {
   const k = clamp(view.k * factor);
   const ratio = k / view.k;
@@ -172,6 +192,7 @@ export interface Camera {
   readonly panning: boolean;
   readonly onPointerDown: (event: ReactPointerEvent) => void;
   readonly fit: () => void;
+  readonly reveal: (rect: Rect) => void;
   readonly pin: (path: string) => void;
   readonly hold: () => void;
   readonly zoomIn: () => void;
@@ -461,6 +482,21 @@ export function useCamera(
     else motion.jump(target);
   }, [frame, motion]);
 
+  const reveal = useCallback(
+    (rect: Rect) => {
+      const size = frameSize(frame, latest.current.panelOpen);
+      if (!size) return;
+      const from = motion.target();
+      const target = revealView(from, rect, size);
+      if (target === from) return;
+      moved.current = true;
+      const timing = tweenTiming();
+      if (timing) motion.tween(target, timing);
+      else motion.jump(target);
+    },
+    [frame, motion],
+  );
+
   const seenKey = useRef(viewKey);
   useLayoutEffect(() => {
     if (seenKey.current !== viewKey) {
@@ -514,6 +550,7 @@ export function useCamera(
     panning,
     onPointerDown,
     fit,
+    reveal,
     pin,
     hold,
     zoomIn,

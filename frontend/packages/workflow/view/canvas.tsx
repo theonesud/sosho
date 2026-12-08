@@ -5,7 +5,7 @@ import type { CanvasInteractions, ContextRequest } from "../../../shell/canvas/s
 import { mergeSelection } from "../../../shell/canvas/select-mode";
 import type { MoveNodes } from "../../../shell/canvas/use-node-drag";
 import type { Marks } from "../model/problems";
-import type { NodeUpdate, Workflow } from "../model/schema/workflow";
+import type { NodeUpdate, ValueSource, Workflow } from "../model/schema/workflow";
 import { wireKey } from "../model/workflow-ops";
 import { type EditorAction, type Selection, selectedIds } from "../parts/editor-state";
 import { classifyTarget, inputNameFor } from "../parts/wire-target";
@@ -24,6 +24,7 @@ export interface CanvasProps {
   readonly marks: Marks;
   readonly selection: Selection;
   readonly updates: Readonly<Record<string, NodeUpdate>>;
+  readonly sources: Readonly<Record<string, Readonly<Record<string, ValueSource>>>>;
   readonly dispatch: (action: EditorAction) => void;
   readonly view?: RunView;
   readonly viewKey: string;
@@ -140,6 +141,7 @@ export function Canvas(props: CanvasProps) {
           marks={marks}
           selection={selection}
           updates={props.updates}
+          sources={props.sources}
           wired={wired}
           view={view}
           openBlock={props.openBlock}

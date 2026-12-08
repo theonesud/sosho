@@ -12,7 +12,7 @@ import { type CameraHooks, frameDims, toWorld, useCamera } from "./camera";
 import { isTextTarget } from "./camera-input";
 import { contextTargetOf } from "./context-target";
 import { DraftLayer, EdgeLayer } from "./edge-layer";
-import type { CanvasInteractions, Point, Scene } from "./scene";
+import type { CanvasInteractions, Point, Rect, Scene } from "./scene";
 import { boxAdditive } from "./select-mode";
 import { dragTarget, type MoveNodes, useNodeDrag } from "./use-node-drag";
 import { useWireDrag } from "./use-wire-drag";
@@ -26,6 +26,7 @@ export interface CanvasProbe {
   readonly world: (clientX: number, clientY: number) => Point;
   readonly pointer: () => Point | null;
   readonly center: () => Point;
+  readonly reveal: (rect: Rect) => void;
 }
 
 interface CanvasHostProps {
@@ -144,6 +145,7 @@ function useProbe(
     probe.current = {
       world,
       pointer: () => (last.current ? world(last.current.x, last.current.y) : null),
+      reveal: camera.reveal,
       center: () => {
         const element = frame.current;
         if (!element) return world(0, 0);

@@ -8,9 +8,14 @@ export interface Marks {
   readonly outputs: ReadonlyMap<string, readonly string[]>;
   readonly wires: ReadonlyMap<string, readonly string[]>;
   readonly workflow: readonly string[];
+  readonly soft: ReadonlySet<string>;
 }
 
 export type FieldPath = readonly (string | number)[];
+
+export function nodeMarkId(nodeId: string): string {
+  return `node:${nodeId}`;
+}
 
 export function portMarkId(nodeId: string, port: string): string {
   return `${nodeId}:${port}`;
@@ -53,10 +58,22 @@ export function marksOf(problems: readonly Problem[], workflow: PortedWorkflow):
   const outputs = new Map<string, string[]>();
   const wires = new Map<string, string[]>();
   const general: string[] = [];
+  const hard = new Set<string>();
+  const seen = new Set<string>();
   const byId = new Map(workflow.nodes.map((node) => [node.id, node]));
   for (const problem of problems) {
     const node = problem.node === null ? undefined : byId.get(problem.node);
     const port = problem.port;
+    const key =
+      node && port !== null && node.inputs.some((p) => p.name === port)
+        ? portMarkId(node.id, port)
+        : node
+          ? nodeMarkId(node.id)
+          : null;
+    if (key !== null) {
+      seen.add(key);
+      if (problem.severity === "error") hard.add(key);
+    }
     if (problem.wire !== null) {
       push(wires, wireKey(problem.wire), problem.message);
     } else if (node && port !== null && node.inputs.some((p) => p.name === port)) {
@@ -75,7 +92,8 @@ export function marksOf(problems: readonly Problem[], workflow: PortedWorkflow):
       else general.push(problem.message);
     }
   }
-  return { nodes, inputs, outputs, wires, workflow: general };
+  const soft = new Set([...seen].filter((key) => !hard.has(key)));
+  return { nodes, inputs, outputs, wires, workflow: general, soft };
 }
 
 export interface FieldProblem {

@@ -8,6 +8,7 @@ import {
   layoutMove,
   panStarted,
   panView,
+  revealView,
   toWorld,
   ZOOM_IN,
   ZOOM_OUT,
@@ -89,5 +90,32 @@ describe("canvas camera", () => {
       width: 20,
       height: 30,
     });
+  });
+});
+
+describe("revealView", () => {
+  const frame = { width: 800, height: 600 };
+  const inset = { top: 76, bottom: 56, left: 24, right: 24 };
+  const view = { x: 0, y: 0, k: 0.5 };
+  it("keeps the view when the card is inside the margins", () => {
+    const rect = { x: 100, y: 200, width: 264, height: 100 };
+    expect(revealView(view, rect, frame, inset)).toBe(view);
+  });
+  it("pans up by the missing amount and keeps the zoom", () => {
+    const rect = { x: 100, y: 1000, width: 264, height: 120 };
+    const next = revealView(view, rect, frame, inset);
+    expect(next.k).toBe(0.5);
+    expect(next.x).toBe(0);
+    expect(next.y + (1000 + 120) * 0.5).toBe(600 - 56);
+  });
+  it("pans back when the card is above or left of the margins", () => {
+    const next = revealView(
+      { x: -400, y: -300, k: 1 },
+      { x: 100, y: 100, width: 100, height: 50 },
+      frame,
+      inset,
+    );
+    expect(next.x + 100).toBe(24);
+    expect(next.y + 100).toBe(76);
   });
 });

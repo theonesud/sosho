@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { agentNode, endNode, makeWorkflow, port, startNode } from "../model/test-support";
 import { layoutGraph } from "./layout";
-import { almostCovers, clearShift, nudgePoints } from "./placement";
+import { almostCovers, BELOW_GAP, clearShift, nudgePoints, placeBelow } from "./placement";
 import { NO_OVERRIDES, resolvePositions } from "./positions";
 
 const box = (x: number, y: number) => ({ x, y, width: 100, height: 50 });
@@ -69,4 +69,16 @@ it("keeps every existing node in place after an add, a wire, or a delete", () =>
   );
   expect(at(dragged, "a")).toMatchObject({ x: 7, y: 9 });
   expect(at(dragged, "s")).toMatchObject({ x: at(first, "s")?.x });
+});
+
+it("places a new node below the anchor and clear of every card", () => {
+  const size = { width: 100, height: 50 };
+  const top = box(0, 0);
+  expect(placeBelow(top, [top], size)).toEqual({ x: 0, y: 50 + BELOW_GAP });
+  const blocker = box(0, 50 + BELOW_GAP);
+  const moved = placeBelow(top, [top, blocker], size);
+  expect(moved).toEqual({ x: 0, y: 100 + 2 * BELOW_GAP });
+  const low = box(300, 400);
+  expect(placeBelow(null, [top, low], size)).toEqual({ x: 300, y: 450 + BELOW_GAP });
+  expect(placeBelow(null, [], size)).toBeNull();
 });

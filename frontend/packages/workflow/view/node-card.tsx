@@ -3,8 +3,8 @@ import { NodeShell } from "../../../shell/canvas/node-shell";
 import type { SelectMode } from "../../../shell/canvas/select-mode";
 import { Hint, Icon } from "../../../shell/ui/primitives";
 import { KINDS } from "../model/kinds";
-import { type Marks, portMarkId } from "../model/problems";
-import type { WorkflowNode } from "../model/schema/workflow";
+import { type Marks, nodeMarkId, portMarkId } from "../model/problems";
+import type { ValueSource, WorkflowNode } from "../model/schema/workflow";
 import { previewValue } from "../model/value-type";
 import { nodeLabel } from "../model/workflow-ops";
 import {
@@ -16,6 +16,8 @@ import {
 } from "../scene/layout";
 import type { Row } from "../scene/rows";
 import { type FrameActions, FrameControls, FrameMessage } from "./frame-controls";
+import { inputState } from "./input-state";
+import { portStateLabel } from "./port-state";
 
 export interface NodeCardProps {
   readonly node: WorkflowNode;
@@ -25,6 +27,7 @@ export interface NodeCardProps {
   readonly update: number | null;
   readonly readOnly: boolean;
   readonly actions: FrameActions | null;
+  readonly sources: Readonly<Record<string, ValueSource>> | undefined;
   readonly wired: ReadonlySet<string>;
   readonly onSelect: (mode: SelectMode) => void;
   readonly onToggle: (path: string) => void;
@@ -34,14 +37,16 @@ export interface NodeCardProps {
 function MarkBadge({
   messages,
   label,
+  soft,
 }: {
   readonly messages: readonly string[];
   readonly label: string;
+  readonly soft: boolean;
 }) {
   return (
     <Hint
       side="top"
-      render={<span className="mark" />}
+      render={<span className="mark" data-tone={soft ? "missing" : undefined} />}
       label={
         <span className="mark-text">
           {messages.map((message) => (
@@ -63,20 +68,25 @@ function InputPill({
   slot,
   marks,
   wired,
+  source,
 }: {
   readonly node: WorkflowNode;
   readonly row: Row;
   readonly slot: PortSlot | undefined;
   readonly marks: Marks;
   readonly wired: boolean;
+  readonly source: ValueSource | undefined;
 }) {
-  const issues = marks.inputs.get(portMarkId(node.id, row.path));
+  const markId = portMarkId(node.id, row.path);
+  const issues = marks.inputs.get(markId);
   const fixed = node.fixed[row.path];
+  const state = inputState({ source, wired, typed: fixed !== undefined });
   const tip = (
     <span className="mark-text">
       <span>
         {row.name} ({row.label})
       </span>
+      {state === undefined ? null : <span>{portStateLabel(state)}</span>}
       {fixed === undefined ? null : <span>Value: {previewValue(fixed)}</span>}
       {issues?.map((message) => (
         <span key={message}>{message}</span>
@@ -93,6 +103,7 @@ function InputPill({
           role="note"
           aria-label={`${row.name} (${row.label})`}
           data-marked={issues ? "" : undefined}
+          data-tone={issues && marks.soft.has(markId) ? "missing" : undefined}
           style={slot ? { width: slot.width } : undefined}
         />
       }
@@ -102,10 +113,9 @@ function InputPill({
         data-dot="in"
         data-node={node.id}
         data-port={row.path}
-        data-filled={fixed !== undefined || wired ? "" : undefined}
+        data-state={state}
       />
       <span className="port-name">{row.name}</span>
-      {issues ? <Icon name="danger" size={12} className="mark" /> : null}
     </Hint>
   );
 }
@@ -146,7 +156,6 @@ function OutputPill({ node, row, slot, marks, wired, onToggle, onWireStart }: Ou
         />
       }
     >
-      {issues ? <Icon name="danger" size={12} className="mark" /> : null}
       <span className="port-name">{row.name}</span>
       {row.expandable && !row.forced ? (
         <button
@@ -185,11 +194,13 @@ export const NodeCard = memo(function NodeCard({
   readOnly,
   actions,
   wired,
+  sources,
   onSelect,
   onToggle,
   onWireStart,
 }: NodeCardProps) {
   const issues = marks.nodes.get(node.id);
+  const soft = marks.soft.has(nodeMarkId(node.id));
   const framed = layout.frame?.expanded === true;
   const stripStyle = { gap: PILL_GAP, padding: `0 ${STRIP_PAD}px` };
   const topStrip =
@@ -203,6 +214,7 @@ export const NodeCard = memo(function NodeCard({
             slot={layout.inputSlots[index]}
             marks={marks}
             wired={wired.has(`in:${node.id}:${row.path}`)}
+            source={sources?.[row.path]}
           />
         ))}
       </div>
@@ -220,6 +232,7 @@ export const NodeCard = memo(function NodeCard({
         "data-readonly": readOnly ? "" : undefined,
         "data-drop": KINDS[node.type].open && !readOnly ? "" : undefined,
         "data-marked": issues ? "" : undefined,
+        "data-tone": issues && soft ? "missing" : undefined,
       }}
       chip={<Icon name={KINDS[node.type].icon} size={14} />}
       top={topStrip}
@@ -229,7 +242,13 @@ export const NodeCard = memo(function NodeCard({
           {actions && layout.frame ? (
             <FrameControls frame={layout.frame} actions={actions} />
           ) : null}
-          {issues ? <MarkBadge messages={issues} label="Problem with this node" /> : null}
+          {issues ? (
+            <MarkBadge
+              messages={issues}
+              label={soft ? "This node needs input" : "Problem with this node"}
+              soft={soft}
+            />
+          ) : null}
         </>
       }
       onSelect={onSelect}

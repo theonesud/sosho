@@ -1,7 +1,7 @@
 import { memo, type PointerEvent as ReactPointerEvent, useMemo, useRef } from "react";
 import { mergeSelection, type SelectMode } from "../../../shell/canvas/select-mode";
 import type { Marks } from "../model/problems";
-import type { NodeUpdate } from "../model/schema/workflow";
+import type { NodeUpdate, ValueSource } from "../model/schema/workflow";
 import { pendingUpdate, switchVersion, withPathId } from "../model/workflow-ops";
 import { type EditorAction, type Selection, selectedIds } from "../parts/editor-state";
 import type { GraphLayout, NodeLayout, Placement } from "../scene/layout";
@@ -15,6 +15,7 @@ export interface NodesProps {
   readonly marks: Marks;
   readonly selection: Selection;
   readonly updates: Readonly<Record<string, NodeUpdate>>;
+  readonly sources: Readonly<Record<string, Readonly<Record<string, ValueSource>>>>;
   readonly wired: ReadonlySet<string>;
   readonly view: RunView | undefined;
   readonly openBlock: string | null;
@@ -58,6 +59,7 @@ interface PlacedProps {
   readonly selected: boolean;
   readonly marks: Marks;
   readonly update: NodeUpdate | undefined;
+  readonly sources: Readonly<Record<string, ValueSource>> | undefined;
   readonly wired: ReadonlySet<string>;
   readonly openBlock: string | null;
   readonly handlers: Handlers;
@@ -80,6 +82,7 @@ const PlacedNode = memo(function PlacedNode(props: PlacedProps) {
       marks={inner ? NO_MARKS : props.marks}
       update={inner ? null : pendingUpdate(place.node, update)}
       readOnly={inner}
+      sources={inner ? undefined : props.sources}
       actions={actions}
       wired={props.wired}
       onSelect={(mode) => handlers.select(place, mode)}
@@ -145,6 +148,7 @@ export function CanvasNodes(props: NodesProps) {
         selected={chosen.has(place.path)}
         marks={marks}
         update={update}
+        sources={props.sources[place.node.id]}
         wired={props.wired}
         openBlock={props.openBlock}
         handlers={handlers}
@@ -159,4 +163,5 @@ const NO_MARKS: Marks = {
   outputs: new Map(),
   wires: new Map(),
   workflow: [],
+  soft: new Set(),
 };

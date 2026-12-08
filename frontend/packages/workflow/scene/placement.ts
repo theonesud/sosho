@@ -45,3 +45,32 @@ export function nudgePoints(
     [...points].map(([id, at]): [string, Point] => [id, { x: at.x + step, y: at.y + step }]),
   );
 }
+
+export const BELOW_GAP = 48;
+
+function overlaps(a: Rect, b: Rect): boolean {
+  return overlapArea(a, b) > 0;
+}
+
+export function placeBelow(
+  anchor: Rect | null,
+  taken: readonly Rect[],
+  size: { readonly width: number; readonly height: number } = GUESS_SIZE,
+): Point | null {
+  const base =
+    anchor ??
+    taken.reduce<Rect | null>(
+      (low, rect) => (low === null || rect.y + rect.height > low.y + low.height ? rect : low),
+      null,
+    );
+  if (base === null) return null;
+  const x = base.x;
+  let y = base.y + base.height + BELOW_GAP;
+  for (let count = 0; count < taken.length + 1; count += 1) {
+    const box = { x, y, ...size };
+    const hit = taken.find((rect) => overlaps(box, rect));
+    if (!hit) break;
+    y = hit.y + hit.height + BELOW_GAP;
+  }
+  return { x, y };
+}

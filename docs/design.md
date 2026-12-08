@@ -19,31 +19,12 @@ colors:
   text-muted: "oklch(0.68 0.01 260)"
   accent: "oklch(0.72 0.13 265)"
   accent-text: "oklch(0.82 0.1 265)"
+  focus-ring: "oklch(0.78 0.12 265)"
   status-running: "oklch(0.81 0.12 235)"
   status-waiting: "oklch(0.85 0.12 80)"
   status-succeeded: "oklch(0.82 0.13 155)"
   status-failed: "oklch(0.77 0.14 25)"
   status-cancelled: "oklch(0.77 0.04 300)"
-  node-green-bg: "oklch(0.185 0.032 152)"
-  node-green-head: "oklch(0.22 0.042 152)"
-  node-green-border: "oklch(0.72 0.14 152 / 0.36)"
-  node-green-accent: "oklch(0.8 0.13 152)"
-  node-blue-bg: "oklch(0.185 0.032 252)"
-  node-blue-head: "oklch(0.22 0.042 252)"
-  node-blue-border: "oklch(0.72 0.14 252 / 0.38)"
-  node-blue-accent: "oklch(0.8 0.13 252)"
-  node-black-bg: "oklch(0.09 0.004 260)"
-  node-black-head: "oklch(0.125 0.005 260)"
-  node-black-border: "oklch(1 0 0 / 0.16)"
-  node-black-accent: "oklch(0.88 0.006 260)"
-  node-red-bg: "oklch(0.185 0.036 24)"
-  node-red-head: "oklch(0.22 0.046 24)"
-  node-red-border: "oklch(0.72 0.15 24 / 0.38)"
-  node-red-accent: "oklch(0.79 0.14 24)"
-  node-grey-bg: "oklch(0.195 0.007 260)"
-  node-grey-head: "oklch(0.23 0.008 260)"
-  node-grey-border: "oklch(1 0 0 / 0.14)"
-  node-grey-accent: "oklch(0.82 0.008 260)"
 typography:
   title:
     fontFamily: "\"Inter Variable\", ui-sans-serif, system-ui, -apple-system, sans-serif"
@@ -123,7 +104,7 @@ components:
 
 <!-- impeccable:design-map -->
 Name: Sosho
-Colors: canvas-bg oklch(0.145 0.006 260), surface-1 oklch(0.18 0.007 260), surface-2 oklch(0.215 0.008 260), surface-3 oklch(0.265 0.009 260), float-glass oklch(0.22 0.009 260 / 0.78), recess oklch(0.08 0.006 260 / 0.45) (+36 more in the frontmatter)
+Colors: canvas-bg oklch(0.145 0.006 260), surface-1 oklch(0.18 0.007 260), surface-2 oklch(0.215 0.008 260), surface-3 oklch(0.265 0.009 260), float-glass oklch(0.22 0.009 260 / 0.78), recess oklch(0.08 0.006 260 / 0.45) (+13 more in the frontmatter)
 Fonts: Inter Variable (title, body, label); JetBrains Mono Variable (mono, port); Source Serif 4 Variable (prose)
 Spacing: xs 0.25rem, sm 0.5rem, md 0.75rem, lg 1rem, xl 1.5rem
 Radius: sm 0.375rem, md 0.625rem, lg 0.75rem, full 999px
@@ -142,7 +123,12 @@ Don't:
 - Never show a red outline box on header delete at rest or orphaned ghost action links in the run panel.
 - Never display internal identifiers in the user interface. Exception: a webhook URL shows the workflow id, because the owner copies the URL.
 Do:
-- Color shows status only. A node type shows by its icon on a neutral card. `docs/workflow-ux.md` section 7 is the rule. The per-type `node-*` tokens describe the current CSS. Step 7 in `docs/todo.md` section "Workflow UX redesign" removes them.
+- Color shows status only: red means broken, amber means "needs you", green means done in the run view. A node type shows by its icon on a neutral card. No node type has its own color. `docs/workflow-ux.md` section 7 is the rule.
+- Draw every node card at one fixed width. The height is a fixed header plus the port strips. Truncate a long title or port name with an ellipsis and show the full name in a tooltip. Never wrap it.
+- Show each input port with a state dot: filled for wired, filled with a ring for typed, hollow for default, amber for missing. The panel `PortState` uses the same dots. A missing input is amber, not red.
+- Never put a problem mark inside a port pill. The mark must not shorten the port name.
+- Show a wire label only on hover of the wire or of either end node, and for the selected wire.
+- Use `--focus-ring` for every focus border and focus ring, and for the selected node border. Amber is only for "needs you".
 - Keep workflow name rows free of background fill.
 - Keep more space above section headings (`16px`) than below them (`8px`).
 - Use `--recess` and hue-mixed borders inside tinted panels.

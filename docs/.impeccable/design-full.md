@@ -24,26 +24,6 @@ colors:
   status-succeeded: "oklch(0.82 0.13 155)"
   status-failed: "oklch(0.77 0.14 25)"
   status-cancelled: "oklch(0.77 0.04 300)"
-  node-green-bg: "oklch(0.185 0.032 152)"
-  node-green-head: "oklch(0.22 0.042 152)"
-  node-green-border: "oklch(0.72 0.14 152 / 0.36)"
-  node-green-accent: "oklch(0.8 0.13 152)"
-  node-blue-bg: "oklch(0.185 0.032 252)"
-  node-blue-head: "oklch(0.22 0.042 252)"
-  node-blue-border: "oklch(0.72 0.14 252 / 0.38)"
-  node-blue-accent: "oklch(0.8 0.13 252)"
-  node-black-bg: "oklch(0.09 0.004 260)"
-  node-black-head: "oklch(0.125 0.005 260)"
-  node-black-border: "oklch(1 0 0 / 0.16)"
-  node-black-accent: "oklch(0.88 0.006 260)"
-  node-red-bg: "oklch(0.185 0.036 24)"
-  node-red-head: "oklch(0.22 0.046 24)"
-  node-red-border: "oklch(0.72 0.15 24 / 0.38)"
-  node-red-accent: "oklch(0.79 0.14 24)"
-  node-grey-bg: "oklch(0.195 0.007 260)"
-  node-grey-head: "oklch(0.23 0.008 260)"
-  node-grey-border: "oklch(1 0 0 / 0.14)"
-  node-grey-accent: "oklch(0.82 0.008 260)"
 typography:
   title:
     fontFamily: "\"Inter Variable\", ui-sans-serif, system-ui, -apple-system, sans-serif"
@@ -148,11 +128,7 @@ The palette pairs cool obsidian neutrals with high-contrast text and distinct Ok
 
 ### 2.2 Node Type Roles
 
-- **Start and End, Green** (`oklch(0.185 0.032 152)`): Entry and exit points of a workflow.
-- **Agent, Blue** (`oklch(0.185 0.032 252)`): Model execution nodes.
-- **Function, Black** (`oklch(0.09 0.004 260)`): Deterministic code and library function nodes.
-- **Human, Red** (`oklch(0.185 0.036 24)`): Human approval and input pauses.
-- **Workflow, Grey** (`oklch(0.195 0.007 260)`): Sub-workflow frames that hold inner colored nodes.
+- A node type shows by its icon on a neutral card. No node type has its own color. Red means broken, amber means needs you, green means done in the run view.
 
 ### 2.3 Color Rules
 
@@ -160,7 +136,7 @@ The palette pairs cool obsidian neutrals with high-contrast text and distinct Ok
 - **The Single Primary CTA Rule:** Allow only one stark white `--primary` button in a viewport, which is `Run` in the heads-up display, or HUD. Style sidebar creation actions such as `New` as secondary or subtle accent-tinted buttons.
 - **The Translucent Recess Rule:** Inside tinted panels and colored nodes, never place opaque neutral `--bg`, `--surface-1`, or `--surface-2` boxes or bright grey `--edge` wireframes. Use `--recess` and node-hue-mixed hairline borders.
 - **The Tinted Secondary Text Rule:** On colored node surfaces and sidepanels, tint secondary text toward `--node-accent`.
-- **The Node-Tinted Selection Rule:** Highlight a selected canvas node with its own `--node-accent` border and a crisp `3px` tinted halo (`0 0 0 3px color-mix(in oklch, var(--node-accent) 22%, transparent)`).
+- **The Neutral Selection Rule:** Highlight a selected canvas node with the `--focus-ring` border and a crisp `3px` tinted halo (`0 0 0 3px color-mix(in oklch, var(--focus-ring) 22%, transparent)`).
 - **The Contrast Floor Rule:** Keep body and placeholder text at or above `4.5:1` contrast. Keep large text, icons, and control borders at or above `3:1` contrast.
 
 ## 3 Typography and Font Use-Case Standard

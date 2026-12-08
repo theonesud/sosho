@@ -151,9 +151,8 @@ describe("J1 editor build", () => {
       "doc.meta",
       "doc.meta.id",
     ]);
-    expect((open.nodes.get("s")?.rect.width ?? 0) > (closed.nodes.get("s")?.rect.width ?? 0)).toBe(
-      true,
-    );
+    expect(open.nodes.get("s")?.rect.width).toBe(closed.nodes.get("s")?.rect.width);
+    expect(open.nodes.get("s")?.rect.width).toBe(NODE_WIDTH);
     const first = dotPoint(open, "s", "out", "doc.title");
     const second = dotPoint(open, "s", "out", "doc.meta.id");
     expect(first && second && second.x > first.x).toBe(true);

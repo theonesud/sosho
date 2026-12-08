@@ -8,7 +8,7 @@ import {
   MenuSubTrigger,
 } from "@ui-sdk/react/menu";
 import type { ContextTarget, Point } from "../../../shell/canvas/scene";
-import { KINDS, NODE_TYPES } from "../model/kinds";
+import { KINDS } from "../model/kinds";
 import type { NodeType } from "../model/schema/workflow";
 import { contextEntries } from "../parts/context-menu";
 import type { EditApi } from "../parts/editing";
@@ -23,6 +23,7 @@ export interface CanvasMenuState {
 interface Props {
   readonly menu: CanvasMenuState | null;
   readonly edit: EditApi;
+  readonly types: readonly NodeType[];
   readonly onAdd: (type: NodeType) => void;
   readonly place: (x: number, y: number) => Point | undefined;
   readonly onClose: () => void;
@@ -30,8 +31,14 @@ interface Props {
 
 const NEW_PREFIX = "new:";
 
-function run(value: string, edit: EditApi, onAdd: (type: NodeType) => void, at: Point | undefined) {
-  const type = NODE_TYPES.find((entry) => `${NEW_PREFIX}${entry}` === value);
+function run(
+  value: string,
+  edit: EditApi,
+  types: readonly NodeType[],
+  onAdd: (type: NodeType) => void,
+  at: Point | undefined,
+) {
+  const type = types.find((entry) => `${NEW_PREFIX}${entry}` === value);
   if (type) return onAdd(type);
   const actions: Readonly<Record<string, () => void>> = {
     copy: () => void edit.copy(),
@@ -45,7 +52,7 @@ function run(value: string, edit: EditApi, onAdd: (type: NodeType) => void, at: 
   actions[value]?.();
 }
 
-export function CanvasMenu({ menu, edit, onAdd, place, onClose }: Props) {
+export function CanvasMenu({ menu, edit, types, onAdd, place, onClose }: Props) {
   const controller = useMenuController(menu, onClose);
   const entries = menu
     ? contextEntries(menu.target, {
@@ -62,7 +69,7 @@ export function CanvasMenu({ menu, edit, onAdd, place, onClose }: Props) {
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      onAction={(value) => run(value, edit, onAdd, menu ? place(menu.x, menu.y) : undefined)}
+      onAction={(value) => run(value, edit, types, onAdd, menu ? place(menu.x, menu.y) : undefined)}
     >
       <MenuContent side="bottom" align="start" collisionPadding={8} finalFocus="none">
         {entries.map((entry) => {
@@ -72,7 +79,7 @@ export function CanvasMenu({ menu, edit, onAdd, place, onClose }: Props) {
               <MenuSub key="new-node">
                 <MenuSubTrigger>New node</MenuSubTrigger>
                 <MenuSubContent>
-                  {NODE_TYPES.map((type) => (
+                  {types.map((type) => (
                     <MenuItem key={type} value={`${NEW_PREFIX}${type}`}>
                       {KINDS[type].label}
                     </MenuItem>
