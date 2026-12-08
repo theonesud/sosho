@@ -5,3 +5,4 @@ from dataclasses import dataclass
 class Catalogs:
     roles: frozenset[str]
     skills: frozenset[str]
+    hidden_roles: frozenset[str] = frozenset()

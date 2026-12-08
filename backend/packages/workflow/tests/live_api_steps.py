@@ -14,14 +14,11 @@ from backend.packages.workflow.domain.nodes import (
 )
 from backend.packages.workflow.domain.ports import Port
 
-PROMPTS = {"coder", "researcher", "summarizer"}
-
 
 def step_catalog(live: Live) -> None:
     assert live.client.get("/health").status_code == 200
     bad = {"Authorization": "Bearer wrong"}
     assert live.client.get("/api/workflow/workflows", headers=bad).status_code == 401
-    assert {p["name"] for p in live.client.get("/api/workflow/catalog/prompts").json()} == PROMPTS
     assert "main" in {r["name"] for r in live.client.get("/api/workflow/catalog/roles").json()}
     assert live.client.get("/api/workflow/catalog/skills").json()
     assert "bash" in {t["name"] for t in live.client.get("/api/workflow/catalog/tools").json()}

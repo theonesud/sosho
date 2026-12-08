@@ -3,7 +3,7 @@ from pathlib import Path
 from pydantic import AliasChoices, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from backend.common.paths import LOOPBACK_HOST, REPO_ROOT, WORKFLOW_PACKAGE_DIR, package_version
+from backend.common.paths import LOOPBACK_HOST, REPO_ROOT, package_version
 
 API_EXECUTOR = "workflow-api"
 LOOPBACK_NAMES = (LOOPBACK_HOST, "localhost", "[::1]")
@@ -44,10 +44,6 @@ class Settings(BaseSettings):
     )
     skills_dir: Path = REPO_ROOT / ".agents" / "skills"
     runs_dir: Path = Field(default_factory=lambda: Path.home() / ".sosho" / "runs")
-    prompts_dir: Path = Field(
-        default=WORKFLOW_PACKAGE_DIR / "prompts",
-        validation_alias=AliasChoices("SOSHO_WORKFLOW_PROMPTS_DIR"),
-    )
     web_dist: Path = REPO_ROOT / "frontend" / "dist"
     session_client_hosts: list[str] = [LOOPBACK_HOST, "::1", "localhost"]
 

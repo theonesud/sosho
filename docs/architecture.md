@@ -262,7 +262,7 @@ This section lists the folders of the code. Use it before you add a package, mov
 
 ### 11.1 Backend tree
 
-The tree lists folders to depth 3. It lists files to depth 2. The contents of `tests/`, `prompts/`, and `workflows/` are not listed.
+The tree lists folders to depth 3. It lists files to depth 2. The contents of `tests/` and `workflows/` are not listed.
 
 ```text
 backend/
@@ -281,7 +281,7 @@ backend/
   packages/
     workflow/
       domain/  engine/  host/  library/  services/
-      prompts/  workflows/  tests/  README.md
+      workflows/  tests/  README.md
   database/
     codec.py  engine.py  event_log.py  migrate.py  schema.py  versioned.py
     workflow/  library.py  records.py  store.py  tables.py  versions.py

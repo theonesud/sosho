@@ -121,6 +121,9 @@ def _agent_checks(node: Node, catalogs: Catalogs | None) -> list[Problem]:
         return found
     if s.role not in catalogs.roles:
         found.append(_bad(node, f"The role {s.role} does not exist.", ("settings", "role")))
+    elif s.role in catalogs.hidden_roles:
+        msg = f"The role {s.role} is not for Agent nodes."
+        found.append(_bad(node, msg, ("settings", "role")))
     for index, skill in enumerate(s.skills):
         if skill not in catalogs.skills:
             msg = f"The skill {skill} does not exist."

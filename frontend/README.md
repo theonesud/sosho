@@ -152,6 +152,17 @@ The frontend does not derive ports. A stored version and the draft in the editor
 - The Inputs section has the hint "Values you give when the workflow starts." and the button "Add input". Each input is a summary row with the name, the type, and "default: <value>" when a default exists. When the trigger is Schedule, the row also shows `PortState` as default or missing. One row is open at a time. A new input opens at once with its name field focused. The open row has Name and Type side by side, the nested type editors, and Default. Problems from `problemsAt` show on the matching field.
 - A scheduled run uses the defaults. The panel has no scheduled values.
 
+### Agent panel
+
+`editor/panel/agent-panel.tsx` has these sections in this order:
+
+- Task: the `PromptEditor` for the user prompt, in `editor/panel/prompt-editor.tsx`. The text is plain `{name}` text. The Insert row has one chip for each input whose check state is `wired`. A click on a chip puts `{name}` at the cursor of the text area (`insertAtCursor` in `editor/panel/agent-logic.ts`). Below the text area, an amber chip "{name} not connected" shows for each input whose state is `missing`. The expand icon opens the focus dialog. Problems at `["settings", "user_prompt"]` show under the text area.
+- Model: a select that lists only the roles with `node` set to `true` (`nodeRoles` in `editor/catalog.ts`). It shows the role `label` and uses the role description as the hint. There is no prompt template.
+- Skills: the chip picker. Each chip shows the skill description in a tooltip.
+- Outputs: `OutputFields` in `editor/panel/output-fields.tsx`. With no output fields, it says "Gives one output: <data name>." and offers the button "Add output fields". With output fields, each field is a summary row with the name and the type. The open row has Name and Type side by side. The plus icon adds a field. The remove icon removes it.
+- Inputs: `InputValues` with `PortState`. The panel passes it in, so it shows before Advanced.
+- Advanced: the system prompt and the extra tools. Skills bring their tools. The summary is "Nothing set" or text such as "System prompt set, 2 tools".
+
 ### Problems and errors
 
 - The editor marks nodes and ports that have problems. A node with a problem shows a red border. Each port or node badge shows its messages in a tooltip.

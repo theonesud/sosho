@@ -27,7 +27,7 @@ from backend.packages.workflow.engine import tick
 from backend.packages.workflow.engine.reruns import RerunStarted
 from backend.packages.workflow.library.catalog import LibraryItem
 from backend.packages.workflow.library.roles import Role
-from backend.packages.workflow.services.catalog import Prompt, Skill
+from backend.packages.workflow.services.catalog import Skill
 from backend.packages.workflow.services.checking import Checked
 from backend.routes.workflow.runs import RunRef
 from backend.routes.workflow.workflows import SaveResponse, VersionOut
@@ -36,7 +36,6 @@ MINUTE = datetime(2026, 12, 4, 4, 30, tzinfo=UTC)
 LIBRARY = TypeAdapter(list[LibraryItem])
 ROLES = TypeAdapter(list[Role])
 SKILLS = TypeAdapter(list[Skill])
-PROMPTS = TypeAdapter(list[Prompt])
 RUNS = TypeAdapter(list[RunRecord])
 
 
@@ -147,7 +146,7 @@ def save_conflict_problems_and_check(client: TestClient) -> None:
     )
 
 
-def catalog_lists_library_roles_skills_prompts_and_tools(client: TestClient) -> None:
+def catalog_lists_library_roles_skills_and_tools(client: TestClient) -> None:
     library = {
         item.id: item
         for item in LIBRARY.validate_python(client.get("/api/workflow/catalog/library").json())
@@ -170,14 +169,16 @@ def catalog_lists_library_roles_skills_prompts_and_tools(client: TestClient) -> 
     }
     assert (roles["decision"].direct, roles["main"].direct) == (True, False)
     assert roles["main"].description
+    assert [(r.name, r.label, r.node) for r in roles.values() if not r.node] == [
+        ("decision", "Decision", False),
+        ("embed", "Embedding", False),
+    ]
+    assert (roles["main"].label, roles["local-uncensored"].label) == (
+        "Smart",
+        "Private, on this machine",
+    )
     skills = SKILLS.validate_python(client.get("/api/workflow/catalog/skills").json())
     assert [(s.name, s.description) for s in skills] == [("demo", "A demo skill.")]
-    prompts = {
-        p.name: p.text
-        for p in PROMPTS.validate_python(client.get("/api/workflow/catalog/prompts").json())
-    }
-    assert set(prompts) == {"coder", "researcher", "summarizer"}
-    assert all("{" not in text and text for text in prompts.values())
     assert roles["local-uncensored"].concurrency == 1
     assert client.get("/api/workflow/catalog/tools").json() == []
     stored = '[{"name": "bash", "description": "Run a command."}]'

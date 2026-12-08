@@ -19,9 +19,6 @@ class EngineSettings(Protocol):
     def skills_dir(self) -> Path: ...
 
     @property
-    def prompts_dir(self) -> Path: ...
-
-    @property
     def runs_dir(self) -> Path: ...
 
 

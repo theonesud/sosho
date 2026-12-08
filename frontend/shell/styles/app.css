@@ -249,9 +249,8 @@
     font-size: var(--text-xs);
   }
   .field-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
-  .field-actions { display: flex; align-items: center; gap: var(--space-1); }
-  .field-head [data-slot="select-trigger"] { width: auto; min-width: 8rem; height: 1.75rem; font-size: var(--text-xs); }
-  .summary-list, .wired-list {
+  .summary-list { display: grid; }
+  .wired-list {
     display: grid;
     border: 1px solid var(--line-2);
     border-radius: var(--radius-1);
@@ -312,14 +311,36 @@
   .text-expand-dialog,
   .code-dialog { width: min(44rem, calc(100vw - 2rem)); }
   .code-dialog [data-slot="textarea"] { min-height: 14rem; font-family: var(--font-mono); }
-  .prompt-vars { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
-  .var-pill {
-    padding: 1px 6px;
+  .prompt-insert { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+  .chip-insert, .chip-missing {
+    padding: 1px var(--space-2);
     border-radius: var(--radius-1);
-    background: color-mix(in oklch, var(--node-accent) 16%, transparent);
-    color: var(--node-accent);
     font-family: var(--font-mono);
     font-size: var(--text-xs);
+    white-space: nowrap;
+  }
+  .chip-insert {
+    border: 0;
+    background: var(--accent-soft);
+    color: var(--accent-text);
+    cursor: pointer;
+    &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+  }
+  .chip-missing {
+    background: color-mix(in oklch, var(--status-waiting) 14%, transparent);
+    color: var(--status-waiting);
+  }
+  .text-button {
+    justify-self: start;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--text-3);
+    font: inherit;
+    font-size: var(--text-xs);
+    cursor: pointer;
+    &:hover { color: var(--text-1); text-decoration: underline; }
+    &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--radius-1); }
   }
   .latest-badge { font-size: var(--text-xs); color: var(--node-accent); font-weight: var(--weight-medium); }
   .code-preview-card { display: grid; gap: var(--space-2); }

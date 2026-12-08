@@ -6,7 +6,7 @@ from admin_steps import (
     run_list_is_newest_first_top_level_only_and_filterable,
 )
 from api_scenarios import (
-    catalog_lists_library_roles_skills_prompts_and_tools,
+    catalog_lists_library_roles_skills_and_tools,
     prune_removes_only_finished_ticks_older_than_one_day,
     rename_node_route_rewrites_references_and_refuses_a_taken_name,
     run_streams_events_refuses_bad_input_and_reruns_a_node,
@@ -42,7 +42,7 @@ def test_workflow_lifecycle_journey(api: TestClient) -> None:
 
 
 def test_catalog_journey(api: TestClient) -> None:
-    catalog_lists_library_roles_skills_prompts_and_tools(api)
+    catalog_lists_library_roles_skills_and_tools(api)
     delete_created_rows(api)
 
 

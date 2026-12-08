@@ -1,8 +1,10 @@
 import re
 import subprocess
+import sys
 from pathlib import Path
 from urllib.parse import urlparse
 
+import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.tests.config_support import (
@@ -241,6 +243,20 @@ def step_mcp_files_match() -> None:
         assert servers["playwright"] == PLAYWRIGHT_VECTOR, f"{relative} playwright is not pinned"
 
 
+def step_role_labels_and_generated_files() -> None:
+    roles = yaml.safe_load((ROOT / "models.yaml").read_text(encoding="utf-8"))["roles"]
+    assert {name for name, cfg in roles.items() if not cfg["node"]} == LLAMA_ROLES
+    assert all(cfg["label"] for cfg in roles.values())
+    done = subprocess.run(
+        [sys.executable, "bin/generate-model-config.py", "--check"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert (done.returncode, done.stdout.strip()) == (0, "all generated files are up to date")
+
+
 def test_config_routing_journey() -> None:
     step_repo_scan()
     step_pi_and_opencode_use_litellm_only()
@@ -248,3 +264,4 @@ def test_config_routing_journey() -> None:
     step_strata_role_and_flags()
     step_fallbacks()
     step_mcp_files_match()
+    step_role_labels_and_generated_files()

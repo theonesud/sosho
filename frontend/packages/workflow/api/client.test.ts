@@ -44,7 +44,7 @@ describe("J11 workflow api calls", () => {
       body: { workflow: { ...workflow, schema: 4 }, base_version: 4 },
     });
     expect(calls.library()).toEqual({ method: "GET", path: "/catalog/library" });
-    for (const name of ["roles", "skills", "prompts", "tools"] as const) {
+    for (const name of ["roles", "skills", "tools"] as const) {
       expect(calls[name]()).toEqual({ method: "GET", path: `/catalog/${name}` });
     }
     expect(calls.parseCode("x=1")).toEqual({

@@ -25,7 +25,17 @@ def load_source() -> dict[str, Any]:
         data = yaml.safe_load(handle)
     if not isinstance(data, dict):
         raise TypeError("config/models.yaml must contain a mapping")
-    return cast(dict[str, Any], data)
+    source = cast(dict[str, Any], data)
+    _validate_roles(source)
+    return source
+
+
+def _validate_roles(source: dict[str, Any]) -> None:
+    for name, cfg in source["roles"].items():
+        if not isinstance(cfg.get("label"), str) or not cfg["label"]:
+            raise TypeError(f"role {name} needs a label")
+        if not isinstance(cfg.get("node"), bool):
+            raise TypeError(f"role {name} needs node: true or false")
 
 
 def _role(source: dict[str, Any], name: str) -> dict[str, Any]:

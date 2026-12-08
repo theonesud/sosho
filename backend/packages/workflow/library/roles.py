@@ -8,6 +8,8 @@ DIRECT_ROLES = {"decision", "embed"}
 
 class Role(BaseModel):
     name: str
+    label: str
+    node: bool
     description: str
     backend: str
     context_window: int | None
@@ -19,6 +21,8 @@ class Role(BaseModel):
 class _RoleEntry(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
+    label: str = ""
+    node: bool = True
     description: str = ""
     backend: str = ""
     context_window: int | None = None

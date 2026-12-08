@@ -8,7 +8,7 @@ import {
 import { Textarea } from "@ui-sdk/react/textarea";
 import { useState } from "react";
 import { Field, SelectField } from "../../../../shell/ui/controls";
-import { IconTip } from "../../../../shell/ui/primitives";
+import { Hint, IconTip } from "../../../../shell/ui/primitives";
 import { ValueField } from "../../forms/value-field";
 import type { JsonValue } from "../../model/schema/json";
 import type { Port, ValueSource, Wire, WorkflowNode } from "../../model/schema/workflow";
@@ -153,20 +153,32 @@ export function InputValues({ node, inputs, sources, wires, labelOf, onChange }:
 interface ChipProps {
   readonly label: string;
   readonly noun: string;
-  readonly options: readonly { readonly value: string; readonly label: string }[];
+  readonly hint?: string;
+  readonly options: readonly {
+    readonly value: string;
+    readonly label: string;
+    readonly description?: string;
+  }[];
   readonly value: readonly string[];
   readonly onChange: (value: readonly string[]) => void;
 }
 
-export function ChipPicker({ label, noun, options, value, onChange }: ChipProps) {
+export function ChipPicker({ label, noun, hint, options, value, onChange }: ChipProps) {
   const remaining = options.filter((option) => !value.includes(option.value));
+  const describe = (entry: string) => options.find((option) => option.value === entry)?.description;
   return (
-    <Field label={label}>
+    <Field label={label} {...(hint === undefined ? {} : { hint })}>
       {value.length === 0 ? null : (
         <div className="chips">
           {value.map((entry) => (
             <span className="chip" key={entry}>
-              <span>{entry}</span>
+              {describe(entry) ? (
+                <Hint label={describe(entry)} side="top" render={<span />}>
+                  {entry}
+                </Hint>
+              ) : (
+                <span>{entry}</span>
+              )}
               <IconTip
                 icon="x"
                 label={`Remove ${noun} ${entry}`}

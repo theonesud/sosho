@@ -208,6 +208,8 @@ export type LibraryItem = z.infer<typeof libraryItemSchema>;
 
 export const roleSchema = z.object({
   name: z.string(),
+  label: z.string(),
+  node: z.boolean(),
   description: z.string(),
   backend: z.string(),
   context_window: z.number().nullable(),
@@ -218,10 +220,8 @@ export const roleSchema = z.object({
 export type Role = z.infer<typeof roleSchema>;
 
 export const skillSchema = z.object({ name: z.string(), description: z.string() });
-export const promptSchema = z.object({ name: z.string(), text: z.string() });
 export const toolSchema = z.object({ name: z.string(), description: z.string() });
 export type Skill = z.infer<typeof skillSchema>;
-export type Prompt = z.infer<typeof promptSchema>;
 export type Tool = z.infer<typeof toolSchema>;
 
 export const codeParseSchema = z.object({

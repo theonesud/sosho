@@ -68,6 +68,8 @@ roles:
     reasoning: true
     concurrency: 2
     description: "Primary orchestrator, complex reasoning, 1M context, multimodal"
+    label: "Smart"
+    node: true
   subagent:
     backend: deepinfra
     litellm_model: openai/Qwen/Qwen3-32B
@@ -83,6 +85,8 @@ roles:
     reasoning: true
     concurrency: 3
     description: "Bang-for-the-buck cloud worker for parallel research, synthesis, and memory extraction"
+    label: "Fast"
+    node: true
   subagent-code:
     backend: deepinfra
     litellm_model: openai/Qwen/Qwen3-Coder-30B-A3B-Instruct
@@ -98,6 +102,8 @@ roles:
     reasoning: false
     concurrency: 3
     description: "Fast MoE coding subagent for repo exploration, refactoring, and test writing"
+    label: "Code"
+    node: true
   decision:
     backend: llama
     llama_model: Qwen3-1.7B
@@ -114,6 +120,8 @@ roles:
     reasoning: false
     concurrency: 4
     description: "Ultra-fast local CPU router and classifier. 0 GPU VRAM, 0 API cost. No cloud fallback."
+    label: "Decision"
+    node: false
   embed:
     backend: llama
     llama_model: embeddinggemma
@@ -130,6 +138,8 @@ roles:
     reasoning: false
     concurrency: 4
     description: "Local CPU embedding model for memory vectors (0 GPU VRAM, 0 API cost)"
+    label: "Embedding"
+    node: false
   local-uncensored:
     backend: strata
     litellm_model: openai/Qwen3.6-35B-A3B
@@ -145,6 +155,8 @@ roles:
     reasoning: true
     concurrency: 1
     description: "Local GPU uncensored MoE model for private/security/offline tasks (serialized -np 1)"
+    label: "Private, on this machine"
+    node: true
   cloud-uncensored:
     backend: refuseless
     litellm_model: openai/deepseek-v4.1-flash-abliterated
@@ -160,3 +172,5 @@ roles:
     reasoning: true
     concurrency: 2
     description: "Cloud abliterated model for tasks that the main model refuses. Prompts leave the machine."
+    label: "Unrestricted, cloud"
+    node: true

@@ -22,16 +22,15 @@ export type Loaded =
     };
 
 async function fetchAll(workflowId: string, wanted: number | null): Promise<Loaded> {
-  const [roles, prompts, skills, tools, library, workflows, summary] = await Promise.all([
+  const [roles, skills, tools, library, workflows, summary] = await Promise.all([
     api.roles(),
-    api.prompts(),
     api.skills(),
     api.tools(),
     api.library(),
     api.listWorkflows(),
     api.summary(workflowId),
   ]);
-  const catalog: CatalogData = { roles, prompts, skills, tools, library, workflows };
+  const catalog: CatalogData = { roles, skills, tools, library, workflows };
   if (summary.latest_version === null) {
     return {
       kind: "ready",

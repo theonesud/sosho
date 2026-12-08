@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { InlineName } from "../../../../shell/ui/inline-name";
 import { IconTip } from "../../../../shell/ui/primitives";
 import type {
@@ -34,7 +35,7 @@ interface Props {
   readonly onClose: () => void;
 }
 
-function Settings(props: Props) {
+function Settings(props: Props & { readonly inputs: ReactNode }) {
   const { node, onChange } = props;
   switch (node.type) {
     case "start":
@@ -57,7 +58,16 @@ function Settings(props: Props) {
         />
       );
     case "agent":
-      return <AgentPanel node={node} ports={props.ports} onChange={onChange} />;
+      return (
+        <AgentPanel
+          node={node}
+          ports={props.ports}
+          sources={props.sources}
+          problems={props.problems}
+          inputs={props.inputs}
+          onChange={onChange}
+        />
+      );
     case "function":
       return <FunctionPanel node={node} onChange={onChange} />;
     case "human":
@@ -76,6 +86,17 @@ function Settings(props: Props) {
 
 export function NodePanel(props: Props) {
   const { node, onChange } = props;
+  const inputs =
+    node.type === "start" || node.type === "end" ? null : (
+      <InputValues
+        node={node}
+        inputs={props.ports.inputs}
+        sources={props.sources}
+        wires={props.wires}
+        labelOf={props.labelOf}
+        onChange={onChange}
+      />
+    );
   return (
     <PanelShell
       mode="edit"
@@ -93,17 +114,8 @@ export function NodePanel(props: Props) {
       }
       actions={<IconTip icon="trash" label="Delete node" danger onClick={props.onDelete} />}
     >
-      <Settings {...props} />
-      {node.type === "start" || node.type === "end" ? null : (
-        <InputValues
-          node={node}
-          inputs={props.ports.inputs}
-          sources={props.sources}
-          wires={props.wires}
-          labelOf={props.labelOf}
-          onChange={onChange}
-        />
-      )}
+      <Settings {...props} inputs={inputs} />
+      {node.type === "agent" ? null : inputs}
     </PanelShell>
   );
 }

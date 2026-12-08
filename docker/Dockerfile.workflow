@@ -21,8 +21,7 @@ ENV UV_PYTHON_DOWNLOADS=never \
     HOME=/tmp \
     SOSHO_ENGINE_WEB_DIST=/web-dist \
     SOSHO_WORKFLOW_MODELS_FILE=/app/models.yaml \
-    SOSHO_ENGINE_SKILLS_DIR=/app/.agents/skills \
-    SOSHO_WORKFLOW_PROMPTS_DIR=/app/backend/packages/workflow/prompts
+    SOSHO_ENGINE_SKILLS_DIR=/app/.agents/skills
 
 COPY backend/pyproject.toml backend/uv.lock ./backend/
 RUN uv sync --frozen --no-dev --project backend

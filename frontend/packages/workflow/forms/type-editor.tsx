@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState } from "react";
 import { SelectField, TextField } from "../../../shell/ui/controls";
 import { Icon, IconTip } from "../../../shell/ui/primitives";
 import type { NamedType, ValueType } from "../model/schema/workflow";
-import { cleanName, TEXT, TYPE_KINDS, typeLabel, typeOfKind } from "../model/value-type";
+import { cleanName, TEXT, TYPE_KINDS, typeOfKind } from "../model/value-type";
 
 interface TypeProps {
   readonly type: ValueType;
@@ -113,9 +112,6 @@ interface ListProps {
   readonly items: readonly NamedType[];
   readonly label: string;
   readonly addLabel: string;
-  readonly hideAdd?: boolean;
-  readonly collapsible?: boolean;
-  readonly emptyLabel?: string;
   readonly onChange: (items: readonly NamedType[]) => void;
 }
 
@@ -126,123 +122,41 @@ export function freshNamedType(items: readonly NamedType[]): string {
   return at === 1 ? "field" : `field${at}`;
 }
 
-export function NamedTypeList({
-  items,
-  label,
-  addLabel,
-  hideAdd = false,
-  collapsible = false,
-  emptyLabel,
-  onChange,
-}: ListProps) {
-  const [openIndex, setOpenIndex] = useState<number | null>(null);
-  const prevLen = useRef(items.length);
-  const listRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (collapsible && items.length > prevLen.current) {
-      setOpenIndex(items.length - 1);
-      requestAnimationFrame(() => {
-        listRef.current
-          ?.querySelector<HTMLElement>(".summary-item[data-open]")
-          ?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
-      });
-    }
-    prevLen.current = items.length;
-  }, [collapsible, items.length]);
-
+export function NamedTypeList({ items, label, addLabel, onChange }: ListProps) {
   const replace = (at: number, next: NamedType) =>
     onChange(items.map((item, index) => (index === at ? next : item)));
-  const remove = (at: number) => {
-    onChange(items.filter((_, index) => index !== at));
-    if (openIndex === at) setOpenIndex(null);
-    else if (openIndex !== null && openIndex > at) setOpenIndex(openIndex - 1);
-  };
-
-  if (items.length === 0 && emptyLabel) {
-    return <p className="muted">{emptyLabel}</p>;
-  }
+  const remove = (at: number) => onChange(items.filter((_, index) => index !== at));
 
   return (
     <div className="named-list">
-      {collapsible ? (
-        <div className="summary-list" ref={listRef}>
-          {items.map((item, at) => {
-            const open = openIndex === at;
-            return (
-              // biome-ignore lint/suspicious/noArrayIndexKey: items are edited by position
-              <div className="summary-item" data-open={open ? "" : undefined} key={at}>
-                <div className="summary-head">
-                  <button
-                    type="button"
-                    className="summary-row"
-                    aria-expanded={open}
-                    onClick={() => setOpenIndex(open ? null : at)}
-                  >
-                    <Icon
-                      name="chevronRight"
-                      size={14}
-                      className="summary-chevron"
-                      data-open={open ? "" : undefined}
-                    />
-                    <span className="summary-name">{item.name}</span>
-                    <span className="summary-meta">{typeLabel(item.type)}</span>
-                  </button>
-                  <IconTip
-                    icon="x"
-                    label={`Remove ${label} ${at + 1}`}
-                    onClick={() => remove(at)}
-                  />
-                </div>
-                {open ? (
-                  <div className="summary-body">
-                    <TextField
-                      label={`${label} ${at + 1} name`}
-                      value={item.name}
-                      onChange={(next) => replace(at, { ...item, name: cleanName(next) })}
-                    />
-                    <TypeEditor
-                      type={item.type}
-                      label={`${label} ${at + 1}`}
-                      onChange={(next) => replace(at, { ...item, type: next })}
-                    />
-                  </div>
-                ) : null}
-              </div>
-            );
-          })}
-        </div>
-      ) : (
-        items.map((item, at) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: items are edited by position
-          <div className="item-card" key={at}>
-            <div className="card-row">
-              <div className="value-row-field">
-                <TextField
-                  label={`${label} ${at + 1} name`}
-                  value={item.name}
-                  onChange={(next) => replace(at, { ...item, name: cleanName(next) })}
-                />
-              </div>
-              <IconTip icon="x" label={`Remove ${label} ${at + 1}`} onClick={() => remove(at)} />
+      {items.map((item, at) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: items are edited by position
+        <div className="item-card" key={at}>
+          <div className="card-row">
+            <div className="value-row-field">
+              <TextField
+                label={`${label} ${at + 1} name`}
+                value={item.name}
+                onChange={(next) => replace(at, { ...item, name: cleanName(next) })}
+              />
             </div>
-            <TypeEditor
-              type={item.type}
-              label={`${label} ${at + 1}`}
-              onChange={(next) => replace(at, { ...item, type: next })}
-            />
+            <IconTip icon="x" label={`Remove ${label} ${at + 1}`} onClick={() => remove(at)} />
           </div>
-        ))
-      )}
-      {hideAdd ? null : (
-        <button
-          type="button"
-          className="add-row"
-          onClick={() => onChange([...items, { name: freshNamedType(items), type: TEXT }])}
-        >
-          <Icon name="plus" size={14} />
-          <span>{addLabel}</span>
-        </button>
-      )}
+          <TypeEditor
+            type={item.type}
+            label={`${label} ${at + 1}`}
+            onChange={(next) => replace(at, { ...item, type: next })}
+          />
+        </div>
+      ))}
+      <button
+        type="button"
+        className="add-row"
+        onClick={() => onChange([...items, { name: freshNamedType(items), type: TEXT }])}
+      >
+        <Icon name="plus" size={14} />
+        <span>{addLabel}</span>
+      </button>
     </div>
   );
 }

@@ -174,6 +174,20 @@ Start and End make a workflow a function with its own inputs and outputs.
 - Each Agent node with a role other than `decision` starts a new pi session. The session runs in the run folder.
 - The role `decision` calls the LiteLLM proxy directly. It does not run in pi. It requires output fields. The error text is `The decision role needs output fields.`
 
+Each role in [models.yaml](../../../../models.yaml) has a `label` and a `node` flag:
+
+| Role | Label | `node` |
+| :--- | :--- | :--- |
+| `main` | Smart | `true` |
+| `subagent` | Fast | `true` |
+| `subagent-code` | Code | `true` |
+| `local-uncensored` | Private, on this machine | `true` |
+| `cloud-uncensored` | Unrestricted, cloud | `true` |
+| `decision` | Decision | `false` |
+| `embed` | Embedding | `false` |
+
+`bin/generate-model-config.py` fails when a role has no `label` or no boolean `node`. `read_roles` in `library/roles.py` reads both keys. `GET /api/workflow/catalog/roles` returns them with each role. An Agent node can use only a role with `node` set to `true`. The editor offers only these roles and shows the label. An Agent node has no prompt template.
+
 Each model role has a concurrency limit from [models.yaml](../../../../models.yaml). A node waits for its role limit before it runs.
 
 The run stores each progress event from pi. The events show each step of the agent.
@@ -292,7 +306,7 @@ Each problem has these keys:
 
 The check reports these problem codes:
 
-- `settings_invalid`: a setting does not match its schema. A cron text must have 5 fields, and `croniter` must accept it. The field is `["settings", "method", "cron"]`. A time zone must exist. The field is `["settings", "method", "timezone"]`. The Agent `role` must be in the role catalog. Each Agent skill must be in the skill catalog.
+- `settings_invalid`: a setting does not match its schema. A cron text must have 5 fields, and `croniter` must accept it. The field is `["settings", "method", "cron"]`. A time zone must exist. The field is `["settings", "method", "timezone"]`. The Agent `role` must be in the role catalog. The role must have `node` set to `true`, or the check gives the message "The role <name> is not for Agent nodes." The field is `["settings", "role"]`. Each Agent skill must be in the skill catalog.
 - `start_count` and `end_count`: a workflow needs one Start node and at most one End node.
 - `duplicate_node`: two nodes share one ID.
 - `unknown_function` and `unknown_workflow`: a function item or a workflow does not exist.
@@ -358,7 +372,6 @@ Each run has a folder at `runs_dir/<run_id>`. The logs of a node run are in `run
 
 ## Prebuilt content
 
-- `backend/packages/workflow/prompts/*.md`: prebuilt system prompts. The API lists them.
 - `backend/packages/workflow/workflows/*.json`: predefined workflows. Each file holds `schema`, `id`, `name`, `description`, `nodes`, and `wires`. The `schema` value is 4.
 - `make up` runs `bin/workflow-seed.sh`. The script runs `python -m backend seed`. For each file, the command creates the workflow when it does not exist. It saves a version when the workflow has no version. The command keeps a workflow that has a version.
 

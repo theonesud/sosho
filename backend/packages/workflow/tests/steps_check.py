@@ -307,6 +307,23 @@ def step_problems_carry_field_severity_and_the_derived_ports() -> None:
         ("settings", "skills", 1),
     }
 
+    agent.settings.role = "embed"
+    agent.settings.skills = []
+    hidden = Catalogs(
+        roles=frozenset({"local-uncensored", "embed"}),
+        skills=CATALOGS.skills,
+        hidden_roles=frozenset({"embed"}),
+    )
+    refused = check_workflow(workflow, make_resolver(), None, hidden).problems
+    assert [
+        (p.code, p.node, p.field)
+        for p in refused
+        if p.code == "settings_invalid" and p.node == "writer"
+    ] == [("settings_invalid", "writer", ("settings", "role"))]
+    agent.settings.role = "local-uncensored"
+    fixed = check_workflow(workflow, make_resolver(), None, hidden).problems
+    assert [p for p in fixed if p.node == "writer" and p.code == "settings_invalid"] == []
+
     data = make_workflow().model_dump(mode="json")
     data["nodes"][1]["settings"]["role"] = ""
     data["wires"][0]["from_node"] = 5

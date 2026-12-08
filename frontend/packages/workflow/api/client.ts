@@ -22,9 +22,7 @@ import {
   type LibraryItem,
   libraryItemSchema,
   type Problem,
-  type Prompt,
   problemSchema,
-  promptSchema,
   type Role,
   roleSchema,
   type SaveResponse,
@@ -112,7 +110,6 @@ export const calls = {
   library: () => get("/catalog/library"),
   roles: () => get("/catalog/roles"),
   skills: () => get("/catalog/skills"),
-  prompts: () => get("/catalog/prompts"),
   tools: () => get("/catalog/tools"),
   parseCode: (code: string) => post("/library/code/parse", { code }),
   saveCode: (id: string, name: string, description: string, code: string) =>
@@ -173,7 +170,6 @@ export const api = {
   library: (): Promise<LibraryItem[]> => call(calls.library(), z.array(libraryItemSchema)),
   roles: (): Promise<Role[]> => call(calls.roles(), z.array(roleSchema)),
   skills: (): Promise<Skill[]> => call(calls.skills(), z.array(skillSchema)),
-  prompts: (): Promise<Prompt[]> => call(calls.prompts(), z.array(promptSchema)),
   tools: (): Promise<Tool[]> => call(calls.tools(), z.array(toolSchema)),
   parseCode: (code: string): Promise<CodeParse> => call(calls.parseCode(code), codeParseSchema),
   saveCode: (id: string, name: string, description: string, code: string): Promise<CodeItem> =>

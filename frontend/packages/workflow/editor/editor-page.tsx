@@ -21,7 +21,7 @@ import type { Overrides } from "../scene/positions";
 import { useNodePositions } from "../scene/use-node-positions";
 import { WorkflowView } from "../view/workflow-view";
 import { CanvasMenu, type CanvasMenuState } from "./canvas-menu";
-import { type Catalog, CatalogContext } from "./catalog";
+import { type Catalog, CatalogContext, nodeRoles } from "./catalog";
 import { AddNodeMenu, SaveButton } from "./hud-parts";
 import { NodePanel } from "./panel/panel";
 import { type Loaded, useEditor, useLoaded } from "./use-editor";
@@ -132,7 +132,7 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
   };
   const add = (type: NodeType, at?: Point) => {
     const defaults = {
-      role: catalog.roles[0]?.name ?? "",
+      role: nodeRoles(catalog.roles)[0]?.name ?? "",
       functionItem: library[0]?.id ?? "",
       functionSettings: library[0]?.example_settings ?? {},
     };

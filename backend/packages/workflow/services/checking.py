@@ -36,8 +36,10 @@ class Checked(BaseModel):
 
 def _catalogs() -> Catalogs:
     settings = engine_context.current().settings
+    roles = read_roles(settings.models_file)
     return Catalogs(
-        roles=frozenset(role.name for role in read_roles(settings.models_file)),
+        roles=frozenset(role.name for role in roles),
+        hidden_roles=frozenset(role.name for role in roles if not role.node),
         skills=frozenset(skill.name for skill in read_skills(settings.skills_dir)),
     )
 

@@ -8,7 +8,7 @@ from backend.packages.workflow.library.catalog import LibraryItem
 from backend.packages.workflow.library.roles import Role, read_roles
 from backend.packages.workflow.library.tools import TOOLS_ENTRY, ToolInfo, parse_tools
 from backend.packages.workflow.services import catalog as services_catalog
-from backend.packages.workflow.services.catalog import Prompt, Skill
+from backend.packages.workflow.services.catalog import Skill
 
 router = APIRouter(prefix="/catalog")
 
@@ -28,13 +28,6 @@ async def roles() -> list[Role]:
 async def skills() -> list[Skill]:
     return await asyncio.to_thread(
         services_catalog.read_skills, engine_context.current().settings.skills_dir
-    )
-
-
-@router.get("/prompts")
-async def prompts() -> list[Prompt]:
-    return await asyncio.to_thread(
-        services_catalog.read_prompts, engine_context.current().settings.prompts_dir
     )
 
 

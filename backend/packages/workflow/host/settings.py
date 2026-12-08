@@ -4,7 +4,7 @@ from urllib.parse import quote
 from pydantic import AliasChoices, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from backend.common.paths import LOOPBACK_HOST, REPO_ROOT, WORKFLOW_PACKAGE_DIR, package_version
+from backend.common.paths import LOOPBACK_HOST, REPO_ROOT, package_version
 
 HOST_EXECUTOR = "workflow-worker"
 DATABASE = "sosho_workflow"
@@ -33,7 +33,6 @@ class HostSettings(BaseSettings):
     )
     skills_dir: Path = REPO_ROOT / ".agents" / "skills"
     runs_dir: Path = Field(default_factory=lambda: Path.home() / ".sosho" / "runs")
-    prompts_dir: Path = WORKFLOW_PACKAGE_DIR / "prompts"
     pi_command: str | None = None
     pi_line_cap_bytes: int = Field(default=20_971_520, ge=1024)
     pi_extensions: list[str] = ["guard", "phoenix", "flow"]
