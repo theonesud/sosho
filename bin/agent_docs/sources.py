@@ -18,7 +18,7 @@ def check_required_files(root: Path) -> None:
     for f in REQUIRED:
         if not (root / f).is_file():
             fail(f"missing file {f}")
-    for f in ["CLAUDE.md", "GEMINI.md", ".codex", ".pi/skills", ".pi/SYSTEM.md"]:
+    for f in ["CLAUDE.md", "GEMINI.md", ".pi/skills", ".pi/SYSTEM.md"]:
         if (root / f).exists():
             fail(f"{f} must not exist")
     for f in [*rel_glob(root, "bin/agent-*.sh"), "bin/check-agent-docs.sh"]:

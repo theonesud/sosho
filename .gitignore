@@ -91,6 +91,7 @@ coverage/
 
 .playwright-mcp/
 .claude/settings.local.json
+.codex/
 .cache/
 /frontend/.claude/
 /frontend/.agents/
