@@ -1,3 +1,5 @@
+import { KINDS } from "../model/kinds";
+import type { PortedNode } from "../model/ports";
 import type { WorkflowNode } from "../model/schema/workflow";
 import type { Attempt } from "../parts/run-state";
 import { LINE_HEIGHT, previewShape, valueText } from "../parts/values";
@@ -17,8 +19,10 @@ export function expandKey(nodeId: string, part: string): string {
 
 export function leadBlock(node: WorkflowNode, attempt: Attempt | undefined): LeadBlock | null {
   if (!attempt) return null;
-  if (attempt.status === "waiting" && node.type === "human") return { kind: "ask" };
-  if (attempt.status === "running" && node.type === "agent") return { kind: "live" };
+  const lead = KINDS[node.type].lead;
+  if (lead && attempt.status === lead.status) {
+    return lead.kind === "ask" ? { kind: "ask" } : { kind: "live" };
+  }
   if (attempt.error !== null && attempt.status !== "running" && attempt.status !== "done") {
     return { kind: "error", text: attempt.error };
   }
@@ -33,7 +37,7 @@ function leadHeight(block: LeadBlock | null, nodeId: string, expanded: ReadonlyS
 }
 
 export function shapeOf(
-  node: WorkflowNode,
+  node: PortedNode,
   attempt: Attempt | undefined,
   expanded: ReadonlySet<string>,
 ): NodeShape {

@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import type { Workflow } from "../model/schema/workflow";
+import type { PortedWorkflow } from "../model/ports";
 import { withPathId } from "../model/workflow-ops";
 import type { StreamState } from "../parts/run-state";
 import type { Subs } from "../parts/use-subs";
@@ -8,7 +8,7 @@ import { attemptAt } from "./scope-view";
 import { shapeOf } from "./shape";
 
 export function useRunLayout(
-  workflow: Workflow,
+  workflow: PortedWorkflow,
   state: StreamState,
   expanded: ReadonlySet<string>,
   subs: Subs,

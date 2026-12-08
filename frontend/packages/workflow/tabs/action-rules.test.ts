@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../../../shell/api/http";
 import type { Workflow, WorkflowSummary } from "../model/schema/workflow";
-import { endNode, makeWorkflow, startNode } from "../model/test-support";
+import { endNode, makeWorkflow, plain, startNode } from "../model/test-support";
 import {
   coldRedirectTarget,
   createdRoute,
@@ -23,7 +23,7 @@ const summary = (id: string): WorkflowSummary => ({
   latest_version: 1,
 });
 const clash = () => new ApiError(409, "conflict", "exists", null, []);
-const WORKFLOW = makeWorkflow([startNode("s", []), endNode("e", [])]);
+const WORKFLOW = plain(makeWorkflow([startNode("s", []), endNode("e", [])]));
 
 describe("J15 workflow create and delete decisions", () => {
   it("picks a free id, routes after create and delete, and keeps other failures", async () => {

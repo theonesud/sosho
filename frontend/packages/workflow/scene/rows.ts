@@ -1,4 +1,5 @@
-import type { Port, ValueType, Wire, WorkflowNode } from "../model/schema/workflow";
+import type { PortedNode } from "../model/ports";
+import type { Port, ValueType, Wire } from "../model/schema/workflow";
 import { objectFields, typeLabel } from "../model/value-type";
 
 export interface Row {
@@ -12,7 +13,7 @@ export interface Row {
   readonly forced: boolean;
 }
 
-export function inputRows(node: WorkflowNode): readonly Row[] {
+export function inputRows(node: PortedNode): readonly Row[] {
   return node.inputs.map((port) => ({
     path: port.name,
     name: port.name,
@@ -64,7 +65,7 @@ function expandPort(
 }
 
 export function outputRows(
-  node: WorkflowNode,
+  node: PortedNode,
   open: ReadonlySet<string>,
   forced: ReadonlySet<string>,
 ): readonly Row[] {

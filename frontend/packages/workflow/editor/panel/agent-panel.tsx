@@ -1,23 +1,22 @@
 import { Field, SelectField, TextField } from "../../../../shell/ui/controls";
 import { IconTip } from "../../../../shell/ui/primitives";
 import { freshNamedType, NamedTypeList } from "../../forms/type-editor";
-import type { NodeOf } from "../../model/schema/workflow";
+import type { DerivedPorts, NodeOf } from "../../model/schema/workflow";
 import { TEXT } from "../../model/value-type";
 import { useCatalog } from "../catalog";
-import { basedOnLabel } from "./based-on";
 import { ChipPicker, ExpandableText, Section } from "./sections";
 
 type Props = {
   readonly node: NodeOf<"agent">;
+  readonly ports: DerivedPorts;
   readonly onChange: (node: NodeOf<"agent">) => void;
 };
 
-export function AgentPanel({ node, onChange }: Props) {
+export function AgentPanel({ node, ports, onChange }: Props) {
   const catalog = useCatalog();
   const { settings } = node;
   const set = (patch: Partial<typeof settings>) =>
     onChange({ ...node, settings: { ...settings, ...patch } });
-  const basedOn = basedOnLabel(settings.prompt_base, settings.system_prompt, catalog.prompts);
   const role = catalog.roles.find((entry) => entry.name === settings.role);
   return (
     <>
@@ -47,26 +46,21 @@ export function AgentPanel({ node, onChange }: Props) {
                 onChange={(name) => {
                   const picked = catalog.prompts.find((prompt) => prompt.name === name);
                   if (!picked) return;
-                  set({ system_prompt: picked.text, prompt_base: picked.name });
+                  set({ system_prompt: picked.text });
                 }}
               />
               <ExpandableText
                 label="System prompt"
                 value={settings.system_prompt}
-                onChange={(next) =>
-                  set({ system_prompt: next, ...(next === "" ? { prompt_base: null } : {}) })
-                }
+                onChange={(next) => set({ system_prompt: next })}
               />
             </div>
           </div>
-          {basedOn ? <span className="based-on">{basedOn}</span> : null}
           <TextField
             label="System prompt"
             value={settings.system_prompt}
             multiline
-            onChange={(next) =>
-              set({ system_prompt: next, ...(next === "" ? { prompt_base: null } : {}) })
-            }
+            onChange={(next) => set({ system_prompt: next })}
           />
         </div>
         <div className="field">
@@ -85,10 +79,10 @@ export function AgentPanel({ node, onChange }: Props) {
             onChange={(next) => set({ user_prompt: next })}
           />
         </div>
-        {node.inputs.length > 0 ? (
+        {ports.inputs.length > 0 ? (
           <div className="prompt-vars">
             <span className="field-hint">Detected inputs:</span>
-            {node.inputs.map((port) => (
+            {ports.inputs.map((port) => (
               <span className="var-pill" key={port.name}>
                 {`{${port.name}}`}
               </span>

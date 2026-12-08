@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { endNode, makeWorkflow, startNode } from "../model/test-support";
+import { endNode, makeWorkflow, plain, startNode } from "../model/test-support";
 import { exportText, nameFromFile, parseImport } from "./import-file";
 
-const workflow = makeWorkflow([startNode("s", []), endNode("e", [])]);
+const workflow = plain(makeWorkflow([startNode("s", []), endNode("e", [])]));
 
 describe("J11 workspace import", () => {
   it("imports a bare workflow or a version record, names it from the file, and explains a bad file", () => {

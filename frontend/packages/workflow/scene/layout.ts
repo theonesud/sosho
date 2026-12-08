@@ -1,6 +1,7 @@
 import dagre from "@dagrejs/dagre";
 import type { Point, Rect } from "../../../shell/canvas/scene";
-import type { Wire, Workflow, WorkflowNode } from "../model/schema/workflow";
+import type { PortedNode, PortedWorkflow } from "../model/ports";
+import type { Wire } from "../model/schema/workflow";
 import { type Route, type Routes, routeKey, shiftRoute, viaPoints } from "./routes";
 import { inputRows, outputRows, type Row, wiredPaths } from "./rows";
 
@@ -63,12 +64,12 @@ export interface NodeLayout {
 
 export interface Scope {
   readonly prefix: string;
-  readonly workflow: Workflow;
+  readonly workflow: PortedWorkflow;
 }
 
 export interface Placement {
   readonly path: string;
-  readonly node: WorkflowNode;
+  readonly node: PortedNode;
   readonly scope: number;
   readonly depth: number;
 }
@@ -85,13 +86,13 @@ export interface GraphLayout {
 export type OpenPaths = ReadonlyMap<string, ReadonlySet<string>>;
 
 export interface FrameContext {
-  readonly resolve: (workflowId: string, version: number) => Workflow | undefined;
+  readonly resolve: (workflowId: string, version: number) => PortedWorkflow | undefined;
   readonly collapsed: ReadonlySet<string>;
   readonly failures?: ReadonlyMap<string, string>;
 }
 
 export interface LayoutOptions {
-  readonly shape?: (path: string, node: WorkflowNode) => NodeShape;
+  readonly shape?: (path: string, node: PortedNode) => NodeShape;
   readonly frames?: FrameContext;
 }
 
@@ -157,7 +158,7 @@ interface Context {
 }
 
 interface Where {
-  readonly workflow: Workflow;
+  readonly workflow: PortedWorkflow;
   readonly path: string;
   readonly depth: number;
   readonly trail: readonly string[];
@@ -166,7 +167,7 @@ interface Where {
 interface Target {
   readonly info: FrameInfo;
   readonly ref: string;
-  readonly workflow: Workflow | null;
+  readonly workflow: PortedWorkflow | null;
 }
 
 function problemOf(kind: FrameProblem["kind"], ref: string, detail: string): FrameProblem {
@@ -184,14 +185,14 @@ function problemOf(kind: FrameProblem["kind"], ref: string, detail: string): Fra
   };
 }
 
-function frameTarget(node: WorkflowNode, where: Where, ctx: Context): Target | null {
+function frameTarget(node: PortedNode, where: Where, ctx: Context): Target | null {
   const frames = ctx.options.frames;
   if (!frames || node.type !== "workflow" || where.depth >= MAX_DEPTH) return null;
   const { workflow_id: workflowId, version } = node.settings;
   const ref = `${workflowId}@${version}`;
   const found = frames.resolve(workflowId, version);
   const expanded = !frames.collapsed.has(where.path);
-  const make = (problem: FrameProblem | null, workflow: Workflow | null): Target => ({
+  const make = (problem: FrameProblem | null, workflow: PortedWorkflow | null): Target => ({
     info: {
       workflowId,
       version,
@@ -209,7 +210,7 @@ function frameTarget(node: WorkflowNode, where: Where, ctx: Context): Target | n
   return make(null, found);
 }
 
-function sizeNode(node: WorkflowNode, where: Where, ctx: Context): Sized {
+function sizeNode(node: PortedNode, where: Where, ctx: Context): Sized {
   const { workflow, path, depth } = where;
   const inputs = inputRows(node);
   const forced = wiredPaths(node.id, workflow.wires);
@@ -304,7 +305,7 @@ function newGraph(depth: number) {
 }
 
 function chainStartAndEnd(
-  workflow: Workflow,
+  workflow: PortedWorkflow,
   sized: ReadonlyMap<string, Sized>,
   graph: ReturnType<typeof newGraph>,
 ): void {
@@ -330,7 +331,7 @@ function chainStartAndEnd(
 }
 
 function placeScope(
-  workflow: Workflow,
+  workflow: PortedWorkflow,
   prefix: string,
   depth: number,
   trail: readonly string[],
@@ -403,7 +404,7 @@ function placeScope(
 }
 
 export function layoutGraph(
-  workflow: Workflow,
+  workflow: PortedWorkflow,
   open: OpenPaths,
   options: LayoutOptions = {},
 ): GraphLayout {

@@ -1,13 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { copyText, pasteInto } from "../model/clipboard";
-import {
-  agentNode,
-  endNode,
-  makeWorkflow,
-  NO_LOOKUP,
-  port,
-  startNode,
-} from "../model/test-support";
+import { agentNode, endNode, makeWorkflow, port, startNode } from "../model/test-support";
 import { type EditorAction, initialState, reduce } from "./editor-state";
 
 const wire = { from_node: "s", from_port: "topic", to_node: "a", to_port: "topic" };
@@ -20,7 +13,6 @@ function base() {
       endNode("e", []),
     ]),
     1,
-    NO_LOOKUP,
   );
 }
 
@@ -37,7 +29,7 @@ function idMaker() {
 
 describe("J2 editor undo, redo, and clipboard", () => {
   it("undoes and redoes nodes, wires, settings, and fixed values", () => {
-    const start = run(base(), { type: "resolver", resolver: NO_LOOKUP });
+    const start = base();
     const edited = run(
       start,
       { type: "wire", wire },

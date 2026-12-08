@@ -3,8 +3,9 @@ from code_support import code_workflow
 from fastapi.testclient import TestClient
 from pydantic import BaseModel, TypeAdapter
 
+from backend.packages.workflow.library.catalog import LibraryItem
+from backend.packages.workflow.library.code.parse import CodeParse
 from backend.packages.workflow.services.checking import Checked
-from backend.packages.workflow.services.compat import CodeParseOut, LibraryItemOut
 from backend.routes.workflow.library import CodeItem
 from backend.routes.workflow.workflows import SaveResponse
 
@@ -12,7 +13,7 @@ CODE_V1 = "def double(a: int, label: str = 'x') -> int:\n    return a * 2\n"
 CODE_V2 = "def triple(a: int) -> int:\n    return a * 3\n"
 BRACES = "def f(a: int) -> str:\n    return f'{a} {{literal}}'\n"
 ITEMS = TypeAdapter(list[CodeItem])
-LIBRARY = TypeAdapter(list[LibraryItemOut])
+LIBRARY = TypeAdapter(list[LibraryItem])
 
 
 class Refused(BaseModel):
@@ -30,13 +31,13 @@ def parse_does_not_save(client: TestClient) -> None:
     ok = client.post("/api/workflow/library/code/parse", json={"code": CODE_V1}).json()
     assert ok["problems"] == []
     assert ok["function"] == "double"
-    assert [(p["name"], p["required"]) for p in ok["inputs"]] == [("a", True), ("label", False)]
+    assert [(p["name"], p["default"]) for p in ok["inputs"]] == [("a", None), ("label", "x")]
     assert [o["name"] for o in ok["outputs"]] == ["result"]
     bad = client.post(
         "/api/workflow/library/code/parse", json={"code": "def f(a, *b) -> int:\n    return 1\n"}
     )
     assert bad.status_code == 200
-    assert len(CodeParseOut.model_validate(bad.json()).problems) == 2
+    assert len(CodeParse.model_validate(bad.json()).problems) == 2
     assert client.get("/api/workflow/library/code").json() == []
 
 

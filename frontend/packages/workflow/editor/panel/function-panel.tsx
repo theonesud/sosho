@@ -2,23 +2,20 @@ import { Button } from "@ui-sdk/react/button";
 import { useState } from "react";
 import { Field, SelectField } from "../../../../shell/ui/controls";
 import { SchemaForm } from "../../forms/schema-form";
-import type { FunctionSignature } from "../../model/derive/derive";
 import { isJsonObject } from "../../model/schema/json";
 import type { NodeOf } from "../../model/schema/workflow";
 import { libraryLabel, useCatalog } from "../catalog";
-import { functionKey } from "../use-signatures";
 import { type CodeChoice, CustomCodeDialog } from "./custom-code";
 import { Section } from "./sections";
 
 type Props = {
   readonly node: NodeOf<"function">;
   readonly onChange: (node: NodeOf<"function">) => void;
-  readonly onSignature: (key: string, signature: FunctionSignature) => void;
 };
 
 const CUSTOM = "__custom__";
 
-export function FunctionPanel({ node, onChange, onSignature }: Props) {
+export function FunctionPanel({ node, onChange }: Props) {
   const catalog = useCatalog();
   const [creating, setCreating] = useState(false);
   const { item, settings } = node.settings;
@@ -32,8 +29,6 @@ export function FunctionPanel({ node, onChange, onSignature }: Props) {
     isJsonObject(found.settings_schema.properties) &&
     Object.keys(found.settings_schema.properties).length > 0;
   const choose = (choice: CodeChoice) => {
-    const key = functionKey(choice.item, choice.settings);
-    if (key) onSignature(key, choice.signature);
     onChange({ ...node, settings: { item: choice.item, settings: { ...choice.settings } } });
     void catalog.refreshLibrary();
   };

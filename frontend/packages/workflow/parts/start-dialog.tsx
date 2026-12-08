@@ -9,9 +9,9 @@ import {
 } from "@ui-sdk/react/dialog";
 import { useMemo, useState } from "react";
 import { ApiError, api, inputProblems, workflowProblems } from "../api/client";
-import { type FormValues, initialValues, problemsByField, submitValues } from "../forms/forms";
+import { type FormValues, initialValues, problemsByPort, submitValues } from "../forms/forms";
 import { TypedForm } from "../forms/typed-form";
-import type { Problem, Workflow } from "../model/schema/workflow";
+import type { Workflow } from "../model/schema/workflow";
 import { RunButton, runButtonView } from "./run-button";
 import { type StartSnapshot, startFields, startSnapshot } from "./start-snapshot";
 
@@ -22,7 +22,7 @@ interface Props {
   readonly save: () => Promise<number | null>;
   readonly disabledReason: string | null;
   readonly onStarted: (runId: string) => void;
-  readonly onRefused: (problems: readonly Problem[]) => void;
+  readonly onRefused: () => void;
   readonly onError: (message: string) => void;
 }
 
@@ -54,9 +54,9 @@ export function RunControl(props: Props) {
   const refuse = (error: ApiError) => {
     const ports = inputProblems(error);
     const found = workflowProblems(error);
-    setByField(problemsByField(ports.map((item) => item.message)));
+    setByField(problemsByPort(ports));
     setGeneral([error.message, ...found.map((item) => item.message)]);
-    if (found.length > 0) onRefused(found);
+    if (found.length > 0) onRefused();
   };
 
   const start = async (given: FormValues) => {

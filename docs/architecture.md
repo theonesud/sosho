@@ -400,6 +400,8 @@ Inside `packages/workflow/`, the folders form this ladder from bottom to top:
 6. `run/`.
 7. `tabs/`.
 
+The frontend does not derive ports. The backend owns the port rules. The editor sends the draft to `POST /api/workflow/check` and reads the ports, the problems, and the updates from the answer. `model/kinds.ts` is the frontend node-kind registry. `frontend/README.md` section "Ports and the draft check" has the details.
+
 Step 4 in `docs/todo.md` section "Workflow UX redesign" replaces the separate `editor` and `run` layers with one workflow view.
 
 A folder imports only the folders below it in the ladder. `index.ts` imports any folder. Tests import any folder.

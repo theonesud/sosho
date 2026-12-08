@@ -2,7 +2,7 @@ import { memo, type PointerEvent as ReactPointerEvent } from "react";
 import { NodeShell } from "../../../shell/canvas/node-shell";
 import type { SelectMode } from "../../../shell/canvas/select-mode";
 import { Hint, Icon } from "../../../shell/ui/primitives";
-import { TYPE_ICONS } from "../model/node-icons";
+import { KINDS } from "../model/kinds";
 import { type Marks, portMarkId } from "../model/problems";
 import type { WorkflowNode } from "../model/schema/workflow";
 import { previewValue } from "../model/value-type";
@@ -220,7 +220,7 @@ export const NodeCard = memo(function NodeCard({
         "data-readonly": readOnly ? "" : undefined,
         "data-marked": issues ? "" : undefined,
       }}
-      chip={<Icon name={TYPE_ICONS[node.type]} size={14} />}
+      chip={<Icon name={KINDS[node.type].icon} size={14} />}
       top={topStrip}
       extras={
         <>

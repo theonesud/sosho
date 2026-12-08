@@ -22,12 +22,21 @@ describe("J11 workflow api calls", () => {
     expect(calls.listAllRuns(20).path).toBe("/runs?limit=20");
     expect(calls.latest("a b").path).toBe("/workflows/a%20b/latest");
     expect(calls.version("a", 3).path).toBe("/workflows/a/versions/3");
+    const ported = {
+      ...workflow,
+      nodes: workflow.nodes.map((n) => ({ ...n, inputs: [], outputs: [] })),
+    };
+    expect(calls.check(ported)).toEqual({
+      method: "POST",
+      path: "/check",
+      body: { workflow: { ...workflow, schema: 2 } },
+    });
     expect(calls.versions("a").path).toBe("/workflows/a/versions");
     expect(calls.summary("a").path).toBe("/workflows/a");
     expect(calls.save("w a", workflow, 4)).toEqual({
       method: "POST",
       path: "/workflows/w%20a/versions",
-      body: { workflow, base_version: 4 },
+      body: { workflow: { ...workflow, schema: 2 }, base_version: 4 },
     });
     expect(calls.library()).toEqual({ method: "GET", path: "/catalog/library" });
     for (const name of ["roles", "skills", "prompts", "tools"] as const) {
@@ -84,7 +93,15 @@ describe("J11 workflow api calls", () => {
     expect(workflowProblems(invalid)).toEqual([]);
     const good = new ApiError(422, "workflow_invalid", "bad", null, [{ code: "c", message: "m" }]);
     expect(workflowProblems(good)).toEqual([
-      { code: "c", message: "m", node: null, port: null, wire: null },
+      {
+        code: "c",
+        message: "m",
+        node: null,
+        port: null,
+        wire: null,
+        field: null,
+        severity: "error",
+      },
     ]);
     const texts = new ApiError(
       422,

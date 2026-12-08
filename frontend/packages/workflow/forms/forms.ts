@@ -30,6 +30,14 @@ export function submitValues(values: FormValues): Record<string, JsonValue> {
 
 const FIELD_OF_MESSAGE = /^(?:value\.)?([A-Za-z_][A-Za-z0-9_]*)/;
 
+export function problemsByPort(
+  items: readonly { readonly port: string; readonly message: string }[],
+): ReadonlyMap<string, string[]> {
+  const found = new Map<string, string[]>();
+  for (const item of items) found.set(item.port, [...(found.get(item.port) ?? []), item.message]);
+  return found;
+}
+
 export function problemsByField(messages: readonly string[]): ReadonlyMap<string, string[]> {
   const found = new Map<string, string[]>();
   for (const message of messages) {

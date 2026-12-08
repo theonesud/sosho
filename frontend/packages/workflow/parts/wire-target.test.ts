@@ -1,25 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { agentNode, makeWorkflow, NO_LOOKUP, port, startNode } from "../model/test-support";
+import { agentNode, makeWorkflow, port, startNode } from "../model/test-support";
 import { layoutGraph } from "../scene/layout";
 import { type EditorAction, initialState, reduce } from "./editor-state";
 import { classifyTarget } from "./wire-target";
 
 function setup() {
-  const start = initialState(
-    makeWorkflow([
-      startNode("s", [port("topic")]),
-      agentNode("a", "Write {topic}"),
-      agentNode("b", "Read {topic}"),
-    ]),
-    1,
-    NO_LOOKUP,
-  );
+  const ported = makeWorkflow([
+    startNode("s", [port("topic")]),
+    agentNode("a", "Write {topic}"),
+    agentNode("b", "Read {topic}"),
+  ]);
+  const start = initialState(ported, 1);
   const wires: EditorAction[] = [
-    { type: "resolver", resolver: NO_LOOKUP },
     { type: "wire", wire: { from_node: "s", from_port: "topic", to_node: "a", to_port: "topic" } },
   ];
   const { workflow } = wires.reduce(reduce, start);
-  const layout = layoutGraph(workflow, new Map());
+  const layout = layoutGraph({ ...ported, wires: workflow.wires }, new Map());
   const outputOf = (node: string) => layout.nodes.get(node)?.outputs[0]?.path ?? "";
   return { workflow, layout, outputOf };
 }

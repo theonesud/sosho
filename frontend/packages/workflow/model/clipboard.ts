@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Point } from "../../../shell/canvas/scene";
+import { KINDS } from "./kinds";
 import {
   nodeSchema,
   type Wire,
@@ -10,7 +11,6 @@ import {
 
 export const CLIPBOARD_KEY = "sosho.clipboard";
 const MARK = "sosho-workflow-nodes";
-const UNIQUE: readonly WorkflowNode["type"][] = ["start", "end"];
 
 const clipSchema = z.object({
   mark: z.literal(MARK),
@@ -66,7 +66,7 @@ function allowed(
   node: WorkflowNode,
   taken: Set<WorkflowNode["type"]>,
 ): boolean {
-  if (!UNIQUE.includes(node.type)) return true;
+  if (!KINDS[node.type].unique) return true;
   if (taken.has(node.type) || workflow.nodes.some((other) => other.type === node.type)) {
     return false;
   }

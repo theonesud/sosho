@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { wirePoint } from "../../../shell/canvas/scene";
-import type { Workflow } from "../model/schema/workflow";
+import type { PortedWorkflow } from "../model/ports";
 import { subWorkflow } from "../model/test-support";
 import { layoutGraph, wireEnds } from "./layout";
 import { applyOverrides } from "./positions";
 
-function skipping(): Workflow {
+function skipping(): PortedWorkflow {
   const base = subWorkflow("skip", ["topic"], ["topic"]);
   const start = base.nodes.find((node) => node.id === "start");
   const end = base.nodes.find((node) => node.id === "end");

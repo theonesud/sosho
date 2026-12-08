@@ -32,7 +32,6 @@ export const namedTypeSchema: z.ZodType<NamedType> = z.lazy(() =>
 export const portSchema = z.object({
   name: z.string(),
   type: valueTypeSchema,
-  required: z.boolean().default(true),
   default: jsonValue.nullable().default(null),
 });
 export type Port = z.infer<typeof portSchema>;
@@ -42,8 +41,6 @@ const fixedSchema = z.record(z.string(), jsonValue).default({});
 const nodeBase = {
   id: z.string(),
   title: z.string().default(""),
-  inputs: z.array(portSchema).default([]),
-  outputs: z.array(portSchema).default([]),
   fixed: fixedSchema,
 };
 
@@ -85,7 +82,6 @@ export const nodeSchema = z.discriminatedUnion("type", [
     settings: z.object({
       role: z.string(),
       system_prompt: z.string().default(""),
-      prompt_base: z.string().nullable().default(null),
       user_prompt: z.string().default(""),
       skills: z.array(z.string()).default([]),
       tools: z.array(z.string()).default([]),
@@ -125,6 +121,7 @@ export const wireSchema = z.object({
 export type Wire = z.infer<typeof wireSchema>;
 
 export const workflowSchema = z.object({
+  schema: z.number().optional(),
   id: z.string(),
   nodes: z.array(nodeSchema).default([]),
   wires: z.array(wireSchema).default([]),
@@ -137,10 +134,20 @@ export const problemSchema = z.object({
   node: z.string().nullable().default(null),
   port: z.string().nullable().default(null),
   wire: wireSchema.nullable().default(null),
+  field: z
+    .array(z.union([z.string(), z.number()]))
+    .nullable()
+    .default(null),
+  severity: z.enum(["error", "missing"]).default("error"),
 });
 export type Problem = z.infer<typeof problemSchema>;
+export type Severity = Problem["severity"];
 
-const derivedSchema = z.object({ inputs: z.array(portSchema), outputs: z.array(portSchema) });
+export const derivedSchema = z.object({
+  inputs: z.array(portSchema),
+  outputs: z.array(portSchema),
+});
+export type DerivedPorts = z.infer<typeof derivedSchema>;
 
 export const updateSchema = z.object({
   workflow_id: z.string(),
@@ -150,11 +157,17 @@ export const updateSchema = z.object({
 });
 export type NodeUpdate = z.infer<typeof updateSchema>;
 
+export const checkResultSchema = z.object({
+  problems: z.array(problemSchema).default([]),
+  derived: z.record(z.string(), derivedSchema).default({}),
+  updates: z.record(z.string(), updateSchema).default({}),
+});
+export type CheckResult = z.infer<typeof checkResultSchema>;
+
 export const saveResponseSchema = z.object({
   workflow_id: z.string(),
   version: z.number(),
   created_at: z.string(),
-  derived: z.record(z.string(), derivedSchema),
   updates: z.record(z.string(), updateSchema).default({}),
 });
 export type SaveResponse = z.infer<typeof saveResponseSchema>;

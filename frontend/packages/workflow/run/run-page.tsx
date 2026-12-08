@@ -8,7 +8,9 @@ import { Callout } from "../../../shell/ui/callout";
 import { PageState } from "../../../shell/ui/page-state";
 import { ApiError, api, inputProblems } from "../api/client";
 import { Canvas } from "../editor/canvas";
+import { KINDS } from "../model/kinds";
 import { marksOf } from "../model/problems";
+import type { NodeType } from "../model/schema/workflow";
 import { nodeLabel, withPathId } from "../model/workflow-ops";
 import type { EditorAction, Selection } from "../parts/editor-state";
 import type { FrameActions } from "../parts/frame-controls";
@@ -192,12 +194,12 @@ function RunBody({ target, node, name, onRename, onEditor, onOpenRun, onOpenWork
   if (place) lastPlace.current = place;
   const shown = place ?? lastPlace.current;
   const picked = shown?.node;
-  const canRerun = (path: string, type: string) => {
+  const canRerun = (path: string, type: NodeType) => {
     const scope = scopeAt(state, path);
     return (
       scope.runId !== null &&
       scope.run?.status !== "running" &&
-      type !== "start" &&
+      KINDS[type].canRerun &&
       statusAt(state, path) !== "running" &&
       statusAt(state, path) !== "waiting"
     );

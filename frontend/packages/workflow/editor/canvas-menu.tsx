@@ -8,11 +8,10 @@ import {
   MenuSubTrigger,
 } from "@ui-sdk/react/menu";
 import type { ContextTarget, Point } from "../../../shell/canvas/scene";
+import { KINDS, NODE_TYPES } from "../model/kinds";
 import type { NodeType } from "../model/schema/workflow";
-import { NODE_TYPE_LABELS } from "../model/workflow-ops";
 import { contextEntries } from "../parts/context-menu";
 import type { EditApi } from "../parts/editing";
-import { NODE_TYPE_ORDER } from "./hud-parts";
 import { useMenuController } from "./use-menu-controller";
 
 export interface CanvasMenuState {
@@ -32,7 +31,7 @@ interface Props {
 const NEW_PREFIX = "new:";
 
 function run(value: string, edit: EditApi, onAdd: (type: NodeType) => void, at: Point | undefined) {
-  const type = NODE_TYPE_ORDER.find((entry) => `${NEW_PREFIX}${entry}` === value);
+  const type = NODE_TYPES.find((entry) => `${NEW_PREFIX}${entry}` === value);
   if (type) return onAdd(type);
   const actions: Readonly<Record<string, () => void>> = {
     copy: () => void edit.copy(),
@@ -73,9 +72,9 @@ export function CanvasMenu({ menu, edit, onAdd, place, onClose }: Props) {
               <MenuSub key="new-node">
                 <MenuSubTrigger>New node</MenuSubTrigger>
                 <MenuSubContent>
-                  {NODE_TYPE_ORDER.map((type) => (
+                  {NODE_TYPES.map((type) => (
                     <MenuItem key={type} value={`${NEW_PREFIX}${type}`}>
-                      {NODE_TYPE_LABELS[type]}
+                      {KINDS[type].label}
                     </MenuItem>
                   ))}
                 </MenuSubContent>

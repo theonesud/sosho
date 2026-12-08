@@ -1,8 +1,7 @@
 import { expect, it } from "vitest";
 import { fitView } from "../../../shell/canvas/camera";
-import { signatureOfWorkflow } from "../editor/use-signatures";
-import type { Workflow } from "../model/schema/workflow";
-import { subWorkflow, workflowNode } from "../model/test-support";
+import type { PortedWorkflow } from "../model/ports";
+import { signatureOf, subWorkflow, workflowNode } from "../model/test-support";
 import { type GraphLayout, layoutGraph, type Rect, ROOT_MARGIN } from "./layout";
 import {
   applyOverrides,
@@ -16,8 +15,8 @@ import { sceneOf } from "./scene";
 
 const INNER = subWorkflow("inner", ["topic"], ["topic"]);
 
-function root(withEnd: boolean): Workflow {
-  const frame = workflowNode("f", "inner", 1, signatureOfWorkflow(INNER));
+function root(withEnd: boolean): PortedWorkflow {
+  const frame = workflowNode("f", "inner", 1, signatureOf(INNER));
   const base = subWorkflow("root", ["topic"], ["topic"]);
   const nodes = [base.nodes[0], frame, withEnd ? base.nodes[1] : undefined].flatMap((node) =>
     node ? [node] : [],

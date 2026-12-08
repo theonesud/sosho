@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
-import type { Workflow } from "../model/schema/workflow";
+import type { PortedWorkflow } from "../model/ports";
 import { rootOf } from "./root";
 
 export type Target =
@@ -11,7 +11,7 @@ export type Target =
       readonly rootRunId: string;
       readonly workflowId: string;
       readonly name: string;
-      readonly workflow: Workflow;
+      readonly workflow: PortedWorkflow;
       readonly version: number;
       readonly latest: number | null;
       readonly prefix: readonly string[];
@@ -21,14 +21,14 @@ async function load(runId: string): Promise<Target> {
   const { run, prefix } = await rootOf(runId);
   const [summary, record] = await Promise.all([
     api.summary(run.workflow_id),
-    api.version(run.workflow_id, run.version),
+    api.portedVersion(run.workflow_id, run.version),
   ]);
   return {
     kind: "ready",
     rootRunId: run.id,
     workflowId: run.workflow_id,
     name: summary.name,
-    workflow: record.workflow,
+    workflow: record,
     version: run.version,
     latest: summary.latest_version,
     prefix,

@@ -8,21 +8,19 @@ from backend.common.errors import ConflictError
 from backend.database.workflow.versions import VersionSummary, WorkflowSummary
 from backend.packages.workflow.domain.check import parse_workflow
 from backend.packages.workflow.domain.errors import NotFoundError
-from backend.packages.workflow.domain.load import fill_ports
+from backend.packages.workflow.domain.load import stored_form
 from backend.packages.workflow.domain.nodes import Workflow
 from backend.packages.workflow.domain.problems import Problem
 from backend.packages.workflow.domain.seed import seed_workflow
 from backend.packages.workflow.domain.types import IDENTIFIER
 from backend.packages.workflow.domain.versions import VersionRecord
 from backend.packages.workflow.engine import context as engine_context
-from backend.packages.workflow.engine.resolvers import resolver_for
 from backend.packages.workflow.services.checking import (
     Checked,
     DerivedPorts,
     NodeUpdate,
     check_draft,
 )
-from backend.packages.workflow.services.compat import VersionOut, version_out
 from backend.packages.workflow.services.workflows import delete_workflow
 from backend.routes.workflow.errors import ProblemsError
 
@@ -47,6 +45,13 @@ class SaveRequest(BaseModel):
 
 class CheckRequest(BaseModel):
     workflow: JsonValue
+
+
+class VersionOut(BaseModel):
+    workflow_id: str
+    version: int
+    workflow: JsonValue
+    created_at: datetime
 
 
 class SaveResponse(BaseModel):
@@ -134,8 +139,12 @@ async def read_version(workflow_id: str, version: int) -> VersionRecord:
 
 
 async def _version_out(record: VersionRecord) -> VersionOut:
-    resolver = await resolver_for(record.workflow)
-    return version_out(record, fill_ports(record.workflow, resolver))
+    return VersionOut(
+        workflow_id=record.workflow_id,
+        version=record.version,
+        workflow=stored_form(record.workflow),
+        created_at=record.created_at,
+    )
 
 
 @router.get("/workflows/{workflow_id}/latest")

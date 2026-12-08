@@ -1,8 +1,6 @@
 import type { Point, Rect } from "../../../shell/canvas/scene";
 import { duplicateIn, type Pasted, pasteInto, type Where } from "../model/clipboard";
-import type { Resolver } from "../model/derive/derive";
 import {
-  changedNodeIds,
   EMPTY_HISTORY,
   type History,
   pushed,
@@ -10,23 +8,8 @@ import {
   stepBack,
   stepForward,
 } from "../model/history";
-import { withoutNodeProblems } from "../model/problems";
-import type {
-  NodeUpdate,
-  Problem,
-  SaveResponse,
-  Wire,
-  Workflow,
-  WorkflowNode,
-} from "../model/schema/workflow";
-import {
-  addWire,
-  patchNode,
-  removeNode,
-  removeWire,
-  syncPorts,
-  wireKey,
-} from "../model/workflow-ops";
+import type { SaveResponse, Wire, Workflow, WorkflowNode } from "../model/schema/workflow";
+import { addWire, patchNode, removeNode, removeWire, wireKey } from "../model/workflow-ops";
 import { nudgePoints } from "../scene/placement";
 import { keepNodes, NO_OVERRIDES, type Overrides, samePositions } from "../scene/positions";
 
@@ -52,15 +35,11 @@ export interface EditorState extends History {
   readonly coalesce: string | null;
   readonly savedJson: string;
   readonly selection: Selection;
-  readonly problems: readonly Problem[];
-  readonly updates: Readonly<Record<string, NodeUpdate>>;
   readonly open: ReadonlyMap<string, ReadonlySet<string>>;
   readonly status: SaveStatus;
-  readonly resolver: Resolver;
 }
 
 export type EditorAction =
-  | { readonly type: "resolver"; readonly resolver: Resolver }
   | {
       readonly type: "patch";
       readonly nodeId: string;
@@ -119,15 +98,9 @@ export type EditorAction =
       readonly response: SaveResponse;
       readonly workflow: Workflow;
     }
-  | {
-      readonly type: "refused";
-      readonly problems: readonly Problem[];
-      readonly message: string;
-    }
+  | { readonly type: "refused"; readonly message: string }
   | { readonly type: "conflict" }
   | { readonly type: "failed"; readonly message: string };
-
-export const NO_RESOLVER: Resolver = { fn: () => null, workflow: () => null };
 
 export function workflowJson(workflow: Workflow): string {
   return JSON.stringify(workflow);
@@ -136,7 +109,6 @@ export function workflowJson(workflow: Workflow): string {
 export function initialState(
   workflow: Workflow,
   baseVersion: number,
-  resolver: Resolver,
   openedVersion: number = baseVersion,
 ): EditorState {
   return {
@@ -150,11 +122,8 @@ export function initialState(
     coalesce: null,
     savedJson: workflowJson(workflow),
     selection: { kind: "none" },
-    problems: [],
-    updates: {},
     open: new Map(),
     status: { kind: "idle" },
-    resolver,
   };
 }
 
@@ -175,22 +144,18 @@ function movedCommit(state: EditorState, from: Overrides): EditorState {
 function edited(
   state: EditorState,
   workflow: Workflow,
-  nodeIds: readonly string[],
   coalesce: string | null = null,
 ): EditorState {
-  const synced = syncPorts(workflow, state.resolver);
-  if (workflowJson(synced) === workflowJson(state.workflow)) return state;
-  const problems = nodeIds.reduce(withoutNodeProblems, state.problems);
+  if (workflowJson(workflow) === workflowJson(state.workflow)) return state;
   const merge = coalesce !== null && state.coalesce === coalesce;
   const history = merge ? { past: state.past, future: [] } : pushed(state, snapshotOf(state));
-  const positions = keepNodes(state.positions, new Set(synced.nodes.map((node) => node.id)));
+  const positions = keepNodes(state.positions, new Set(workflow.nodes.map((node) => node.id)));
   return {
     ...state,
     ...history,
     coalesce,
-    workflow: synced,
+    workflow,
     positions,
-    problems,
     status: { kind: "idle" },
   };
 }
@@ -215,8 +180,7 @@ function toggledNode(state: EditorState, id: string): EditorState {
 function travel(state: EditorState, step: typeof stepBack): EditorState {
   const moved = step(state, snapshotOf(state));
   if (!moved) return state;
-  const workflow = syncPorts(moved.snapshot.workflow, state.resolver);
-  const changed = changedNodeIds(state.workflow, workflow);
+  const { workflow } = moved.snapshot;
   const alive = new Set(workflow.nodes.map((node) => node.id));
   const base = {
     ...state,
@@ -224,7 +188,6 @@ function travel(state: EditorState, step: typeof stepBack): EditorState {
     coalesce: null,
     workflow,
     positions: moved.snapshot.positions,
-    problems: changed.reduce(withoutNodeProblems, state.problems),
     status: { kind: "idle" } as const,
   };
   const ids = selectedIds(state.selection).filter((id) => alive.has(id));
@@ -239,7 +202,7 @@ function pastedState(
   avoid: readonly Rect[] = [],
 ): EditorState {
   if (!pasted) return state;
-  const next = edited(state, pasted.workflow, []);
+  const next = edited(state, pasted.workflow);
   const positions = new Map(next.positions);
   for (const [id, at] of nudgePoints(avoid, pasted.positions)) positions.set(id, at);
   return withSelection({ ...next, positions }, pasted.ids);
@@ -257,14 +220,10 @@ function deleted(state: EditorState): EditorState {
   const base = { ...state, selection: { kind: "none" } as const };
   const doomed = selectedIds(selection);
   if (doomed.length > 0) {
-    const ends = state.workflow.wires.flatMap((w) => [w.from_node, w.to_node]);
-    const workflow = doomed.reduce(removeNode, state.workflow);
-    return edited(base, workflow, [...ends, ...doomed]);
+    return edited(base, doomed.reduce(removeNode, state.workflow));
   }
   if (selection.kind === "wire") {
-    const wire = state.workflow.wires.find((w) => wireKey(w) === selection.id);
-    const ends = wire ? [wire.from_node, wire.to_node] : [];
-    return edited(base, removeWire(state.workflow, selection.id), ends);
+    return edited(base, removeWire(state.workflow, selection.id));
   }
   return state;
 }
@@ -274,8 +233,7 @@ function reconnected(state: EditorState, old: Wire, next: Wire | null): EditorSt
   if (next && (next.from_node === next.to_node || wireKey(next) === oldId)) return state;
   const removed = removeWire(state.workflow, oldId);
   const workflow = next ? addWire(removed, next) : removed;
-  const ends = [old.from_node, old.to_node, ...(next ? [next.to_node] : [])];
-  const changed = edited(state, workflow, ends);
+  const changed = edited(state, workflow);
   if (changed === state || state.selection.kind !== "wire" || state.selection.id !== oldId) {
     return changed;
   }
@@ -285,25 +243,17 @@ function reconnected(state: EditorState, old: Wire, next: Wire | null): EditorSt
 
 export function reduce(state: EditorState, action: EditorAction): EditorState {
   switch (action.type) {
-    case "resolver":
-      return {
-        ...state,
-        resolver: action.resolver,
-        workflow: syncPorts(state.workflow, action.resolver),
-      };
     case "patch":
       return edited(
         state,
         patchNode(state.workflow, action.nodeId, action.change),
-        [action.nodeId],
         `patch:${action.nodeId}`,
       );
     case "add-node": {
-      const added = edited(
-        state,
-        { ...state.workflow, nodes: [...state.workflow.nodes, action.node] },
-        [],
-      );
+      const added = edited(state, {
+        ...state.workflow,
+        nodes: [...state.workflow.nodes, action.node],
+      });
       const at = action.at
         ? nudgePoints(action.avoid ?? [], new Map([[action.node.id, action.at]])).get(
             action.node.id,
@@ -317,10 +267,7 @@ export function reduce(state: EditorState, action: EditorAction): EditorState {
       };
     }
     case "wire":
-      return edited(state, addWire(state.workflow, action.wire), [
-        action.wire.from_node,
-        action.wire.to_node,
-      ]);
+      return edited(state, addWire(state.workflow, action.wire));
     case "reconnect":
       return reconnected(state, action.from, action.to);
     case "delete-selection":
@@ -370,7 +317,7 @@ export function reduce(state: EditorState, action: EditorAction): EditorState {
       );
     case "load":
       return {
-        ...initialState(action.workflow, action.baseVersion, state.resolver, action.openedVersion),
+        ...initialState(action.workflow, action.baseVersion, action.openedVersion),
         loadId: state.loadId + 1,
         open: state.open,
       };
@@ -384,16 +331,10 @@ export function reduce(state: EditorState, action: EditorAction): EditorState {
         baseVersion: action.response.version,
         openedVersion: action.response.version,
         savedJson: workflowJson(action.workflow),
-        problems: [],
-        updates: action.response.updates,
         status: { kind: "idle" },
       };
     case "refused":
-      return {
-        ...state,
-        problems: action.problems,
-        status: { kind: "failed", message: action.message },
-      };
+      return { ...state, status: { kind: "failed", message: action.message } };
     case "conflict":
       return { ...state, status: { kind: "conflict" } };
     case "failed":

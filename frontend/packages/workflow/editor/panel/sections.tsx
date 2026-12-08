@@ -36,6 +36,7 @@ export function Section({
 
 interface InputsProps {
   readonly node: WorkflowNode;
+  readonly inputs: readonly Port[];
   readonly wires: readonly Wire[];
   readonly labelOf: (nodeId: string) => string;
   readonly onChange: (node: WorkflowNode) => void;
@@ -102,15 +103,15 @@ function WiredBucket({
   );
 }
 
-export function InputValues({ node, wires, labelOf, onChange }: InputsProps) {
-  if (node.inputs.length === 0) return null;
+export function InputValues({ node, inputs, wires, labelOf, onChange }: InputsProps) {
+  if (inputs.length === 0) return null;
   const setFixed = (name: string, value: JsonValue | undefined) => {
     const rest = Object.fromEntries(Object.entries(node.fixed).filter(([key]) => key !== name));
     onChange({ ...node, fixed: value === undefined ? rest : { ...rest, [name]: value } });
   };
   const wired: { readonly port: Port; readonly wire: Wire }[] = [];
   const unwired: Port[] = [];
-  for (const port of node.inputs) {
+  for (const port of inputs) {
     const wire = wires.find((w) => w.to_node === node.id && w.to_port === port.name);
     if (wire) wired.push({ port, wire });
     else unwired.push(port);

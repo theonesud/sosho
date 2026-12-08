@@ -1,4 +1,4 @@
-import { ApiError, workflowProblems } from "../api/client";
+import { ApiError } from "../api/client";
 import type { SaveResponse, Workflow } from "../model/schema/workflow";
 import type { EditorAction, EditorState } from "../parts/editor-state";
 
@@ -25,7 +25,7 @@ export function savedAction(response: SaveResponse, request: SaveRequest): Edito
 export function failureAction(error: unknown): EditorAction {
   if (error instanceof ApiError && error.code === "version_conflict") return { type: "conflict" };
   if (error instanceof ApiError && error.code === "workflow_invalid") {
-    return { type: "refused", problems: workflowProblems(error), message: REFUSED_TEXT };
+    return { type: "refused", message: REFUSED_TEXT };
   }
   const message = error instanceof Error ? error.message : "The save failed.";
   return { type: "failed", message };

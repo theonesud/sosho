@@ -17,7 +17,7 @@ export function startFields(workflow: Workflow): readonly StartField[] {
     name: port.name,
     type: port.type,
     initial: port.default,
-    required: port.required,
+    required: port.default === null,
   }));
 }
 

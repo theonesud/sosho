@@ -1,7 +1,7 @@
 import { Button } from "@ui-sdk/react/button";
 import { NodeShell } from "../../../shell/canvas/node-shell";
 import { Hint, Icon, IconTip } from "../../../shell/ui/primitives";
-import { TYPE_ICONS } from "../model/node-icons";
+import { KINDS } from "../model/kinds";
 import type { JsonValue } from "../model/schema/json";
 import type { Usage } from "../model/schema/run";
 import type { WorkflowNode } from "../model/schema/workflow";
@@ -258,7 +258,7 @@ export function RunNode(props: RunNodeProps) {
       framed={framed}
       className="run-node"
       attrs={{ "data-run": props.runId ?? undefined, "data-status": status }}
-      chip={<Icon name={TYPE_ICONS[node.type]} size={14} />}
+      chip={<Icon name={KINDS[node.type].icon} size={14} />}
       top={<InStrip {...props} />}
       extras={<HeaderExtras {...props} />}
       onSelect={() => onSelect()}

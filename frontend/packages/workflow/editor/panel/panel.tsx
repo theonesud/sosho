@@ -2,9 +2,8 @@ import { Input } from "@ui-sdk/react/input";
 import { useEffect, useState } from "react";
 import { FloatingPanel } from "../../../../shell/inspector/floating-panel";
 import { Icon, IconTip } from "../../../../shell/ui/primitives";
-import type { FunctionSignature } from "../../model/derive/derive";
-import { TYPE_ICONS } from "../../model/node-icons";
-import type { NodeUpdate, Wire, WorkflowNode } from "../../model/schema/workflow";
+import { KINDS } from "../../model/kinds";
+import type { DerivedPorts, NodeUpdate, Wire, WorkflowNode } from "../../model/schema/workflow";
 import { nodeLabel } from "../../model/workflow-ops";
 import { AgentPanel } from "./agent-panel";
 import { EndPanel } from "./end-panel";
@@ -16,12 +15,12 @@ import { WorkflowPanel } from "./workflow-panel";
 
 interface Props {
   readonly node: WorkflowNode;
+  readonly ports: DerivedPorts;
   readonly workflowId: string;
   readonly wires: readonly Wire[];
   readonly labelOf: (nodeId: string) => string;
   readonly update: NodeUpdate | undefined;
   readonly onChange: (node: WorkflowNode) => void;
-  readonly onSignature: (key: string, signature: FunctionSignature) => void;
   readonly onDelete: () => void;
   readonly onClose: () => void;
 }
@@ -34,11 +33,11 @@ function Settings(props: Props) {
     case "end":
       return <EndPanel node={node} onChange={onChange} />;
     case "agent":
-      return <AgentPanel node={node} onChange={onChange} />;
+      return <AgentPanel node={node} ports={props.ports} onChange={onChange} />;
     case "function":
-      return <FunctionPanel node={node} onChange={onChange} onSignature={props.onSignature} />;
+      return <FunctionPanel node={node} onChange={onChange} />;
     case "human":
-      return <HumanPanel node={node} onChange={onChange} />;
+      return <HumanPanel node={node} ports={props.ports} onChange={onChange} />;
     case "workflow":
       return (
         <WorkflowPanel
@@ -50,15 +49,6 @@ function Settings(props: Props) {
       );
   }
 }
-
-const TYPE_LABELS: Record<WorkflowNode["type"], string> = {
-  start: "Start",
-  end: "End",
-  agent: "Agent",
-  function: "Function",
-  human: "Human",
-  workflow: "Workflow",
-};
 
 function PanelTitle({
   title,
@@ -135,8 +125,8 @@ export function NodePanel(props: Props) {
       onClose={props.onClose}
       badge={
         <span className="panel-type-badge">
-          <Icon name={TYPE_ICONS[node.type]} size={14} />
-          <span>{TYPE_LABELS[node.type]}</span>
+          <Icon name={KINDS[node.type].icon} size={14} />
+          <span>{KINDS[node.type].label}</span>
         </span>
       }
       title={
@@ -151,7 +141,13 @@ export function NodePanel(props: Props) {
     >
       <Settings {...props} />
       {node.type === "start" ? null : (
-        <InputValues node={node} wires={props.wires} labelOf={props.labelOf} onChange={onChange} />
+        <InputValues
+          node={node}
+          inputs={props.ports.inputs}
+          wires={props.wires}
+          labelOf={props.labelOf}
+          onChange={onChange}
+        />
       )}
     </FloatingPanel>
   );

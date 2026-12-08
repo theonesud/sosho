@@ -1,4 +1,5 @@
-import type { Problem, Workflow } from "./schema/workflow";
+import type { PortedWorkflow } from "./ports";
+import type { Problem, Severity } from "./schema/workflow";
 import { wireKey } from "./workflow-ops";
 
 export interface Marks {
@@ -9,7 +10,7 @@ export interface Marks {
   readonly workflow: readonly string[];
 }
 
-const PARSE_LOCATION = /^(nodes|wires)\.(\d+)\.([\s\S]*)$/;
+export type FieldPath = readonly (string | number)[];
 
 export function portMarkId(nodeId: string, port: string): string {
   return `${nodeId}:${port}`;
@@ -19,13 +20,34 @@ function push(map: Map<string, string[]>, id: string, message: string): void {
   map.set(id, [...(map.get(id) ?? []), message]);
 }
 
-function parseLocation(message: string): { list: string; index: number; text: string } | null {
-  const found = PARSE_LOCATION.exec(message);
-  if (!found) return null;
-  return { list: found[1] ?? "", index: Number(found[2]), text: found[3] ?? "" };
+function startsWith(path: FieldPath, prefix: FieldPath): boolean {
+  return prefix.length <= path.length && prefix.every((part, index) => path[index] === part);
 }
 
-export function marksOf(problems: readonly Problem[], workflow: Workflow): Marks {
+export function problemsOfNode(problems: readonly Problem[], nodeId: string): readonly Problem[] {
+  return problems.filter((problem) => problem.node === nodeId);
+}
+
+export function problemsAt(
+  problems: readonly Problem[],
+  nodeId: string,
+  field: FieldPath,
+  severity?: Severity,
+): readonly Problem[] {
+  return problemsOfNode(problems, nodeId).filter(
+    (problem) =>
+      (severity === undefined || problem.severity === severity) &&
+      problem.field !== null &&
+      startsWith(problem.field, field),
+  );
+}
+
+function listIndex(problem: Problem, list: "nodes" | "wires"): number | null {
+  const [head, index] = problem.field ?? [];
+  return head === list && typeof index === "number" ? index : null;
+}
+
+export function marksOf(problems: readonly Problem[], workflow: PortedWorkflow): Marks {
   const nodes = new Map<string, string[]>();
   const inputs = new Map<string, string[]>();
   const outputs = new Map<string, string[]>();
@@ -44,25 +66,14 @@ export function marksOf(problems: readonly Problem[], workflow: Workflow): Marks
     } else if (node) {
       push(nodes, node.id, port === null ? problem.message : `${port}: ${problem.message}`);
     } else {
-      const located = parseLocation(problem.message);
-      const target = located?.list === "nodes" ? workflow.nodes[located.index] : undefined;
-      const wire = located?.list === "wires" ? workflow.wires[located.index] : undefined;
-      if (located && target) push(nodes, target.id, located.text);
-      else if (located && wire) push(wires, wireKey(wire), located.text);
+      const nodeAt = listIndex(problem, "nodes");
+      const wireAt = listIndex(problem, "wires");
+      const target = nodeAt === null ? undefined : workflow.nodes[nodeAt];
+      const wire = wireAt === null ? undefined : workflow.wires[wireAt];
+      if (target) push(nodes, target.id, problem.message);
+      else if (wire) push(wires, wireKey(wire), problem.message);
       else general.push(problem.message);
     }
   }
   return { nodes, inputs, outputs, wires, workflow: general };
-}
-
-export function withoutNodeProblems(
-  problems: readonly Problem[],
-  nodeId: string,
-): readonly Problem[] {
-  return problems.filter(
-    (problem) =>
-      problem.node !== nodeId &&
-      problem.wire?.from_node !== nodeId &&
-      problem.wire?.to_node !== nodeId,
-  );
 }

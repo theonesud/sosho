@@ -1,14 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { failureOf } from "../../../shell/api/http";
 import { saveResponseSchema } from "../model/schema/workflow";
-import {
-  agentNode,
-  endNode,
-  makeWorkflow,
-  NO_LOOKUP,
-  port,
-  startNode,
-} from "../model/test-support";
+import { agentNode, endNode, makeWorkflow, port, startNode } from "../model/test-support";
 import { type EditorAction, initialState, isDirty, reduce } from "../parts/editor-state";
 import { loadFailureText, REFUSED_TEXT, runSave, versionToOpen } from "./save-flow";
 
@@ -28,7 +21,7 @@ const body = (code: string, extra: Record<string, unknown> = {}) =>
 
 describe("J13 editor save flow", () => {
   it("sends the workflow with its base version, then maps 201, 409, 422, and other failures to state", async () => {
-    let state = initialState(WORKFLOW, 2, NO_LOOKUP, 2);
+    let state = initialState(WORKFLOW, 2, 2);
     const dispatch = (action: EditorAction) => {
       state = reduce(state, action);
     };
@@ -66,9 +59,6 @@ describe("J13 editor save flow", () => {
     );
     expect(refused).toEqual({ kind: "not-saved" });
     expect(state.status).toEqual({ kind: "failed", message: REFUSED_TEXT });
-    expect(state.problems).toEqual([
-      { code: "bad", message: "m", node: "a", port: null, wire: null },
-    ]);
 
     await runSave(
       state,
@@ -97,7 +87,6 @@ describe("J13 editor save flow", () => {
     expect(ok).toEqual({ kind: "saved", version: 3 });
     expect(state.baseVersion).toBe(3);
     expect(state.openedVersion).toBe(3);
-    expect(state.problems).toEqual([]);
     expect(state.status).toEqual({ kind: "idle" });
     expect(isDirty(state)).toBe(false);
     expect(sent).toEqual([

@@ -1,3 +1,4 @@
+import type { PortedWorkflow } from "../model/ports";
 import type { Workflow } from "../model/schema/workflow";
 
 export interface SubRef {
@@ -5,7 +6,7 @@ export interface SubRef {
   readonly version: number;
 }
 
-export type Resolve = (workflowId: string, version: number) => Workflow | undefined;
+export type Resolve = (workflowId: string, version: number) => PortedWorkflow | undefined;
 
 export function subKey(workflowId: string, version: number): string {
   return `${workflowId}@${version}`;

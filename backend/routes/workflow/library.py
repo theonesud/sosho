@@ -6,16 +6,11 @@ from pydantic import BaseModel, Field
 
 from backend.database.workflow.library import CodeRecord
 from backend.packages.workflow.domain.errors import CodeInvalidError, NotFoundError
+from backend.packages.workflow.domain.ports import Port
 from backend.packages.workflow.domain.types import IDENTIFIER
 from backend.packages.workflow.engine import context as engine_context
 from backend.packages.workflow.library.code.ids import library_item
-from backend.packages.workflow.library.code.parse import MAX_CODE_CHARS, parse_code
-from backend.packages.workflow.services.compat import (
-    CodeParseOut,
-    PortOut,
-    code_parse_out,
-    ports_out,
-)
+from backend.packages.workflow.library.code.parse import MAX_CODE_CHARS, CodeParse, parse_code
 
 router = APIRouter(prefix="/library/code")
 
@@ -38,8 +33,8 @@ class CodeItem(BaseModel):
     description: str
     code: str
     created_at: datetime
-    inputs: list[PortOut]
-    outputs: list[PortOut]
+    inputs: list[Port]
+    outputs: list[Port]
 
 
 def _item(record: CodeRecord) -> CodeItem:
@@ -52,14 +47,14 @@ def _item(record: CodeRecord) -> CodeItem:
         description=record.description,
         code=record.code,
         created_at=record.created_at,
-        inputs=ports_out(parsed.inputs),
-        outputs=ports_out(parsed.outputs),
+        inputs=parsed.inputs,
+        outputs=parsed.outputs,
     )
 
 
 @router.post("/parse")
-async def parse(body: CodeBody) -> CodeParseOut:
-    return code_parse_out(await asyncio.to_thread(parse_code, body.code))
+async def parse(body: CodeBody) -> CodeParse:
+    return await asyncio.to_thread(parse_code, body.code)
 
 
 @router.post("", status_code=201)

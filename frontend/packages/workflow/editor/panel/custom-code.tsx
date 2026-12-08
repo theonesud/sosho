@@ -11,16 +11,13 @@ import { useEffect, useRef, useState } from "react";
 import { singleFlight } from "../../../../shell/lib/single-flight";
 import { TextField } from "../../../../shell/ui/controls";
 import { ApiError, api, codeProblems } from "../../api/client";
-import type { FunctionSignature } from "../../model/derive/derive";
 import type { JsonValue } from "../../model/schema/json";
 import type { CodeParse, Port } from "../../model/schema/workflow";
 import { typeLabel } from "../../model/value-type";
-import { signatureOfParse } from "../use-signatures";
 
 export interface CodeChoice {
   readonly item: string;
   readonly settings: Readonly<Record<string, JsonValue>>;
-  readonly signature: FunctionSignature;
 }
 
 interface Props {
@@ -81,11 +78,6 @@ export function CustomCodeDialog({ open, initialCode, onOpenChange, onChoose }: 
       onChoose({
         item: saved.item,
         settings: { version: saved.version },
-        signature: {
-          inputs: saved.inputs,
-          outputs: saved.outputs,
-          problems: [],
-        },
       });
       onOpenChange(false);
     } catch (error) {
@@ -145,11 +137,7 @@ export function CustomCodeDialog({ open, initialCode, onOpenChange, onChoose }: 
             <>
               <Button
                 onClick={() => {
-                  onChoose({
-                    item: "code:inline",
-                    settings: { code },
-                    signature: signatureOfParse(parse),
-                  });
+                  onChoose({ item: "code:inline", settings: { code } });
                   onOpenChange(false);
                 }}
               >

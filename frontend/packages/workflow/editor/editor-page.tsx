@@ -51,8 +51,8 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
     () => ({ ...data.catalog, library, refreshLibrary }),
     [data.catalog, library, refreshLibrary],
   );
-  const editor = useEditor(data.workflow, data.latest, data.version, library);
-  const { state, dispatch, marks } = editor;
+  const editor = useEditor(data.workflow, data.latest, data.version);
+  const { state, dispatch, marks, ported, check } = editor;
   const known = useRef({
     opened: state.openedVersion,
     latest: state.baseVersion,
@@ -71,14 +71,14 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
   const collapse = useCollapse();
   const dagreLayout = useMemo(
     () =>
-      layoutGraph(state.workflow, state.open, {
+      layoutGraph(ported, state.open, {
         frames: {
           resolve: subs.resolve,
           collapsed: collapse.collapsed,
           failures: subs.failed,
         },
       }),
-    [state.workflow, state.open, subs.resolve, subs.failed, collapse.collapsed],
+    [ported, state.open, subs.resolve, subs.failed, collapse.collapsed],
   );
   const positions = useMemo(
     () => ({
@@ -157,7 +157,7 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
   const saveNow = async (): Promise<number | null> => {
     const version = await editor.save();
     if (version !== null) {
-      const problems = state.problems.length;
+      const problems = check.problems.length;
       const title = `Saved version ${version}.`;
       if (problems > 0) {
         toast.warning(title, {
@@ -260,10 +260,9 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
                 save={saveNow}
                 disabledReason={null}
                 onStarted={onOpenRun}
-                onRefused={(problems) =>
+                onRefused={() =>
                   dispatch({
                     type: "refused",
-                    problems,
                     message: "The run was refused. Hover the red marks.",
                   })
                 }
@@ -274,12 +273,12 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
         />
         <Canvas
           viewKey={`${workflowId}:${state.loadId}`}
-          workflow={state.workflow}
+          workflow={ported}
           layout={layout}
           settled={settled}
           marks={marks}
           selection={state.selection}
-          updates={state.updates}
+          updates={check.updates}
           dispatch={dispatch}
           openBlock={dirty ? OPEN_BLOCK : null}
           onOpen={onOpenWorkflow}
@@ -306,7 +305,8 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
               workflowId={workflowId}
               wires={state.workflow.wires}
               labelOf={labelOf}
-              update={state.updates[shown.id]}
+              ports={check.derived[shown.id] ?? NO_PORTS}
+              update={check.updates[shown.id]}
               onChange={(next) =>
                 dispatch({
                   type: "patch",
@@ -314,7 +314,6 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
                   change: () => next,
                 })
               }
-              onSignature={editor.signatures.rememberFunction}
               onDelete={() => dispatch({ type: "delete-selection" })}
               onClose={() => dispatch({ type: "select", selection: { kind: "none" } })}
             />
@@ -349,6 +348,7 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
   );
 }
 
+const NO_PORTS = { inputs: [], outputs: [] };
 const OPEN_BLOCK = "Save your changes before you open another workflow.";
 
 export function EditorPage(props: Props) {

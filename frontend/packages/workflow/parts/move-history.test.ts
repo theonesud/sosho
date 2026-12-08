@@ -1,12 +1,5 @@
 import { expect, it } from "vitest";
-import {
-  agentNode,
-  endNode,
-  makeWorkflow,
-  NO_LOOKUP,
-  port,
-  startNode,
-} from "../model/test-support";
+import { agentNode, endNode, makeWorkflow, port, startNode } from "../model/test-support";
 import { layoutGraph } from "../scene/layout";
 import { moveGroup, type Overrides } from "../scene/positions";
 import { type EditorAction, initialState, isDirty, reduce } from "./editor-state";
@@ -18,22 +11,20 @@ const wire = {
   to_port: "topic",
 };
 
+const BASE = makeWorkflow([
+  startNode("s", [port("topic")]),
+  agentNode("a", "Write {topic}"),
+  endNode("e", []),
+]);
+
 function base() {
-  return initialState(
-    makeWorkflow([
-      startNode("s", [port("topic")]),
-      agentNode("a", "Write {topic}"),
-      endNode("e", []),
-    ]),
-    1,
-    NO_LOOKUP,
-  );
+  return initialState(BASE, 1);
 }
 
 const run = (state: ReturnType<typeof base>, ...actions: EditorAction[]) =>
   actions.reduce(reduce, state);
 
-const LAYOUT = layoutGraph(base().workflow, new Map());
+const LAYOUT = layoutGraph(BASE, new Map());
 const at = LAYOUT.nodes.get("a")?.rect ?? { x: 0, y: 0, width: 0, height: 0 };
 const origin = new Map([["a", { x: at.x, y: at.y }]]);
 const FAR = { x: at.x + 90, y: at.y };

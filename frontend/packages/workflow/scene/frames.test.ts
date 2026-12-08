@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { nodeRules } from "../editor/read-only";
-import { signatureOfWorkflow } from "../editor/use-signatures";
-import type { NodeUpdate, Workflow } from "../model/schema/workflow";
+import type { PortedWorkflow } from "../model/ports";
+import type { NodeUpdate } from "../model/schema/workflow";
 import {
   agentNode,
   makeWorkflow,
-  NO_LOOKUP,
+  signatureOf,
   subWorkflow,
   workflowNode,
 } from "../model/test-support";
@@ -28,8 +28,8 @@ import { missingRefs, subKey } from "./subs";
 const SIG = { inputs: [], outputs: [] };
 const INNER = subWorkflow("inner", ["topic"], ["topic"]);
 
-function middle(): Workflow {
-  const frame = workflowNode("deep", "inner", 1, signatureOfWorkflow(INNER));
+function middle(): PortedWorkflow {
+  const frame = workflowNode("deep", "inner", 1, signatureOf(INNER));
   const base = subWorkflow("middle", ["topic"], ["topic"]);
   const nodes = [base.nodes[0], frame, base.nodes[1]].flatMap((node) => (node ? [node] : []));
   const wires = [
@@ -44,8 +44,8 @@ function middle(): Workflow {
   return { id: "middle", nodes, wires };
 }
 
-function root(): Workflow {
-  const frame = workflowNode("f", "middle", 1, signatureOfWorkflow(middle()));
+function root(): PortedWorkflow {
+  const frame = workflowNode("f", "middle", 1, signatureOf(middle()));
   const base = subWorkflow("root", ["topic"], ["topic"]);
   const nodes = [base.nodes[0], frame, base.nodes[1]].flatMap((node) => (node ? [node] : []));
   const wires = [
@@ -55,7 +55,7 @@ function root(): Workflow {
   return { id: "root", nodes, wires };
 }
 
-const KNOWN: Readonly<Record<string, Workflow>> = {
+const KNOWN: Readonly<Record<string, PortedWorkflow>> = {
   "inner@1": INNER,
   "middle@1": middle(),
 };
@@ -202,7 +202,7 @@ describe("J5 frames and sub-workflows", () => {
 
   it("makes the frame wide enough for long port names", () => {
     const long = subWorkflow("long", ["a_very_long_port_name_here"], ["another_long_output_name"]);
-    const node = workflowNode("f", "long", 1, signatureOfWorkflow(long));
+    const node = workflowNode("f", "long", 1, signatureOf(long));
     const wide = layoutGraph(makeWorkflow([node]), new Map(), {
       frames: { resolve: () => long, collapsed: new Set() },
     });
@@ -216,7 +216,7 @@ describe("J5 frames and sub-workflows", () => {
 
   it("lists the sub-workflow versions that are not loaded yet", () => {
     const leaf = subWorkflow("leaf", ["a"], ["a"]);
-    const mid: Workflow = {
+    const mid: PortedWorkflow = {
       ...makeWorkflow([workflowNode("n", "leaf", 2, SIG)]),
       id: "mid",
     };
@@ -251,7 +251,7 @@ describe("J5 frames and sub-workflows", () => {
     }
     const sub = subWorkflow("sub", ["topic"], ["topic"]);
     const parent = makeWorkflow([workflowNode("f", "sub", 1, SIG), ...sub.nodes.slice(0, 1)]);
-    let state = initialState(parent, 1, NO_LOOKUP);
+    let state = initialState(parent, 1);
     state = reduce(state, {
       type: "select",
       selection: { kind: "node", id: "f/start" },
@@ -272,7 +272,7 @@ describe("J5 frames and sub-workflows", () => {
   });
 
   it("switches the node as a local edit that the next save applies", () => {
-    const start = initialState(makeWorkflow([workflowNode("f", "sub", 1, SIG)]), 3, NO_LOOKUP);
+    const start = initialState(makeWorkflow([workflowNode("f", "sub", 1, SIG)]), 3);
     const next = reduce(start, {
       type: "patch",
       nodeId: "f",
@@ -291,7 +291,6 @@ describe("J5 frames and sub-workflows", () => {
         workflow_id: "demo",
         version: 4,
         created_at: "t",
-        derived: {},
         updates: {},
       },
       workflow: next.workflow,
@@ -303,28 +302,7 @@ describe("J5 frames and sub-workflows", () => {
   });
 
   it("reserves border thickness in fixed node and frame heights", () => {
-    const plain = makeWorkflow([
-      workflowNode("zero", "missing", 1, SIG),
-      {
-        ...agentNode("a", "{in1}"),
-        inputs: [
-          {
-            name: "in1",
-            type: { kind: "text" },
-            required: true,
-            default: null,
-          },
-        ],
-        outputs: [
-          {
-            name: "answer",
-            type: { kind: "text" },
-            required: true,
-            default: null,
-          },
-        ],
-      },
-    ]);
+    const plain = makeWorkflow([workflowNode("zero", "missing", 1, SIG), agentNode("a", "{in1}")]);
     const layout = layoutGraph(plain, new Map());
     expect(layout.nodes.get("zero")?.rect.height).toBe(HEADER_HEIGHT + NODE_BORDER_Y);
     expect(layout.nodes.get("a")?.rect.height).toBe(

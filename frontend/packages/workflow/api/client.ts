@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ApiError, request, requestEmpty } from "../../../shell/api/http";
+import { draftOf, type PortedWorkflow, withPorts } from "../model/ports";
 import type { JsonValue } from "../model/schema/json";
 import {
   type HumanRequest,
@@ -12,8 +13,10 @@ import {
   runRefSchema,
 } from "../model/schema/run";
 import {
+  type CheckResult,
   type CodeItem,
   type CodeParse,
+  checkResultSchema,
   codeItemSchema,
   codeParseSchema,
   type LibraryItem,
@@ -81,7 +84,10 @@ const post = (path: string, body: unknown): CallSpec => ({ method: "POST", path,
 export const calls = {
   listWorkflows: () => get("/workflows"),
   createWorkflow: (id: string, name: string, workflow?: Workflow) =>
-    post("/workflows", workflow === undefined ? { id, name } : { id, name, workflow }),
+    post(
+      "/workflows",
+      workflow === undefined ? { id, name } : { id, name, workflow: draftOf(workflow) },
+    ),
   renameWorkflow: (id: string, name: string): CallSpec => ({
     method: "PATCH",
     path: `/workflows/${enc(id)}`,
@@ -94,7 +100,11 @@ export const calls = {
   versions: (id: string) => get(`/workflows/${enc(id)}/versions`),
   summary: (id: string) => get(`/workflows/${enc(id)}`),
   save: (id: string, workflow: Workflow, baseVersion: number) =>
-    post(`/workflows/${enc(id)}/versions`, { workflow, base_version: baseVersion }),
+    post(`/workflows/${enc(id)}/versions`, {
+      workflow: draftOf(workflow),
+      base_version: baseVersion,
+    }),
+  check: (workflow: Workflow) => post("/check", { workflow: draftOf(workflow) }),
   library: () => get("/catalog/library"),
   roles: () => get("/catalog/roles"),
   skills: () => get("/catalog/skills"),
@@ -143,10 +153,17 @@ export const api = {
     call(calls.listAllRuns(limit), z.array(runRecordSchema)),
   latest: (id: string) => call(calls.latest(id), versionRecordSchema),
   version: (id: string, version: number) => call(calls.version(id, version), versionRecordSchema),
+  portedVersion: async (id: string, version: number): Promise<PortedWorkflow> => {
+    const record = await call(calls.version(id, version), versionRecordSchema);
+    const checked = await call(calls.check(record.workflow), checkResultSchema);
+    return withPorts(record.workflow, checked.derived);
+  },
   versions: (id: string): Promise<VersionSummary[]> => call(calls.versions(id), versionList),
   summary: (id: string): Promise<WorkflowSummary> => call(calls.summary(id), summarySchema),
   save: (id: string, workflow: Workflow, baseVersion: number): Promise<SaveResponse> =>
     call(calls.save(id, workflow, baseVersion), saveResponseSchema),
+  check: (workflow: Workflow): Promise<CheckResult> =>
+    call(calls.check(workflow), checkResultSchema),
   library: (): Promise<LibraryItem[]> => call(calls.library(), z.array(libraryItemSchema)),
   roles: (): Promise<Role[]> => call(calls.roles(), z.array(roleSchema)),
   skills: (): Promise<Skill[]> => call(calls.skills(), z.array(skillSchema)),

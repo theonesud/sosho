@@ -2,23 +2,14 @@ import { Button } from "@ui-sdk/react/button";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
 import { Icon, IconTip, Reveal } from "../../../shell/ui/primitives";
+import { KINDS, NODE_TYPES } from "../model/kinds";
 import type { NodeType } from "../model/schema/workflow";
-import { NODE_TYPE_LABELS } from "../model/workflow-ops";
-
-export const NODE_TYPE_ORDER: readonly NodeType[] = [
-  "start",
-  "end",
-  "agent",
-  "function",
-  "human",
-  "workflow",
-];
 
 export function AddNodeMenu({ onAdd }: { readonly onAdd: (type: NodeType) => void }) {
   return (
     <Menu
       onAction={(value) => {
-        const type = NODE_TYPE_ORDER.find((entry) => entry === value);
+        const type = NODE_TYPES.find((entry) => entry === value);
         if (type) onAdd(type);
       }}
     >
@@ -35,9 +26,9 @@ export function AddNodeMenu({ onAdd }: { readonly onAdd: (type: NodeType) => voi
         <TooltipContent side="bottom">Add node</TooltipContent>
       </Tooltip>
       <MenuContent>
-        {NODE_TYPE_ORDER.map((type) => (
+        {NODE_TYPES.map((type) => (
           <MenuItem key={type} value={type}>
-            {NODE_TYPE_LABELS[type]}
+            {KINDS[type].label}
           </MenuItem>
         ))}
       </MenuContent>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { copyText } from "../model/clipboard";
-import { agentNode, makeWorkflow, NO_LOOKUP, port, startNode } from "../model/test-support";
+import { agentNode, makeWorkflow, port, startNode } from "../model/test-support";
 import {
   copiedText,
   keyDecision,
@@ -20,7 +20,7 @@ const WORKFLOW = makeWorkflow([
 
 describe("J14 edit shortcuts and clipboard rules", () => {
   it("decides each key and paste from the selection, then copies the selected nodes", () => {
-    let state = initialState(WORKFLOW, 1, NO_LOOKUP, 1);
+    let state = initialState(WORKFLOW, 1, 1);
     expect(selectionText(state)).toBeNull();
     expect(keyDecision("escape", state, false)).toEqual({ kind: "none" });
     expect(keyDecision("delete", state, false)).toEqual({ kind: "none" });
@@ -77,7 +77,7 @@ describe("J14 edit shortcuts and clipboard rules", () => {
     const newId = () => `c${++ids}`;
     const action = pasteAction(all, newId);
     expect(typeof action === "string").toBe(false);
-    const state = reduce(initialState(WORKFLOW, 1, NO_LOOKUP, 1), {
+    const state = reduce(initialState(WORKFLOW, 1, 1), {
       type: "paste",
       text: all,
       newId,

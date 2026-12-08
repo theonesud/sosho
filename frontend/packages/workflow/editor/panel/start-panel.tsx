@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Field, Segmented, SwitchField, TextField } from "../../../../shell/ui/controls";
+import { Field, Segmented, TextField } from "../../../../shell/ui/controls";
 import { Icon, IconTip } from "../../../../shell/ui/primitives";
 import { TypeKindSelect, TypeNested } from "../../forms/type-editor";
 import { ValueField } from "../../forms/value-field";
@@ -53,7 +53,6 @@ function InputRow({
           />
           <span className="summary-name">{port.name}</span>
           <span className="summary-meta">{typeLabel(port.type)}</span>
-          {port.required ? <span className="summary-tag">Required</span> : null}
         </button>
         <IconTip icon="x" label={`Remove ${label}`} onClick={onRemove} />
       </div>
@@ -66,14 +65,6 @@ function InputRow({
                 value={port.name}
                 onChange={(name) => onChange({ ...port, name: cleanName(name) })}
               />
-            </div>
-            <div className="switch-row">
-              <SwitchField
-                label={`${label} required`}
-                checked={port.required}
-                onChange={(required) => onChange({ ...port, required })}
-              />
-              <span className="switch-tag">Req</span>
             </div>
           </div>
           <div className="card-grid">
@@ -206,10 +197,7 @@ export function StartPanel({ node, onChange }: Props) {
             icon="plus"
             label="Add workflow input"
             onClick={() => {
-              setInputs([
-                ...inputs,
-                { name: freshName(inputs), type: TEXT, required: true, default: null },
-              ]);
+              setInputs([...inputs, { name: freshName(inputs), type: TEXT, default: null }]);
               setOpenIndex(inputs.length);
             }}
           />

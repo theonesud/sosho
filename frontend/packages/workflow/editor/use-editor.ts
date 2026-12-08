@@ -1,19 +1,13 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { useToast } from "../../../shell/lib/toast";
 import { api } from "../api/client";
+import { type PortedWorkflow, withPorts } from "../model/ports";
 import { marksOf } from "../model/problems";
-import type { LibraryItem, Workflow } from "../model/schema/workflow";
+import type { CheckResult, Workflow } from "../model/schema/workflow";
 import { seedWorkflow } from "../model/workflow-ops";
-import {
-  type EditorState,
-  initialState,
-  isDirty,
-  NO_RESOLVER,
-  reduce,
-} from "../parts/editor-state";
+import { type EditorState, initialState, isDirty, reduce } from "../parts/editor-state";
 import type { CatalogData } from "./catalog";
 import { loadFailureText, runSave, versionToOpen } from "./save-flow";
-import { type Signatures, useSignatures } from "./use-signatures";
+import { useDraftCheck } from "./use-draft-check";
 
 export type Loaded =
   | { readonly kind: "loading" }
@@ -87,25 +81,23 @@ export interface Editor {
   readonly dispatch: (action: Parameters<typeof reduce>[1]) => void;
   readonly dirty: boolean;
   readonly marks: ReturnType<typeof marksOf>;
-  readonly signatures: Signatures;
+  readonly ported: PortedWorkflow;
+  readonly check: CheckResult;
   readonly save: () => Promise<number | null>;
 }
 
-export function useEditor(
-  workflow: Workflow,
-  latest: number,
-  opened: number,
-  library: readonly LibraryItem[],
-): Editor {
+const NO_RESULT: CheckResult = { problems: [], derived: {}, updates: {} };
+
+export function useEditor(workflow: Workflow, latest: number, opened: number): Editor {
   const [state, dispatch] = useReducer(reduce, undefined, () =>
-    initialState(workflow, latest, NO_RESOLVER, opened),
+    initialState(workflow, latest, opened),
   );
-  const toast = useToast();
-  const onFailure = useCallback((message: string) => toast.danger(message), [toast]);
-  const signatures = useSignatures(state.workflow.nodes, library, onFailure);
-  useEffect(() => {
-    dispatch({ type: "resolver", resolver: signatures.resolver });
-  }, [signatures.resolver]);
+  const draft = useDraftCheck(state.workflow, `${state.loadId}:${state.openedVersion}`);
+  const check = draft.result ?? NO_RESULT;
+  const ported = useMemo(
+    () => withPorts(state.workflow, check.derived),
+    [state.workflow, check.derived],
+  );
 
   const save = useCallback(async (): Promise<number | null> => {
     const result = await runSave(
@@ -116,9 +108,6 @@ export function useEditor(
     return result.kind === "saved" ? result.version : null;
   }, [state]);
 
-  const marks = useMemo(
-    () => marksOf(state.problems, state.workflow),
-    [state.problems, state.workflow],
-  );
-  return { state, dispatch, dirty: isDirty(state), marks, signatures, save };
+  const marks = useMemo(() => marksOf(check.problems, ported), [check.problems, ported]);
+  return { state, dispatch, dirty: isDirty(state), marks, ported, check, save };
 }

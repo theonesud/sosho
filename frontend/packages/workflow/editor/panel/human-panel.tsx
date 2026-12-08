@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { Field, SelectField, SwitchField, TextField } from "../../../../shell/ui/controls";
 import { Icon, IconTip } from "../../../../shell/ui/primitives";
 import { TypeKindSelect, TypeNested } from "../../forms/type-editor";
-import type { HumanField, NodeOf } from "../../model/schema/workflow";
+import type { DerivedPorts, HumanField, NodeOf } from "../../model/schema/workflow";
 import { cleanName, sameType, TEXT, typeLabel } from "../../model/value-type";
 import { ExpandableText, Section } from "./sections";
 
 type Props = {
   readonly node: NodeOf<"human">;
+  readonly ports: DerivedPorts;
   readonly onChange: (node: NodeOf<"human">) => void;
 };
 
@@ -23,7 +24,7 @@ function freshName(fields: readonly HumanField[]): string {
 function FieldRow({
   field,
   at,
-  node,
+  inputs,
   open,
   onToggle,
   onChange,
@@ -31,14 +32,14 @@ function FieldRow({
 }: {
   readonly field: HumanField;
   readonly at: number;
-  readonly node: NodeOf<"human">;
+  readonly inputs: DerivedPorts["inputs"];
   readonly open: boolean;
   readonly onToggle: () => void;
   readonly onChange: (field: HumanField) => void;
   readonly onRemove: () => void;
 }) {
   const label = `Form field ${at + 1}`;
-  const reusable = node.inputs.filter(
+  const reusable = inputs.filter(
     (port) => port.name !== field.prefill && sameType(port.type, field.type),
   );
   const options = [
@@ -99,7 +100,7 @@ function FieldRow({
   );
 }
 
-export function HumanPanel({ node, onChange }: Props) {
+export function HumanPanel({ node, ports, onChange }: Props) {
   const [openIndex, setOpenIndex] = useState<number | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const { settings } = node;
@@ -167,7 +168,7 @@ export function HumanPanel({ node, onChange }: Props) {
                 key={at}
                 field={field}
                 at={at}
-                node={node}
+                inputs={ports.inputs}
                 open={openIndex === at}
                 onToggle={() => setOpenIndex(openIndex === at ? null : at)}
                 onChange={(next) => setFields(settings.fields.map((f, i) => (i === at ? next : f)))}

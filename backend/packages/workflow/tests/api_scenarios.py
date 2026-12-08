@@ -23,15 +23,15 @@ from backend.packages.workflow.domain.nodes import ScheduleMethod, WebhookMethod
 from backend.packages.workflow.engine import context as engine_context
 from backend.packages.workflow.engine import tick
 from backend.packages.workflow.engine.reruns import RerunStarted
+from backend.packages.workflow.library.catalog import LibraryItem
 from backend.packages.workflow.library.roles import Role
 from backend.packages.workflow.services.catalog import Prompt, Skill
 from backend.packages.workflow.services.checking import Checked
-from backend.packages.workflow.services.compat import LibraryItemOut, VersionOut
 from backend.routes.workflow.runs import RunRef
-from backend.routes.workflow.workflows import SaveResponse
+from backend.routes.workflow.workflows import SaveResponse, VersionOut
 
 MINUTE = datetime(2026, 12, 4, 4, 30, tzinfo=UTC)
-LIBRARY = TypeAdapter(list[LibraryItemOut])
+LIBRARY = TypeAdapter(list[LibraryItem])
 ROLES = TypeAdapter(list[Role])
 SKILLS = TypeAdapter(list[Skill])
 PROMPTS = TypeAdapter(list[Prompt])
@@ -42,16 +42,13 @@ class RawProblems(BaseModel):
     problems: list[dict[str, JsonValue]]
 
 
-class ShownPort(BaseModel):
-    name: str
-    required: bool
-
-
 class ShownNode(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     id: str
     type: str
-    inputs: list[ShownPort]
-    outputs: list[ShownPort]
+    title: str
+    fixed: dict[str, JsonValue]
     settings: dict[str, JsonValue]
 
 
@@ -355,9 +352,7 @@ def schema_one_document_is_upgraded_on_read_and_never_rewritten(client: TestClie
     shown = ShownWorkflow.model_validate(stored)
     assert shown.schema_version == 2
     writer = next(n for n in shown.nodes if n.id == "writer")
-    assert [(p.name, p.required) for p in writer.inputs] == [("topic", True)]
-    assert [p.name for p in writer.outputs] == ["answer"]
-    assert writer.settings["prompt_base"] is None
+    assert "prompt_base" not in writer.settings
     sent = {"id": shown.id, "nodes": [n.model_dump() for n in shown.nodes], "wires": shown.wires}
     body = {"workflow": document}
     checked = Checked.model_validate(client.post("/api/workflow/check", json=body).json())

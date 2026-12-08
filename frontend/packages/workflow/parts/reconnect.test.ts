@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentNode, makeWorkflow, NO_LOOKUP, port, startNode } from "../model/test-support";
+import { agentNode, makeWorkflow, port, startNode } from "../model/test-support";
 import { wireKey } from "../model/workflow-ops";
 import { type EditorAction, initialState, reduce } from "./editor-state";
 
@@ -14,10 +14,9 @@ function wiredToA() {
       agentNode("b", "Read {topic}"),
     ]),
     1,
-    NO_LOOKUP,
   );
   const run = (state: typeof start, ...actions: EditorAction[]) => actions.reduce(reduce, state);
-  return run(start, { type: "resolver", resolver: NO_LOOKUP }, { type: "wire", wire: toA });
+  return run(start, { type: "wire", wire: toA });
 }
 
 const keys = (state: ReturnType<typeof wiredToA>) => state.workflow.wires.map(wireKey);

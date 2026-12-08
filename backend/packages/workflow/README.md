@@ -47,7 +47,7 @@ The workflow document has the top-level key `"schema"`. The current schema is 2.
 
 The system applies `upgrade` when it reads a document: at `parse_workflow`, when it reads a stored version, and when the engine reads a payload. Stored rows do not change. A save stores schema 2 with `stored_form`.
 
-`load_workflow` in `domain/load.py` upgrades, parses, and fills the node ports with `fill_ports`. The engine runs `fill_ports` before it starts a run or a rerun. `services/compat.py` holds the response shims for the frontend. The shims add the derived node ports, the `required` flag, and `prompt_base` to a response.
+`load_workflow` in `domain/load.py` upgrades, parses, and fills the node ports with `fill_ports`. The engine runs `fill_ports` before it starts a run or a rerun. The version routes return the stored schema 2 form from `stored_form`, with no node ports. The catalog and library routes return the plain models. A port has no `required` flag in any response.
 
 ## Node kinds
 

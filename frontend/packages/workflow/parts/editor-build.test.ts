@@ -1,17 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { dotNear, dropTarget } from "../../../shell/canvas/anchors";
 import { nodesInBox } from "../../../shell/canvas/box-select";
-import { basedOnLabel } from "../editor/panel/based-on";
-import { builtinSignature } from "../model/derive/library";
-import {
-  agentNode,
-  endNode,
-  makeNode,
-  makeWorkflow,
-  NO_LOOKUP,
-  port,
-  startNode,
-} from "../model/test-support";
+import { KINDS, NODE_TYPES } from "../model/kinds";
+import { agentNode, endNode, makeNode, makeWorkflow, port, startNode } from "../model/test-support";
 import { newNode, seedWorkflow } from "../model/workflow-ops";
 import { dotPoint, layoutGraph, NODE_WIDTH, wireEnds } from "../scene/layout";
 import { sceneOf } from "../scene/scene";
@@ -56,19 +47,20 @@ function twoInputs() {
 }
 
 describe("J1 editor build", () => {
-  it("seeds a workflow, builds all node types, and derives dots while the user types", () => {
+  it("seeds a workflow, builds all node types from the registry, and keeps typed values", () => {
     const seed = seedWorkflow("demo");
     expect(seed.nodes.map((n) => n.type)).toEqual(["start", "end"]);
     const types = ["start", "end", "agent", "function", "human", "workflow"] as const;
     const built = types.map((type, at) => newNode(type, seed, `n${at}`, DEFAULTS));
     expect(built.map((n) => n.type)).toEqual([...types]);
     expect(built[0]?.title).toBe("Start 2");
+    expect(NODE_TYPES.filter((type) => KINDS[type].unique)).toEqual(["start", "end"]);
+    expect(built.map((n) => KINDS[n.type].label)).toEqual(built.map((n) => n.title.split(" ")[0]));
     expect(makeNode({ id: "q", type: "human", settings: {} }).type).toBe("human");
 
     let state = initialState(
       makeWorkflow([startNode("s", [port("topic")]), endNode("e", []), agentNode("a", "")]),
       1,
-      NO_LOOKUP,
     );
     state = reduce(state, {
       type: "patch",
@@ -78,7 +70,7 @@ describe("J1 editor build", () => {
           ? { ...node, settings: { ...node.settings, user_prompt: "Write in {tone}" } }
           : node,
     });
-    expect(state.workflow.nodes[2]?.inputs.map((p) => p.name)).toEqual(["tone"]);
+    expect(state.workflow.nodes[2]).toMatchObject({ settings: { user_prompt: "Write in {tone}" } });
     state = reduce(state, {
       type: "patch",
       nodeId: "a",
@@ -91,8 +83,7 @@ describe("J1 editor build", () => {
       change: (node) =>
         node.type === "agent" ? { ...node, settings: { ...node.settings, user_prompt: "" } } : node,
     });
-    expect(state.workflow.nodes[2]?.inputs).toEqual([]);
-    expect(state.workflow.nodes[2]?.fixed).toEqual({});
+    expect(state.workflow.nodes[2]?.fixed).toEqual({ tone: "calm" });
     expect(isDirty(state)).toBe(true);
 
     const at = { x: 120, y: 80 };
@@ -109,11 +100,10 @@ describe("J1 editor build", () => {
     expect(unplaced.positions.has("h")).toBe(false);
   });
 
-  it("lets a wire replace an older wire and a fixed value, and keeps a wire whose port vanished", () => {
+  it("lets a wire replace an older wire and a fixed value, and keeps a wire after a setting change", () => {
     let state = initialState(
       makeWorkflow([startNode("s", [port("topic")]), endNode("e", []), agentNode("a", "")]),
       1,
-      NO_LOOKUP,
     );
     state = reduce(state, {
       type: "patch",
@@ -145,7 +135,6 @@ describe("J1 editor build", () => {
         node.type === "start" ? { ...node, settings: { ...node.settings, inputs: [] } } : node,
     });
     expect(state.workflow.wires).toHaveLength(1);
-    expect(state.workflow.nodes[0]?.outputs).toEqual([]);
   });
 
   it("lays out the graph, opens object fields, and marks a missing port as dangling", () => {
@@ -203,21 +192,18 @@ describe("J1 editor build", () => {
 
   it("selects nodes by a box in either direction and deletes the group with its wires", () => {
     const wire = { from_node: "s", from_port: "topic", to_node: "a", to_port: "topic" };
-    let state = initialState(
-      makeWorkflow([
-        startNode("s", [port("topic")]),
-        agentNode("a", "Write {topic}"),
-        endNode("e", []),
-      ]),
-      1,
-      NO_LOOKUP,
-    );
-    const rect = layoutGraph(state.workflow, new Map()).nodes.get("s")?.rect;
+    const ported = makeWorkflow([
+      startNode("s", [port("topic")]),
+      agentNode("a", "Write {topic}"),
+      endNode("e", []),
+    ]);
+    let state = initialState(ported, 1);
+    const rect = layoutGraph(ported, new Map()).nodes.get("s")?.rect;
     expect(rect).toBeDefined();
     if (!rect) return;
     const inside = { x: rect.x + 5, y: rect.y + 5 };
     const corner = { x: rect.x + 20, y: rect.y + 20 };
-    const layout = layoutGraph(state.workflow, new Map());
+    const layout = layoutGraph(ported, new Map());
     expect(nodesInBox(sceneOf(layout), inside, corner)).toEqual(["s"]);
     expect(nodesInBox(sceneOf(layout), corner, inside)).toEqual(["s"]);
     expect(nodesInBox(sceneOf(layout), { x: -900, y: -900 }, { x: -800, y: -800 })).toEqual([]);
@@ -233,24 +219,5 @@ describe("J1 editor build", () => {
     state = reduce(state, { type: "delete-selection" });
     expect(state.workflow.nodes.map((n) => n.id)).toEqual(["e"]);
     expect(state.workflow.wires).toEqual([]);
-  });
-
-  it("reads the join_list signature and the prompt source label", () => {
-    for (const settings of [{}, { separator: ", " }]) {
-      const found = builtinSignature("join_list", settings);
-      expect(found?.problems).toEqual([]);
-      expect(found?.inputs.map((p) => [p.name, p.type])).toEqual([
-        ["items", { kind: "list", item: { kind: "text" } }],
-      ]);
-      expect(found?.outputs.map((p) => [p.name, p.type])).toEqual([["text", { kind: "text" }]]);
-    }
-    expect(builtinSignature("join_list", { separator: 3 })?.problems.length).toBe(1);
-    expect(builtinSignature("join_list", { glue: "," })?.problems.length).toBe(1);
-
-    const prompts = [{ name: "Writer", text: "Write well." }];
-    expect(basedOnLabel("Writer", "Write well.", prompts)).toBe("based on: Writer");
-    expect(basedOnLabel("Writer", "Write badly.", prompts)).toBe("based on: Writer (changed)");
-    expect(basedOnLabel("Gone", "Any text.", prompts)).toBe("based on: Gone");
-    expect(basedOnLabel(null, "Write well.", prompts)).toBeNull();
   });
 });

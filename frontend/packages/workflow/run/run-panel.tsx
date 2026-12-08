@@ -4,7 +4,7 @@ import { FloatingPanel } from "../../../shell/inspector/floating-panel";
 import { Callout } from "../../../shell/ui/callout";
 import { Icon, IconTip } from "../../../shell/ui/primitives";
 import { Section } from "../editor/panel/sections";
-import { TYPE_ICONS } from "../model/node-icons";
+import { KINDS } from "../model/kinds";
 import type { JsonValue } from "../model/schema/json";
 import type { HumanRequest, NodeRun } from "../model/schema/run";
 import type { WorkflowNode } from "../model/schema/workflow";
@@ -12,15 +12,6 @@ import { nodeLabel } from "../model/workflow-ops";
 import type { Attempt, NodeStatus } from "../parts/run-state";
 import { formatCost, formatDuration, STATUS_LABELS, valueText } from "../parts/values";
 import { HumanForm } from "./human-form";
-
-const TYPE_LABELS: Record<WorkflowNode["type"], string> = {
-  start: "Start",
-  end: "End",
-  agent: "Agent",
-  function: "Function",
-  human: "Human",
-  workflow: "Workflow",
-};
 
 const ERROR_TITLES: Readonly<Partial<Record<NodeStatus, string>>> = {
   failed: "This node failed.",
@@ -192,8 +183,8 @@ export function RunPanel(props: Props) {
       badge={
         <>
           <span className="panel-type-badge">
-            <Icon name={TYPE_ICONS[node.type]} size={14} />
-            <span>{TYPE_LABELS[node.type]}</span>
+            <Icon name={KINDS[node.type].icon} size={14} />
+            <span>{KINDS[node.type].label}</span>
           </span>
           <span className="panel-status-pill">
             <span className="status-dot" data-status={status} />

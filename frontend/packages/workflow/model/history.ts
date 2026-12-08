@@ -1,6 +1,5 @@
 import type { Point } from "../../../shell/canvas/scene";
 import type { Workflow } from "./schema/workflow";
-import { wireKey } from "./workflow-ops";
 
 export const HISTORY_LIMIT = 100;
 
@@ -35,24 +34,4 @@ export function stepForward(history: History, current: Snapshot) {
     future: rest,
   };
   return { snapshot: target, history: next };
-}
-
-function differing(left: ReadonlyMap<string, string>, right: ReadonlyMap<string, string>) {
-  const ids = new Set([...left.keys(), ...right.keys()]);
-  return [...ids].filter((id) => left.get(id) !== right.get(id));
-}
-
-export function changedNodeIds(before: Workflow, after: Workflow): readonly string[] {
-  const nodes = (workflow: Workflow) =>
-    new Map(workflow.nodes.map((node) => [node.id, JSON.stringify(node)]));
-  const wires = (workflow: Workflow) =>
-    new Map(workflow.wires.map((wire) => [wireKey(wire), JSON.stringify(wire)]));
-  const ends = [...before.wires, ...after.wires].filter((wire) =>
-    differing(wires(before), wires(after)).includes(wireKey(wire)),
-  );
-  const ids = [
-    ...differing(nodes(before), nodes(after)),
-    ...ends.flatMap((wire) => [wire.from_node, wire.to_node]),
-  ];
-  return [...new Set(ids)];
 }

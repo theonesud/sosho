@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api/client";
+import type { PortedWorkflow } from "../model/ports";
 import type { Workflow } from "../model/schema/workflow";
 import { missingRefs, type Resolve, subKey } from "../scene/subs";
 
-const cache = new Map<string, Promise<Workflow>>();
+const cache = new Map<string, Promise<PortedWorkflow>>();
 
-function fetchVersion(workflowId: string, version: number): Promise<Workflow> {
+function fetchVersion(workflowId: string, version: number): Promise<PortedWorkflow> {
   const key = subKey(workflowId, version);
   const hit = cache.get(key);
   if (hit) return hit;
-  const pending = api.version(workflowId, version).then((record) => record.workflow);
+  const pending = api.portedVersion(workflowId, version);
   cache.set(key, pending);
   pending.catch(() => cache.delete(key));
   return pending;
@@ -21,7 +22,7 @@ export interface Subs {
 }
 
 export function useSubs(workflow: Workflow): Subs {
-  const [loaded, setLoaded] = useState<ReadonlyMap<string, Workflow>>(new Map());
+  const [loaded, setLoaded] = useState<ReadonlyMap<string, PortedWorkflow>>(new Map());
   const [failed, setFailed] = useState<ReadonlyMap<string, string>>(new Map());
   const resolve = useMemo<Resolve>(
     () => (workflowId, version) => loaded.get(subKey(workflowId, version)),

@@ -121,9 +121,22 @@ Controls show only when the owner can use them. A hidden control does not take f
 - The draft end snaps to the nearest valid input inside the drop radius.
 - A wire that the drop would replace shows dashed in a warning color.
 
+### Ports and the draft check
+
+The frontend does not derive ports. A stored version and the draft in the editor hold nodes with settings and fixed values only. They hold no `inputs` or `outputs`.
+
+- `useDraftCheck` in `editor/use-draft-check.ts` sends the draft to `POST /api/workflow/check`. It sends at once for the first load of a version. It sends about 150 ms after the last change at other times.
+- The hook ignores a stale answer. The last result stays on screen until a newer answer arrives. `parts/draft-check.ts` holds this logic as a pure reducer.
+- The result has `problems`, `derived`, and `updates`. `derived` maps a node ID to its input and output ports. `withPorts` in `model/ports.ts` adds these ports to the draft nodes in memory. The canvas, the wire drag rules, and the panels read the ports from this view.
+- The sub-workflow frames and the run page get their ports from one check of the stored version. The call is `api.portedVersion`.
+- `draftOf` in `model/ports.ts` builds the body for save and check. It has schema 2 and no node ports.
+- The node-kind registry `model/kinds.ts` holds the label, the icon, the default settings, the unique flag, the rerun flag, and the run lead block of each node type. Code does not switch on the node type for these facts.
+- An input without a default is required. The start run dialog marks an input as required when its default is `null`.
+
 ### Problems and errors
 
 - The editor marks nodes and ports that have problems. A node with a problem shows a red border. Each port or node badge shows its messages in a tooltip.
+- A problem has `node`, `port`, `wire`, `field`, and `severity`. The severity is `error` or `missing`. `marksOf` and `problemsAt(problems, nodeId, field, severity)` in `model/problems.ts` read these keys. No code reads a location from the message text. One exception exists. `problemsByField` in `forms/forms.ts` reads the field name from each message of a Human `reply_invalid` reply. That reply has no structure.
 - The editor shows a callout named "Workflow problem" when the workflow has problems.
 
 ### Save conflicts
