@@ -7,6 +7,7 @@ from backend.packages.workflow.domain.check import check_workflow
 from backend.packages.workflow.domain.nodes import Workflow, WorkflowNode
 from backend.packages.workflow.domain.ports import Port
 from backend.packages.workflow.domain.problems import Problem
+from backend.packages.workflow.domain.sources import ValueSource, value_source
 from backend.packages.workflow.domain.triggers import hook_owners
 from backend.packages.workflow.engine import context as engine_context
 from backend.packages.workflow.engine.resolvers import store_resolver
@@ -30,6 +31,7 @@ class Checked(BaseModel):
     problems: list[Problem]
     derived: dict[str, DerivedPorts]
     updates: dict[str, NodeUpdate] = {}
+    sources: dict[str, dict[str, ValueSource]] = {}
 
 
 def _catalogs() -> Catalogs:
@@ -57,6 +59,22 @@ def _updates(workflow: Workflow) -> dict[str, NodeUpdate]:
     return found
 
 
+def _sources(
+    workflow: Workflow, derived: dict[str, DerivedPorts]
+) -> dict[str, dict[str, ValueSource]]:
+    found: dict[str, dict[str, ValueSource]] = {}
+    for node in workflow.nodes:
+        ports = derived.get(node.id)
+        if ports is None:
+            continue
+        wired = {(w.to_node, w.to_port): w for w in workflow.wires}
+        found[node.id] = {
+            port.name: value_source(port, wired.get((node.id, port.name)), node.fixed)
+            for port in ports.inputs
+        }
+    return found
+
+
 def _check(workflow: Workflow) -> Checked:
     active = engine_context.current()
     resolver = store_resolver(workflow)
@@ -66,7 +84,12 @@ def _check(workflow: Workflow) -> Checked:
         node_id: DerivedPorts(inputs=info.inputs, outputs=info.outputs)
         for node_id, info in result.derived.items()
     }
-    return Checked(problems=result.problems, derived=derived, updates=_updates(workflow))
+    return Checked(
+        problems=result.problems,
+        derived=derived,
+        updates=_updates(workflow),
+        sources=_sources(workflow, derived),
+    )
 
 
 async def check_draft(workflow: Workflow) -> Checked:

@@ -15,6 +15,7 @@ const created = saveResponseSchema.parse({
   version: 3,
   created_at: "2026-01-01T00:00:00Z",
   derived: {},
+  sources: {},
 });
 const body = (code: string, extra: Record<string, unknown> = {}) =>
   JSON.stringify({ error: { code, message: `${code} text`, ...extra } });

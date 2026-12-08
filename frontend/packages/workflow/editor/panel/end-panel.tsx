@@ -1,6 +1,6 @@
 import type { DerivedPorts } from "../../model/schema/workflow";
 import { typeLabel } from "../../model/value-type";
-import { Section } from "./sections";
+import { Section } from "../../view/section";
 
 type Props = { readonly ports: DerivedPorts };
 

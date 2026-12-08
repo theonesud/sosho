@@ -99,7 +99,7 @@ An open node takes its inputs from its wires. The name of an input is `to_port` 
 - `default`: the port has a default.
 - `missing`: no source gives a value.
 
-The check rule `missing_input`, the input fit in `domain/fit.py`, and the input bind in `domain/readiness.py` use this function. A port has no `required` flag. An input without a default is required. An input with a default is optional. A port is missing when `value_source` gives `missing`.
+The check rule `missing_input`, the input fit in `domain/fit.py`, and the input bind in `domain/readiness.py` use this function. A port has no `required` flag. An input without a default is required. An input with a default is optional. A port is missing when `value_source` gives `missing`. The check response has `sources`. It maps a node ID and an input name to one of the four states.
 
 ## Values and types
 

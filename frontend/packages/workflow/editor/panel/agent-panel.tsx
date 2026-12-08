@@ -3,8 +3,9 @@ import { IconTip } from "../../../../shell/ui/primitives";
 import { freshNamedType, NamedTypeList } from "../../forms/type-editor";
 import type { DerivedPorts, NodeOf } from "../../model/schema/workflow";
 import { TEXT } from "../../model/value-type";
+import { Section } from "../../view/section";
 import { useCatalog } from "../catalog";
-import { ChipPicker, ExpandableText, Section } from "./sections";
+import { ChipPicker, ExpandableText } from "./sections";
 
 type Props = {
   readonly node: NodeOf<"agent">;

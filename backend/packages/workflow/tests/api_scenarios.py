@@ -399,6 +399,8 @@ def schema_one_document_is_upgraded_on_read_and_never_rewritten(client: TestClie
     assert [p.name for p in checked.derived["writer"].outputs] == ["scan"]
     assert [p.name for p in checked.derived["reviewer"].inputs] == ["scan"]
     assert [p.name for p in checked.derived["end"].outputs] == ["report"]
+    assert checked.sources["reviewer"] == {"scan": "wired"}
+    assert checked.sources["end"] == {"report": "wired"}
     again = client.post("/api/workflow/check", json={"workflow": sent})
     assert Checked.model_validate(again.json()).problems == []
     unchanged = repo.get_version("legacy", 2)

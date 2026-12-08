@@ -157,10 +157,14 @@ export const updateSchema = z.object({
 });
 export type NodeUpdate = z.infer<typeof updateSchema>;
 
+export const valueSourceSchema = z.enum(["wired", "typed", "default", "missing"]);
+export type ValueSource = z.infer<typeof valueSourceSchema>;
+
 export const checkResultSchema = z.object({
   problems: z.array(problemSchema).default([]),
   derived: z.record(z.string(), derivedSchema).default({}),
   updates: z.record(z.string(), updateSchema).default({}),
+  sources: z.record(z.string(), z.record(z.string(), valueSourceSchema)).default({}),
 });
 export type CheckResult = z.infer<typeof checkResultSchema>;
 

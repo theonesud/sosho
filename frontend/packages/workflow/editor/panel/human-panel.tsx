@@ -4,7 +4,8 @@ import { Icon, IconTip } from "../../../../shell/ui/primitives";
 import { TypeKindSelect, TypeNested } from "../../forms/type-editor";
 import type { DerivedPorts, HumanField, NodeOf } from "../../model/schema/workflow";
 import { cleanName, sameType, TEXT, typeLabel } from "../../model/value-type";
-import { ExpandableText, Section } from "./sections";
+import { Section } from "../../view/section";
+import { ExpandableText } from "./sections";
 
 type Props = {
   readonly node: NodeOf<"human">;

@@ -181,18 +181,34 @@ export function Segmented<T extends string>({
   );
 }
 
+export interface FieldIssue {
+  readonly severity: "error" | "missing";
+  readonly message: string;
+}
+
 interface FieldProps {
   readonly label: string;
   readonly hint?: ReactNode;
+  readonly problem?: FieldIssue | null | undefined;
+  readonly inline?: boolean;
   readonly children: ReactNode;
 }
 
-export function Field({ label, hint, children }: FieldProps) {
+export function Field({ label, hint, problem, inline = false, children }: FieldProps) {
   return (
-    <div className="field">
+    <div
+      className="field"
+      data-inline={inline ? "" : undefined}
+      data-severity={problem ? problem.severity : undefined}
+    >
       <span className="field-label">{label}</span>
       {children}
       {hint === undefined ? null : <span className="field-hint">{hint}</span>}
+      {problem ? (
+        <span className="field-problem" role="alert">
+          {problem.message}
+        </span>
+      ) : null}
     </div>
   );
 }

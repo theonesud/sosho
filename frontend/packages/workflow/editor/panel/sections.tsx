@@ -6,37 +6,20 @@ import {
   DialogTitle,
 } from "@ui-sdk/react/dialog";
 import { Textarea } from "@ui-sdk/react/textarea";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { Field, SelectField } from "../../../../shell/ui/controls";
 import { IconTip } from "../../../../shell/ui/primitives";
 import { ValueField } from "../../forms/value-field";
 import type { JsonValue } from "../../model/schema/json";
-import type { Port, Wire, WorkflowNode } from "../../model/schema/workflow";
+import type { Port, ValueSource, Wire, WorkflowNode } from "../../model/schema/workflow";
 import { typeLabel } from "../../model/value-type";
-
-export function Section({
-  title,
-  action,
-  children,
-}: {
-  readonly title: string;
-  readonly action?: ReactNode;
-  readonly children: ReactNode;
-}) {
-  return (
-    <section className="panel-section">
-      <div className="panel-section-head">
-        <h4 className="panel-section-title">{title}</h4>
-        {action}
-      </div>
-      {children}
-    </section>
-  );
-}
+import { PortState } from "../../view/port-state";
+import { Section } from "../../view/section";
 
 interface InputsProps {
   readonly node: WorkflowNode;
   readonly inputs: readonly Port[];
+  readonly sources: Readonly<Record<string, ValueSource>>;
   readonly wires: readonly Wire[];
   readonly labelOf: (nodeId: string) => string;
   readonly onChange: (node: WorkflowNode) => void;
@@ -78,11 +61,21 @@ export function ExpandableText({
   );
 }
 
+function stateOf(
+  sources: Readonly<Record<string, ValueSource>>,
+  port: Port,
+  fixed: boolean,
+): ValueSource {
+  return sources[port.name] ?? (fixed ? "typed" : port.default === null ? "missing" : "default");
+}
+
 function WiredBucket({
   items,
+  sources,
   labelOf,
 }: {
   readonly items: readonly { readonly port: Port; readonly wire: Wire }[];
+  readonly sources: Readonly<Record<string, ValueSource>>;
   readonly labelOf: (nodeId: string) => string;
 }) {
   return (
@@ -91,6 +84,7 @@ function WiredBucket({
       <div className="wired-list">
         {items.map(({ port, wire }) => (
           <div className="wired-row" key={port.name}>
+            <PortState state={stateOf(sources, port, false)} />
             <span className="port-card-name">{port.name}</span>
             <span className="port-card-type">{typeLabel(port.type)}</span>
             <span className="wired-pill">
@@ -103,7 +97,7 @@ function WiredBucket({
   );
 }
 
-export function InputValues({ node, inputs, wires, labelOf, onChange }: InputsProps) {
+export function InputValues({ node, inputs, sources, wires, labelOf, onChange }: InputsProps) {
   if (inputs.length === 0) return null;
   const setFixed = (name: string, value: JsonValue | undefined) => {
     const rest = Object.fromEntries(Object.entries(node.fixed).filter(([key]) => key !== name));
@@ -118,7 +112,7 @@ export function InputValues({ node, inputs, wires, labelOf, onChange }: InputsPr
   }
   return (
     <Section title="Inputs">
-      {wired.length > 0 ? <WiredBucket items={wired} labelOf={labelOf} /> : null}
+      {wired.length > 0 ? <WiredBucket items={wired} sources={sources} labelOf={labelOf} /> : null}
       {unwired.length > 0 ? (
         <div className="input-bucket">
           {wired.length > 0 ? <span className="bucket-label">Values</span> : null}
@@ -128,6 +122,7 @@ export function InputValues({ node, inputs, wires, labelOf, onChange }: InputsPr
             return (
               <div className="port-card" key={port.name}>
                 <div className="port-card-head">
+                  <PortState state={stateOf(sources, port, value !== undefined)} />
                   <span className="port-card-name">{port.name}</span>
                   <span className="port-card-type">{typeLabel(port.type)}</span>
                   {value === undefined ? null : (

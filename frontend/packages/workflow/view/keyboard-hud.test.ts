@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { type HudState, hudHistory } from "../parts/hud-tools";
 import { clipboardAllowed, resolveShortcut } from "../parts/shortcuts";
+import { type HudState, hudHistory } from "./hud-tools";
 
 const press = (name: string, extra: Partial<Record<string, boolean>> = {}) => ({
   key: name,

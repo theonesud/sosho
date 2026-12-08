@@ -4,9 +4,9 @@ import type { Marks } from "../model/problems";
 import type { NodeUpdate } from "../model/schema/workflow";
 import { pendingUpdate, switchVersion, withPathId } from "../model/workflow-ops";
 import { type EditorAction, type Selection, selectedIds } from "../parts/editor-state";
-import type { FrameActions } from "../parts/frame-controls";
 import type { GraphLayout, NodeLayout, Placement } from "../scene/layout";
 import type { RunView } from "./canvas";
+import type { FrameActions } from "./frame-controls";
 import { NodeCard } from "./node-card";
 import { nodeRules } from "./read-only";
 

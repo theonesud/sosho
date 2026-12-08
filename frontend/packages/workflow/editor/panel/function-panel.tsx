@@ -4,9 +4,9 @@ import { Field, SelectField } from "../../../../shell/ui/controls";
 import { SchemaForm } from "../../forms/schema-form";
 import { isJsonObject } from "../../model/schema/json";
 import type { NodeOf } from "../../model/schema/workflow";
+import { Section } from "../../view/section";
 import { libraryLabel, useCatalog } from "../catalog";
 import { type CodeChoice, CustomCodeDialog } from "./custom-code";
-import { Section } from "./sections";
 
 type Props = {
   readonly node: NodeOf<"function">;

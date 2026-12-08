@@ -45,7 +45,7 @@ The frontend has no browser tests. Vitest tests sit beside the code that they ch
 The frontend folder holds these parts:
 
 - `main.tsx`, `app.tsx`, `packages.ts`: the entry point, the application shell, and the package list.
-- `packages/workflow/`: the workflow package. Its folders are `model`, `api`, `scene`, `forms`, `parts`, `editor`, `run`, and `tabs`. The Zod schemas sit in `model/schema`.
+- `packages/workflow/`: the workflow package. Its folders are `model`, `api`, `scene`, `forms`, `parts`, `view`, `editor`, `run`, and `tabs`. `view/` holds `WorkflowView` with its edit mode and run mode. `editor/` and `run/` are thin pages that supply the data and the actions of one mode. They never import from each other. The Zod schemas sit in `model/schema`.
 - `shell/`: the generic browser shell. Its folders are `frame`, `sidebar`, `hud`, `canvas`, `inspector`, `ui`, `lib`, `api`, `styles`, and `package.ts`.
 
 The import rules are in [docs/architecture.md](../docs/architecture.md), section 11.4.
@@ -66,7 +66,7 @@ The test files sit next to the code that they check.
 
 The HUD floats at the top of the canvas. It holds these controls:
 
-- The workflow name. A pencil icon appears on hover. A click opens an input with a save icon.
+- The workflow name. A pencil icon appears on hover and on focus. A click opens an input. Enter or blur keeps the change. Escape cancels. The input has no save icon.
 - Undo and redo. They show while the owner can edit. They are disabled when idle.
 - Add node.
 - The save icon button. It shows only when the owner has unsaved edits or the opened version is 0.
@@ -139,13 +139,15 @@ The frontend does not derive ports. A stored version and the draft in the editor
 ### Node names
 
 - The node title is the data name of the node. A new node gets a title that no other node has, for example "Agent 2".
-- The title field in the panel keeps a change on Enter or on blur. It calls `POST /api/workflow/rename-node` through `api.renameNode`. The answer replaces the draft with the `replace` action. This is one undo step. The backend rewrites each reference to the old name. A refused name shows the first problem message in a toast.
+- The title in the panel is an `InlineName`. It keeps a change on Enter or on blur. It calls `POST /api/workflow/rename-node` through `api.renameNode`. The answer replaces the draft with the `replace` action. This is one undo step. The backend rewrites each reference to the old name. A refused name shows the first problem message in a toast.
 - The End panel lists the workflow outputs from the wires. The list is read only.
 
 ### Problems and errors
 
 - The editor marks nodes and ports that have problems. A node with a problem shows a red border. Each port or node badge shows its messages in a tooltip.
 - A problem has `node`, `port`, `wire`, `field`, and `severity`. The severity is `error` or `missing`. `marksOf` and `problemsAt(problems, nodeId, field, severity)` in `model/problems.ts` read these keys. No code reads a location from the message text. One exception exists. `problemsByField` in `forms/forms.ts` reads the field name from each message of a Human `reply_invalid` reply. That reply has no structure.
+- `Field` in `shell/ui/controls.tsx` shows a label above the control, an optional hint, and an optional problem line. An error problem uses the danger color. A missing problem uses the warning color. `fieldProblem` in `model/problems.ts` picks the problem of a node and a field path.
+- `Advanced` in `view/advanced.tsx` is a section that starts closed and shows a one-line summary. `PortState` in `view/port-state.tsx` shows one input state as a dot. The check result `sources` maps a node ID and an input name to `wired`, `typed`, `default`, or `missing`. The Inputs section of the edit panel shows `PortState` next to each input.
 - The editor shows a callout named "Workflow problem" when the workflow has problems.
 
 ### Save conflicts
@@ -170,7 +172,7 @@ Shell and layout:
 - Use one left panel, one canvas, and one floating right sidepanel for the selected node.
 - Use the two tabs Workflows and Runs in the left panel.
 - Use a menu with Rename, Duplicate, and Delete for each workflow.
-- Show the workflow name as text. A pencil icon appears on hover. A click opens an input with a save icon.
+- Show the workflow name and the node title as text with `InlineName`. A pencil icon appears on hover and on focus. A click opens an input. Enter or blur keeps the change. Escape cancels.
 - Use the word "node" in the UI.
 - Show names in the UI. Do not show internal ids.
 - Show the right-click context menu only in the editor. Disable an item that cannot run.

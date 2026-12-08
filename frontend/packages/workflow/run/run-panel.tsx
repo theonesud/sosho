@@ -1,16 +1,15 @@
 import { Button } from "@ui-sdk/react/button";
 import { useEffect, useState } from "react";
-import { FloatingPanel } from "../../../shell/inspector/floating-panel";
 import { Callout } from "../../../shell/ui/callout";
 import { Icon, IconTip } from "../../../shell/ui/primitives";
-import { Section } from "../editor/panel/sections";
-import { KINDS } from "../model/kinds";
 import type { JsonValue } from "../model/schema/json";
 import type { HumanRequest, NodeRun } from "../model/schema/run";
 import type { WorkflowNode } from "../model/schema/workflow";
 import { nodeLabel } from "../model/workflow-ops";
 import type { Attempt, NodeStatus } from "../parts/run-state";
 import { formatCost, formatDuration, STATUS_LABELS, valueText } from "../parts/values";
+import { PanelShell } from "../view/panel-shell";
+import { Section } from "../view/section";
 import { HumanForm } from "./human-form";
 
 const ERROR_TITLES: Readonly<Partial<Record<NodeStatus, string>>> = {
@@ -178,21 +177,15 @@ export function RunPanel(props: Props) {
   const [pickedRaw, setPicked] = useState<number | null>(null);
   const picked = attempts.find((item) => item.attempt === pickedRaw) ?? latest;
   return (
-    <FloatingPanel
-      label="Node run"
-      nodeType={node.type}
+    <PanelShell
+      mode="run"
+      type={node.type}
       onClose={props.onClose}
-      badge={
-        <>
-          <span className="panel-type-badge">
-            <Icon name={KINDS[node.type].icon} size={14} />
-            <span>{KINDS[node.type].label}</span>
-          </span>
-          <span className="panel-status-pill">
-            <span className="status-dot" data-status={status} />
-            <span>{STATUS_LABELS[status]}</span>
-          </span>
-        </>
+      status={
+        <span className="panel-status-pill">
+          <span className="status-dot" data-status={status} />
+          <span>{STATUS_LABELS[status]}</span>
+        </span>
       }
       title={<span className="panel-title-text">{nodeLabel(node)}</span>}
     >
@@ -234,6 +227,6 @@ export function RunPanel(props: Props) {
           </Button>
         </div>
       ) : null}
-    </FloatingPanel>
+    </PanelShell>
   );
 }

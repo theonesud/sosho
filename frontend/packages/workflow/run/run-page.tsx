@@ -1,30 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { navigate } from "../../../shell/frame/router";
-import { Hud } from "../../../shell/hud/hud";
 import { messageOf } from "../../../shell/lib/message-of";
 import { singleFlight } from "../../../shell/lib/single-flight";
 import { type ToastApi, useToast } from "../../../shell/lib/toast";
 import { Callout } from "../../../shell/ui/callout";
 import { PageState } from "../../../shell/ui/page-state";
 import { ApiError, api, inputProblems } from "../api/client";
-import { Canvas } from "../editor/canvas";
 import { KINDS } from "../model/kinds";
 import { marksOf } from "../model/problems";
 import type { NodeType } from "../model/schema/workflow";
 import { nodeLabel, withPathId } from "../model/workflow-ops";
 import type { EditorAction, Selection } from "../parts/editor-state";
-import type { FrameActions } from "../parts/frame-controls";
-import { RunHistory } from "../parts/history";
-import { HudTools } from "../parts/hud-tools";
-import { RunButton, runButtonView } from "../parts/run-button";
 import { availableActions, pathNode } from "../parts/run-state";
-import { RunControl } from "../parts/start-dialog";
 import type { PanelStatus } from "../parts/status-badge";
 import { useCollapse } from "../parts/use-collapse";
 import { useSubs } from "../parts/use-subs";
 import { wireValue } from "../parts/values";
 import { type NodeLayout, type Placement, wiredKeys } from "../scene/layout";
 import { useNodePositions, useScopedPositions } from "../scene/use-node-positions";
+import type { FrameActions } from "../view/frame-controls";
+import { RunButton, runButtonView } from "../view/run-button";
+import { WorkflowView } from "../view/workflow-view";
 import { RunBar } from "./run-bar";
 import { RunNode } from "./run-node";
 import { RunPanel } from "./run-panel";
@@ -57,6 +53,12 @@ type BodyProps = Props & { readonly target: Ready };
 
 const NO_MARKS = marksOf([], { id: "", nodes: [], wires: [] });
 const NO_UPDATES = {};
+const NO_UNDO = {
+  canUndo: false,
+  canRedo: false,
+  onUndo: () => undefined,
+  onRedo: () => undefined,
+};
 
 type Ready = Extract<Target, { kind: "ready" }>;
 
@@ -259,91 +261,74 @@ function RunBody({ target, node, name, onRename, onEditor, onOpenRun, onOpenWork
   );
 
   return (
-    <div className="editor run-view">
-      <Hud
-        label="Workflow"
-        name={name ?? target.name}
-        version={target.version}
-        dirty={false}
-        readOnlyName
-        onRename={onRename}
-        lead={
-          <RunBar
-            status={panelStatus}
-            createdAt={stamp(detail?.run.started_at ?? null)}
-            updatedAt={stamp(detail?.run.finished_at ?? null)}
-            actions={availableActions(panelStatus, detail?.dbos_status ?? null)}
-            busy={controls.busy}
-            onResume={() => void controls.onResume()}
-          />
-        }
-        tools={
-          <HudTools
-            runMode
-            canUndo={false}
-            canRedo={false}
-            onUndo={() => undefined}
-            onRedo={() => undefined}
-            editable={false}
-          />
-        }
-        actions={
-          <>
-            <RunHistory
-              workflowId={target.workflowId}
-              currentRunId={rootRunId}
-              disabled={false}
-              onOpen={(id) => onOpenRun(target.workflowId, id)}
-            />
-            <RunButton
-              view={runButtonView({
-                runMode: true,
-                status: panelStatus,
-                busy: controls.busy,
-                needsSave: false,
-                blocked: null,
-                starting: false,
-              })}
-              starting={false}
-              onClick={() => {
-                if (availableActions(panelStatus).cancel) void controls.onCancel();
-                else onEditor(target.workflowId, target.version);
-              }}
-            />
-            <RunControl
-              workflow={workflow}
-              version={target.version}
-              needsSave={false}
-              save={async () => target.version}
-              disabledReason={
-                target.latest !== null && target.version !== target.latest
-                  ? "Open the editor to run the latest version."
-                  : null
-              }
-              onStarted={(id) => onOpenRun(target.workflowId, id)}
-              onRefused={() => undefined}
-              onError={(message) => toast.danger(message)}
-            />
-          </>
-        }
-      />
-      <Canvas
-        viewKey={scope}
-        workflow={workflow}
-        layout={layout}
-        settled={settled}
-        marks={NO_MARKS}
-        selection={selection}
-        updates={NO_UPDATES}
-        dispatch={dispatch}
-        view={canvasView}
-        openBlock={null}
-        onOpen={onOpenWorkflow}
-        onToggleFrame={collapse.toggle}
-        onMoveNode={moves}
-      />
-      <div className="panel-slot" data-open={place ? "" : undefined} inert={!place}>
-        {picked && shown ? (
+    <WorkflowView
+      mode="run"
+      workflowId={target.workflowId}
+      name={name ?? target.name}
+      version={target.version}
+      dirty={false}
+      onRename={onRename}
+      lead={
+        <RunBar
+          status={panelStatus}
+          createdAt={stamp(detail?.run.started_at ?? null)}
+          updatedAt={stamp(detail?.run.finished_at ?? null)}
+          actions={availableActions(panelStatus, detail?.dbos_status ?? null)}
+          busy={controls.busy}
+          onResume={() => void controls.onResume()}
+        />
+      }
+      undo={NO_UNDO}
+      currentRunId={rootRunId}
+      onOpenRun={(id) => onOpenRun(target.workflowId, id)}
+      afterHistory={
+        <RunButton
+          view={runButtonView({
+            runMode: true,
+            status: panelStatus,
+            busy: controls.busy,
+            needsSave: false,
+            blocked: null,
+            starting: false,
+          })}
+          starting={false}
+          onClick={() => {
+            if (availableActions(panelStatus).cancel) void controls.onCancel();
+            else onEditor(target.workflowId, target.version);
+          }}
+        />
+      }
+      runControl={{
+        workflow,
+        version: target.version,
+        needsSave: false,
+        save: async () => target.version,
+        disabledReason:
+          target.latest !== null && target.version !== target.latest
+            ? "Open the editor to run the latest version."
+            : null,
+        onStarted: (id) => onOpenRun(target.workflowId, id),
+        onRefused: () => undefined,
+        onError: (message) => toast.danger(message),
+      }}
+      canvas={{
+        viewKey: scope,
+        workflow,
+        layout,
+        settled,
+        marks: NO_MARKS,
+        selection,
+        updates: NO_UPDATES,
+        dispatch,
+        view: canvasView,
+        openBlock: null,
+        onOpen: onOpenWorkflow,
+        onToggleFrame: collapse.toggle,
+        onMoveNode: moves,
+      }}
+      panelOpen={place !== undefined}
+      panel={
+        picked && shown ? (
           <RunPanel
             key={shown.path}
             node={picked}
@@ -363,36 +348,38 @@ function RunBody({ target, node, name, onRename, onEditor, onOpenRun, onOpenWork
             onAnswered={view.refresh}
             onClose={() => setSelection({ kind: "none" })}
           />
-        ) : null}
-      </div>
-      <div className="notices">
-        {view.failure ? (
-          <Callout tone="danger" title="Run data did not load.">
-            {view.failure}
-          </Callout>
-        ) : null}
-        {inner.failure ? (
-          <Callout tone="danger" title="Node history did not load.">
-            {inner.failure}
-          </Callout>
-        ) : null}
-        {run?.status === "failed" && run.error ? (
-          <Callout tone="danger" title="The run failed.">
-            {run.error}
-          </Callout>
-        ) : null}
-        {run?.status === "cancelled" ? (
-          <Callout tone="warning" title="The run was cancelled by a person.">
-            Nodes that did not finish show as not run. Resume the run to continue it.
-          </Callout>
-        ) : null}
-        {run?.status === "stopped" ? (
-          <Callout tone="warning" title="The run was stopped by a person.">
-            Nodes that did not start show as not run.
-          </Callout>
-        ) : null}
-      </div>
-    </div>
+        ) : null
+      }
+      notices={
+        <>
+          {view.failure ? (
+            <Callout tone="danger" title="Run data did not load.">
+              {view.failure}
+            </Callout>
+          ) : null}
+          {inner.failure ? (
+            <Callout tone="danger" title="Node history did not load.">
+              {inner.failure}
+            </Callout>
+          ) : null}
+          {run?.status === "failed" && run.error ? (
+            <Callout tone="danger" title="The run failed.">
+              {run.error}
+            </Callout>
+          ) : null}
+          {run?.status === "cancelled" ? (
+            <Callout tone="warning" title="The run was cancelled by a person.">
+              Nodes that did not finish show as not run. Resume the run to continue it.
+            </Callout>
+          ) : null}
+          {run?.status === "stopped" ? (
+            <Callout tone="warning" title="The run was stopped by a person.">
+              Nodes that did not start show as not run.
+            </Callout>
+          ) : null}
+        </>
+      }
+    />
   );
 }
 

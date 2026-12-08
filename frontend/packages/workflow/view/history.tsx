@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { Icon } from "../../../shell/ui/primitives";
 import { api } from "../api/client";
 import type { RunRecord } from "../model/schema/run";
-import { formatDuration, STATUS_LABELS } from "./values";
+import { formatDuration, STATUS_LABELS } from "../parts/values";
 
 interface Props {
   readonly workflowId: string;

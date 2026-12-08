@@ -4,8 +4,8 @@ import { Field, SelectField } from "../../../../shell/ui/controls";
 import { api } from "../../api/client";
 import type { NodeOf, NodeUpdate, WorkflowSummary } from "../../model/schema/workflow";
 import { pendingUpdate } from "../../model/workflow-ops";
+import { Section } from "../../view/section";
 import { useCatalog } from "../catalog";
-import { Section } from "./sections";
 import { freshWorkflows, subWorkflowChoices } from "./sub-workflow-choices";
 
 type Props = {

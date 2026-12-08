@@ -1,8 +1,8 @@
 import { Button } from "@ui-sdk/react/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
 import { Icon, type IconName } from "../../../shell/ui/primitives";
-import { availableActions } from "./run-state";
-import type { PanelStatus } from "./status-badge";
+import { availableActions } from "../parts/run-state";
+import type { PanelStatus } from "../parts/status-badge";
 
 export type RunButtonKind = "run" | "cancel" | "edit";
 

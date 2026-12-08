@@ -17,6 +17,7 @@ function result(message: string): CheckResult {
     ],
     derived: {},
     updates: {},
+    sources: {},
   };
 }
 

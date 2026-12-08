@@ -5,7 +5,7 @@ import { TypeKindSelect, TypeNested } from "../../forms/type-editor";
 import { ValueField } from "../../forms/value-field";
 import type { NodeOf, Port, StartMethod } from "../../model/schema/workflow";
 import { cleanName, TEXT, typeLabel } from "../../model/value-type";
-import { Section } from "./sections";
+import { Section } from "../../view/section";
 
 type Props = {
   readonly node: NodeOf<"start">;

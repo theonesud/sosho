@@ -7,10 +7,10 @@ import type { Usage } from "../model/schema/run";
 import type { WorkflowNode } from "../model/schema/workflow";
 import { previewValue } from "../model/value-type";
 import { nodeLabel } from "../model/workflow-ops";
-import { type FrameActions, FrameControls, FrameMessage } from "../parts/frame-controls";
 import type { Attempt, NodeStatus } from "../parts/run-state";
 import { formatCost, formatDuration, STATUS_LABELS, valueText } from "../parts/values";
 import { BODY_PAD, HEADER_HEIGHT, type NodeLayout, PILL_GAP, STRIP_PAD } from "../scene/layout";
+import { type FrameActions, FrameControls, FrameMessage } from "../view/frame-controls";
 import { expandKey, LIVE_HEIGHT, leadBlock } from "./shape";
 import { ValueBlock } from "./value-block";
 

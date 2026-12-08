@@ -7,7 +7,6 @@ import { type Marks, portMarkId } from "../model/problems";
 import type { WorkflowNode } from "../model/schema/workflow";
 import { previewValue } from "../model/value-type";
 import { nodeLabel } from "../model/workflow-ops";
-import { type FrameActions, FrameControls, FrameMessage } from "../parts/frame-controls";
 import {
   HEADER_HEIGHT,
   type NodeLayout,
@@ -16,6 +15,7 @@ import {
   STRIP_PAD,
 } from "../scene/layout";
 import type { Row } from "../scene/rows";
+import { type FrameActions, FrameControls, FrameMessage } from "./frame-controls";
 
 export interface NodeCardProps {
   readonly node: WorkflowNode;

@@ -44,7 +44,7 @@ it("lays out with the ports from the check and waits for the first check of a lo
     type: "received",
     loadKey: "1:1",
     ticket: 1,
-    result: { problems: [], derived: DERIVED, updates: {} },
+    result: { problems: [], derived: DERIVED, updates: {}, sources: {} },
   });
   expect(checkArrived(state, "1:1")).toBe(true);
   expect(checkArrived(state, "2:1")).toBe(false);
@@ -54,7 +54,7 @@ it("lays out with the ports from the check and waits for the first check of a lo
 });
 
 it("shows the canvas only for the key whose check answered, in any order of sends and answers", () => {
-  const answer = { problems: [], derived: DERIVED, updates: {} };
+  const answer = { problems: [], derived: DERIVED, updates: {}, sources: {} };
   let state = reduceCheck(NO_CHECK, { type: "sent", ticket: 1, loadKey: "A" });
   state = reduceCheck(state, { type: "sent", ticket: 2, loadKey: "B" });
   state = reduceCheck(state, { type: "received", ticket: 1, loadKey: "A", result: answer });

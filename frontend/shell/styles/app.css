@@ -150,24 +150,6 @@
     }
   }
   .panel-title-row { min-width: 0; }
-  .panel-title-view { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
-  .panel-title-btn {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    text-align: left;
-    border: 0;
-    background: transparent;
-    padding: var(--space-1) 0;
-    color: var(--text-1);
-    font: inherit;
-    cursor: pointer;
-    &:hover:not([data-disabled]) {
-      background: var(--surface-3);
-      border-color: var(--line-3);
-    }
-  }
   .panel-title-text {
     display: block;
     min-width: 0;
@@ -177,7 +159,6 @@
     font-size: var(--text-md);
     font-weight: var(--weight-semibold);
   }
-  .panel-title-input { width: 100%; }
 
   .panel-body {
     flex: 1;

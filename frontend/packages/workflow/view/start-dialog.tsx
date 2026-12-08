@@ -12,10 +12,10 @@ import { ApiError, api, inputProblems, workflowProblems } from "../api/client";
 import { type FormValues, initialValues, problemsByPort, submitValues } from "../forms/forms";
 import { TypedForm } from "../forms/typed-form";
 import type { Workflow } from "../model/schema/workflow";
+import { type StartSnapshot, startFields, startSnapshot } from "../parts/start-snapshot";
 import { RunButton, runButtonView } from "./run-button";
-import { type StartSnapshot, startFields, startSnapshot } from "./start-snapshot";
 
-interface Props {
+export interface RunControlProps {
   readonly workflow: Workflow;
   readonly version: number;
   readonly needsSave: boolean;
@@ -26,7 +26,7 @@ interface Props {
   readonly onError: (message: string) => void;
 }
 
-export function RunControl(props: Props) {
+export function RunControl(props: RunControlProps) {
   const { workflow, version, needsSave, save, disabledReason, onStarted, onRefused, onError } =
     props;
   const liveFields = useMemo(() => startFields(workflow), [workflow]);

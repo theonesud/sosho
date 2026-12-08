@@ -364,7 +364,6 @@ function Header(props: WorkflowGroupProps) {
         <InlineRename
           name={item.name}
           label={`Rename ${item.name}`}
-          variant="panel"
           onRename={(name) => props.onRename(item.id, name)}
           onClose={() => props.onRenameStart(null)}
         />

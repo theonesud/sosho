@@ -28,26 +28,19 @@ export function renameOutcome(failure: string | null): RenameOutcome {
   return failure === null ? { kind: "saved" } : { kind: "failed", message: failure };
 }
 
-type Variant = "hud" | "panel";
-
-const CLASSES: Readonly<Record<Variant, { root: string; input: string; error: string }>> = {
-  hud: { root: "hud-name", input: "hud-name-input", error: "hud-name-error" },
-  panel: { root: "wp-rename", input: "wp-rename-input", error: "wp-rename-error" },
-};
+const classes = { root: "wp-rename", input: "wp-rename-input", error: "wp-rename-error" };
 
 interface InlineRenameProps {
   readonly name: string;
   readonly label: string;
-  readonly variant: Variant;
   readonly onRename: (name: string) => Promise<string | null>;
   readonly onClose: () => void;
 }
 
-export function InlineRename({ name, label, variant, onRename, onClose }: InlineRenameProps) {
+export function InlineRename({ name, label, onRename, onClose }: InlineRenameProps) {
   const [draft, setDraft] = useState(name);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const classes = CLASSES[variant];
   const [guarded] = useState(() =>
     singleFlight(async (run: () => Promise<void>) => run(), setPending),
   );

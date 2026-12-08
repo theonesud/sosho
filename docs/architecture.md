@@ -335,6 +335,7 @@ frontend/
       scene/
       forms/
       parts/
+      view/
       editor/   panel/
       run/
       tabs/
@@ -369,9 +370,10 @@ The `packages/workflow/` folder is the workflow package. Its parts are:
 - `api/`: the API client.
 - `scene/`: the layout of nodes and wires.
 - `forms/`: the input forms.
-- `parts/`: the pieces that the editor and the run view share.
-- `editor/`: the workflow editing page.
-- `run/`: the run view.
+- `parts/`: the pure logic and small helpers that the editor and the run page share.
+- `view/`: `WorkflowView` and the parts that both modes use. These are the canvas, the node card, the panel shell, the panel section, the HUD controls, the run control, the run history, the frame controls, and the panel parts `Advanced` and `PortState`.
+- `editor/`: the edit page. It supplies the edit data and the edit actions to `WorkflowView`.
+- `run/`: the run page. It supplies the run data and the run actions to `WorkflowView`.
 - `tabs/`: the sidebar tabs and the workspace screen.
 - `styles/`: the CSS of the package.
 - `index.ts`: exports `workflowPackage`.
@@ -396,8 +398,10 @@ Inside `packages/workflow/`, the folders form this ladder from bottom to top:
 2. `api/`.
 3. `scene/` and `forms/`.
 4. `parts/`.
-5. `editor/`.
-6. `run/`.
+5. `view/`.
+6. `editor/` and `run/`.
+
+`editor/` and `run/` never import from each other. Each imports `view/` and the layers below it.
 7. `tabs/`.
 
 The frontend does not derive ports. The backend owns the port rules. The editor sends the draft to `POST /api/workflow/check` and reads the ports, the problems, and the updates from the answer. `model/kinds.ts` is the frontend node-kind registry. `frontend/README.md` section "Ports and the draft check" has the details.

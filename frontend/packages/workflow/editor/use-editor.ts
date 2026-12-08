@@ -87,7 +87,7 @@ export interface Editor {
   readonly save: () => Promise<number | null>;
 }
 
-const NO_RESULT: CheckResult = { problems: [], derived: {}, updates: {} };
+const NO_RESULT: CheckResult = { problems: [], derived: {}, updates: {}, sources: {} };
 
 export function useEditor(workflow: Workflow, latest: number, opened: number): Editor {
   const [state, dispatch] = useReducer(reduce, undefined, () =>

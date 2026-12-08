@@ -77,3 +77,18 @@ export function marksOf(problems: readonly Problem[], workflow: PortedWorkflow):
   }
   return { nodes, inputs, outputs, wires, workflow: general };
 }
+
+export interface FieldProblem {
+  readonly severity: Severity;
+  readonly message: string;
+}
+
+export function fieldProblem(
+  problems: readonly Problem[],
+  nodeId: string,
+  field: FieldPath,
+): FieldProblem | null {
+  const found = problemsAt(problems, nodeId, field);
+  const first = found.find((item) => item.severity === "error") ?? found[0];
+  return first ? { severity: first.severity, message: first.message } : null;
+}

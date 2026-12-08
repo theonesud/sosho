@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { helpRows } from "../editor/help-rows";
 import { initialValues, problemsByField, submitValues } from "../forms/forms";
 import { formatRoute, parseRoute } from "../model/route";
 import { eventSchema, type RunEvent } from "../model/schema/run";
@@ -29,6 +28,7 @@ import {
   wireValue,
 } from "../parts/values";
 import { layoutGraph, type NodeShape, type Rect, wireEnds } from "../scene/layout";
+import { helpRows } from "../view/help-rows";
 import {
   CHIP_HEIGHT,
   chipWidth,

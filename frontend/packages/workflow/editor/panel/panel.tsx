@@ -1,10 +1,15 @@
-import { Input } from "@ui-sdk/react/input";
-import { useEffect, useState } from "react";
-import { FloatingPanel } from "../../../../shell/inspector/floating-panel";
-import { Icon, IconTip } from "../../../../shell/ui/primitives";
-import { KINDS } from "../../model/kinds";
-import type { DerivedPorts, NodeUpdate, Wire, WorkflowNode } from "../../model/schema/workflow";
+import { InlineName } from "../../../../shell/ui/inline-name";
+import { IconTip } from "../../../../shell/ui/primitives";
+import type {
+  DerivedPorts,
+  NodeUpdate,
+  Problem,
+  ValueSource,
+  Wire,
+  WorkflowNode,
+} from "../../model/schema/workflow";
 import { nodeLabel } from "../../model/workflow-ops";
+import { PanelShell } from "../../view/panel-shell";
 import { AgentPanel } from "./agent-panel";
 import { EndPanel } from "./end-panel";
 import { FunctionPanel } from "./function-panel";
@@ -19,9 +24,11 @@ interface Props {
   readonly workflowId: string;
   readonly wires: readonly Wire[];
   readonly labelOf: (nodeId: string) => string;
+  readonly sources: Readonly<Record<string, ValueSource>>;
+  readonly problems: readonly Problem[];
   readonly update: NodeUpdate | undefined;
   readonly onChange: (node: WorkflowNode) => void;
-  readonly onRename: (title: string) => void;
+  readonly onRename: (title: string) => Promise<string | null>;
   readonly onDelete: () => void;
   readonly onClose: () => void;
 }
@@ -51,91 +58,20 @@ function Settings(props: Props) {
   }
 }
 
-function PanelTitle({
-  title,
-  fallback,
-  onCommit,
-}: {
-  readonly title: string;
-  readonly fallback: string;
-  readonly onCommit: (title: string) => void;
-}) {
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(title);
-  const commit = () => {
-    setEditing(false);
-    if (draft.trim() === "") setDraft(title);
-    else if (draft !== title) onCommit(draft);
-  };
-
-  useEffect(() => {
-    setDraft(title);
-  }, [title]);
-
-  if (editing) {
-    return (
-      <Input
-        aria-label="Title"
-        className="panel-title-input"
-        autoFocus
-        value={draft}
-        spellCheck={false}
-        autoComplete="off"
-        onValueChange={setDraft}
-        onBlur={commit}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") {
-            commit();
-          } else if (event.key === "Escape") {
-            setDraft(title);
-            setEditing(false);
-          }
-        }}
-      />
-    );
-  }
-  return (
-    <div className="panel-title-view">
-      <button
-        type="button"
-        className="panel-title-btn"
-        onClick={() => {
-          setDraft(title);
-          setEditing(true);
-        }}
-      >
-        <span className="panel-title-text">{title || fallback}</span>
-      </button>
-      <IconTip
-        icon="pencil"
-        label="Edit title"
-        onClick={() => {
-          setDraft(title);
-          setEditing(true);
-        }}
-      />
-    </div>
-  );
-}
-
 export function NodePanel(props: Props) {
   const { node, onChange } = props;
   return (
-    <FloatingPanel
-      label="Node settings"
-      nodeType={node.type}
+    <PanelShell
+      mode="edit"
+      type={node.type}
       onClose={props.onClose}
-      badge={
-        <span className="panel-type-badge">
-          <Icon name={KINDS[node.type].icon} size={14} />
-          <span>{KINDS[node.type].label}</span>
-        </span>
-      }
       title={
-        <PanelTitle
+        <InlineName
           key={node.id}
-          title={node.title}
+          value={node.title}
           fallback={nodeLabel(node)}
+          label="title"
+          variant="panel"
           onCommit={props.onRename}
         />
       }
@@ -146,11 +82,12 @@ export function NodePanel(props: Props) {
         <InputValues
           node={node}
           inputs={props.ports.inputs}
+          sources={props.sources}
           wires={props.wires}
           labelOf={props.labelOf}
           onChange={onChange}
         />
       )}
-    </FloatingPanel>
+    </PanelShell>
   );
 }

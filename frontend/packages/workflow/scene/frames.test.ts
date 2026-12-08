@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { nodeRules } from "../editor/read-only";
 import type { PortedWorkflow } from "../model/ports";
 import type { NodeUpdate } from "../model/schema/workflow";
 import {
@@ -11,6 +10,7 @@ import {
 } from "../model/test-support";
 import { pendingUpdate, switchVersion } from "../model/workflow-ops";
 import { initialState, isDirty, reduce } from "../parts/editor-state";
+import { nodeRules } from "../view/read-only";
 import {
   dotPoint,
   FRAME_BORDER_Y,
