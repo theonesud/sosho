@@ -36,6 +36,8 @@ export interface SceneAnchor {
   readonly point: Point;
 }
 
+export const NEW_INPUT = "*";
+
 export interface AnchorRef {
   readonly node: string;
   readonly port: string;

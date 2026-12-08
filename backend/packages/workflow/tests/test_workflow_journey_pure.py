@@ -7,6 +7,7 @@ import steps_code as code
 import steps_code_parse as parse
 import steps_derive as derive
 import steps_functions as functions
+import steps_names as names
 import steps_routing as routing
 import steps_seed as seed
 import steps_values as values
@@ -49,8 +50,16 @@ def test_types_checks_and_functions_journey() -> None:
     values.step_value_type_checks_values_and_builds_schema()
     values.step_value_problems_name_the_path_and_types_compare_exactly()
     values.step_invalid_type_definitions_are_refused()
+    names.step_data_name_turns_a_title_into_an_identifier()
+    names.step_the_agent_and_the_end_take_the_name_of_the_source()
+    names.step_a_wire_into_an_open_node_cannot_rename_data()
+    names.step_node_names_are_unique()
+    names.step_wired_inputs_that_no_prompt_names_are_appended_to_the_user_prompt()
+    names.step_upgrade_renames_answer_and_downstream_references()
+    names.step_upgrade_of_schema_one_with_answer_and_scan_results_is_clean()
+    names.step_rename_node_rewrites_every_downstream_reference()
     check.step_every_problem_code_is_covered()
-    check.step_upgrade_turns_schema_one_into_schema_two_and_keeps_schema_two()
+    check.step_upgrade_chains_schema_one_to_schema_three_and_keeps_schema_three()
     check.step_check_reports_each_problem_code()
     check.step_placeholders_create_one_text_input_each_and_follow_fixed_text()
     check.step_human_node_ports_workflow_node_ports_and_conflicts()

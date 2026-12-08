@@ -1,4 +1,5 @@
 {
+  "schema": 3,
   "id": "uc_lean_proof",
   "name": "Lean Proof",
   "description": "Write and verify a proof. A person reviews the proof.",
@@ -6,17 +7,6 @@
     {
       "id": "start",
       "title": "Start",
-      "inputs": [],
-      "outputs": [
-        {
-          "name": "theorem",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
       "fixed": {},
       "type": "start",
       "settings": {
@@ -26,7 +16,6 @@
             "type": {
               "kind": "text"
             },
-            "required": true,
             "default": null
           }
         ],
@@ -38,34 +27,15 @@
     {
       "id": "prove",
       "title": "Prove",
-      "inputs": [
-        {
-          "name": "theorem",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
-      "outputs": [
-        {
-          "name": "answer",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
       "fixed": {},
       "type": "agent",
       "settings": {
         "role": "subagent",
         "system_prompt": "",
-        "prompt_base": null,
         "user_prompt": "Prove {theorem}.",
-        "skills": ["lean-proofs"],
+        "skills": [
+          "lean-proofs"
+        ],
         "tools": [],
         "output_fields": []
       }
@@ -73,26 +43,6 @@
     {
       "id": "review",
       "title": "Review proof",
-      "inputs": [
-        {
-          "name": "proof",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
-      "outputs": [
-        {
-          "name": "reviewed_proof",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
       "fixed": {},
       "type": "human",
       "settings": {
@@ -103,7 +53,7 @@
             "type": {
               "kind": "text"
             },
-            "prefill": "proof"
+            "prefill": "prove"
           }
         ],
         "allow_reject": true
@@ -112,29 +62,9 @@
     {
       "id": "end",
       "title": "End",
-      "inputs": [
-        {
-          "name": "proof",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
-      "outputs": [],
       "fixed": {},
       "type": "end",
-      "settings": {
-        "outputs": [
-          {
-            "name": "proof",
-            "type": {
-              "kind": "text"
-            }
-          }
-        ]
-      }
+      "settings": {}
     }
   ],
   "wires": [
@@ -146,15 +76,15 @@
     },
     {
       "from_node": "prove",
-      "from_port": "answer",
+      "from_port": "prove",
       "to_node": "review",
-      "to_port": "proof"
+      "to_port": "prove"
     },
     {
       "from_node": "review",
       "from_port": "reviewed_proof",
       "to_node": "end",
-      "to_port": "proof"
+      "to_port": "reviewed_proof"
     }
   ]
 }

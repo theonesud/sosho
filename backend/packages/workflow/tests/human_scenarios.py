@@ -14,7 +14,7 @@ from runner_support import build, convert, end_node, start_node, wire
 from backend.database.workflow.records import HumanRequest, NodeRunRecord
 from backend.packages.workflow.domain.nodes import HumanField, HumanNode, HumanSettings, Workflow
 from backend.packages.workflow.domain.ports import Port
-from backend.packages.workflow.domain.types import NamedType, NumberType, TextType
+from backend.packages.workflow.domain.types import NumberType, TextType
 from backend.routes.workflow.runs import RunRef
 
 TEXT = TextType()
@@ -38,19 +38,14 @@ def human_workflow(workflow_id: str, allow_reject: bool) -> Workflow:
         ask,
         convert("conv", "number", "text"),
         convert("side", "number", "text"),
-        end_node(
-            NamedType(name="edit", type=TEXT),
-            NamedType(name="count_text", type=TEXT),
-            NamedType(name="side", type=TEXT),
-        ),
+        end_node(),
     ]
     wires = [
         wire("start", "topic", "ask", "topic"),
         wire("start", "num", "side", "value"),
         wire("ask", "count", "conv", "value"),
         wire("ask", "edit", "end", "edit"),
-        wire("conv", "result", "end", "count_text"),
-        wire("side", "result", "end", "side"),
+        wire("conv", "result", "end", "result"),
     ]
     return build(workflow_id, nodes, wires)
 
@@ -118,7 +113,7 @@ def reply_continues_the_run_and_a_rerun_asks_again(client: TestClient) -> None:
     assert client.post(f"/api/workflow/human/requests/{request.id}/reject").status_code == 409
     detail_done = wait_finished(client, run_id)
     assert detail_done.run.status == "done"
-    assert detail_done.run.outputs == {"edit": "tea!", "count_text": "3", "side": "7"}
+    assert detail_done.run.outputs == {"edit": "tea!", "result": "3"}
     ask = next(r for r in detail_done.node_runs if r.node_id == "ask")
     assert (ask.status, ask.outputs, ask.inputs) == (
         "done",

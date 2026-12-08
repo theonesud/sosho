@@ -35,29 +35,60 @@ Source code is in `backend/packages/workflow`. Tests are in `backend/packages/wo
 5. A setting cannot take a wire.
 6. Each node has a title.
 
-A saved node does not store its input list or output list. The system derives the ports from the settings and fills them in memory when it loads a workflow. The check uses the derived ports to match wires.
+A saved node does not store its input list or output list. The system derives the ports from the settings and from the incoming wires. It fills them in memory when it loads a workflow. The check uses the derived ports to match wires.
 
 A port name matches `^[A-Za-z][A-Za-z0-9_]{0,63}$`. Port names are unique in one node.
 
 ## Schema version
 
-The workflow document has the top-level key `"schema"`. The current schema is 2. A schema 2 document stores nodes with settings, and wires. It does not store `inputs` or `outputs` of a node, a `required` flag of a port, or `prompt_base` of an Agent.
+The workflow document has the top-level key `"schema"`. The current schema is 3. A schema 3 document stores nodes with settings, and wires. It does not store `inputs` or `outputs` of a node, a `required` flag of a port, `prompt_base` of an Agent, or `outputs` of an End node.
 
-`upgrade` in `domain/upgrade.py` is a pure function. It turns a document with no `schema` key into schema 2. It removes the node ports, the `required` flags, and `prompt_base`. A schema 2 document passes through unchanged. A document with a higher schema gives a `settings_invalid` problem with the field `schema`.
+`upgrade` in `domain/upgrade.py` is a pure function. It runs the steps in order. A document with a higher schema gives a `settings_invalid` problem with the field `schema`.
 
-The system applies `upgrade` when it reads a document: at `parse_workflow`, when it reads a stored version, and when the engine reads a payload. Stored rows do not change. A save stores schema 2 with `stored_form`.
+- Step 1 to 2: a document with no `schema` key becomes schema 2. The step removes the node ports, the `required` flags, and `prompt_base`.
+- Step 2 to 3 (`domain/upgrade_names.py`):
+  1. Make the node names unique. If two nodes give the same data name, the later node gets the title with " 2", " 3", and so on. An empty title uses the node type with a capital letter, for example "Agent 2".
+  2. Rename the output `answer`. A wire from an Agent with no output fields, with `from_port` `answer` or `answer.<field>`, gets the data name of that Agent.
+  3. Remove the renames on open nodes. For each wire into an open node, `to_port` becomes the last part of `from_port`. The step rewrites the old name in the node: `{old}` placeholders in the system prompt, the user prompt, the Human message, and typed text values, the typed value keys, and the Human prefill names. The step rewrites all names of one node together, so two names can swap. If the new name is already an input of the node, the step adds `_2`, `_3`, and so on. A suffixed wire shows the problem `renamed_wire`.
+  4. Remove `settings.outputs` of the End node.
+- A schema 3 document passes through unchanged.
 
-`load_workflow` in `domain/load.py` upgrades, parses, and fills the node ports with `fill_ports`. The engine runs `fill_ports` before it starts a run or a rerun. The version routes return the stored schema 2 form from `stored_form`, with no node ports. The catalog and library routes return the plain models. A port has no `required` flag in any response.
+The system applies `upgrade` when it reads a document: at `parse_workflow`, when it reads a stored version, and when the engine reads a payload. Stored rows do not change. A save stores schema 3 with `stored_form`. The upgrade does not change the node ports in a stored run payload. A run that a schema 2 worker started and a schema 3 worker resumes is not supported.
+
+A workflow that uses a sub-workflow reads the End outputs of the saved version of the sub-workflow. The upgrade renames these outputs. The upgrade does not rewrite the wires that leave a Workflow node in other workflows.
+
+`load_workflow` in `domain/load.py` upgrades, parses, and fills the node ports with `fill_ports`. The engine runs `fill_ports` before it starts a run or a rerun. The version routes return the stored schema 3 form from `stored_form`, with no node ports. The catalog and library routes return the plain models. A port has no `required` flag in any response.
+
+## Data names
+
+`data_name(title, type)` in `domain/names.py` turns a node title into an identifier:
+
+1. Make the text lowercase.
+2. Change each run of characters that are not a letter or a digit into one `_`.
+3. Remove `_` at the start and at the end.
+4. If the result is empty, use the node type.
+5. If the result starts with a digit, put the letter `n` before it.
+6. Cut the result to 64 characters.
+
+The node "Review report" gives `review_report`. The data names of all nodes in a workflow are unique. The check reports `duplicate_name` for each later node with a name that is already in use.
+
+A wire never renames data. The name of a wire into an open node is the last part of `from_port`. For the path `result.title` the name is `title`.
+
+`rename_node(workflow, node_id, title)` in `domain/rename.py` sets the title. If the node is an Agent with no output fields, it also rewrites the references in the same way as step 3 of the upgrade, for the wires that leave this node. It returns the new workflow, or the problem `duplicate_name` when another node has the same data name. `POST /api/workflow/rename-node` takes `{workflow, node, title}`. It returns `{workflow}` in the stored form, or HTTP 422 with the problems.
 
 ## Node kinds
 
 `domain/kinds.py` holds the node-kind registry `KINDS`. It has one entry for each node type. Each entry has:
 
-- `ports`: the function that derives the inputs and outputs from the settings.
+- `ports`: the function that derives the inputs and outputs from the settings and from the incoming wires. It receives the node, the resolver, and one `Feed` for each incoming wire. A `Feed` holds the wire and the type of the source output.
 - `checks`: the function that checks the settings of the node.
 - `open`: `True` for Agent, Human, and End. `False` for Start, Function, and Workflow.
 
 `derive_ports` and the settings check read the registry. Code does not switch on the node type.
+
+`derive_workflow` in `domain/derive.py` derives the ports of all nodes in the order of the wires, so each node sees the output types of its sources. A node in a cycle sees only the sources that are known. Derive runs one time for each node.
+
+An open node takes its inputs from its wires. The name of an input is `to_port` of the wire, and its type is the type of the source output. A fixed node binds a wire to a slot by `to_port`. A wire into an open node must have `to_port` equal to the name of the source. The check reports `renamed_wire` for a wire that differs.
 
 ## Input states
 
@@ -102,7 +133,9 @@ To join many values, use a library item such as `join_list` after `make_list`.
 
 ## Placeholders
 
-In typed text, each `{name}` creates an input named `name`. This applies to the Agent system prompt, the Agent user prompt, the Human message, and a fixed value of a text input. One name used twice creates one input.
+In typed text, each `{name}` creates an input named `name`. This applies to the Agent system prompt, the Agent user prompt, the Human message, and a fixed value of a text input. One name used twice creates one input. If a wire gives the same name, the type of the wire is the type of the input.
+
+An Agent input that a wire gives and that no prompt names with a placeholder is added at the end of the user prompt. Each such input is a block. The block starts with the input name on its own line. The value follows on the next line. Blocks are separated by one empty line. An input with a typed value, a default, or a placeholder in a prompt is not added.
 
 ## Node types
 
@@ -117,8 +150,9 @@ There are six node types.
 
 ### End
 
-- Settings: the workflow outputs. Each output has a name and a type.
-- Inputs: one input for each workflow output.
+- Settings: none.
+- Inputs: one input for each incoming wire. The name is the source name. The type is the type of the source output.
+- Outputs: the workflow outputs. They have the same names and types as the inputs. The signature of a sub-workflow reads these outputs.
 - A workflow has at most one End node.
 
 Start and End make a workflow a function with its own inputs and outputs.
@@ -127,8 +161,9 @@ Start and End make a workflow a function with its own inputs and outputs.
 
 - Settings: `role`, `system_prompt`, `user_prompt`, `skills`, `tools`, and `output_fields`.
 - The user prompt cannot be empty. The system prompt can be empty.
-- Outputs: `answer` of type `text`, when there are no output fields.
-- Outputs: the output fields, when there are output fields. The fields replace `answer`.
+- Inputs: the incoming wires and the `{name}` placeholders.
+- Outputs: one output of type `text` with the data name of the node, when there are no output fields. The node "Research" gives `research`.
+- Outputs: the output fields, when there are output fields. The fields replace the output with the data name of the node.
 - With output fields, the model call that gives the output uses a strict JSON schema built from the fields. A prompt instruction alone is not used.
 - With output fields and a tool or a skill, the node runs two turns:
   1. The first turn runs with the tools and the skills.
@@ -151,6 +186,7 @@ The run stores each progress event from pi. The events show each step of the age
 ### Human
 
 - Settings: `message`, `fields`, and `allow_reject`.
+- Inputs: the incoming wires and the `{name}` placeholders in the message.
 - Each field has a name, a type, and an optional prefill. A prefill names an input.
 - Outputs: one output for each form field.
 - The person sends one of these replies:
@@ -258,6 +294,8 @@ The check reports these problem codes:
 - `decision_needs_outputs`: an Agent node with the role `decision` has no output fields.
 - `workflow_cycle`: a workflow contains itself.
 - `webhook_conflict`: a webhook path belongs to another workflow.
+- `duplicate_name`: the data name of a node is already in use. The field is `["title"]`.
+- `renamed_wire`: a wire into an open node has a `to_port` that differs from the source name.
 
 When you remove a port, its wire becomes `broken_wire`. When a port changes type, its wire becomes `type_mismatch`. A save with either problem returns HTTP 422 with the code `workflow_invalid`. The system stores nothing.
 
@@ -309,7 +347,7 @@ Each run has a folder at `runs_dir/<run_id>`. The logs of a node run are in `run
 ## Prebuilt content
 
 - `backend/packages/workflow/prompts/*.md`: prebuilt system prompts. The API lists them.
-- `backend/packages/workflow/workflows/*.json`: predefined workflows. Each file holds `id`, `name`, `description`, `nodes`, and `wires`.
+- `backend/packages/workflow/workflows/*.json`: predefined workflows. Each file holds `schema`, `id`, `name`, `description`, `nodes`, and `wires`. The `schema` value is 3.
 - `make up` runs `bin/workflow-seed.sh`. The script runs `python -m backend seed`. For each file, the command creates the workflow when it does not exist. It saves a version when the workflow has no version. The command keeps a workflow that has a version.
 
 ## Not in scope

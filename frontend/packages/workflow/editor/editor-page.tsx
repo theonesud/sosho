@@ -16,6 +16,7 @@ import type { EditorAction } from "../parts/editor-state";
 import { RunHistory } from "../parts/history";
 import { HudTools } from "../parts/hud-tools";
 import { openPanelId } from "../parts/panel-target";
+import { RENAME_STALE, renameFailure, shapedLike } from "../parts/rename";
 import { RunControl } from "../parts/start-dialog";
 import { useCollapse } from "../parts/use-collapse";
 import { useSubs } from "../parts/use-subs";
@@ -210,6 +211,18 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
     where,
     cursor,
   });
+  const latestWorkflow = useRef(state.workflow);
+  latestWorkflow.current = state.workflow;
+  const rename = async (id: string, title: string) => {
+    const sent = latestWorkflow.current;
+    try {
+      const renamed = await api.renameNode(sent, id, title);
+      if (latestWorkflow.current !== sent) return void toast.info(RENAME_STALE);
+      dispatch({ type: "replace", workflow: shapedLike(sent, renamed) });
+    } catch (error) {
+      toast.danger("The node was not renamed.", { description: renameFailure(error) });
+    }
+  };
   const [menu, setMenu] = useState<CanvasMenuState | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   const openMenu = (request: ContextRequest) => {
@@ -314,6 +327,7 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
                   change: () => next,
                 })
               }
+              onRename={(title) => void rename(shown.id, title)}
               onDelete={() => dispatch({ type: "delete-selection" })}
               onClose={() => dispatch({ type: "select", selection: { kind: "none" } })}
             />

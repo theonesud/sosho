@@ -7,7 +7,14 @@ import {
 import { DROP_RADIUS } from "./anchors";
 import { type EdgeScroll, frameQueue, panStarted, toWorld, type View } from "./camera";
 import type { Draft } from "./edge-layer";
-import type { AnchorRef, CanvasInteractions, Point, Scene, TargetCheck } from "./scene";
+import {
+  type AnchorRef,
+  type CanvasInteractions,
+  NEW_INPUT,
+  type Point,
+  type Scene,
+  type TargetCheck,
+} from "./scene";
 import { swallowNextClick } from "./use-node-drag";
 
 interface Drag {
@@ -43,17 +50,33 @@ function inputUnder(clientX: number, clientY: number): AnchorRef | null {
   return dotRef(document.elementFromPoint(clientX, clientY), "in");
 }
 
+function cardRef(element: Element | null): AnchorRef | null {
+  const card = element?.closest("[data-drop]");
+  if (!(card instanceof HTMLElement) || card.closest("[data-readonly]")) return null;
+  const { path } = card.dataset;
+  return path === undefined ? null : { node: path, port: NEW_INPUT };
+}
+
+function cardUnder(clientX: number, clientY: number): AnchorRef | null {
+  return cardRef(document.elementFromPoint(clientX, clientY));
+}
+
 type Checks = ReadonlyMap<string, TargetCheck>;
 
 const refKey = (ref: AnchorRef) => `${ref.node}\u0000${ref.port}`;
 
 function checksFor(
+  box: HTMLElement,
   scene: Scene,
   interactions: CanvasInteractions,
   source: AnchorRef,
   ignore: string | null,
 ): Checks {
   const checks = new Map<string, TargetCheck>();
+  for (const card of box.querySelectorAll("[data-drop]")) {
+    const ref = cardRef(card);
+    if (ref) checks.set(refKey(ref), interactions.classify(source, ref, ignore));
+  }
   for (const anchor of scene.anchors) {
     if (anchor.side !== "in") continue;
     const ref = { node: anchor.node, port: anchor.port };
@@ -78,6 +101,13 @@ function snapTo(scene: Scene, checks: Checks, at: Point, radius: number) {
 }
 
 function markDots(box: HTMLElement, checks: Checks, snap: AnchorRef | null) {
+  for (const card of box.querySelectorAll<HTMLElement>("[data-drop]")) {
+    const ref = cardRef(card);
+    const check = ref ? checks.get(refKey(ref)) : undefined;
+    if (!ref || check === undefined) delete card.dataset.target;
+    else if (!check.valid) card.dataset.target = "invalid";
+    else card.dataset.target = snap && refKey(snap) === refKey(ref) ? "snap" : "valid";
+  }
   for (const dot of box.querySelectorAll<HTMLElement>("[data-dot='in']")) {
     const { node, port } = dot.dataset;
     if (node === undefined || port === undefined) continue;
@@ -117,7 +147,9 @@ export function useWireDrag({ frame, view, scene, interactions, edgeScroll, onSc
         if (snap) return snap;
         const under = inputUnder(clientX, clientY);
         const check = under ? checks.get(refKey(under)) : undefined;
-        return under && check?.valid ? { ref: under, point: at } : null;
+        if (under && check?.valid) return { ref: under, point: at };
+        const card = cardUnder(clientX, clientY);
+        return card && checks.get(refKey(card))?.valid ? { ref: card, point: at } : null;
       };
       const show = () => {
         const found = resolve(pointer.x, pointer.y);
@@ -132,7 +164,7 @@ export function useWireDrag({ frame, view, scene, interactions, edgeScroll, onSc
       };
       const prepare = () => {
         const current = interactions.current;
-        if (current) checks = checksFor(scene.current, current, source, hidden);
+        if (current) checks = checksFor(box, scene.current, current, source, hidden);
       };
       const queue = frameQueue(show);
       let stopScroll = () => {};

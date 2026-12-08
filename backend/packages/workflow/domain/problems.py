@@ -20,6 +20,8 @@ ProblemCode = Literal[
     "decision_needs_outputs",
     "duplicate_node",
     "webhook_conflict",
+    "duplicate_name",
+    "renamed_wire",
 ]
 
 

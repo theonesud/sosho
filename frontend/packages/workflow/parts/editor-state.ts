@@ -51,6 +51,7 @@ export type EditorAction =
       readonly at?: Point;
       readonly avoid?: readonly Rect[];
     }
+  | { readonly type: "replace"; readonly workflow: Workflow }
   | { readonly type: "wire"; readonly wire: Wire }
   | {
       readonly type: "reconnect";
@@ -249,6 +250,8 @@ export function reduce(state: EditorState, action: EditorAction): EditorState {
         patchNode(state.workflow, action.nodeId, action.change),
         `patch:${action.nodeId}`,
       );
+    case "replace":
+      return edited(state, action.workflow);
     case "add-node": {
       const added = edited(state, {
         ...state.workflow,

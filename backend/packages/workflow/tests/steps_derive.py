@@ -5,10 +5,12 @@ from typing import Any
 from pydantic import TypeAdapter
 
 from backend.packages.workflow.domain.derive import Derived, derive_ports
-from backend.packages.workflow.domain.nodes import Node
+from backend.packages.workflow.domain.derived import Feed
+from backend.packages.workflow.domain.nodes import Node, Wire
 from backend.packages.workflow.domain.ports import Port
 from backend.packages.workflow.domain.problems import Problem
 from backend.packages.workflow.domain.signatures import FunctionSignature, WorkflowSignature
+from backend.packages.workflow.domain.types import ValueType
 from backend.packages.workflow.library.resolver import InMemoryResolver, LibraryResolver
 
 GOLDEN = Path(__file__).parent / "golden" / "derive_cases.json"
@@ -34,8 +36,18 @@ def _resolver(case: dict[str, Any]) -> LibraryResolver:
     return LibraryResolver(known)
 
 
+def _feeds(case: dict[str, Any]) -> list[Feed]:
+    return [
+        Feed(
+            Wire(from_node="src", from_port=item["name"], to_node="n1", to_port=item["name"]),
+            TypeAdapter(ValueType).validate_python(item["type"]),
+        )
+        for item in case["feeds"]
+    ]
+
+
 def derive_matches_golden_case(case: dict[str, Any]) -> None:
-    result = derive_ports(NODE.validate_python(case["node"]), _resolver(case))
+    result = derive_ports(NODE.validate_python(case["node"]), _resolver(case), _feeds(case))
     expect = case["expect"]
     if "problem" in expect:
         assert isinstance(result, Problem)

@@ -37,6 +37,7 @@ import {
   versionRecordSchema,
   type Workflow,
   type WorkflowSummary,
+  workflowSchema,
 } from "../model/schema/workflow";
 import { WORKFLOW_PATH } from "./paths";
 
@@ -69,6 +70,7 @@ export function replyProblems(error: ApiError): readonly string[] {
   return parsed.success ? parsed.data : [];
 }
 
+const renamedSchema = z.object({ workflow: workflowSchema });
 const rerunReply = z.union([humanRequestSchema, rerunStartedSchema]);
 const enc = encodeURIComponent;
 
@@ -105,6 +107,8 @@ export const calls = {
       base_version: baseVersion,
     }),
   check: (workflow: Workflow) => post("/check", { workflow: draftOf(workflow) }),
+  renameNode: (workflow: Workflow, node: string, title: string) =>
+    post("/rename-node", { workflow: draftOf(workflow), node, title }),
   library: () => get("/catalog/library"),
   roles: () => get("/catalog/roles"),
   skills: () => get("/catalog/skills"),
@@ -164,6 +168,8 @@ export const api = {
     call(calls.save(id, workflow, baseVersion), saveResponseSchema),
   check: (workflow: Workflow): Promise<CheckResult> =>
     call(calls.check(workflow), checkResultSchema),
+  renameNode: (workflow: Workflow, node: string, title: string): Promise<Workflow> =>
+    call(calls.renameNode(workflow, node, title), renamedSchema).then((found) => found.workflow),
   library: (): Promise<LibraryItem[]> => call(calls.library(), z.array(libraryItemSchema)),
   roles: (): Promise<Role[]> => call(calls.roles(), z.array(roleSchema)),
   skills: (): Promise<Skill[]> => call(calls.skills(), z.array(skillSchema)),

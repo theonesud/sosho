@@ -1,4 +1,5 @@
 {
+  "schema": 3,
   "id": "uc_security",
   "name": "Security Analysis",
   "description": "Analyze a device. A person reviews the report.",
@@ -6,17 +7,6 @@
     {
       "id": "start",
       "title": "Start",
-      "inputs": [],
-      "outputs": [
-        {
-          "name": "target",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
       "fixed": {},
       "type": "start",
       "settings": {
@@ -26,7 +16,6 @@
             "type": {
               "kind": "text"
             },
-            "required": true,
             "default": null
           }
         ],
@@ -38,34 +27,15 @@
     {
       "id": "scan",
       "title": "Scan",
-      "inputs": [
-        {
-          "name": "target",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
-      "outputs": [
-        {
-          "name": "answer",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
       "fixed": {},
       "type": "agent",
       "settings": {
         "role": "local-uncensored",
         "system_prompt": "",
-        "prompt_base": null,
         "user_prompt": "Scan {target}.",
-        "skills": ["security-lab"],
+        "skills": [
+          "security-lab"
+        ],
         "tools": [],
         "output_fields": []
       }
@@ -73,33 +43,12 @@
     {
       "id": "report",
       "title": "Report",
-      "inputs": [
-        {
-          "name": "scan_results",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
-      "outputs": [
-        {
-          "name": "answer",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
       "fixed": {},
       "type": "agent",
       "settings": {
         "role": "main",
         "system_prompt": "",
-        "prompt_base": null,
-        "user_prompt": "Summarize findings.\n\n{scan_results}",
+        "user_prompt": "Summarize findings.\n\n{scan}",
         "skills": [],
         "tools": [],
         "output_fields": []
@@ -108,26 +57,6 @@
     {
       "id": "review",
       "title": "Review report",
-      "inputs": [
-        {
-          "name": "report",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
-      "outputs": [
-        {
-          "name": "reviewed_report",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
       "fixed": {},
       "type": "human",
       "settings": {
@@ -147,29 +76,9 @@
     {
       "id": "end",
       "title": "End",
-      "inputs": [
-        {
-          "name": "report",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
-      "outputs": [],
       "fixed": {},
       "type": "end",
-      "settings": {
-        "outputs": [
-          {
-            "name": "report",
-            "type": {
-              "kind": "text"
-            }
-          }
-        ]
-      }
+      "settings": {}
     }
   ],
   "wires": [
@@ -181,13 +90,13 @@
     },
     {
       "from_node": "scan",
-      "from_port": "answer",
+      "from_port": "scan",
       "to_node": "report",
-      "to_port": "scan_results"
+      "to_port": "scan"
     },
     {
       "from_node": "report",
-      "from_port": "answer",
+      "from_port": "report",
       "to_node": "review",
       "to_port": "report"
     },
@@ -195,7 +104,7 @@
       "from_node": "review",
       "from_port": "reviewed_report",
       "to_node": "end",
-      "to_port": "report"
+      "to_port": "reviewed_report"
     }
   ]
 }

@@ -11,6 +11,7 @@ from backend.packages.workflow.domain.errors import NotFoundError
 from backend.packages.workflow.domain.load import stored_form
 from backend.packages.workflow.domain.nodes import Workflow
 from backend.packages.workflow.domain.problems import Problem
+from backend.packages.workflow.domain.rename import rename_node
 from backend.packages.workflow.domain.seed import seed_workflow
 from backend.packages.workflow.domain.types import IDENTIFIER
 from backend.packages.workflow.domain.versions import VersionRecord
@@ -44,6 +45,16 @@ class SaveRequest(BaseModel):
 
 
 class CheckRequest(BaseModel):
+    workflow: JsonValue
+
+
+class RenameNodeRequest(BaseModel):
+    workflow: JsonValue
+    node: str
+    title: str = Field(min_length=1, max_length=200)
+
+
+class RenameNodeResponse(BaseModel):
     workflow: JsonValue
 
 
@@ -190,3 +201,14 @@ async def check(body: CheckRequest) -> Checked:
     if isinstance(parsed, list):
         return Checked(problems=parsed, derived={})
     return await check_draft(parsed)
+
+
+@router.post("/rename-node")
+async def rename_node_route(body: RenameNodeRequest) -> RenameNodeResponse:
+    parsed = _parsed(body.workflow)
+    if isinstance(parsed, list):
+        raise ProblemsError("The workflow JSON is not valid.", parsed)
+    renamed = rename_node(parsed, body.node, body.title)
+    if isinstance(renamed, Problem):
+        raise ProblemsError("The node cannot get this name.", [renamed])
+    return RenameNodeResponse(workflow=stored_form(renamed))

@@ -129,7 +129,7 @@ export function AgentPanel({ node, ports, onChange }: Props) {
           <p className="muted">
             {settings.role === "decision"
               ? "This role needs output fields."
-              : "The node gives one output named answer."}
+              : `The node gives one output named ${ports.outputs[0]?.name ?? "after its name"}.`}
           </p>
         ) : null}
         <NamedTypeList

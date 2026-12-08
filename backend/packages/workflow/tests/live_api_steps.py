@@ -13,7 +13,6 @@ from backend.packages.workflow.domain.nodes import (
     HumanSettings,
 )
 from backend.packages.workflow.domain.ports import Port
-from backend.packages.workflow.domain.types import NamedType
 
 PROMPTS = {"coder", "researcher", "summarizer"}
 
@@ -86,7 +85,7 @@ def _start_human(live: Live, label: str) -> tuple[str, str, list[dict[str, objec
     nodes = [
         start_node(Port(name="topic", type=TEXT)),
         ask,
-        end_node(NamedType(name="edit", type=TEXT)),
+        end_node(),
     ]
     wires = [wire("start", "topic", "ask", "topic"), wire("ask", "edit", "end", "edit")]
     workflow = build(live.name(label), nodes, wires)
@@ -147,16 +146,16 @@ def step_agent_bash(live: Live) -> None:
     nodes = [
         start_node(Port(name="topic", type=TEXT)),
         AgentNode(id="writer", settings=settings),
-        end_node(NamedType(name="answer", type=TEXT)),
+        end_node(),
     ]
-    wires = [wire("start", "topic", "writer", "topic"), wire("writer", "answer", "end", "answer")]
+    wires = [wire("start", "topic", "writer", "topic"), wire("writer", "writer", "end", "writer")]
     workflow = build(live.name("agent"), nodes, wires)
     live.save(workflow)
     run_id = live.start(workflow.id, {"topic": "ok"})
     events = live.events(run_id)
     detail = live.detail(run_id)
     assert detail.run.status == "done", detail
-    assert "flowmarker-ok" in str(detail.run.outputs["answer"])
+    assert "flowmarker-ok" in str(detail.run.outputs["writer"])
     steps = [e.outputs["line"] for e in events if e.kind == "agent_step"]
     assert any(str(line).startswith("tool: bash") for line in steps), steps
     assert any(e.kind == "agent_text" for e in events)

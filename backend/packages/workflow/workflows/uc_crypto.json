@@ -1,4 +1,5 @@
 {
+  "schema": 3,
   "id": "uc_crypto",
   "name": "Crypto Research",
   "description": "Cryptography research.",
@@ -6,17 +7,6 @@
     {
       "id": "start",
       "title": "Start",
-      "inputs": [],
-      "outputs": [
-        {
-          "name": "topic",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
       "fixed": {},
       "type": "start",
       "settings": {
@@ -26,7 +16,6 @@
             "type": {
               "kind": "text"
             },
-            "required": true,
             "default": null
           }
         ],
@@ -38,34 +27,15 @@
     {
       "id": "research",
       "title": "Research",
-      "inputs": [
-        {
-          "name": "topic",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
-      "outputs": [
-        {
-          "name": "answer",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
       "fixed": {},
       "type": "agent",
       "settings": {
         "role": "local-uncensored",
         "system_prompt": "",
-        "prompt_base": null,
         "user_prompt": "Research {topic}.",
-        "skills": ["security-lab"],
+        "skills": [
+          "security-lab"
+        ],
         "tools": [],
         "output_fields": []
       }
@@ -73,32 +43,11 @@
     {
       "id": "explain",
       "title": "Explain",
-      "inputs": [
-        {
-          "name": "research",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
-      "outputs": [
-        {
-          "name": "answer",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
       "fixed": {},
       "type": "agent",
       "settings": {
         "role": "main",
         "system_prompt": "",
-        "prompt_base": null,
         "user_prompt": "Explain simply.\n\n{research}",
         "skills": [],
         "tools": [],
@@ -108,29 +57,9 @@
     {
       "id": "end",
       "title": "End",
-      "inputs": [
-        {
-          "name": "explanation",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
-      "outputs": [],
       "fixed": {},
       "type": "end",
-      "settings": {
-        "outputs": [
-          {
-            "name": "explanation",
-            "type": {
-              "kind": "text"
-            }
-          }
-        ]
-      }
+      "settings": {}
     }
   ],
   "wires": [
@@ -142,15 +71,15 @@
     },
     {
       "from_node": "research",
-      "from_port": "answer",
+      "from_port": "research",
       "to_node": "explain",
       "to_port": "research"
     },
     {
       "from_node": "explain",
-      "from_port": "answer",
+      "from_port": "explain",
       "to_node": "end",
-      "to_port": "explanation"
+      "to_port": "explain"
     }
   ]
 }

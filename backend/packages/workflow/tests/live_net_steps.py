@@ -35,14 +35,7 @@ def step_web_and_files(live: Live) -> None:
         function("emb", "embed", {}),
         function("save", "write_file", {}),
         function("load", "read_file", {}),
-        end_node(
-            NamedType(name="title", type=TEXT),
-            NamedType(name="segments", type=SEGMENTS),
-            NamedType(name="stars", type=NumberType()),
-            NamedType(name="readme", type=TEXT),
-            NamedType(name="vector", type=ListType(item=NumberType())),
-            NamedType(name="content", type=TEXT),
-        ),
+        end_node(),
     ]
     wires = [
         wire("start", "url", "yt", "url"),
@@ -84,7 +77,7 @@ def step_path_escape(live: Live) -> None:
     nodes = [
         start_node(Port(name="path", type=TEXT)),
         function("load", "read_file", {}),
-        end_node(NamedType(name="content", type=TEXT)),
+        end_node(),
     ]
     wires = [wire("start", "path", "load", "path"), wire("load", "content", "end", "content")]
     detail = live.run(build(live.name("escape"), nodes, wires), {"path": "../secret"})
@@ -98,7 +91,7 @@ def step_x_posts(live: Live) -> None:
     nodes = [
         start_node(Port(name="query", type=TEXT)),
         function("x", "x_posts_fetch", {"source": "user", "screens": 1}),
-        end_node(NamedType(name="posts", type=TEXT)),
+        end_node(),
     ]
     wires = [wire("start", "query", "x", "query"), wire("x", "posts", "end", "posts")]
     detail = live.run(build(live.name("x"), nodes, wires), {"query": "@x"}, 240)
@@ -126,7 +119,7 @@ def step_embed_errors(live: Live) -> None:
     nodes = [
         start_node(Port(name="text", type=TEXT)),
         function("emb", "embed", {}),
-        end_node(NamedType(name="vector", type=ListType(item=NumberType()))),
+        end_node(),
     ]
     wires = [wire("start", "text", "emb", "text"), wire("emb", "vector", "end", "vector")]
     detail = live.run(build(live.name("embed"), nodes, wires), {"text": "  "})

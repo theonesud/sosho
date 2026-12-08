@@ -1,41 +1,23 @@
-import { IconTip } from "../../../../shell/ui/primitives";
-import { freshNamedType, NamedTypeList } from "../../forms/type-editor";
-import type { NodeOf } from "../../model/schema/workflow";
-import { TEXT } from "../../model/value-type";
+import type { DerivedPorts } from "../../model/schema/workflow";
+import { typeLabel } from "../../model/value-type";
 import { Section } from "./sections";
 
-type Props = {
-  readonly node: NodeOf<"end">;
-  readonly onChange: (node: NodeOf<"end">) => void;
-};
+type Props = { readonly ports: DerivedPorts };
 
-export function EndPanel({ node, onChange }: Props) {
-  const { outputs } = node.settings;
+export function EndPanel({ ports }: Props) {
   return (
-    <Section
-      title="Workflow outputs"
-      action={
-        <IconTip
-          icon="plus"
-          label="Add workflow output"
-          onClick={() =>
-            onChange({
-              ...node,
-              settings: { outputs: [...outputs, { name: freshNamedType(outputs), type: TEXT }] },
-            })
-          }
-        />
-      }
-    >
-      <NamedTypeList
-        items={outputs}
-        label="Workflow output"
-        addLabel="Add output"
-        hideAdd
-        collapsible
-        emptyLabel="No outputs yet."
-        onChange={(next) => onChange({ ...node, settings: { outputs: [...next] } })}
-      />
+    <Section title="Workflow outputs">
+      {ports.inputs.length === 0 ? (
+        <p className="muted">Draw a wire to this node. Each wire gives one output.</p>
+      ) : (
+        <div className="parse-ports">
+          {ports.inputs.map((port) => (
+            <span className="parse-port" key={port.name}>
+              {port.name} <span className="port-card-type">{typeLabel(port.type)}</span>
+            </span>
+          ))}
+        </div>
+      )}
     </Section>
   );
 }

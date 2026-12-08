@@ -41,12 +41,7 @@ class StartSettings(Loose):
 
 
 class EndSettings(Loose):
-    outputs: list[NamedType] = Field(default_factory=list[NamedType])
-
-    @model_validator(mode="after")
-    def _unique(self) -> Self:
-        ensure_unique_names([o.name for o in self.outputs], "workflow output")
-        return self
+    pass
 
 
 class AgentSettings(Loose):
@@ -145,13 +140,13 @@ class Wire(Frozen):
     to_port: str
 
 
-SCHEMA_VERSION: Final = 2
+SCHEMA_VERSION: Final = 3
 
 
 class Workflow(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True, serialize_by_alias=True)
 
-    schema_version: Literal[2] = Field(default=SCHEMA_VERSION, alias="schema")
+    schema_version: Literal[3] = Field(default=SCHEMA_VERSION, alias="schema")
     id: str = Field(min_length=1)
     nodes: list[Node] = Field(default_factory=list[Node])
     wires: list[Wire] = Field(default_factory=list[Wire])

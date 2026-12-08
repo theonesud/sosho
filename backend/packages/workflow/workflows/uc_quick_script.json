@@ -1,4 +1,5 @@
 {
+  "schema": 3,
   "id": "uc_quick_script",
   "name": "Quick Script",
   "description": "Write a small script. A person reviews the script.",
@@ -6,17 +7,6 @@
     {
       "id": "start",
       "title": "Start",
-      "inputs": [],
-      "outputs": [
-        {
-          "name": "task",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
       "fixed": {},
       "type": "start",
       "settings": {
@@ -26,7 +16,6 @@
             "type": {
               "kind": "text"
             },
-            "required": true,
             "default": null
           }
         ],
@@ -38,32 +27,11 @@
     {
       "id": "write",
       "title": "Write",
-      "inputs": [
-        {
-          "name": "task",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
-      "outputs": [
-        {
-          "name": "answer",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
       "fixed": {},
       "type": "agent",
       "settings": {
         "role": "subagent-code",
         "system_prompt": "",
-        "prompt_base": null,
         "user_prompt": "Write a script to {task}.",
         "skills": [],
         "tools": [],
@@ -73,26 +41,6 @@
     {
       "id": "review",
       "title": "Review the script",
-      "inputs": [
-        {
-          "name": "script",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
-      "outputs": [
-        {
-          "name": "approved_script",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
       "fixed": {},
       "type": "human",
       "settings": {
@@ -103,7 +51,7 @@
             "type": {
               "kind": "text"
             },
-            "prefill": "script"
+            "prefill": "write"
           }
         ],
         "allow_reject": true
@@ -112,29 +60,9 @@
     {
       "id": "end",
       "title": "End",
-      "inputs": [
-        {
-          "name": "script",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
-      "outputs": [],
       "fixed": {},
       "type": "end",
-      "settings": {
-        "outputs": [
-          {
-            "name": "script",
-            "type": {
-              "kind": "text"
-            }
-          }
-        ]
-      }
+      "settings": {}
     }
   ],
   "wires": [
@@ -146,15 +74,15 @@
     },
     {
       "from_node": "write",
-      "from_port": "answer",
+      "from_port": "write",
       "to_node": "review",
-      "to_port": "script"
+      "to_port": "write"
     },
     {
       "from_node": "review",
       "from_port": "approved_script",
       "to_node": "end",
-      "to_port": "script"
+      "to_port": "approved_script"
     }
   ]
 }

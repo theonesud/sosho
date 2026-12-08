@@ -29,7 +29,19 @@ export function agentNode(id: string, userPrompt: string): PortedNode {
   return withPorts(
     { id, type: "agent", settings: { role: "main", user_prompt: userPrompt } },
     names.map((name) => port(name)),
-    [port("answer")],
+    [port(id)],
+  );
+}
+
+export function functionNode(
+  id: string,
+  inputs: readonly Port[],
+  outputs: readonly Port[],
+): PortedNode {
+  return withPorts(
+    { id, type: "function", settings: { item: "x", settings: {} } },
+    inputs,
+    outputs,
   );
 }
 
@@ -38,7 +50,7 @@ export function endNode(
   outputs: readonly { name: string; type: ValueType }[],
 ): PortedNode {
   return withPorts(
-    { id, type: "end", settings: { outputs } },
+    { id, type: "end", settings: {} },
     outputs.map((o) => port(o.name, o.type)),
     [],
   );

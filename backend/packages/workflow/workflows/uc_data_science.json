@@ -1,4 +1,5 @@
 {
+  "schema": 3,
   "id": "uc_data_science",
   "name": "Data Science Insights",
   "description": "Iterative data analysis.",
@@ -6,17 +7,6 @@
     {
       "id": "start",
       "title": "Start",
-      "inputs": [],
-      "outputs": [
-        {
-          "name": "data_path",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
       "fixed": {},
       "type": "start",
       "settings": {
@@ -26,7 +16,6 @@
             "type": {
               "kind": "text"
             },
-            "required": true,
             "default": null
           }
         ],
@@ -38,34 +27,15 @@
     {
       "id": "analyze",
       "title": "Analyze",
-      "inputs": [
-        {
-          "name": "data_path",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
-      "outputs": [
-        {
-          "name": "answer",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
       "fixed": {},
       "type": "agent",
       "settings": {
         "role": "subagent",
         "system_prompt": "",
-        "prompt_base": null,
         "user_prompt": "Analyze {data_path}.",
-        "skills": ["data-lab"],
+        "skills": [
+          "data-lab"
+        ],
         "tools": [],
         "output_fields": []
       }
@@ -73,33 +43,12 @@
     {
       "id": "insights",
       "title": "Insights",
-      "inputs": [
-        {
-          "name": "analysis",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
-      "outputs": [
-        {
-          "name": "answer",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
       "fixed": {},
       "type": "agent",
       "settings": {
         "role": "main",
         "system_prompt": "",
-        "prompt_base": null,
-        "user_prompt": "Extract insights.\n\n{analysis}",
+        "user_prompt": "Extract insights.\n\n{analyze}",
         "skills": [],
         "tools": [],
         "output_fields": []
@@ -108,29 +57,9 @@
     {
       "id": "end",
       "title": "End",
-      "inputs": [
-        {
-          "name": "insights",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
-      "outputs": [],
       "fixed": {},
       "type": "end",
-      "settings": {
-        "outputs": [
-          {
-            "name": "insights",
-            "type": {
-              "kind": "text"
-            }
-          }
-        ]
-      }
+      "settings": {}
     }
   ],
   "wires": [
@@ -142,13 +71,13 @@
     },
     {
       "from_node": "analyze",
-      "from_port": "answer",
+      "from_port": "analyze",
       "to_node": "insights",
-      "to_port": "analysis"
+      "to_port": "analyze"
     },
     {
       "from_node": "insights",
-      "from_port": "answer",
+      "from_port": "insights",
       "to_node": "end",
       "to_port": "insights"
     }

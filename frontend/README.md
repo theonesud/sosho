@@ -109,17 +109,19 @@ Controls show only when the owner can use them. A hidden control does not take f
 - A wire to a target above or level with its source takes an S-path beside the nodes.
 - The draft wire draws above the nodes.
 - Drag from a wired input dot to lift that wire end.
-- Drop the wire end on another input to reconnect it.
+- Drop the wire end on another input to reconnect it. Drop it on an open node to make the input with the name of the source. The open nodes are Agent, Human, and End.
 - Drop the wire end on empty canvas to remove the wire. Each reconnect or removal is one undo step.
 - Escape cancels a wire drag.
 - During a wire drag, an input is invalid when the wire would have one of these faults:
   - A self-loop.
   - A missing port.
-  - A type mismatch.
+  - A type mismatch. This applies to Function and Workflow nodes only. An open node takes any type.
   - A cycle.
+  - An open node that already has an input with the source name.
 - An invalid input looks disabled and refuses the drop.
 - The draft end snaps to the nearest valid input inside the drop radius.
 - A wire that the drop would replace shows dashed in a warning color.
+- A drop on an open node works on the whole card and on its input strip. The card gets an outline while the pointer is over it. The wire gets `to_port` equal to the last part of `from_port`. The editor never makes a wire that renames data.
 
 ### Ports and the draft check
 
@@ -129,9 +131,16 @@ The frontend does not derive ports. A stored version and the draft in the editor
 - The hook ignores a stale answer. The last result stays on screen until a newer answer arrives. `parts/draft-check.ts` holds this logic as a pure reducer.
 - The result has `problems`, `derived`, and `updates`. `derived` maps a node ID to its input and output ports. `withPorts` in `model/ports.ts` adds these ports to the draft nodes in memory. The canvas, the wire drag rules, and the panels read the ports from this view.
 - The sub-workflow frames and the run page get their ports from one check of the stored version. The call is `api.portedVersion`.
-- `draftOf` in `model/ports.ts` builds the body for save and check. It has schema 2 and no node ports.
-- The node-kind registry `model/kinds.ts` holds the label, the icon, the default settings, the unique flag, the rerun flag, and the run lead block of each node type. Code does not switch on the node type for these facts.
+- `draftOf` in `model/ports.ts` builds the body for save and check. It has schema 3 and no node ports.
+- `withPorts` adds the input of a new wire to an open node at once. The name is the last part of `from_port` and the type is the type of the source output. The next check replaces it. The End node shows no outputs on the canvas, because they equal its inputs.
+- The node-kind registry `model/kinds.ts` holds the label, the icon, the default settings, the unique flag, the open flag, the flag that shows outputs, the rerun flag, and the run lead block of each node type. Code does not switch on the node type for these facts.
 - An input without a default is required. The start run dialog marks an input as required when its default is `null`.
+
+### Node names
+
+- The node title is the data name of the node. A new node gets a title that no other node has, for example "Agent 2".
+- The title field in the panel keeps a change on Enter or on blur. It calls `POST /api/workflow/rename-node` through `api.renameNode`. The answer replaces the draft with the `replace` action. This is one undo step. The backend rewrites each reference to the old name. A refused name shows the first problem message in a toast.
+- The End panel lists the workflow outputs from the wires. The list is read only.
 
 ### Problems and errors
 

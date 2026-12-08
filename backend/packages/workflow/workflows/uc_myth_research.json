@@ -1,4 +1,5 @@
 {
+  "schema": 3,
   "id": "uc_myth_research",
   "name": "Myth and Conspiracy Research",
   "description": "Investigate a claim and report truth.",
@@ -6,17 +7,6 @@
     {
       "id": "start",
       "title": "Start",
-      "inputs": [],
-      "outputs": [
-        {
-          "name": "claim",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
       "fixed": {},
       "type": "start",
       "settings": {
@@ -26,7 +16,6 @@
             "type": {
               "kind": "text"
             },
-            "required": true,
             "default": null
           }
         ],
@@ -38,34 +27,15 @@
     {
       "id": "investigate",
       "title": "Investigate",
-      "inputs": [
-        {
-          "name": "claim",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
-      "outputs": [
-        {
-          "name": "answer",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
       "fixed": {},
       "type": "agent",
       "settings": {
         "role": "local-uncensored",
         "system_prompt": "",
-        "prompt_base": null,
         "user_prompt": "Investigate {claim}.",
-        "skills": ["dokobot"],
+        "skills": [
+          "dokobot"
+        ],
         "tools": [],
         "output_fields": []
       }
@@ -73,41 +43,12 @@
     {
       "id": "report",
       "title": "Report",
-      "inputs": [
-        {
-          "name": "claim",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        },
-        {
-          "name": "findings",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
-      "outputs": [
-        {
-          "name": "answer",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
       "fixed": {},
       "type": "agent",
       "settings": {
         "role": "main",
         "system_prompt": "",
-        "prompt_base": null,
-        "user_prompt": "Write a balanced report on {claim}.\n\n{findings}",
+        "user_prompt": "Write a balanced report on {claim}.\n\n{investigate}",
         "skills": [],
         "tools": [],
         "output_fields": []
@@ -116,29 +57,9 @@
     {
       "id": "end",
       "title": "End",
-      "inputs": [
-        {
-          "name": "report",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
-      "outputs": [],
       "fixed": {},
       "type": "end",
-      "settings": {
-        "outputs": [
-          {
-            "name": "report",
-            "type": {
-              "kind": "text"
-            }
-          }
-        ]
-      }
+      "settings": {}
     }
   ],
   "wires": [
@@ -156,13 +77,13 @@
     },
     {
       "from_node": "investigate",
-      "from_port": "answer",
+      "from_port": "investigate",
       "to_node": "report",
-      "to_port": "findings"
+      "to_port": "investigate"
     },
     {
       "from_node": "report",
-      "from_port": "answer",
+      "from_port": "report",
       "to_node": "end",
       "to_port": "report"
     }

@@ -29,7 +29,10 @@
               "name": "pick",
               "type": {
                 "kind": "choice",
-                "options": ["a", "b"]
+                "options": [
+                  "a",
+                  "b"
+                ]
               },
               "default": null
             },
@@ -96,7 +99,10 @@
             "name": "pick",
             "type": {
               "kind": "choice",
-              "options": ["a", "b"]
+              "options": [
+                "a",
+                "b"
+              ]
             },
             "default": null
           },
@@ -136,10 +142,11 @@
           }
         ],
         "conflicts": []
-      }
+      },
+      "feeds": []
     },
     {
-      "name": "end inputs from outputs",
+      "name": "end inputs and outputs come from the wires",
       "node": {
         "id": "n1",
         "type": "end",
@@ -147,25 +154,7 @@
         "inputs": [],
         "outputs": [],
         "fixed": {},
-        "settings": {
-          "outputs": [
-            {
-              "name": "summary",
-              "type": {
-                "kind": "text"
-              }
-            },
-            {
-              "name": "items",
-              "type": {
-                "kind": "list",
-                "item": {
-                  "kind": "number"
-                }
-              }
-            }
-          ]
-        }
+        "settings": {}
       },
       "functions": {},
       "workflows": [],
@@ -189,16 +178,51 @@
             "default": null
           }
         ],
-        "outputs": [],
+        "outputs": [
+          {
+            "name": "summary",
+            "type": {
+              "kind": "text"
+            },
+            "default": null
+          },
+          {
+            "name": "items",
+            "type": {
+              "kind": "list",
+              "item": {
+                "kind": "number"
+              }
+            },
+            "default": null
+          }
+        ],
         "conflicts": []
-      }
+      },
+      "feeds": [
+        {
+          "name": "summary",
+          "type": {
+            "kind": "text"
+          }
+        },
+        {
+          "name": "items",
+          "type": {
+            "kind": "list",
+            "item": {
+              "kind": "number"
+            }
+          }
+        }
+      ]
     },
     {
-      "name": "agent default answer",
+      "name": "agent single output takes the node name",
       "node": {
         "id": "n1",
         "type": "agent",
-        "title": "",
+        "title": "Research",
         "inputs": [],
         "outputs": [],
         "fixed": {},
@@ -214,7 +238,7 @@
         "inputs": [],
         "outputs": [
           {
-            "name": "answer",
+            "name": "research",
             "type": {
               "kind": "text"
             },
@@ -222,14 +246,15 @@
           }
         ],
         "conflicts": []
-      }
+      },
+      "feeds": []
     },
     {
       "name": "agent placeholders in both prompts, one name once",
       "node": {
         "id": "n1",
         "type": "agent",
-        "title": "",
+        "title": "Research",
         "inputs": [],
         "outputs": [],
         "fixed": {},
@@ -267,7 +292,7 @@
         ],
         "outputs": [
           {
-            "name": "answer",
+            "name": "research",
             "type": {
               "kind": "text"
             },
@@ -275,10 +300,11 @@
           }
         ],
         "conflicts": []
-      }
+      },
+      "feeds": []
     },
     {
-      "name": "agent output fields replace answer",
+      "name": "agent output fields replace the node name output",
       "node": {
         "id": "n1",
         "type": "agent",
@@ -294,7 +320,10 @@
               "name": "choice",
               "type": {
                 "kind": "choice",
-                "options": ["a", "b"]
+                "options": [
+                  "a",
+                  "b"
+                ]
               }
             },
             {
@@ -323,7 +352,10 @@
             "name": "choice",
             "type": {
               "kind": "choice",
-              "options": ["a", "b"]
+              "options": [
+                "a",
+                "b"
+              ]
             },
             "default": null
           },
@@ -331,6 +363,74 @@
             "name": "score",
             "type": {
               "kind": "number"
+            },
+            "default": null
+          }
+        ],
+        "conflicts": []
+      },
+      "feeds": []
+    },
+    {
+      "name": "agent inputs are the wires plus the placeholders",
+      "node": {
+        "id": "n1",
+        "type": "agent",
+        "title": "Review report",
+        "inputs": [],
+        "outputs": [],
+        "fixed": {},
+        "settings": {
+          "role": "main",
+          "system_prompt": "",
+          "user_prompt": "Count {count} and {tone}."
+        }
+      },
+      "functions": {},
+      "workflows": [],
+      "feeds": [
+        {
+          "name": "scan",
+          "type": {
+            "kind": "text"
+          }
+        },
+        {
+          "name": "count",
+          "type": {
+            "kind": "number"
+          }
+        }
+      ],
+      "expect": {
+        "inputs": [
+          {
+            "name": "scan",
+            "type": {
+              "kind": "text"
+            },
+            "default": null
+          },
+          {
+            "name": "count",
+            "type": {
+              "kind": "number"
+            },
+            "default": null
+          },
+          {
+            "name": "tone",
+            "type": {
+              "kind": "text"
+            },
+            "default": null
+          }
+        ],
+        "outputs": [
+          {
+            "name": "review_report",
+            "type": {
+              "kind": "text"
             },
             "default": null
           }
@@ -385,7 +485,7 @@
         ],
         "outputs": [
           {
-            "name": "answer",
+            "name": "agent",
             "type": {
               "kind": "text"
             },
@@ -393,7 +493,8 @@
           }
         ],
         "conflicts": []
-      }
+      },
+      "feeds": []
     },
     {
       "name": "agent fixed non text value is ignored",
@@ -432,7 +533,7 @@
         ],
         "outputs": [
           {
-            "name": "answer",
+            "name": "agent",
             "type": {
               "kind": "text"
             },
@@ -440,7 +541,8 @@
           }
         ],
         "conflicts": []
-      }
+      },
+      "feeds": []
     },
     {
       "name": "human message and prefill",
@@ -507,7 +609,8 @@
           }
         ],
         "conflicts": []
-      }
+      },
+      "feeds": []
     },
     {
       "name": "human prefill conflicts with a placeholder type",
@@ -552,8 +655,11 @@
             "default": null
           }
         ],
-        "conflicts": ["input note is used with two different types"]
-      }
+        "conflicts": [
+          "input note is used with two different types"
+        ]
+      },
+      "feeds": []
     },
     {
       "name": "human prefill name used by the message with another type",
@@ -598,8 +704,11 @@
             "default": null
           }
         ],
-        "conflicts": ["input x is used with two different types"]
-      }
+        "conflicts": [
+          "input x is used with two different types"
+        ]
+      },
+      "feeds": []
     },
     {
       "name": "function from library",
@@ -645,7 +754,9 @@
               "default": null
             }
           ],
-          "problems": ["bad setting"]
+          "problems": [
+            "bad setting"
+          ]
         }
       },
       "workflows": [],
@@ -675,8 +786,11 @@
             "default": null
           }
         ],
-        "conflicts": ["bad setting"]
-      }
+        "conflicts": [
+          "bad setting"
+        ]
+      },
+      "feeds": []
     },
     {
       "name": "function make_list built in",
@@ -736,7 +850,8 @@
           }
         ],
         "conflicts": []
-      }
+      },
+      "feeds": []
     },
     {
       "name": "function make_list with bad settings",
@@ -764,7 +879,8 @@
           "count: Input should be greater than or equal to 1"
         ]
       },
-      "loose_conflicts": true
+      "loose_conflicts": true,
+      "feeds": []
     },
     {
       "name": "function convert_type built in",
@@ -805,7 +921,8 @@
           }
         ],
         "conflicts": []
-      }
+      },
+      "feeds": []
     },
     {
       "name": "function convert_type unsupported pair",
@@ -829,9 +946,12 @@
       "expect": {
         "inputs": [],
         "outputs": [],
-        "conflicts": ["Value error, cannot convert text to yes_no"]
+        "conflicts": [
+          "Value error, cannot convert text to yes_no"
+        ]
       },
-      "loose_conflicts": true
+      "loose_conflicts": true,
+      "feeds": []
     },
     {
       "name": "function unknown item",
@@ -854,7 +974,8 @@
           "code": "unknown_function",
           "message": "Library item missing was not found."
         }
-      }
+      },
+      "feeds": []
     },
     {
       "name": "workflow node from sub workflow",
@@ -935,7 +1056,8 @@
           }
         ],
         "conflicts": []
-      }
+      },
+      "feeds": []
     },
     {
       "name": "workflow node unknown version",
@@ -965,7 +1087,8 @@
           "code": "unknown_workflow",
           "message": "Workflow sub version 3 was not found."
         }
-      }
+      },
+      "feeds": []
     }
   ]
 }

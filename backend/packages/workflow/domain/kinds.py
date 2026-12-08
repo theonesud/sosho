@@ -5,7 +5,8 @@ from pydantic import JsonValue
 
 from backend.packages.workflow.domain.catalogs import Catalogs
 from backend.packages.workflow.domain.cron import cron_problems
-from backend.packages.workflow.domain.derived import Derived, add_input
+from backend.packages.workflow.domain.derived import Derived, Feed, add_input, feed_inputs
+from backend.packages.workflow.domain.names import node_data_name
 from backend.packages.workflow.domain.nodes import (
     AgentNode,
     EndNode,
@@ -24,7 +25,7 @@ from backend.packages.workflow.domain.types import TextType
 from backend.packages.workflow.domain.values import check_value
 
 Base = tuple[Derived, list[str]] | Problem
-PortsRule = Callable[[Node, Resolver], Base]
+PortsRule = Callable[[Node, Resolver, list[Feed]], Base]
 SettingsRule = Callable[[Node, Catalogs | None], list[Problem]]
 
 
@@ -47,8 +48,8 @@ def _bad(
     return Problem("settings_invalid", message, node=node.id, port=port, field=field)
 
 
-def _start_ports(node: Node, resolver: Resolver) -> Base:
-    del resolver
+def _start_ports(node: Node, resolver: Resolver, feeds: list[Feed]) -> Base:
+    del resolver, feeds
     node = _as(node, StartNode)
     return Derived([], [Port(name=p.name, type=p.type) for p in node.settings.inputs]), []
 
@@ -84,19 +85,23 @@ def _schedule_checks(node: StartNode, method: ScheduleMethod) -> list[Problem]:
     return found
 
 
-def _end_ports(node: Node, resolver: Resolver) -> Base:
+def _end_ports(node: Node, resolver: Resolver, feeds: list[Feed]) -> Base:
     del resolver
-    node = _as(node, EndNode)
-    return Derived([Port(name=o.name, type=o.type) for o in node.settings.outputs], []), []
+    _as(node, EndNode)
+    derived = feed_inputs(feeds)
+    derived.outputs = [Port(name=p.name, type=p.type) for p in derived.inputs]
+    return derived, []
 
 
-def _agent_ports(node: Node, resolver: Resolver) -> Base:
+def _agent_ports(node: Node, resolver: Resolver, feeds: list[Feed]) -> Base:
     del resolver
     node = _as(node, AgentNode)
     s = node.settings
     outputs = [Port(name=f.name, type=f.type) for f in s.output_fields]
-    outputs = outputs or [Port(name="answer", type=TextType())]
-    return Derived([], outputs), [s.system_prompt, s.user_prompt]
+    outputs = outputs or [Port(name=node_data_name(node), type=TextType())]
+    derived = feed_inputs(feeds)
+    derived.outputs = outputs
+    return derived, [s.system_prompt, s.user_prompt]
 
 
 def _agent_checks(node: Node, catalogs: Catalogs | None) -> list[Problem]:
@@ -121,18 +126,20 @@ def _agent_checks(node: Node, catalogs: Catalogs | None) -> list[Problem]:
     return found
 
 
-def _human_ports(node: Node, resolver: Resolver) -> Base:
+def _human_ports(node: Node, resolver: Resolver, feeds: list[Feed]) -> Base:
     del resolver
     node = _as(node, HumanNode)
     s = node.settings
-    derived = Derived([], [Port(name=f.name, type=f.type) for f in s.fields])
+    derived = feed_inputs(feeds)
+    derived.outputs = [Port(name=f.name, type=f.type) for f in s.fields]
     for f in s.fields:
         if f.prefill:
             add_input(derived, f.prefill, f.type)
     return derived, [s.message]
 
 
-def _function_ports(node: Node, resolver: Resolver) -> Base:
+def _function_ports(node: Node, resolver: Resolver, feeds: list[Feed]) -> Base:
+    del feeds
     node = _as(node, FunctionNode)
     item = node.settings.item
     settings: dict[str, JsonValue] = node.settings.settings
@@ -142,7 +149,8 @@ def _function_ports(node: Node, resolver: Resolver) -> Base:
     return Derived(list(sig.inputs), list(sig.outputs), list(sig.problems)), []
 
 
-def _workflow_ports(node: Node, resolver: Resolver) -> Base:
+def _workflow_ports(node: Node, resolver: Resolver, feeds: list[Feed]) -> Base:
+    del feeds
     node = _as(node, WorkflowNode)
     workflow_id, version = node.settings.workflow_id, node.settings.version
     sig = resolver.workflow(workflow_id, version)

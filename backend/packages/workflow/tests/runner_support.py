@@ -8,7 +8,7 @@ from pydantic import JsonValue
 
 from backend.database.workflow.library import LibraryStore
 from backend.database.workflow.store import WorkflowStore
-from backend.packages.workflow.domain.derive import Derived, derive_ports
+from backend.packages.workflow.domain.derive import Derived, derive_workflow
 from backend.packages.workflow.domain.nodes import (
     EndNode,
     EndSettings,
@@ -21,8 +21,8 @@ from backend.packages.workflow.domain.nodes import (
     Workflow,
 )
 from backend.packages.workflow.domain.ports import Port
+from backend.packages.workflow.domain.signatures import Resolver
 from backend.packages.workflow.domain.types import (
-    ListType,
     NamedType,
     NumberType,
     ObjectType,
@@ -57,20 +57,25 @@ def wire(source: str, port: str, target: str, to_port: str) -> Wire:
     return Wire(from_node=source, from_port=port, to_node=target, to_port=to_port)
 
 
-def build(workflow_id: str, nodes: list[Node], wires: list[Wire]) -> Workflow:
+def build(
+    workflow_id: str, nodes: list[Node], wires: list[Wire], resolver: Resolver = RESOLVER
+) -> Workflow:
     for node in nodes:
-        derived = derive_ports(node, RESOLVER)
+        node.title = node.title or node.id
+    workflow = Workflow(id=workflow_id, nodes=nodes, wires=wires)
+    for node, derived in derive_workflow(workflow, resolver).items():
         assert isinstance(derived, Derived)
-        node.inputs, node.outputs = derived.inputs, derived.outputs
-    return Workflow(id=workflow_id, nodes=nodes, wires=wires)
+        found = next(n for n in workflow.nodes if n.id == node)
+        found.inputs, found.outputs = derived.inputs, derived.outputs
+    return workflow
 
 
 def start_node(*ports: Port) -> Node:
     return StartNode(id="start", settings=StartSettings(inputs=list(ports)))
 
 
-def end_node(*outputs: NamedType) -> Node:
-    return EndNode(id="end", settings=EndSettings(outputs=list(outputs)))
+def end_node() -> Node:
+    return EndNode(id="end", settings=EndSettings())
 
 
 def main_workflow(narrow: bool = False) -> Workflow:
@@ -88,16 +93,13 @@ def main_workflow(narrow: bool = False) -> Workflow:
             **fixed,
         ),
         convert("conv", "number", "text"),
-        end_node(
-            NamedType(name="items", type=ListType(item=TEXT)),
-            NamedType(name="age_text", type=TEXT),
-        ),
+        end_node(),
     ]
     wires = [
         wire("start", "topic", "pack", "item1"),
         wire("start", "person.age", "conv", "value"),
-        wire("pack", "list", "end", "items"),
-        wire("conv", "result", "end", "age_text"),
+        wire("pack", "list", "end", "list"),
+        wire("conv", "result", "end", "result"),
     ]
     if not narrow:
         wires.append(wire("start", "name", "pack", "name"))
@@ -110,14 +112,13 @@ def failing_workflow() -> Workflow:
         convert("bad", "text", "number"),
         convert("after", "number", "text"),
         convert("good", "number", "text"),
-        end_node(NamedType(name="a", type=TEXT), NamedType(name="b", type=TEXT)),
+        end_node(),
     ]
     wires = [
         wire("start", "word", "bad", "value"),
         wire("bad", "result", "after", "value"),
         wire("start", "num", "good", "value"),
-        wire("after", "result", "end", "a"),
-        wire("good", "result", "end", "b"),
+        wire("after", "result", "end", "result"),
     ]
     return build("failing", nodes, wires)
 

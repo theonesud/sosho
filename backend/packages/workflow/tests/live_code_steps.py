@@ -9,14 +9,14 @@ from code_support import code_workflow
 from live_support import require_tool
 from live_workflow import Live
 from pydantic import JsonValue
-from runner_support import convert, end_node, start_node, wire
+from runner_support import build, convert, end_node, start_node, wire
 
 from backend.database.workflow.records import RunDetail
 from backend.packages.workflow.domain.derive import Derived, derive_ports
 from backend.packages.workflow.domain.errors import NodeError
 from backend.packages.workflow.domain.nodes import FunctionNode, FunctionSettings, Node, Workflow
 from backend.packages.workflow.domain.ports import Port
-from backend.packages.workflow.domain.types import NamedType, TextType
+from backend.packages.workflow.domain.types import TextType
 from backend.packages.workflow.engine.paths import run_folder
 from backend.packages.workflow.host.code.sandbox import Sandbox, run_in_container
 from backend.packages.workflow.host.settings import HostSettings
@@ -86,20 +86,15 @@ def parallel_workflow(workflow_id: str) -> Workflow:
         code_node("slow", SLOW),
         code_node("fast", FAST),
         convert("goer", "number", "text"),
-        end_node(NamedType(name="s", type=TextType()), NamedType(name="g", type=TextType())),
+        end_node(),
     ]
-    for node in nodes:
-        derived = derive_ports(node, resolver)
-        assert isinstance(derived, Derived)
-        node.inputs, node.outputs = derived.inputs, derived.outputs
     wires = [
         wire("start", "go", "slow", "go"),
         wire("start", "go", "fast", "go"),
         wire("fast", "result", "goer", "value"),
-        wire("slow", "result", "end", "s"),
-        wire("goer", "result", "end", "g"),
+        wire("slow", "result", "end", "result"),
     ]
-    return Workflow(id=workflow_id, nodes=nodes, wires=wires)
+    return build(workflow_id, nodes, wires, resolver)
 
 
 def is_running(detail: RunDetail, node_id: str) -> bool:
@@ -199,4 +194,4 @@ def step_parallel(live: Live) -> None:
     assert is_running(detail, "slow")
     done = live.wait(run_id, 120)
     assert done.run.status == "done", done.run.error
-    assert done.run.outputs == {"s": "slow", "g": "41"}
+    assert done.run.outputs == {"result": "slow"}

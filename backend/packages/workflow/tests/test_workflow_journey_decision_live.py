@@ -33,7 +33,7 @@ def test_decision_journey(tmp_path: Path) -> None:
 
         request = DirectRequest(ROLE, "", QUESTION, response_format([FIELD]))
         result = asyncio.run(call_litellm(settings, request))
-        assert parse_outputs(result.text, [FIELD])["verdict"] in {"yes", "no"}
+        assert parse_outputs(result.text, [FIELD], "verdict")["verdict"] in {"yes", "no"}
         assert result.usage is not None
         assert result.usage.total_tokens > 0
         assert result.usage.cost in (None, 0.0)

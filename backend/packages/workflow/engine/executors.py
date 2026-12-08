@@ -24,8 +24,8 @@ class StartExecutor:
 
 class EndExecutor:
     async def run(self, node: Node, inputs: dict[str, JsonValue]) -> dict[str, JsonValue]:
-        del node, inputs
-        return {}
+        del node
+        return dict(inputs)
 
 
 class EngineFunctionExecutor:

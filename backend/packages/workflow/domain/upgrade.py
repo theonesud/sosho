@@ -1,6 +1,6 @@
 from pydantic import JsonValue
 
-from backend.packages.workflow.domain.nodes import SCHEMA_VERSION
+from backend.packages.workflow.domain.upgrade_names import drop_end_outputs, to_schema_3
 
 PORT_LISTS = ("inputs", "outputs")
 
@@ -15,6 +15,10 @@ def _without_required(ports: JsonValue) -> JsonValue:
 
 
 def upgrade_node(node: JsonValue, keep_ports: bool) -> JsonValue:
+    return drop_end_outputs(_upgrade_node(node, keep_ports))
+
+
+def _upgrade_node(node: JsonValue, keep_ports: bool) -> JsonValue:
     if not isinstance(node, dict):
         return node
     found = {k: v for k, v in node.items() if keep_ports or k not in PORT_LISTS}
@@ -36,15 +40,25 @@ def upgrade_node(node: JsonValue, keep_ports: bool) -> JsonValue:
     return found
 
 
-def _upgrade(data: JsonValue, keep_ports: bool) -> JsonValue:
-    if not isinstance(data, dict) or data.get("schema", 1) != 1:
-        return data
+def _to_schema_2(data: dict[str, JsonValue], keep_ports: bool) -> dict[str, JsonValue]:
     nodes = data.get("nodes")
     found = dict(data)
     if isinstance(nodes, list):
         found["nodes"] = [upgrade_node(node, keep_ports) for node in nodes]
-    found["schema"] = SCHEMA_VERSION
+    found["schema"] = 2
     return found
+
+
+def _upgrade(data: JsonValue, keep_ports: bool) -> JsonValue:
+    if not isinstance(data, dict):
+        return data
+    schema = data.get("schema", 1)
+    if schema == 1:
+        data = _to_schema_2(data, keep_ports)
+        schema = 2
+    if schema == 2:
+        return to_schema_3(data)
+    return data
 
 
 def upgrade(data: JsonValue) -> JsonValue:

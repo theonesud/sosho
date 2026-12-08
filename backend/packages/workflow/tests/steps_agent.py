@@ -91,13 +91,16 @@ def step_decision_request_carries_a_strict_json_schema_for_the_output_fields() -
 
 
 def step_parse_outputs_reads_json_fenced_json_and_free_text() -> None:
-    assert parse_outputs(' {"label": "yes", "score": 2} ', FIELDS) == {"label": "yes", "score": 2}
-    assert parse_outputs('```json\n{"score": 1}\n```', FIELDS) == {"score": 1}
-    assert parse_outputs("  The answer.\n", []) == {"answer": "The answer."}
+    assert parse_outputs(' {"label": "yes", "score": 2} ', FIELDS, "x") == {
+        "label": "yes",
+        "score": 2,
+    }
+    assert parse_outputs('```json\n{"score": 1}\n```', FIELDS, "x") == {"score": 1}
+    assert parse_outputs("  The answer.\n", [], "research") == {"research": "The answer."}
     with pytest.raises(NodeError, match="not JSON"):
-        parse_outputs("plain words", FIELDS)
+        parse_outputs("plain words", FIELDS, "x")
     with pytest.raises(NodeError, match="not an object"):
-        parse_outputs("[1, 2]", FIELDS)
+        parse_outputs("[1, 2]", FIELDS, "x")
 
 
 def step_pi_argv_selects_role_skills_tools_prompts_and_extensions(tmp_path: Path) -> None:

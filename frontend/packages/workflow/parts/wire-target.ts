@@ -1,4 +1,6 @@
 import type { AnchorRef, TargetCheck } from "../../../shell/canvas/scene";
+import { KINDS } from "../model/kinds";
+import { sourceName } from "../model/ports";
 import type { Workflow } from "../model/schema/workflow";
 import { sameType } from "../model/value-type";
 import { wireKey } from "../model/workflow-ops";
@@ -19,6 +21,37 @@ function reaches(workflow: Workflow, skip: ReadonlySet<string>, start: string, g
   return false;
 }
 
+export function isOpenTarget(workflow: Workflow, nodeId: string): boolean {
+  const node = workflow.nodes.find((other) => other.id === nodeId);
+  return node !== undefined && KINDS[node.type].open;
+}
+
+export function inputNameFor(workflow: Workflow, from: AnchorRef, to: AnchorRef): string {
+  return isOpenTarget(workflow, to.node) ? sourceName(from.port) : to.port;
+}
+
+function classifyOpen(
+  workflow: Workflow,
+  layout: GraphLayout,
+  from: AnchorRef,
+  to: AnchorRef,
+  ignore: string | null,
+): TargetCheck {
+  const output = layout.nodes.get(from.node)?.outputs.find((row) => row.path === from.port);
+  if (!output) return { valid: false, reason: "This port does not exist." };
+  const name = sourceName(from.port);
+  const taken = workflow.wires.some(
+    (wire) => wire.to_node === to.node && wire.to_port === name && wireKey(wire) !== ignore,
+  );
+  if (taken) return { valid: false, reason: `This node already has an input named ${name}.` };
+  const skip = new Set<string>();
+  if (ignore !== null) skip.add(ignore);
+  if (reaches(workflow, skip, to.node, from.node)) {
+    return { valid: false, reason: "This wire would make a cycle." };
+  }
+  return { valid: true, replaces: null };
+}
+
 export function classifyTarget(
   workflow: Workflow,
   layout: GraphLayout,
@@ -29,6 +62,7 @@ export function classifyTarget(
   if (from.node === to.node) {
     return { valid: false, reason: "A node cannot connect to itself." };
   }
+  if (isOpenTarget(workflow, to.node)) return classifyOpen(workflow, layout, from, to, ignore);
   const output = layout.nodes.get(from.node)?.outputs.find((row) => row.path === from.port);
   const input = layout.nodes.get(to.node)?.inputs.find((row) => row.path === to.port);
   if (!output || !input) return { valid: false, reason: "This port does not exist." };

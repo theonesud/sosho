@@ -11,9 +11,12 @@ from backend.packages.workflow.domain.check.wire_rules import (
     cycle_problems,
     missing_input_problems,
     multiple_wire_problems,
+    name_problems,
+    renamed_wire_problems,
     wire_problems,
     wired_and_fixed_problems,
 )
+from backend.packages.workflow.domain.derive import derive_workflow
 from backend.packages.workflow.domain.derived import Derived
 from backend.packages.workflow.domain.nodes import (
     SCHEMA_VERSION,
@@ -88,13 +91,16 @@ def check_workflow(
     found = _structure_problems(workflow, resolver)
     found += _hook_problems(workflow, taken_hooks or {})
     derived: dict[str, Derived] = {}
+    results = derive_workflow(workflow, resolver)
     for node in workflow.nodes:
-        node_found, info = check_node(node, resolver, catalogs)
+        node_found, info = check_node(node, results[node.id], catalogs)
         found += node_found
         if info is not None:
             derived.setdefault(node.id, info)
     problems = [
         *found,
+        *name_problems(workflow),
+        *renamed_wire_problems(workflow),
         *wire_problems(workflow, derived),
         *multiple_wire_problems(workflow),
         *missing_input_problems(workflow, derived),

@@ -16,6 +16,8 @@ from api_support import (
 from dbos import DBOS
 from fastapi.testclient import TestClient
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter
+from runner_support import wire
+from steps_names import agent, research_workflow
 
 from backend.database.workflow.records import RunRecord
 from backend.database.workflow.versions import WorkflowRepo, WorkflowSummary
@@ -52,13 +54,20 @@ class ShownNode(BaseModel):
     settings: dict[str, JsonValue]
 
 
+class ShownWire(BaseModel):
+    from_node: str
+    from_port: str
+    to_node: str
+    to_port: str
+
+
 class ShownWorkflow(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     schema_version: int = Field(alias="schema")
     id: str
     nodes: list[ShownNode]
-    wires: list[JsonValue]
+    wires: list[ShownWire]
 
 
 class RawEnvelope(BaseModel):
@@ -188,7 +197,7 @@ def run_streams_events_refuses_bad_input_and_reruns_a_node(client: TestClient) -
     run_id = RunRef.model_validate(started.json()).run_id
     live = read_events(client, run_id)
     detail = wait_finished(client, run_id)
-    assert (detail.run.status, detail.run.outputs) == ("done", {"items": ["tea"]})
+    assert (detail.run.status, detail.run.outputs) == ("done", {"list": ["tea"]})
     assert {n.node_id for n in detail.node_runs} == {"start", "pack", "end"}
     replay = read_events(client, run_id)
     assert replay == live
@@ -235,7 +244,7 @@ def webhook_starts_a_run_and_a_second_workflow_cannot_take_the_path(client: Test
     started = client.post("/api/workflow/hooks/incoming", json={"topic": "rain"})
     assert started.status_code == 202
     finished = wait_finished(client, RunRef.model_validate(started.json()).run_id)
-    assert finished.run.outputs == {"items": ["rain"]}
+    assert finished.run.outputs == {"list": ["rain"]}
     assert client.post("/api/workflow/hooks/incoming", json={"topic": 5}).status_code == 422
     assert client.post("/api/workflow/hooks/incoming", content=b"[1]").status_code == 400
     assert client.post("/api/workflow/hooks/nothing", json={}).status_code == 404
@@ -281,7 +290,7 @@ def schedule_starts_a_due_run_once(client: TestClient) -> None:
     assert second == first
     run_in_app(client, run_schedule_tick)
     detail = wait_finished(client, first[0])
-    assert detail.run.outputs == {"items": ["dawn"]}
+    assert detail.run.outputs == {"list": ["dawn"]}
     listed = RUNS.validate_python(client.get("/api/workflow/workflows/timed/runs").json())
     assert [r.id for r in listed] == first
     events = read_events(client, first[0])
@@ -300,6 +309,12 @@ def _schema_one_document() -> JsonValue:
     text: JsonValue = {"kind": "text"}
     topic: JsonValue = {"name": "topic", "type": text, "required": True, "default": None}
     answer: JsonValue = {"name": "answer", "type": text, "required": True, "default": None}
+    scan_results: JsonValue = {
+        "name": "scan_results",
+        "type": text,
+        "required": True,
+        "default": None,
+    }
     return {
         "id": "legacy",
         "nodes": [
@@ -313,6 +328,7 @@ def _schema_one_document() -> JsonValue:
             {
                 "id": "writer",
                 "type": "agent",
+                "title": "Scan",
                 "inputs": [topic],
                 "outputs": [answer],
                 "settings": {
@@ -320,6 +336,14 @@ def _schema_one_document() -> JsonValue:
                     "prompt_base": "Calm",
                     "user_prompt": "Write about {topic}.",
                 },
+            },
+            {
+                "id": "reviewer",
+                "type": "agent",
+                "title": "Report",
+                "inputs": [scan_results],
+                "outputs": [answer],
+                "settings": {"role": "local-uncensored", "user_prompt": "Review {scan_results}."},
             },
             {
                 "id": "end",
@@ -331,7 +355,13 @@ def _schema_one_document() -> JsonValue:
         ],
         "wires": [
             {"from_node": "start", "from_port": "topic", "to_node": "writer", "to_port": "topic"},
-            {"from_node": "writer", "from_port": "answer", "to_node": "end", "to_port": "answer"},
+            {
+                "from_node": "writer",
+                "from_port": "answer",
+                "to_node": "reviewer",
+                "to_port": "scan_results",
+            },
+            {"from_node": "reviewer", "from_port": "answer", "to_node": "end", "to_port": "answer"},
         ],
     }
 
@@ -350,20 +380,51 @@ def schema_one_document_is_upgraded_on_read_and_never_rewritten(client: TestClie
     assert reply.status_code == 200
     stored = VersionOut.model_validate(reply.json()).workflow
     shown = ShownWorkflow.model_validate(stored)
-    assert shown.schema_version == 2
+    assert shown.schema_version == 3
     writer = next(n for n in shown.nodes if n.id == "writer")
     assert "prompt_base" not in writer.settings
-    sent = {"id": shown.id, "nodes": [n.model_dump() for n in shown.nodes], "wires": shown.wires}
+    reviewer = next(n for n in shown.nodes if n.id == "reviewer")
+    assert reviewer.settings["user_prompt"] == "Review {scan}."
+    renamed = {(w.from_port, w.to_port) for w in shown.wires}
+    assert renamed == {("topic", "topic"), ("scan", "scan"), ("report", "report")}
+    sent = {
+        "id": shown.id,
+        "nodes": [n.model_dump() for n in shown.nodes],
+        "wires": [w.model_dump() for w in shown.wires],
+    }
     body = {"workflow": document}
     checked = Checked.model_validate(client.post("/api/workflow/check", json=body).json())
     assert checked.problems == []
     assert [p.name for p in checked.derived["writer"].inputs] == ["topic"]
-    assert [p.name for p in checked.derived["writer"].outputs] == ["answer"]
+    assert [p.name for p in checked.derived["writer"].outputs] == ["scan"]
+    assert [p.name for p in checked.derived["reviewer"].inputs] == ["scan"]
+    assert [p.name for p in checked.derived["end"].outputs] == ["report"]
     again = client.post("/api/workflow/check", json={"workflow": sent})
     assert Checked.model_validate(again.json()).problems == []
     unchanged = repo.get_version("legacy", 2)
     assert unchanged is not None
     assert unchanged.workflow == document
-    newer = client.post("/api/workflow/check", json={"workflow": {**sent, "schema": 3}}).json()
+    newer = client.post("/api/workflow/check", json={"workflow": {**sent, "schema": 4}}).json()
     first = RawProblems.model_validate(newer).problems[0]
     assert (first["code"], first["field"]) == ("settings_invalid", ["schema"])
+
+
+def rename_node_route_rewrites_references_and_refuses_a_taken_name(client: TestClient) -> None:
+    workflow = research_workflow()
+    summary = agent("summary", "Summary", "Short: {research}")
+    workflow.nodes.insert(2, summary)
+    workflow.wires.append(wire("research", "research", "summary", "research"))
+    document = dump(workflow)
+    url = "/api/workflow/rename-node"
+    done = client.post(url, json={"workflow": document, "node": "research", "title": "Deep dive"})
+    assert done.status_code == 200
+    shown = ShownWorkflow.model_validate(done.json()["workflow"])
+    assert shown.schema_version == 3
+    node = next(n for n in shown.nodes if n.id == "summary")
+    assert node.settings["user_prompt"] == "Short: {deep_dive}"
+    taken = client.post(url, json={"workflow": document, "node": "research", "title": "Summary"})
+    assert taken.status_code == 422
+    problems = RawEnvelope.model_validate(taken.json()).error.problems
+    assert [(p["code"], p["node"], p["field"]) for p in problems] == [
+        ("duplicate_name", "research", ["title"])
+    ]

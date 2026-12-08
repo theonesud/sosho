@@ -74,7 +74,7 @@ export const nodeSchema = z.discriminatedUnion("type", [
   z.object({
     ...nodeBase,
     type: z.literal("end"),
-    settings: z.object({ outputs: z.array(namedTypeSchema).default([]) }),
+    settings: z.object({}),
   }),
   z.object({
     ...nodeBase,

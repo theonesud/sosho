@@ -2,12 +2,12 @@ from dataclasses import dataclass, field
 
 from pydantic import JsonValue
 
+from backend.packages.workflow.domain.derive import signature_of
 from backend.packages.workflow.domain.nodes import Workflow
 from backend.packages.workflow.domain.signatures import (
     FunctionSignature,
     Resolver,
     WorkflowSignature,
-    workflow_signature,
 )
 from backend.packages.workflow.library.code.ids import is_code_item
 from backend.packages.workflow.library.code.source import CodeLookup, code_signature
@@ -29,7 +29,7 @@ class InMemoryResolver:
         return self.workflows.get((workflow_id, version))
 
     def add_workflow(self, workflow: Workflow, version: int) -> None:
-        self.workflows[(workflow.id, version)] = workflow_signature(workflow)
+        self.workflows[(workflow.id, version)] = signature_of(workflow, LibraryResolver(self))
 
 
 def _no_code(item_id: str, version: int) -> str | None:

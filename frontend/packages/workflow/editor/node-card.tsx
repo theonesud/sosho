@@ -218,6 +218,7 @@ export const NodeCard = memo(function NodeCard({
       framed={framed}
       attrs={{
         "data-readonly": readOnly ? "" : undefined,
+        "data-drop": KINDS[node.type].open && !readOnly ? "" : undefined,
         "data-marked": issues ? "" : undefined,
       }}
       chip={<Icon name={KINDS[node.type].icon} size={14} />}

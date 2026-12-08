@@ -6,6 +6,7 @@ from pydantic import JsonValue
 
 from backend.database.workflow.records import EventRecord
 from backend.packages.workflow.domain.errors import NodeError
+from backend.packages.workflow.domain.names import node_data_name
 from backend.packages.workflow.domain.nodes import AgentNode, Node
 from backend.packages.workflow.engine import context as engine_context
 from backend.packages.workflow.engine import node_context
@@ -129,4 +130,4 @@ class AgentExecutor:
                 text = await _run_decision(host, node, context, system, user)
             else:
                 text = await _run_pi_node(host, node, context, system, user)
-        return parse_outputs(text, node.settings.output_fields)
+        return parse_outputs(text, node.settings.output_fields, node_data_name(node))

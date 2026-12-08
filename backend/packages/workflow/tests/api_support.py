@@ -21,7 +21,7 @@ from backend.packages.workflow.domain.nodes import (
 )
 from backend.packages.workflow.domain.ports import Port
 from backend.packages.workflow.domain.problems import InputProblem, Problem
-from backend.packages.workflow.domain.types import ListType, NamedType, TextType
+from backend.packages.workflow.domain.types import TextType
 from backend.packages.workflow.engine import context as engine_context
 from backend.packages.workflow.engine.dbos_admin import ACTIVE_STATUSES, TICK_NAME
 from backend.runtime.api import create_app
@@ -53,13 +53,13 @@ def list_workflow(
     nodes = [
         start_node(Port(name="topic", type=TEXT)),
         function("pack", "make_list", {"item_type": {"kind": "text"}, "count": 1}),
-        end_node(NamedType(name="items", type=ListType(item=TEXT))),
+        end_node(),
     ]
     if method is not None:
         start = nodes[0]
         assert isinstance(start, StartNode)
         start.settings.method = method
-    wires = [wire("start", "topic", "pack", "item1"), wire("pack", "list", "end", "items")]
+    wires = [wire("start", "topic", "pack", "item1"), wire("pack", "list", "end", "list")]
     return build(workflow_id, nodes, wires)
 
 

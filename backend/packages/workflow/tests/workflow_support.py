@@ -56,13 +56,14 @@ def make_workflow(workflow_id: str = "base") -> Workflow:
             ),
             EndNode(
                 id="end",
-                settings=EndSettings(outputs=[NamedType(name="title", type=TEXT)]),
-                inputs=[Port(name="title", type=TEXT)],
+                settings=EndSettings(),
+                inputs=[Port(name="result", type=TEXT)],
+                outputs=[Port(name="result", type=TEXT)],
             ),
         ],
         wires=[
             Wire(from_node="start", from_port="topic", to_node="writer", to_port="topic"),
             Wire(from_node="writer", from_port="result.title", to_node="up", to_port="text"),
-            Wire(from_node="up", from_port="result", to_node="end", to_port="title"),
+            Wire(from_node="up", from_port="result", to_node="end", to_port="result"),
         ],
     )

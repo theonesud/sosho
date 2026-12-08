@@ -52,7 +52,7 @@ async def run_and_rerun(tmp_path: Path, url: str | None = None) -> None:
         run, nodes = detail.run, _by_node(detail)
         assert (run.workflow_id, run.version, run.status) == ("main", 3, "done")
         assert run.inputs == {**RUN_INPUTS, "name": "world"}
-        assert run.outputs == {"items": ["tea", "Hello world"], "age_text": "36"}
+        assert run.outputs == {"list": ["tea", "Hello world"], "result": "36"}
         assert run.error is None
         assert run.finished_at is not None
         assert run.finished_at >= run.started_at

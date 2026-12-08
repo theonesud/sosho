@@ -1,16 +1,17 @@
 import asyncio
 
+from backend.packages.workflow.domain.derive import signature_of
 from backend.packages.workflow.domain.nodes import Workflow, WorkflowNode
-from backend.packages.workflow.domain.signatures import Resolver, workflow_signature
+from backend.packages.workflow.domain.signatures import Resolver
 from backend.packages.workflow.engine import context as engine_context
 from backend.packages.workflow.library.resolver import InMemoryResolver, LibraryResolver
 
 
-def store_resolver(workflow: Workflow) -> Resolver:
+def _stored(workflow: Workflow) -> dict[tuple[str, int], Workflow]:
     active = engine_context.current()
-    known = InMemoryResolver()
-    pending = [workflow]
+    found: dict[tuple[str, int], Workflow] = {}
     seen: set[tuple[str, int]] = set()
+    pending = [workflow]
     while pending:
         current = pending.pop()
         for node in current.nodes:
@@ -20,9 +21,30 @@ def store_resolver(workflow: Workflow) -> Resolver:
             record = None if ref in seen else active.workflows.get_version(*ref)
             seen.add(ref)
             if record is not None:
-                known.workflows[ref] = workflow_signature(record.workflow)
+                found[ref] = record.workflow
                 pending.append(record.workflow)
-    return LibraryResolver(known, active.library.code)
+    return found
+
+
+def store_resolver(workflow: Workflow) -> Resolver:
+    active = engine_context.current()
+    stored = _stored(workflow)
+    known = InMemoryResolver()
+    resolver = LibraryResolver(known, active.library.code)
+
+    def build(ref: tuple[str, int], building: frozenset[tuple[str, int]]) -> None:
+        if ref in known.workflows or ref in building:
+            return
+        for node in stored[ref].nodes:
+            if isinstance(node, WorkflowNode):
+                child = (node.settings.workflow_id, node.settings.version)
+                if child in stored:
+                    build(child, building | {ref})
+        known.workflows[ref] = signature_of(stored[ref], resolver)
+
+    for ref in stored:
+        build(ref, frozenset())
+    return resolver
 
 
 async def resolver_for(workflow: Workflow) -> Resolver:

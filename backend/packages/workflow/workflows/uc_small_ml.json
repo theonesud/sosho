@@ -1,4 +1,5 @@
 {
+  "schema": 3,
   "id": "uc_small_ml",
   "name": "Small ML Model",
   "description": "Train a small model. A person reviews the metrics.",
@@ -6,17 +7,6 @@
     {
       "id": "start",
       "title": "Start",
-      "inputs": [],
-      "outputs": [
-        {
-          "name": "data_path",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
       "fixed": {},
       "type": "start",
       "settings": {
@@ -26,7 +16,6 @@
             "type": {
               "kind": "text"
             },
-            "required": true,
             "default": null
           }
         ],
@@ -38,34 +27,15 @@
     {
       "id": "train",
       "title": "Train",
-      "inputs": [
-        {
-          "name": "data_path",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
-      "outputs": [
-        {
-          "name": "answer",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
       "fixed": {},
       "type": "agent",
       "settings": {
         "role": "subagent",
         "system_prompt": "",
-        "prompt_base": null,
         "user_prompt": "Train a model on {data_path}.",
-        "skills": ["data-lab"],
+        "skills": [
+          "data-lab"
+        ],
         "tools": [],
         "output_fields": []
       }
@@ -73,26 +43,6 @@
     {
       "id": "review",
       "title": "Review metrics",
-      "inputs": [
-        {
-          "name": "metrics",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
-      "outputs": [
-        {
-          "name": "approved_metrics",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
       "fixed": {},
       "type": "human",
       "settings": {
@@ -103,7 +53,7 @@
             "type": {
               "kind": "text"
             },
-            "prefill": "metrics"
+            "prefill": "train"
           }
         ],
         "allow_reject": true
@@ -112,29 +62,9 @@
     {
       "id": "end",
       "title": "End",
-      "inputs": [
-        {
-          "name": "result",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
-      "outputs": [],
       "fixed": {},
       "type": "end",
-      "settings": {
-        "outputs": [
-          {
-            "name": "result",
-            "type": {
-              "kind": "text"
-            }
-          }
-        ]
-      }
+      "settings": {}
     }
   ],
   "wires": [
@@ -146,15 +76,15 @@
     },
     {
       "from_node": "train",
-      "from_port": "answer",
+      "from_port": "train",
       "to_node": "review",
-      "to_port": "metrics"
+      "to_port": "train"
     },
     {
       "from_node": "review",
       "from_port": "approved_metrics",
       "to_node": "end",
-      "to_port": "result"
+      "to_port": "approved_metrics"
     }
   ]
 }

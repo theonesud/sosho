@@ -18,11 +18,16 @@ from pydantic import TypeAdapter
 from runner_support import build, convert, end_node, start_node, wire
 
 from backend.database.workflow.records import NodeRunRecord, RunRecord
-from backend.packages.workflow.domain.derive import Derived, derive_ports
-from backend.packages.workflow.domain.nodes import Workflow, WorkflowNode, WorkflowSettings
+from backend.packages.workflow.domain.nodes import (
+    EndNode,
+    StartNode,
+    Workflow,
+    WorkflowNode,
+    WorkflowSettings,
+)
 from backend.packages.workflow.domain.ports import Port
-from backend.packages.workflow.domain.signatures import workflow_signature
-from backend.packages.workflow.domain.types import NamedType, NumberType, TextType
+from backend.packages.workflow.domain.signatures import WorkflowSignature
+from backend.packages.workflow.domain.types import TextType
 from backend.packages.workflow.engine.reruns import RerunStarted
 from backend.packages.workflow.library.resolver import InMemoryResolver, LibraryResolver
 from backend.packages.workflow.services.checking import Checked
@@ -33,45 +38,44 @@ TEXT = TextType()
 RUNS = TypeAdapter(list[RunRecord])
 
 
-def workflow_node(node_id: str, child: Workflow, version: int = 1) -> WorkflowNode:
+def built_signature(child: Workflow) -> WorkflowSignature:
+    start = next(n for n in child.nodes if isinstance(n, StartNode))
+    end = next(n for n in child.nodes if isinstance(n, EndNode))
+    return WorkflowSignature(list(start.settings.inputs), list(end.outputs))
+
+
+def known_resolver(child: Workflow, version: int) -> LibraryResolver:
     known = InMemoryResolver()
-    known.add_workflow(child, version)
-    node = WorkflowNode(
-        id=node_id, settings=WorkflowSettings(workflow_id=child.id, version=version)
-    )
-    derived = derive_ports(node, LibraryResolver(known))
-    assert isinstance(derived, Derived)
-    node.inputs, node.outputs = derived.inputs, derived.outputs
-    return node
+    known.workflows[(child.id, version)] = built_signature(child)
+    return LibraryResolver(known)
+
+
+def workflow_node(node_id: str, child: Workflow, version: int = 1) -> WorkflowNode:
+    settings = WorkflowSettings(workflow_id=child.id, version=version)
+    return WorkflowNode(id=node_id, settings=settings)
 
 
 def wrap(workflow_id: str, child: Workflow, version: int = 1) -> Workflow:
-    signature = workflow_signature(child)
-    outputs = [NamedType(name=p.name, type=p.type) for p in signature.outputs]
-    frame = build(workflow_id, [start_node(*signature.inputs), end_node(*outputs)], [])
-    frame.nodes.insert(1, workflow_node("sub", child, version))
-    frame.wires = [wire("start", p.name, "sub", p.name) for p in signature.inputs]
-    frame.wires += [wire("sub", p.name, "end", p.name) for p in signature.outputs]
-    return frame
+    signature = built_signature(child)
+    nodes = [start_node(*signature.inputs), workflow_node("sub", child, version), end_node()]
+    wires = [wire("start", p.name, "sub", p.name) for p in signature.inputs]
+    wires += [wire("sub", p.name, "end", p.name) for p in signature.outputs]
+    return build(workflow_id, nodes, wires, known_resolver(child, version))
 
 
 def build_two(workflow_id: str, child: Workflow) -> Workflow:
-    frame = build(
-        workflow_id,
-        [
-            start_node(Port(name="topic", type=TEXT)),
-            end_node(NamedType(name="x", type=TEXT), NamedType(name="y", type=TEXT)),
-        ],
-        [],
-    )
-    frame.nodes[1:1] = [workflow_node("a", child), workflow_node("b", child)]
-    frame.wires = [
+    nodes = [
+        start_node(Port(name="topic", type=TEXT)),
+        workflow_node("a", child),
+        workflow_node("b", child),
+        end_node(),
+    ]
+    wires = [
         wire("start", "topic", "a", "topic"),
         wire("start", "topic", "b", "topic"),
-        wire("a", "x", "end", "x"),
-        wire("b", "x", "end", "y"),
+        wire("a", "edit", "end", "edit"),
     ]
-    return frame
+    return build(workflow_id, nodes, wires, known_resolver(child, 1))
 
 
 def start_run(client: TestClient, workflow_id: str, inputs: Json) -> str:
@@ -94,10 +98,10 @@ def nested_runs_wire_outputs_stream_events_list_and_rerun(client: TestClient) ->
     )
     run_id = start_run(client, "top", {"topic": "tea"})
     detail = wait_finished(client, run_id)
-    assert (detail.run.status, detail.run.outputs) == ("done", {"items": ["tea"]})
+    assert (detail.run.status, detail.run.outputs) == ("done", {"list": ["tea"]})
     assert detail.run.parent_run_id is None
     sub = node_runs(client, run_id)["sub"]
-    assert (sub.status, sub.outputs, sub.inputs) == ("done", {"items": ["tea"]}, {"topic": "tea"})
+    assert (sub.status, sub.outputs, sub.inputs) == ("done", {"list": ["tea"]}, {"topic": "tea"})
     assert sub.sub_run_id is not None
     mid = wait_finished(client, sub.sub_run_id)
     assert (mid.run.parent_run_id, mid.run.parent_node_id) == (run_id, "sub")
@@ -134,7 +138,7 @@ def nested_runs_wire_outputs_stream_events_list_and_rerun(client: TestClient) ->
     assert again.status_code == 202, again.text
     assert RerunStarted.model_validate(again.json()).attempt == 2
     second = wait_attempt_done(client, run_id, "sub", 2)
-    assert (second.attempt, second.status, second.outputs) == (2, "done", {"items": ["tea"]})
+    assert (second.attempt, second.status, second.outputs) == (2, "done", {"list": ["tea"]})
     assert second.sub_run_id not in (None, sub.sub_run_id)
     assert wait_finished(client, str(second.sub_run_id)).run.parent_node_id == "sub"
     assert second.sub_run_id is not None
@@ -158,9 +162,9 @@ def failures_name_the_inner_node_and_a_bad_sub_workflow_never_starts(client: Tes
     nodes = [
         start_node(Port(name="word", type=TEXT)),
         convert("bad", "text", "number"),
-        end_node(NamedType(name="num", type=NumberType())),
+        end_node(),
     ]
-    wires = [wire("start", "word", "bad", "value"), wire("bad", "result", "end", "num")]
+    wires = [wire("start", "word", "bad", "value"), wire("bad", "result", "end", "result")]
     inner = build("fails", nodes, wires)
     assert create_and_save(client, inner).status_code == 201
     assert create_and_save(client, wrap("outer", inner)).status_code == 201

@@ -1,21 +1,12 @@
 from collections import Counter
 
-from backend.packages.workflow.domain.derived import Derived
+from backend.packages.workflow.domain.derived import Derived, resolve_output
+from backend.packages.workflow.domain.kinds import KINDS
+from backend.packages.workflow.domain.names import node_data_name, source_name
 from backend.packages.workflow.domain.nodes import Wire, Workflow
-from backend.packages.workflow.domain.ports import Port
 from backend.packages.workflow.domain.problems import Problem
 from backend.packages.workflow.domain.sources import value_source
-from backend.packages.workflow.domain.types import ObjectType, ValueType, same_type
-
-
-def resolve_output(outputs: list[Port], path: str) -> ValueType | None:
-    head, *rest = path.split(".")
-    current: ValueType | None = next((p.type for p in outputs if p.name == head), None)
-    for name in rest:
-        if not isinstance(current, ObjectType):
-            return None
-        current = next((f.type for f in current.fields if f.name == name), None)
-    return current
+from backend.packages.workflow.domain.types import same_type
 
 
 def _broken(wire: Wire, message: str) -> Problem:
@@ -105,3 +96,28 @@ def _reaches(edges: dict[str, set[str]], start: str, goal: str) -> bool:
             seen.add(current)
             stack.extend(edges[current])
     return False
+
+
+def name_problems(workflow: Workflow) -> list[Problem]:
+    seen: set[str] = set()
+    found: list[Problem] = []
+    for node in workflow.nodes:
+        name = node_data_name(node)
+        if name in seen:
+            msg = f"Another node has the name {name}. Give each node its own name."
+            found.append(Problem("duplicate_name", msg, node=node.id, field=("title",)))
+        seen.add(name)
+    return found
+
+
+def renamed_wire_problems(workflow: Workflow) -> list[Problem]:
+    open_nodes = {node.id for node in workflow.nodes if KINDS[node.type].open}
+    found: list[Problem] = []
+    for wire in workflow.wires:
+        expected = source_name(wire.from_port)
+        if wire.to_node in open_nodes and wire.to_port != expected:
+            msg = f"A wire into this node cannot rename data. Use the name {expected}."
+            found.append(
+                Problem("renamed_wire", msg, node=wire.to_node, port=wire.to_port, wire=wire)
+            )
+    return found

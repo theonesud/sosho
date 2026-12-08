@@ -7,7 +7,7 @@ from backend.common.clock import utc_now
 from backend.database.workflow.records import HumanRequest
 from backend.packages.workflow.domain.nodes import HumanField, HumanNode, HumanSettings, Workflow
 from backend.packages.workflow.domain.ports import Port
-from backend.packages.workflow.domain.types import NamedType, TextType
+from backend.packages.workflow.domain.types import TextType
 from backend.packages.workflow.engine import context as engine_context
 from backend.packages.workflow.engine.human_reply import repair_replies
 from backend.routes.workflow.runs import RunRef
@@ -15,11 +15,14 @@ from backend.routes.workflow.runs import RunRef
 TEXT = TextType()
 
 
+FIELD = {"a": "x", "b": "y"}
+
+
 def two_asks(workflow_id: str) -> Workflow:
     def ask(node_id: str) -> HumanNode:
         settings = HumanSettings(
             message="Check {topic}",
-            fields=[HumanField(name="edit", type=TEXT, prefill="topic")],
+            fields=[HumanField(name=FIELD[node_id], type=TEXT, prefill="topic")],
             allow_reject=True,
         )
         return HumanNode(id=node_id, settings=settings)
@@ -28,13 +31,13 @@ def two_asks(workflow_id: str) -> Workflow:
         start_node(Port(name="topic", type=TEXT)),
         ask("a"),
         ask("b"),
-        end_node(NamedType(name="x", type=TEXT), NamedType(name="y", type=TEXT)),
+        end_node(),
     ]
     wires = [
         wire("start", "topic", "a", "topic"),
         wire("start", "topic", "b", "topic"),
-        wire("a", "edit", "end", "x"),
-        wire("b", "edit", "end", "y"),
+        wire("a", "x", "end", "x"),
+        wire("b", "y", "end", "y"),
     ]
     return build(workflow_id, nodes, wires)
 
@@ -61,7 +64,7 @@ def reject_cancels_the_other_pending_request(client: TestClient) -> None:
     other = client.get(f"/api/workflow/human/requests/{asks['b'].id}").json()
     assert other["status"] == "cancelled"
     assert client.get("/api/workflow/human/requests").json() == []
-    late: Json = {"values": {"edit": "x"}}
+    late: Json = {"values": {"y": "x"}}
     assert (
         client.post(f"/api/workflow/human/requests/{asks['b'].id}/reply", json=late).status_code
         == 409
@@ -74,7 +77,7 @@ def reject_cancels_the_other_pending_request(client: TestClient) -> None:
 def model_a_crash_by_claiming_without_send(
     client: TestClient, request: HumanRequest, text: str
 ) -> None:
-    values: Json = {"edit": text}
+    values: Json = {FIELD[request.node_id]: text}
     assert engine_context.current().store.answer_request(request.id, "replied", values, utc_now())
 
 
@@ -95,11 +98,11 @@ def same_reply_again_repairs_a_claimed_request(client: TestClient) -> None:
     run_id, asks = start_two(client, "human_f")
     model_a_crash_by_claiming_without_send(client, asks["a"], "a!")
     url = f"/api/workflow/human/requests/{asks['a'].id}/reply"
-    other: Json = {"values": {"edit": "zzz"}}
+    other: Json = {"values": {"x": "zzz"}}
     assert client.post(url, json=other).status_code == 409
-    same: Json = {"values": {"edit": "a!"}}
+    same: Json = {"values": {"x": "a!"}}
     assert client.post(url, json=same).status_code == 409
-    reply_b: Json = {"values": {"edit": "b?"}}
+    reply_b: Json = {"values": {"y": "b?"}}
     assert (
         client.post(f"/api/workflow/human/requests/{asks['b'].id}/reply", json=reply_b).status_code
         == 200
@@ -109,24 +112,24 @@ def same_reply_again_repairs_a_claimed_request(client: TestClient) -> None:
 
 
 def gated_ask(workflow_id: str) -> Workflow:
-    def ask(node_id: str) -> HumanNode:
+    def ask(node_id: str, source: str) -> HumanNode:
         settings = HumanSettings(
-            message="Check {topic}",
-            fields=[HumanField(name="edit", type=TEXT, prefill="topic")],
+            message="Check {" + source + "}",
+            fields=[HumanField(name="edit", type=TEXT, prefill=source)],
             allow_reject=True,
         )
         return HumanNode(id=node_id, settings=settings)
 
     nodes = [
         start_node(Port(name="topic", type=TEXT)),
-        ask("gate"),
-        ask("late"),
-        end_node(NamedType(name="x", type=TEXT)),
+        ask("gate", "topic"),
+        ask("late", "edit"),
+        end_node(),
     ]
     wires = [
         wire("start", "topic", "gate", "topic"),
-        wire("gate", "edit", "late", "topic"),
-        wire("late", "edit", "end", "x"),
+        wire("gate", "edit", "late", "edit"),
+        wire("late", "edit", "end", "edit"),
     ]
     return build(workflow_id, nodes, wires)
 

@@ -1,10 +1,8 @@
 from backend.packages.workflow.domain.catalogs import Catalogs
-from backend.packages.workflow.domain.derive import derive_ports
 from backend.packages.workflow.domain.derived import Derived
 from backend.packages.workflow.domain.kinds import KINDS
 from backend.packages.workflow.domain.nodes import Node
 from backend.packages.workflow.domain.problems import Problem
-from backend.packages.workflow.domain.signatures import Resolver
 from backend.packages.workflow.domain.values import check_value
 
 
@@ -33,10 +31,9 @@ def _fixed_problems(node: Node, derived: Derived) -> list[Problem]:
 
 
 def check_node(
-    node: Node, resolver: Resolver, catalogs: Catalogs | None = None
+    node: Node, derived: Derived | Problem, catalogs: Catalogs | None = None
 ) -> tuple[list[Problem], Derived | None]:
     found = settings_problems(node, catalogs)
-    derived = derive_ports(node, resolver)
     if isinstance(derived, Problem):
         return [*found, derived], None
     found += [_bad(node, c) for c in derived.conflicts]

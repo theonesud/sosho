@@ -3,15 +3,31 @@ import re
 
 from pydantic import JsonValue
 
+from backend.packages.workflow.domain.derive import placeholder_names
 from backend.packages.workflow.domain.errors import NodeError
 from backend.packages.workflow.domain.nodes import AgentNode
-from backend.packages.workflow.domain.template import render_text
+from backend.packages.workflow.domain.template import render_text, value_text
 from backend.packages.workflow.domain.types import NamedType, ObjectType
 from backend.packages.workflow.domain.values import to_json_schema
 
-ANSWER = "answer"
 FENCE = re.compile(r"^```[a-zA-Z]*\s*(.*?)\s*```$", re.DOTALL)
 SCHEMA_NAME = "outputs"
+
+
+def _referenced(node: AgentNode) -> set[str]:
+    texts = [node.settings.system_prompt, node.settings.user_prompt]
+    texts += [value for value in node.fixed.values() if isinstance(value, str)]
+    return {name for text in texts for name in placeholder_names(text)}
+
+
+def _unreferenced_block(node: AgentNode, inputs: dict[str, JsonValue]) -> str:
+    referenced = _referenced(node)
+    blocks = [
+        f"{port.name}\n{value_text(inputs[port.name])}"
+        for port in node.inputs
+        if port.name not in referenced and port.name in inputs
+    ]
+    return "\n\n".join(blocks)
 
 
 def render_prompts(node: AgentNode, inputs: dict[str, JsonValue]) -> tuple[str, str]:
@@ -19,7 +35,8 @@ def render_prompts(node: AgentNode, inputs: dict[str, JsonValue]) -> tuple[str, 
     user = render_text(node.settings.user_prompt, inputs).strip()
     if not user:
         raise NodeError("The user prompt is empty.")
-    return system, user
+    extra = _unreferenced_block(node, inputs)
+    return system, f"{user}\n\n{extra}" if extra else user
 
 
 def output_schema(fields: list[NamedType]) -> dict[str, JsonValue]:
@@ -33,9 +50,9 @@ def response_format(fields: list[NamedType]) -> dict[str, JsonValue]:
     }
 
 
-def parse_outputs(text: str, fields: list[NamedType]) -> dict[str, JsonValue]:
+def parse_outputs(text: str, fields: list[NamedType], name: str) -> dict[str, JsonValue]:
     if not fields:
-        return {ANSWER: text.strip()}
+        return {name: text.strip()}
     stripped = text.strip()
     fenced = FENCE.match(stripped)
     try:

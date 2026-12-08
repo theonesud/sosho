@@ -69,7 +69,7 @@ def _broken_wire(w: Workflow, _r: InMemoryResolver) -> None:
 
 
 def _broken_node(w: Workflow, _r: InMemoryResolver) -> None:
-    w.wires.append(Wire(from_node="ghost", from_port="a", to_node="end", to_port="title"))
+    w.wires.append(Wire(from_node="ghost", from_port="a", to_node="end", to_port="result"))
 
 
 def _type_mismatch(w: Workflow, _r: InMemoryResolver) -> None:
@@ -130,6 +130,15 @@ def _duplicate(w: Workflow, _r: InMemoryResolver) -> None:
 TAKEN_HOOKS = {"incoming": "other"}
 
 
+def _same_name(w: Workflow, _r: InMemoryResolver) -> None:
+    _node(w, "up", FunctionNode).title = "Writer"
+    _node(w, "writer", AgentNode).title = "writer"
+
+
+def _renamed_wire(w: Workflow, _r: InMemoryResolver) -> None:
+    w.wires[2] = Wire(from_node="up", from_port="result", to_node="end", to_port="title")
+
+
 def _hook_conflict(w: Workflow, _r: InMemoryResolver) -> None:
     _node(w, "start", StartNode).settings.method = WebhookMethod(path="incoming")
 
@@ -155,6 +164,8 @@ CASES: list[tuple[ProblemCode, Mutate, str | None]] = [
     ("decision_needs_outputs", _decision, "writer"),
     ("duplicate_node", _duplicate, "up"),
     ("webhook_conflict", _hook_conflict, "start"),
+    ("duplicate_name", _same_name, "up"),
+    ("renamed_wire", _renamed_wire, "end"),
 ]
 
 
@@ -318,7 +329,7 @@ def step_value_source_names_the_four_input_states() -> None:
     assert value_source(plain, None, {}) == "missing"
 
 
-def step_upgrade_turns_schema_one_into_schema_two_and_keeps_schema_two() -> None:
+def step_upgrade_chains_schema_one_to_schema_three_and_keeps_schema_three() -> None:
     port: JsonValue = {"name": "t", "type": {"kind": "text"}, "required": False, "default": "x"}
     old: JsonValue = {
         "id": "w",
@@ -336,7 +347,7 @@ def step_upgrade_turns_schema_one_into_schema_two_and_keeps_schema_two() -> None
     }
     new = upgrade(old)
     assert isinstance(new, dict)
-    assert new["schema"] == 2
+    assert new["schema"] == 3
     nodes = new["nodes"]
     assert isinstance(nodes, list)
     assert nodes[0] == {
@@ -345,6 +356,12 @@ def step_upgrade_turns_schema_one_into_schema_two_and_keeps_schema_two() -> None
         "settings": {"inputs": [{"name": "t", "type": {"kind": "text"}, "default": "x"}]},
     }
     assert nodes[1] == {"id": "a", "type": "agent", "settings": {"role": "r"}}
+    assert upgrade({"schema": 2, "id": "w", "nodes": [], "wires": []}) == {
+        "schema": 3,
+        "id": "w",
+        "nodes": [],
+        "wires": [],
+    }
     assert upgrade(new) == new
     assert upgrade(5) == 5
     future: JsonValue = {"schema": 9, "id": "w", "nodes": [{"inputs": []}]}
@@ -357,7 +374,7 @@ def step_upgrade_turns_schema_one_into_schema_two_and_keeps_schema_two() -> None
     assert [p.name for p in loaded.nodes[0].outputs] == ["t"]
     document = stored_form(loaded)
     assert isinstance(document, dict)
-    assert document["schema"] == 2
+    assert document["schema"] == 3
     kept = document["nodes"]
     assert isinstance(kept, list)
     assert all(isinstance(n, dict) and "inputs" not in n and "outputs" not in n for n in kept)

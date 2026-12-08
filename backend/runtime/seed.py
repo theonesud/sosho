@@ -3,9 +3,10 @@ import os
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 import httpx
-from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
 from backend.common.paths import WORKFLOW_PACKAGE_DIR
 from backend.packages.workflow.domain.upgrade import upgrade
@@ -17,8 +18,9 @@ NOT_FOUND = 404
 
 
 class SeedFile(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
+    schema_version: Literal[3] = Field(alias="schema")
     id: str
     name: str
     description: str = ""
@@ -26,7 +28,9 @@ class SeedFile(BaseModel):
     wires: list[JsonValue]
 
     def draft(self) -> JsonValue:
-        return upgrade({"id": self.id, "nodes": self.nodes, "wires": self.wires})
+        return upgrade(
+            {"schema": self.schema_version, "id": self.id, "nodes": self.nodes, "wires": self.wires}
+        )
 
 
 @dataclass

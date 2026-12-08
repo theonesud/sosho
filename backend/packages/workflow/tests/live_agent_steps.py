@@ -68,11 +68,11 @@ def message_of(event: dict[str, JsonValue]) -> dict[str, JsonValue]:
 
 def step_free_text(run_id: str) -> None:
     prompt = "Reply with: pong"
-    node = AgentNode(id="a", settings=AgentSettings(role=ROLE, user_prompt=prompt))
-    node = with_ports(node, [], [NamedType(name="answer", type=TextType())])
+    node = AgentNode(id="a", title="Pong", settings=AgentSettings(role=ROLE, user_prompt=prompt))
+    node = with_ports(node, [], [NamedType(name="pong", type=TextType())])
     record = run_node(run_id, node, {})
     assert record.status == "done", record.error
-    assert "pong" in str(record.outputs["answer"]).lower()
+    assert "pong" in str(record.outputs["pong"]).lower()
 
 
 def step_fields(store: WorkflowStore, run_id: str) -> None:

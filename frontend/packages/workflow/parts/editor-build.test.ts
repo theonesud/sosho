@@ -125,7 +125,7 @@ describe("J1 editor build", () => {
     expect(state.workflow.wires).toHaveLength(1);
     state = reduce(state, {
       type: "wire",
-      wire: { from_node: "a", from_port: "answer", to_node: "a", to_port: "tone" },
+      wire: { from_node: "a", from_port: "a", to_node: "a", to_port: "tone" },
     });
     expect(state.workflow.wires).toHaveLength(1);
     state = reduce(state, {

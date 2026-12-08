@@ -133,10 +133,12 @@ function AttemptView({
   readonly run: NodeRun | undefined;
   readonly node: WorkflowNode;
 }) {
+  const values = Object.values(attempt.outputs);
   const duplicateAnswer =
     attempt.steps.length === 0 &&
     attempt.text.trim() !== "" &&
-    attempt.text === String(attempt.outputs.answer ?? "");
+    values.length === 1 &&
+    attempt.text === String(values[0]);
   const showAgent =
     node.type === "agent" && (attempt.steps.length > 0 || (attempt.text && !duplicateAnswer));
   return (

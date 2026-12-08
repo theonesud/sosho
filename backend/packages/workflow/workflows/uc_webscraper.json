@@ -1,4 +1,5 @@
 {
+  "schema": 3,
   "id": "uc_webscraper",
   "name": "Web Scraper",
   "description": "Scrape a website. The old version ran every day at 09:00 UTC. To run it again on a schedule, set the Start method to schedule and give the input a value.",
@@ -6,17 +7,6 @@
     {
       "id": "start",
       "title": "Start",
-      "inputs": [],
-      "outputs": [
-        {
-          "name": "url",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
       "fixed": {},
       "type": "start",
       "settings": {
@@ -26,7 +16,6 @@
             "type": {
               "kind": "text"
             },
-            "required": true,
             "default": null
           }
         ],
@@ -38,34 +27,15 @@
     {
       "id": "scrape",
       "title": "Scrape",
-      "inputs": [
-        {
-          "name": "url",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
-      "outputs": [
-        {
-          "name": "answer",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
       "fixed": {},
       "type": "agent",
       "settings": {
         "role": "subagent",
         "system_prompt": "",
-        "prompt_base": null,
         "user_prompt": "Scrape {url}.",
-        "skills": ["dokobot"],
+        "skills": [
+          "dokobot"
+        ],
         "tools": [],
         "output_fields": []
       }
@@ -73,29 +43,9 @@
     {
       "id": "end",
       "title": "End",
-      "inputs": [
-        {
-          "name": "content",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
-      "outputs": [],
       "fixed": {},
       "type": "end",
-      "settings": {
-        "outputs": [
-          {
-            "name": "content",
-            "type": {
-              "kind": "text"
-            }
-          }
-        ]
-      }
+      "settings": {}
     }
   ],
   "wires": [
@@ -107,9 +57,9 @@
     },
     {
       "from_node": "scrape",
-      "from_port": "answer",
+      "from_port": "scrape",
       "to_node": "end",
-      "to_port": "content"
+      "to_port": "scrape"
     }
   ]
 }

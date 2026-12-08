@@ -8,6 +8,7 @@ from admin_steps import (
 from api_scenarios import (
     catalog_lists_library_roles_skills_prompts_and_tools,
     prune_removes_only_finished_ticks_older_than_one_day,
+    rename_node_route_rewrites_references_and_refuses_a_taken_name,
     run_streams_events_refuses_bad_input_and_reruns_a_node,
     save_conflict_problems_and_check,
     schedule_starts_a_due_run_once,
@@ -27,6 +28,7 @@ def test_workflow_lifecycle_journey(api: TestClient) -> None:
     save_conflict_problems_and_check(api)
     schema_one_document_is_upgraded_on_read_and_never_rewritten(api)
     rename_changes_the_name_and_rejects_bad_requests(api)
+    rename_node_route_rewrites_references_and_refuses_a_taken_name(api)
     run_streams_events_refuses_bad_input_and_reruns_a_node(api)
     beta_run = api.get("/api/workflow/workflows/beta/runs").json()[0]["id"]
     stopped = delete_is_refused_while_a_run_is_waiting_then_allowed(api)

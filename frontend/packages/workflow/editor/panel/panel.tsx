@@ -21,6 +21,7 @@ interface Props {
   readonly labelOf: (nodeId: string) => string;
   readonly update: NodeUpdate | undefined;
   readonly onChange: (node: WorkflowNode) => void;
+  readonly onRename: (title: string) => void;
   readonly onDelete: () => void;
   readonly onClose: () => void;
 }
@@ -31,7 +32,7 @@ function Settings(props: Props) {
     case "start":
       return <StartPanel node={node} onChange={onChange} />;
     case "end":
-      return <EndPanel node={node} onChange={onChange} />;
+      return <EndPanel ports={props.ports} />;
     case "agent":
       return <AgentPanel node={node} ports={props.ports} onChange={onChange} />;
     case "function":
@@ -61,6 +62,11 @@ function PanelTitle({
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(title);
+  const commit = () => {
+    setEditing(false);
+    if (draft.trim() === "") setDraft(title);
+    else if (draft !== title) onCommit(draft);
+  };
 
   useEffect(() => {
     setDraft(title);
@@ -76,14 +82,10 @@ function PanelTitle({
         spellCheck={false}
         autoComplete="off"
         onValueChange={setDraft}
-        onBlur={() => {
-          setEditing(false);
-          if (draft !== title) onCommit(draft);
-        }}
+        onBlur={commit}
         onKeyDown={(event) => {
           if (event.key === "Enter") {
-            setEditing(false);
-            if (draft !== title) onCommit(draft);
+            commit();
           } else if (event.key === "Escape") {
             setDraft(title);
             setEditing(false);
@@ -134,7 +136,7 @@ export function NodePanel(props: Props) {
           key={node.id}
           title={node.title}
           fallback={nodeLabel(node)}
-          onCommit={(title) => onChange({ ...node, title })}
+          onCommit={props.onRename}
         />
       }
       actions={<IconTip icon="trash" label="Delete node" danger onClick={props.onDelete} />}

@@ -48,8 +48,11 @@ export function removeNode(workflow: Workflow, nodeId: string): Workflow {
 }
 
 function titleFor(type: NodeType, workflow: Workflow): string {
-  const count = workflow.nodes.filter((node) => node.type === type).length;
-  return count === 0 ? KINDS[type].label : `${KINDS[type].label} ${count + 1}`;
+  const taken = new Set(workflow.nodes.map((node) => nodeLabel(node).trim().toLowerCase()));
+  const label = KINDS[type].label;
+  let count = 1;
+  while (taken.has((count === 1 ? label : `${label} ${count}`).toLowerCase())) count += 1;
+  return count === 1 ? label : `${label} ${count}`;
 }
 
 export function newNode(

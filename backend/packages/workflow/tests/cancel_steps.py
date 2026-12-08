@@ -73,7 +73,7 @@ def resume_reopens_a_cancelled_run_and_asks_the_person_again(
     fin: Json = {"values": {"edit": "fin"}}
     assert client.post(f"/api/workflow/human/requests/{late.id}/reply", json=fin).status_code == 200
     finished = wait_finished(client, run_id)
-    assert (finished.run.status, finished.run.outputs) == ("done", {"x": "fin"})
+    assert (finished.run.status, finished.run.outputs) == ("done", {"edit": "fin"})
     assert client.post(f"/api/workflow/runs/{run_id}/resume").status_code == 409
     assert client.post("/api/workflow/runs/ghost/resume").status_code == 404
 

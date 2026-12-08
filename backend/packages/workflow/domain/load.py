@@ -1,7 +1,7 @@
 from pydantic import JsonValue
 
 from backend.packages.workflow.domain.check import parse_workflow
-from backend.packages.workflow.domain.derive import derive_ports
+from backend.packages.workflow.domain.derive import derive_workflow
 from backend.packages.workflow.domain.nodes import Node, Workflow
 from backend.packages.workflow.domain.problems import Problem
 from backend.packages.workflow.domain.signatures import Resolver
@@ -9,9 +9,10 @@ from backend.packages.workflow.domain.upgrade import PORT_LISTS
 
 
 def fill_ports(workflow: Workflow, resolver: Resolver) -> Workflow:
+    results = derive_workflow(workflow, resolver)
     nodes: list[Node] = []
     for node in workflow.nodes:
-        derived = derive_ports(node, resolver)
+        derived = results[node.id]
         if isinstance(derived, Problem):
             nodes.append(node)
         else:

@@ -1,4 +1,5 @@
 {
+  "schema": 3,
   "id": "uc_youtube",
   "name": "YouTube Digest",
   "description": "Transcribe and summarize videos. The old version ran every day at 10:00 UTC. To run it again on a schedule, set the Start method to schedule and give the input a value.",
@@ -6,17 +7,6 @@
     {
       "id": "start",
       "title": "Start",
-      "inputs": [],
-      "outputs": [
-        {
-          "name": "url",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
       "fixed": {},
       "type": "start",
       "settings": {
@@ -26,7 +16,6 @@
             "type": {
               "kind": "text"
             },
-            "required": true,
             "default": null
           }
         ],
@@ -38,34 +27,15 @@
     {
       "id": "transcribe",
       "title": "Transcribe",
-      "inputs": [
-        {
-          "name": "url",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
-      "outputs": [
-        {
-          "name": "answer",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
       "fixed": {},
       "type": "agent",
       "settings": {
         "role": "subagent",
         "system_prompt": "",
-        "prompt_base": null,
         "user_prompt": "Transcribe {url}.",
-        "skills": ["youtube-digest"],
+        "skills": [
+          "youtube-digest"
+        ],
         "tools": [],
         "output_fields": []
       }
@@ -73,33 +43,12 @@
     {
       "id": "summary",
       "title": "Summary",
-      "inputs": [
-        {
-          "name": "transcript",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
-      "outputs": [
-        {
-          "name": "answer",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
       "fixed": {},
       "type": "agent",
       "settings": {
         "role": "main",
         "system_prompt": "",
-        "prompt_base": null,
-        "user_prompt": "Summarize transcript.\n\n{transcript}",
+        "user_prompt": "Summarize transcript.\n\n{transcribe}",
         "skills": [],
         "tools": [],
         "output_fields": []
@@ -108,29 +57,9 @@
     {
       "id": "end",
       "title": "End",
-      "inputs": [
-        {
-          "name": "summary",
-          "type": {
-            "kind": "text"
-          },
-          "required": true,
-          "default": null
-        }
-      ],
-      "outputs": [],
       "fixed": {},
       "type": "end",
-      "settings": {
-        "outputs": [
-          {
-            "name": "summary",
-            "type": {
-              "kind": "text"
-            }
-          }
-        ]
-      }
+      "settings": {}
     }
   ],
   "wires": [
@@ -142,13 +71,13 @@
     },
     {
       "from_node": "transcribe",
-      "from_port": "answer",
+      "from_port": "transcribe",
       "to_node": "summary",
-      "to_port": "transcript"
+      "to_port": "transcribe"
     },
     {
       "from_node": "summary",
-      "from_port": "answer",
+      "from_port": "summary",
       "to_node": "end",
       "to_port": "summary"
     }

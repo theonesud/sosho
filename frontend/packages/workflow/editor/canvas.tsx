@@ -9,7 +9,7 @@ import type { NodeUpdate, Workflow } from "../model/schema/workflow";
 import { wireKey } from "../model/workflow-ops";
 import { type EditorAction, type Selection, selectedIds } from "../parts/editor-state";
 import type { FrameActions } from "../parts/frame-controls";
-import { classifyTarget } from "../parts/wire-target";
+import { classifyTarget, inputNameFor } from "../parts/wire-target";
 import type { GraphLayout, NodeLayout, Placement } from "../scene/layout";
 import { wiredKeys } from "../scene/layout";
 import { sceneOf } from "../scene/scene";
@@ -75,7 +75,12 @@ function interactionsOf(props: Props): CanvasInteractions | null {
         type: "reconnect",
         from: { from_node: from.node, from_port: from.port, to_node: to.node, to_port: to.port },
         to: next
-          ? { from_node: from.node, from_port: from.port, to_node: next.node, to_port: next.port }
+          ? {
+              from_node: from.node,
+              from_port: from.port,
+              to_node: next.node,
+              to_port: inputNameFor(props.workflow, from, next),
+            }
           : null,
       }),
     onConnect: (from, to) =>
@@ -85,7 +90,7 @@ function interactionsOf(props: Props): CanvasInteractions | null {
           from_node: from.node,
           from_port: from.port,
           to_node: to.node,
-          to_port: to.port,
+          to_port: inputNameFor(props.workflow, from, to),
         },
       }),
   };

@@ -20,6 +20,8 @@ export interface NodeKind<T extends NodeType> {
   readonly label: string;
   readonly icon: IconName;
   readonly unique: boolean;
+  readonly open: boolean;
+  readonly showsOutputs: boolean;
   readonly canRerun: boolean;
   readonly lead: { readonly status: "waiting" | "running"; readonly kind: LeadKind } | null;
   readonly make: (base: NodeBase, defaults: NodeDefaults) => NodeOf<T>;
@@ -32,6 +34,8 @@ export const KINDS: Kinds = {
     label: "Start",
     icon: "bolt",
     unique: true,
+    open: false,
+    showsOutputs: true,
     canRerun: false,
     lead: null,
     make: (base) => ({
@@ -44,14 +48,18 @@ export const KINDS: Kinds = {
     label: "End",
     icon: "flag",
     unique: true,
+    open: true,
+    showsOutputs: false,
     canRerun: true,
     lead: null,
-    make: (base) => ({ ...base, type: "end", settings: { outputs: [] } }),
+    make: (base) => ({ ...base, type: "end", settings: {} }),
   },
   agent: {
     label: "Agent",
     icon: "bot",
     unique: false,
+    open: true,
+    showsOutputs: true,
     canRerun: true,
     lead: { status: "running", kind: "live" },
     make: (base, defaults) => ({
@@ -71,6 +79,8 @@ export const KINDS: Kinds = {
     label: "Function",
     icon: "code",
     unique: false,
+    open: false,
+    showsOutputs: true,
     canRerun: true,
     lead: null,
     make: (base, defaults) => ({
@@ -83,6 +93,8 @@ export const KINDS: Kinds = {
     label: "Human",
     icon: "user",
     unique: false,
+    open: true,
+    showsOutputs: true,
     canRerun: true,
     lead: { status: "waiting", kind: "ask" },
     make: (base) => ({
@@ -95,6 +107,8 @@ export const KINDS: Kinds = {
     label: "Workflow",
     icon: "nested",
     unique: false,
+    open: false,
+    showsOutputs: true,
     canRerun: true,
     lead: null,
     make: (base) => ({ ...base, type: "workflow", settings: { workflow_id: "", version: 0 } }),
