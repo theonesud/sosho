@@ -34,13 +34,13 @@ def step_save_run_rerun(live: Live) -> None:
     events = live.events(run_id)
     detail = live.detail(run_id)
     assert detail.run.status == "done"
-    assert detail.run.outputs == {"items": ["tea"]}
+    assert detail.run.outputs == {"list": ["tea"]}
     assert [(e.node_id, e.status) for e in events if e.node_id == "pack"] == [
         ("pack", "running"),
         ("pack", "done"),
     ]
     last = events[-1]
-    assert (last.kind, last.status, last.outputs) == ("run_status", "done", {"items": ["tea"]})
+    assert (last.kind, last.status, last.outputs) == ("run_status", "done", {"list": ["tea"]})
     again = live.client.post(f"/api/workflow/runs/{run_id}/nodes/pack/rerun")
     assert again.status_code == 202
     assert (again.json()["attempt"], again.json()["status"]) == (2, "running")
@@ -59,7 +59,7 @@ def step_sub_workflow(live: Live) -> None:
     events = live.events(run_id)
     detail = live.detail(run_id)
     assert detail.run.status == "done", detail.run.error
-    assert detail.run.outputs == {"items": ["tea"]}
+    assert detail.run.outputs == {"list": ["tea"]}
     sub = next(r for r in detail.node_runs if r.node_id == "sub")
     assert sub.sub_run_id is not None
     inner_run = live.detail(sub.sub_run_id)

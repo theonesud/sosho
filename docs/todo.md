@@ -70,13 +70,12 @@ Each item is a feature of the old Studio app that the current packages lack.
 
 ## 8 Workflow UX redesign
 
-The design is in [workflow-ux.md](workflow-ux.md). Do the steps in this order. Finish, verify, and commit each step before the next step. When a step lands, update the docs that it names.
+The design is in [workflow-ux.md](workflow-ux.md). Open items for this redesign:
 
-1. Backend rules core. Add the node-kind registry `domain/kinds.py`. Derive ports and do not store them. Add schema version 2 and the upgrade on read. Give each problem a field path and a severity. Add one `value_source` function for the wired, typed, default, and missing states. Derive one time for each check. Docs: `backend/packages/workflow/README.md`.
-2. Frontend rules core. Add the registry `model/kinds.ts`. Delete `model/derive/`. Add `useDraftCheck` on `POST /api/workflow/check`. Add `problemsAt(node, field)`. Remove the code that reads locations from message text. Docs: `frontend/README.md`, `docs/architecture.md`.
-3. Data names. Make node names unique. Give the single Agent output the node name. Remove wire renames on open nodes. Let wires create inputs on open nodes. Add `rename_node` in the backend. Rewrite the 22 seed workflows. Docs: `backend/packages/workflow/README.md`.
-4. One workflow view. Add `WorkflowView` with an edit mode and a run mode. Move the shared parts to `workflow/view/`. Add the panel parts `InlineName`, `Field`, `Advanced`, `PortState`, `PromptEditor`, `SchedulePicker`, and `WebhookUrl`. Docs: `frontend/README.md`, `docs/architecture.md`.
-5. Start and End panels.
-6. Agent, Human, Function, and Workflow panels. Store the schedule as a structure in the local time zone, and check the cron with `croniter`. Make the webhook path from the workflow id. Make the sub-workflow follow the latest version. Add a purpose label and a node flag to each role in `models.yaml`. Docs: `backend/packages/workflow/README.md`.
-7. Canvas. Give the node card a fixed size. Add the input state dots. Use color for status only. Show wire labels on hover only. Place a new node below the selection. Docs: `docs/design.md`, `docs/standards/design.md`, `.impeccable/design.json`.
-8. Run view. Show the record in the panel sections. Add the Results layer and the run-folder file routes. Return the outputs, the failed node, the stop reason, and the tokens in the run detail. Notify the owner, and mark "waiting for you" in the workflow list. Add Ctrl+S and the unload warning. Docs: `frontend/README.md`, `backend/packages/workflow/README.md`.
+1. Show the End card value on old runs. A run of `uc_assistant` version 2 shows an empty End card, but the run has the output `reply`.
+2. Give a pasted or duplicated node a unique name. Today the copy keeps the name and gives a `duplicate_name` problem.
+3. Rewrite the wires that leave a Workflow node when a schema upgrade renames the inner workflow outputs.
+4. Cache the sub-workflow frames for a Workflow node that follows the latest version. Today they load again each time the canvas mounts.
+5. Show the port names on a card with more than five ports. Today the pills get very narrow, and only the tooltip shows the name.
+6. Owner decision: remove the unused `allow_reject` column of `workflow_human_requests`. The code writes `true` to it and never reads it.
+7. Owner decision: put the run folders on a volume. The `workflow-api` container has no mounts, and the run folders are in `/tmp/.sosho/runs`. A rebuild deletes them.

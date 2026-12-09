@@ -25,15 +25,11 @@ class Live:
         return f"{self.prefix}_{label}"
 
     def save(self, workflow: Workflow) -> None:
-        body = {"id": workflow.id, "name": workflow.id}
-        assert self.client.post("/api/workflow/workflows", json=body).status_code == 201
+        body = {"id": workflow.id, "name": workflow.id, "workflow": dump(workflow)}
+        created = self.client.post("/api/workflow/workflows", json=body)
+        assert created.status_code == 201, created.text
         self.workflows.append(workflow.id)
-        saved = self.client.post(
-            f"/api/workflow/workflows/{workflow.id}/versions",
-            json={"workflow": dump(workflow), "base_version": 0},
-        )
-        assert saved.status_code == 201, saved.text
-        assert saved.json()["version"] == 1
+        assert created.json()["latest_version"] == 1
 
     def start(self, workflow_id: str, inputs: dict[str, JsonValue]) -> str:
         started = self.client.post(
