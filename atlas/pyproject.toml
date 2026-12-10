@@ -5,6 +5,7 @@ requires-python = ">=3.13,<3.14"
 dependencies = [
   "duckdb==2.0.1",
   "typer==0.29.3",
+  "tree-sitter==0.27.0",
   "tree-sitter-language-pack==2.1.0",
   "pyyaml==6.0.4",
   "pydantic==2.14.4",
@@ -21,7 +22,12 @@ build-backend = "hatchling.build"
 packages = ["src/atlas"]
 
 [dependency-groups]
-dev = ["pytest==9.2.0", "ruff==0.17.6", "pyright==1.1.414"]
+dev = [
+  "pytest==9.2.0",
+  "ruff==0.17.6",
+  "pyright==1.1.414",
+  "types-pyyaml==6.0.12.20261206",
+]
 
 [tool.uv]
 add-bounds = "exact"
@@ -34,14 +40,17 @@ addopts = "--strict-markers"
 line-length = 100
 target-version = "py313"
 src = ["src", "tests"]
+extend-exclude = ["tests/fixtures"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "ANN", "S", "RUF"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S101"]
+"src/atlas/ingest/linters.py" = ["S603"]
 
 [tool.pyright]
 typeCheckingMode = "strict"
 pythonVersion = "3.13"
 include = ["src", "tests"]
+exclude = ["tests/fixtures"]

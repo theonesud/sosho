@@ -8,7 +8,17 @@ from pydantic import BaseModel, ConfigDict
 @dataclass(frozen=True)
 class Config:
     api_prefix: str = "/api"
-    fetch_wrappers: tuple[str, ...] = ("fetch", "apiUrl")
+    fetch_wrappers: tuple[str, ...] = (
+        "fetch",
+        "apiUrl",
+        "request",
+        "requestEmpty",
+        "get",
+        "post",
+        "put",
+        "patch",
+        "delete",
+    )
     exclude_dirs: tuple[str, ...] = (
         "atlas",
         ".agents",
@@ -18,6 +28,15 @@ class Config:
         "dist",
         "build",
     )
+    exclude_paths: tuple[str, ...] = (
+        "packages/memory",
+        "packages/memory-graph",
+        "packages/yue2",
+        "docker/Dockerfile.yue2-gateway",
+        ".pi",
+        ".agents/skills",
+        "models",
+    )
 
 
 class ConfigFile(BaseModel):
@@ -26,6 +45,7 @@ class ConfigFile(BaseModel):
     api_prefix: str | None = None
     fetch_wrappers: tuple[str, ...] | None = None
     exclude_dirs: tuple[str, ...] | None = None
+    exclude_paths: tuple[str, ...] | None = None
 
 
 def load_config(root: Path) -> Config:

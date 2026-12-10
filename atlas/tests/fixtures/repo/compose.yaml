@@ -1,0 +1,15 @@
+services:
+  api:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      - APP_TOKEN=${APP_TOKEN_SRC}
+      - APP_REGION
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+  worker:
+    image: python:3.13
+    environment:
+      APP_POLL: "5"
+      NOISE: ${APP_SECRET_KEY:-dev}
