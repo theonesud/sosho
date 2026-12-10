@@ -17,6 +17,7 @@ ARCH_SQL = (
     "SELECT rule, src || CASE WHEN line > 0 THEN ':' || line ELSE '' END, dst, detail"
     " FROM v_arch_violations"
 )
+DEAD_SQL = "SELECT lang, kind, name, file, line FROM v_dead_symbols"
 ORDER = " ORDER BY 1, 2, 3, 4"
 METRICS_ORDER = " ORDER BY fan_in + fan_out DESC, path"
 
@@ -35,6 +36,7 @@ def count_map(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
             "SELECT tool || '.' || category, count(*) FROM diagnostics GROUP BY ALL",
         ),
         ("arch_violations", "SELECT rule, count(*) FROM v_arch_violations GROUP BY rule"),
+        ("dead_symbols", "SELECT lang, count(*) FROM v_dead_symbols GROUP BY lang"),
     )
     for prefix, sql in groups:
         total = 0

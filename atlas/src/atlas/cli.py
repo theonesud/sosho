@@ -8,7 +8,7 @@ import typer
 from atlas import report
 from atlas.config import load_config
 from atlas.db import connect, reset
-from atlas.ingest import backend, frontend, imports_py, imports_ts, infra, linters
+from atlas.ingest import backend, frontend, imports_py, imports_ts, infra, linters, scip
 
 app = typer.Typer(no_args_is_help=True)
 
@@ -20,6 +20,10 @@ TABLE_COUNTS = (
     "SELECT 'diagnostics', count(*) FROM diagnostics UNION ALL "
     "SELECT 'modules', count(*) FROM modules UNION ALL "
     "SELECT 'module_edges', count(*) FROM module_edges"
+)
+DEEP_COUNTS = (
+    "SELECT 'symbols', count(*) FROM symbols UNION ALL "
+    "SELECT 'symbol_refs', count(*) FROM symbol_refs"
 )
 
 
@@ -37,8 +41,10 @@ def fail(message: str) -> typer.Exit:
     return typer.Exit(2)
 
 
-def sync_db(root: Path, data: Path, echo: bool) -> duckdb.DuckDBPyConnection:
+def sync_db(root: Path, data: Path, echo: bool, deep: bool) -> duckdb.DuckDBPyConnection:
     start = time.monotonic()
+    root = root.resolve()
+    data = data.resolve()
     config = load_config(root)
     con = connect(data / "world.duckdb")
     reset(con)
@@ -48,9 +54,16 @@ def sync_db(root: Path, data: Path, echo: bool) -> duckdb.DuckDBPyConnection:
     imports_py.ingest(con, root, config)
     imports_ts.ingest(con, root, config)
     lint = linters.ingest(con, root, config)
+    scip_seconds = 0.0
+    if deep:
+        scip_seconds = scip.ingest(con, root, config, data / "scip")[2]
     if echo:
         for table, count in con.execute(TABLE_COUNTS).fetchall():
             typer.echo(f"{table}: {count}")
+        if deep:
+            for table, count in con.execute(DEEP_COUNTS).fetchall():
+                typer.echo(f"{table}: {count}")
+            typer.echo(f"scip: {scip_seconds:.1f}s")
         typer.echo(f"skipped linters: {', '.join(lint.skipped) or 'none'}")
         if lint.failed:
             typer.echo(f"failed linters: {', '.join(lint.failed)}")
@@ -58,7 +71,7 @@ def sync_db(root: Path, data: Path, echo: bool) -> duckdb.DuckDBPyConnection:
     return con
 
 
-LOCATED = ("API drift", "Env drift")
+LOCATED = ("API drift", "Env drift", "Dead symbols")
 
 
 def section(title: str, counts: list[tuple[str, int]], rows: list[report.Row], limit: int) -> None:
@@ -73,8 +86,12 @@ def section(title: str, counts: list[tuple[str, int]], rows: list[report.Row], l
 
 
 @app.command(help="Rebuild the database from the repository.")
-def sync(root: RootOpt = None, data: DataOpt = Path(".atlas")) -> None:
-    sync_db(root or default_root(), data, echo=True).close()
+def sync(
+    root: RootOpt = None,
+    data: DataOpt = Path(".atlas"),
+    deep: Annotated[bool, typer.Option(help="Also build the SCIP symbol graph.")] = False,
+) -> None:
+    sync_db(root or default_root(), data, echo=True, deep=deep).close()
 
 
 @app.command(help="Print API drift, env drift, and tightening summary.")
@@ -102,6 +119,8 @@ def audit(
         metrics = report.rows(con, report.METRICS_SQL, report.METRICS_ORDER)
         section("Module metrics", [("god_modules", counts["god_modules"])], metrics, limit)
         section("Architecture", arch, report.rows(con, report.ARCH_SQL), limit)
+        dead = [(k, v) for k, v in counts.items() if k.startswith("dead_symbols")]
+        section("Dead symbols", dead, report.rows(con, report.DEAD_SQL), limit)
     finally:
         con.close()
     if save:
@@ -113,12 +132,13 @@ def compare(
     root: RootOpt = None,
     data: DataOpt = Path(".atlas"),
     baseline: str = "baseline",
+    deep: Annotated[bool, typer.Option(help="Also build the SCIP symbol graph.")] = False,
 ) -> None:
     path = data / f"{baseline}.json"
     if not path.is_file():
         raise fail(f"baseline {path} not found, run atlas audit --save {baseline} first")
     old = report.load(path)
-    con = sync_db(root or default_root(), data, echo=False)
+    con = sync_db(root or default_root(), data, echo=False, deep=deep)
     try:
         new = report.count_map(con)
     finally:

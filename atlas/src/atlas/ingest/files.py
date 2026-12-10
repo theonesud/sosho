@@ -1,4 +1,6 @@
+import csv
 import os
+import tempfile
 from collections.abc import Iterator, Sequence
 from pathlib import Path
 
@@ -32,6 +34,18 @@ def is_excluded(rel: str, config: Config) -> bool:
 def insert_many(con: duckdb.DuckDBPyConnection, sql: str, rows: Sequence[Sequence[object]]) -> None:
     if rows:
         con.executemany(sql, rows)
+
+
+def copy_rows(con: duckdb.DuckDBPyConnection, table: str, rows: Sequence[Sequence[object]]) -> None:
+    if not rows:
+        return
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / f"{table}.csv"
+        with path.open("w", newline="", encoding="utf-8") as handle:
+            csv.writer(handle).writerows([r"\N" if v is None else v for v in row] for row in rows)
+        con.execute(
+            f"COPY {table} FROM '{path}' (HEADER false, NULLSTR '\\N', QUOTE '\"', ESCAPE '\"')"
+        )
 
 
 def unit_of(rel: str, depth: int) -> str:

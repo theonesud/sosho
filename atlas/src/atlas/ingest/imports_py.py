@@ -4,7 +4,7 @@ import duckdb
 from tree_sitter import Node
 
 from atlas.config import Config
-from atlas.ingest.files import insert_many, unit_of, walk_files
+from atlas.ingest.files import copy_rows, unit_of, walk_files
 from atlas.ingest.parse import line_of, parse, text, walk
 
 Edge = tuple[str, str, str, bool, int]
@@ -103,6 +103,6 @@ def ingest(con: duckdb.DuckDBPyConnection, root: Path, config: Config) -> int:
         source = (root / rel).read_bytes()
         modules.append(("py", rel, unit_of(rel, config.unit_depth), len(source.splitlines())))
         edges.extend(file_edges(rel, source, files, roots))
-    insert_many(con, "INSERT INTO modules VALUES (?, ?, ?, ?)", modules)
-    insert_many(con, "INSERT INTO module_edges VALUES (?, ?, ?, ?, ?)", edges)
+    copy_rows(con, "modules", modules)
+    copy_rows(con, "module_edges", edges)
     return len(edges)

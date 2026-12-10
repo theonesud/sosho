@@ -40,6 +40,7 @@ class Config:
     unit_depth: int = 3
     python_roots: tuple[str, ...] | None = None
     ts_projects: tuple[str, ...] = ("frontend",)
+    py_projects: tuple[str, ...] = ("backend",)
 
 
 class ConfigFile(BaseModel):
@@ -52,6 +53,7 @@ class ConfigFile(BaseModel):
     unit_depth: int | None = None
     python_roots: tuple[str, ...] | None = None
     ts_projects: tuple[str, ...] | None = None
+    py_projects: tuple[str, ...] | None = None
 
 
 def load_config(root: Path) -> Config:

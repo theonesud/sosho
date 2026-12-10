@@ -6,7 +6,7 @@ from typing import Any, cast
 import duckdb
 
 from atlas.config import Config
-from atlas.ingest.files import insert_many, unit_of
+from atlas.ingest.files import copy_rows, unit_of
 from atlas.ingest.linters import as_list, run
 
 Edge = tuple[str, str, str, bool, int]
@@ -67,7 +67,7 @@ def ingest(con: duckdb.DuckDBPyConnection, root: Path, config: Config) -> int:
     total = 0
     for project in config.ts_projects:
         modules, edges = project_rows(root, project, config)
-        insert_many(con, "INSERT INTO modules VALUES (?, ?, ?, ?)", modules)
-        insert_many(con, "INSERT INTO module_edges VALUES (?, ?, ?, ?, ?)", edges)
+        copy_rows(con, "modules", modules)
+        copy_rows(con, "module_edges", edges)
         total += len(edges)
     return total

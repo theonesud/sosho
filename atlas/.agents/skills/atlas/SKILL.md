@@ -39,6 +39,9 @@ Atlas scans the repository into one DuckDB file. SQL views report the drift. Run
 | `v_tightening_summary` | Linter finding counts by tool, category, and top folder. |
 | `v_cycles` | Import cycles of up to 8 files. |
 | `v_module_metrics` | Fan in, fan out, instability, and `god` flag for each file. |
+| `symbols` | Definitions from SCIP (`sync --deep` only): `lang`, `symbol`, `kind`, `name`, `file`, `line`, `end_line`. |
+| `symbol_refs` | Occurrences from SCIP: `lang`, `symbol`, `file`, `line`, `role`, `caller`. |
+| `v_dead_symbols` | Defined symbols with no ref or import row. Entrypoints, tests, and overrides are excluded. |
 | `v_arch_violations` | `against_flow`, `mutual`, and `unit_cycle` rows between units. |
 
 ## Limits

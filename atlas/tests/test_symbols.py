@@ -1,0 +1,63 @@
+import shutil
+from pathlib import Path
+
+from atlas.cli import app
+from atlas.db import connect
+from typer.testing import CliRunner
+
+FIXTURE = Path(__file__).parent / "fixtures" / "repo"
+UTIL = "scip-python python backend . `backend.core.util`/"
+
+
+def test_symbols_journey(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    shutil.copytree(FIXTURE, repo)
+    data = tmp_path / ".atlas"
+    opts = ["--root", str(repo), "--data", str(data)]
+    runner = CliRunner()
+
+    res = runner.invoke(app, ["sync", *opts])
+    assert res.exit_code == 0, res.output
+    assert "symbols:" not in res.output
+
+    res = runner.invoke(app, ["sync", "--deep", *opts])
+    assert res.exit_code == 0, res.output
+    lines = res.output.splitlines()
+    assert any(line.startswith("symbols: ") for line in lines)
+    assert any(line.startswith("symbol_refs: ") for line in lines)
+    assert any(line.startswith("scip: ") and line.endswith("s") for line in lines)
+
+    con = connect(data / "world.duckdb")
+    try:
+        assert con.execute(
+            "SELECT lang, kind, name, file, line FROM v_dead_symbols ORDER BY lang, file, line"
+        ).fetchall() == [
+            ("py", "function", "unused_helper", "backend/core/util.py", 10),
+            ("py", "class", "Settings", "backend/settings.py", 7),
+            ("py", "variable", "SECRET", "backend/settings.py", 15),
+            ("py", "variable", "MODE", "backend/settings.py", 16),
+            ("py", "variable", "REGION", "backend/settings.py", 17),
+            ("py", "class", "Credentials", "backend/settings.py", 20),
+            ("ts", "variable", "unusedExport", "frontend/graph/three.ts", 7),
+        ]
+        assert con.execute(
+            "SELECT s.name, x.reason FROM symbol_exclusions x JOIN symbols s USING (symbol)"
+            " WHERE s.name IN ('clean_token', 'check', 'create_item') ORDER BY s.name"
+        ).fetchall() == [
+            ("check", "route_handler"),
+            ("clean_token", "decorated_entrypoint"),
+            ("create_item", "route_handler"),
+        ]
+        assert con.execute(
+            "SELECT file, line, role, caller FROM symbol_refs WHERE symbol = ? AND role = 'ref'",
+            [f"{UTIL}used_helper()."],
+        ).fetchall() == [("backend/core/util.py", 11, "ref", f"{UTIL}unused_helper().")]
+    finally:
+        con.close()
+
+    res = runner.invoke(app, ["audit", *opts])
+    out = res.output.splitlines()
+    assert "dead_symbols: 7" in out
+    assert "dead_symbols.py: 6" in out
+    assert "dead_symbols.ts: 1" in out
+    assert "py function unused_helper backend/core/util.py:10" in out

@@ -1,3 +1,3 @@
-import { three } from "./three";
+import { three, usedExport } from "./three";
 
-export const two = (): number => three() + 1;
+export const two = (): number => three() + usedExport();

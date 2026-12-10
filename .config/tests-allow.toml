@@ -97,3 +97,8 @@ reason = "atlas/tests/fixtures/repo/ is sample input for the atlas scanner. It i
 path = "atlas/tests/fixtures/repo/backend/jobs/run.py"
 rule = "location"
 reason = "atlas/tests/fixtures/repo/ is sample input for the atlas scanner. It is not a test."
+
+[[allow]]
+path = "atlas/tests/test_symbols.py"
+rule = "location"
+reason = "atlas is a standalone uv project. Its tests and fixtures live in atlas/tests/ and run in the atlas environment."

@@ -3,7 +3,17 @@ from pathlib import Path
 
 import duckdb
 
-TABLES = ("api_edges", "env_vars", "infra_wiring", "diagnostics", "modules", "module_edges")
+TABLES = (
+    "api_edges",
+    "env_vars",
+    "infra_wiring",
+    "diagnostics",
+    "modules",
+    "module_edges",
+    "symbols",
+    "symbol_refs",
+    "symbol_exclusions",
+)
 VIEWS = (
     "v_env_drift",
     "v_api_drift",
@@ -11,6 +21,7 @@ VIEWS = (
     "v_cycles",
     "v_module_metrics",
     "v_arch_violations",
+    "v_dead_symbols",
 )
 SCHEMAS = ("schema.sql", "schema_v2.sql")
 

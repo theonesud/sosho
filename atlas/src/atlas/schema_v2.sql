@@ -108,3 +108,44 @@ FROM flow f
 JOIN me m ON m.su = f.su AND m.du = f.du
 UNION ALL
 SELECT 'unit_cycle', su, du, 0, min(cycle) FROM cyc_edges GROUP BY su, du;
+
+CREATE TABLE symbols (
+    lang TEXT,
+    symbol TEXT,
+    kind TEXT,
+    name TEXT,
+    file TEXT,
+    line INTEGER,
+    end_line INTEGER
+);
+
+CREATE TABLE symbol_refs (
+    lang TEXT,
+    symbol TEXT,
+    file TEXT,
+    line INTEGER,
+    role TEXT,
+    caller TEXT
+);
+
+CREATE TABLE symbol_exclusions (
+    lang TEXT,
+    symbol TEXT,
+    reason TEXT
+);
+
+CREATE VIEW v_dead_symbols AS
+SELECT s.lang, s.kind, s.name, s.file, s.line, s.symbol
+FROM symbols s
+WHERE s.kind IN ('function', 'method', 'class', 'interface', 'type', 'enum', 'variable')
+  AND NOT EXISTS (
+      SELECT 1 FROM symbol_exclusions x WHERE x.lang = s.lang AND x.symbol = s.symbol
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM symbol_refs r
+      WHERE r.lang = s.lang
+        AND r.symbol = s.symbol
+        AND r.role IN ('ref', 'import')
+        AND (r.file <> s.file OR r.line <> s.line)
+        AND r.caller IS DISTINCT FROM s.symbol
+  );
