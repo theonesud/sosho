@@ -52,3 +52,8 @@ reason = "atlas/tests/fixtures/repo/ is sample input for the atlas scanner. It i
 path = "atlas/tests/fixtures/repo/backend/settings.py"
 rule = "fallback"
 reason = "The fixture reads environment variables with os.getenv and os.environ.get so that atlas can detect these reads."
+
+[[allow]]
+path = "atlas/tests/test_cli.py"
+rule = "location"
+reason = "atlas is a standalone uv project. Its tests and fixtures live in atlas/tests/ and run in the atlas environment."

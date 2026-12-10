@@ -1,8 +1,141 @@
+import time
+from pathlib import Path
+from typing import Annotated
+
+import duckdb
 import typer
+
+from atlas import report
+from atlas.config import load_config
+from atlas.db import connect, reset
+from atlas.ingest import backend, frontend, infra, linters
 
 app = typer.Typer(no_args_is_help=True)
 
+MAX_QUERY_ROWS = 200
+TABLE_COUNTS = (
+    "SELECT 'api_edges', count(*) FROM api_edges UNION ALL "
+    "SELECT 'env_vars', count(*) FROM env_vars UNION ALL "
+    "SELECT 'infra_wiring', count(*) FROM infra_wiring UNION ALL "
+    "SELECT 'diagnostics', count(*) FROM diagnostics"
+)
 
-@app.callback()
-def main() -> None:
-    return None
+
+def default_root() -> Path:
+    out = linters.run(["git", "rev-parse", "--show-toplevel"], Path.cwd()).strip()
+    return Path(out) if out else Path.cwd()
+
+
+RootOpt = Annotated[Path | None, typer.Option("--root", help="Repo root (default: git top).")]
+DataOpt = Annotated[Path, typer.Option("--data", help="Data directory.")]
+
+
+def fail(message: str) -> typer.Exit:
+    typer.echo(f"error: {message}", err=True)
+    return typer.Exit(2)
+
+
+def sync_db(root: Path, data: Path, echo: bool) -> duckdb.DuckDBPyConnection:
+    start = time.monotonic()
+    config = load_config(root)
+    con = connect(data / "world.duckdb")
+    reset(con)
+    backend.ingest(con, root, config)
+    frontend.ingest(con, root, config)
+    infra.ingest(con, root, config)
+    lint = linters.ingest(con, root, config)
+    if echo:
+        for table, count in con.execute(TABLE_COUNTS).fetchall():
+            typer.echo(f"{table}: {count}")
+        typer.echo(f"skipped linters: {', '.join(lint.skipped) or 'none'}")
+        if lint.failed:
+            typer.echo(f"failed linters: {', '.join(lint.failed)}")
+        typer.echo(f"elapsed: {time.monotonic() - start:.1f}s")
+    return con
+
+
+def section(title: str, counts: list[tuple[str, int]], rows: list[report.Row], limit: int) -> None:
+    typer.echo(f"== {title} ==")
+    for key, count in counts:
+        typer.echo(f"{key}: {count}")
+    located = title != "Tightening summary"
+    for row in rows[:limit]:
+        typer.echo(report.format_row(row, located))
+    if len(rows) > limit:
+        typer.echo(f"... {len(rows) - limit} more")
+
+
+@app.command(help="Rebuild the database from the repository.")
+def sync(root: RootOpt = None, data: DataOpt = Path(".atlas")) -> None:
+    sync_db(root or default_root(), data, echo=True).close()
+
+
+@app.command(help="Print API drift, env drift, and tightening summary.")
+def audit(
+    root: RootOpt = None,
+    data: DataOpt = Path(".atlas"),
+    save: Annotated[str | None, typer.Option(help="Write counts to <data>/NAME.json.")] = None,
+    limit: int = 40,
+) -> None:
+    path = data / "world.duckdb"
+    if not path.is_file():
+        raise fail("no database found, run atlas sync first")
+    con = duckdb.connect(str(path), read_only=True)
+    try:
+        counts = report.count_map(con)
+        api = [(k, v) for k, v in counts.items() if k.startswith("api_drift.")]
+        env = [(k, v) for k, v in counts.items() if k.startswith("env_drift.")]
+        diag = [(k, v) for k, v in counts.items() if k.startswith("diagnostics.")]
+        section("API drift", api, report.rows(con, report.API_SQL), limit)
+        section("Env drift", env, report.rows(con, report.ENV_SQL), limit)
+        section("Tightening summary", diag, report.rows(con, report.TIGHT_SQL), limit)
+    finally:
+        con.close()
+    if save:
+        report.save(data / f"{save}.json", counts)
+
+
+@app.command(help="Sync, then compare counts with a saved baseline.")
+def compare(
+    root: RootOpt = None,
+    data: DataOpt = Path(".atlas"),
+    baseline: str = "baseline",
+) -> None:
+    path = data / f"{baseline}.json"
+    if not path.is_file():
+        raise fail(f"baseline {path} not found, run atlas audit --save {baseline} first")
+    old = report.load(path)
+    con = sync_db(root or default_root(), data, echo=False)
+    try:
+        new = report.count_map(con)
+    finally:
+        con.close()
+    totals = ("api_drift", "env_drift", "diagnostics")
+    for key in sorted(set(old) | set(new)):
+        if key not in totals and old.get(key, 0) != new.get(key, 0):
+            typer.echo(f"{key}: {old.get(key, 0)} -> {new.get(key, 0)}")
+    for key in totals:
+        typer.echo(f"{key}: {old.get(key, 0)} -> {new.get(key, 0)}")
+    if any(new.get(key, 0) > old.get(key, 0) for key in new):
+        raise typer.Exit(1)
+
+
+@app.command(help="Run read-only SQL against the database.")
+def query(sql: str, data: DataOpt = Path(".atlas")) -> None:
+    path = data / "world.duckdb"
+    if not path.is_file():
+        raise fail("no database found, run atlas sync first")
+    con = duckdb.connect(str(path), read_only=True)
+    try:
+        cursor = con.execute(sql)
+        header = [column[0] for column in cursor.description or []]
+        found = cursor.fetchall()
+    except duckdb.Error as error:
+        raise fail(str(error)) from error
+    finally:
+        con.close()
+    typer.echo("\t".join(header))
+    for found_row in found[:MAX_QUERY_ROWS]:
+        typer.echo("\t".join(str(item) for item in found_row))
+    if len(found) > MAX_QUERY_ROWS:
+        typer.echo(f"... {len(found) - MAX_QUERY_ROWS} more")
