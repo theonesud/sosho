@@ -22,7 +22,7 @@ EXISTS := while read -r f; do [ -f "$$f" ] && echo "$$f"; done; true
 SH_FILES = $(shell $(LS) -- '*.sh' $(EXCL) | ($(EXISTS)))
 DOCKER_FILES = $(shell $(LS) -- ':(glob)**/Dockerfile*' ':(glob)**/*.Dockerfile' $(EXCL) | ($(EXISTS)))
 TOML_FILES = $(shell $(LS) -- '*.toml' $(EXCL) | ($(EXISTS)))
-PY_FILES = $(shell $(LS) -- '*.py' $(EXCL) | ($(EXISTS)))
+PY_FILES = $(shell $(LS) -- '*.py' $(EXCL) ':(exclude)atlas' | ($(EXISTS)))
 TSCONFIGS = $(shell $(LS) -- frontend/tsconfig.json | ($(EXISTS)))
 MD_FILES = $(shell $(LS) -- '*.md' $(EXCL_MD) | ($(EXISTS)))
 ALL_FILES = $(shell $(LS) $(EXCL) | ($(EXISTS)))
@@ -135,6 +135,7 @@ endif
 	echo "== pytest"; \
 	(cd backend && $(RUN) uv run pytest -q -rs $(PYTEST_SELECT) $(COVFLAG)); t=$$?; \
 	if [ $$t -eq 5 ]; then echo "NOTE: no pytest tests found. Skip."; elif [ $$t -ne 0 ]; then rc=1; fi; \
+	echo "== atlas"; (cd atlas && $(RUN) uv run pyright && $(RUN) uv run pytest -q) || rc=1; \
 	if [ -z "$(FAST)" ]; then \
 		echo "== outdated dependencies (warnings only)"; \
 		$(PNPM) outdated || true; \
