@@ -13,7 +13,8 @@ SCOPE_MACRO = (
 )
 CODE_MACRO = (
     "CREATE TEMP MACRO is_code(k) AS "
-    "list_contains(['function', 'method', 'class', 'variable', 'interface', 'type', 'enum'], k)"
+    "list_contains(['function', 'method', 'class', 'variable', 'interface', 'type', 'enum',"
+    " 'property'], k)"
 )
 TEST_MACRO = "CREATE TEMP MACRO is_test(u) AS regexp_matches(u, '(:tests|/tests)$')"
 ENTRY_FILE = "/main.tsx"
@@ -94,14 +95,29 @@ def cycles_section(con: duckdb.DuckDBPyConnection, scope: list[str], limit: int)
     return clip(f"Cycles ({len(keep)})", keep, limit)
 
 
-def arch_section(con: duckdb.DuckDBPyConnection, scope: list[str], limit: int) -> list[str]:
+def arch_rows(
+    con: duckdb.DuckDBPyConnection, scope: list[str]
+) -> list[tuple[str, str, int, str, str]]:
     rows = con.execute(
         "SELECT rule, src, line, dst, detail FROM v_arch_violations ORDER BY rule, src, dst"
     ).fetchall()
+    seen: set[str] = set()
+    keep: list[tuple[str, str, int, str, str]] = []
+    for rule, src, line, dst, detail in rows:
+        if not (under(str(src), scope) or under(str(dst), scope)):
+            continue
+        if rule == "unit_cycle":
+            if detail in seen:
+                continue
+            seen.add(str(detail))
+        keep.append((str(rule), str(src), int(line), str(dst), str(detail)))
+    return keep
+
+
+def arch_section(con: duckdb.DuckDBPyConnection, scope: list[str], limit: int) -> list[str]:
     keep = [
         f"{rule} {src}{f':{line}' if line else ''} {dst} {detail}"
-        for rule, src, line, dst, detail in rows
-        if under(str(src), scope) or under(str(dst), scope)
+        for rule, src, line, dst, detail in arch_rows(con, scope)
     ]
     return clip(f"Arch violations ({len(keep)})", keep, limit)
 
@@ -277,26 +293,19 @@ def dfs(
     return out
 
 
-def site_symbol(con: duckdb.DuckDBPyConnection, file: str, line: int) -> tuple[str, bool] | None:
+def site_symbol(con: duckdb.DuckDBPyConnection, file: str, line: int) -> str | None:
     found = con.execute(
         "SELECT symbol FROM symbols WHERE lang = 'ts' AND file = ?"
         " AND is_code(kind) AND line <= ? AND end_line >= ?"
         " ORDER BY end_line - line, line DESC LIMIT 1",
         [file, line, line],
     ).fetchone()
-    if found:
-        return str(found[0]), False
-    near = con.execute(
-        "SELECT symbol FROM symbols WHERE lang = 'ts' AND file = ?"
-        " AND is_code(kind) AND line <= ? ORDER BY line DESC LIMIT 1",
-        [file, line],
-    ).fetchone()
-    return (str(near[0]), True) if near else None
+    return str(found[0]) if found else None
 
 
 def frontend_calls(
     con: duckdb.DuckDBPyConnection, handler: Handler
-) -> list[tuple[str, str, int, tuple[str, bool] | None]]:
+) -> list[tuple[str, str, int, str | None]]:
     rows = con.execute(
         "SELECT method, file, line FROM api_edges WHERE side = 'frontend' AND path_norm = ?"
         " AND (method IS NULL OR method = ?) ORDER BY file, line",
@@ -341,16 +350,14 @@ def blast_lines(con: duckdb.DuckDBPyConnection, target: str, depth: int, limit: 
     marks: dict[str, str] = {}
     http: list[tuple[str, str | None]] = []
     jumps: list[tuple[str, int]] = []
-    sites: dict[str, str] = {}
     for symbol, found in handlers.items():
         for h in found:
             marks[symbol] = f" [route {h.method} {h.path}]"
             http.append((f"{h.method} {h.path_norm} {h.file}:{h.line}", ""))
             for method, ffile, fline, site in frontend_calls(con, h):
-                http.append((f"  <- {method} call {ffile}:{fline}", site[0] if site else None))
+                http.append((f"  <- {method} call {ffile}:{fline}", site))
                 if site is not None:
-                    jumps.append((site[0], depths[symbol] + 1))
-                    sites[site[0]] = "~" if site[1] else ""
+                    jumps.append((site, depths[symbol] + 1))
     ts_starts = ts + jumps
     ts_edges = callers_of(con, [("ts", s, d) for s, d in ts_starts], depth) if ts_starts else {}
     ts_nodes = dfs(ts_starts, ts_edges, depth)
@@ -370,11 +377,7 @@ def blast_lines(con: duckdb.DuckDBPyConnection, target: str, depth: int, limit: 
         for text, sym in http
     ]
     out += clip("HTTP routes", named, limit)
-    out += clip(
-        "Frontend (by depth)",
-        tree_lines(ts_nodes, info, {k: v for k, v in sites.items() if v}, ts_imp),
-        limit,
-    )
+    out += clip("Frontend (by depth)", tree_lines(ts_nodes, info, {}, ts_imp), limit)
     tops = [f"{info[s].label()}" for s in top if s in info and info[s].kind != "module"]
     out += clip("Top-level frontend symbols", tops, limit)
     out.append(
@@ -426,7 +429,8 @@ def boundary_section(con: duckdb.DuckDBPyConnection, scope: list[str], limit: in
         "WITH e AS (SELECT DISTINCT src, dst FROM module_edges WHERE NOT external)"
         " SELECT s.unit, d.unit, count(*) FROM e JOIN modules s ON s.path = e.src"
         " JOIN modules d ON d.path = e.dst WHERE in_scope(e.src, ?::VARCHAR[]) = {out}"
-        " AND in_scope(e.dst, ?::VARCHAR[]) = {inn} GROUP BY 1, 2 ORDER BY 3 DESC, 1, 2"
+        " AND in_scope(e.dst, ?::VARCHAR[]) = {inn} AND NOT is_test(s.unit)"
+        " AND NOT is_test(d.unit) GROUP BY 1, 2 ORDER BY 3 DESC, 1, 2"
     )
     out: list[str] = []
     for title, flags in (("Edges out", ("true", "false")), ("Edges in", ("false", "true"))):
@@ -463,9 +467,8 @@ def health_lines(con: duckdb.DuckDBPyConnection, scope: list[str]) -> list[str]:
     cycles = [c for c, _ in con.execute("SELECT cycle, 0 FROM v_cycles").fetchall()]
     mine = [c for c in cycles if any(under(p, scope) for p in str(c).split(" -> "))]
     arch: dict[str, int] = {}
-    for rule, src, dst in con.execute("SELECT rule, src, dst FROM v_arch_violations").fetchall():
-        if under(str(src), scope) or under(str(dst), scope):
-            arch[str(rule)] = arch.get(str(rule), 0) + 1
+    for rule, *_ in arch_rows(con, scope):
+        arch[rule] = arch.get(rule, 0) + 1
     return [
         "== Health ==",
         count_pairs("api_drift", api),

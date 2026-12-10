@@ -40,6 +40,7 @@ class Occurrence:
     symbol: str
     roles: int
     enclosing: tuple[int, int] | None
+    col: int = 0
 
 
 @dataclass(frozen=True)
@@ -165,11 +166,12 @@ def occurrence(buf: bytes) -> Occurrence | None:
             enclosing = typed_span(
                 number, as_bytes(value), OCC_SINGLE_ENCLOSING, OCC_MULTI_ENCLOSING
             )
-    where = where or span(int_list(raw_range))
+    raw = int_list(raw_range)
+    where = where or span(raw)
     enclosing = enclosing or span(int_list(raw_enclosing))
     if where is None:
         return None
-    return Occurrence(where[0], symbol, roles, enclosing)
+    return Occurrence(where[0], symbol, roles, enclosing, raw[1] if len(raw) > 1 else 0)
 
 
 def relationship(buf: bytes) -> str | None:

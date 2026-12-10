@@ -23,7 +23,7 @@ def test_cli_journey(tmp_path: Path) -> None:
     assert res.exit_code == 0, res.output
     lines = res.output.splitlines()
     assert lines[:6] == [
-        "api_edges: 13",
+        "api_edges: 14",
         "env_vars: 23",
         "infra_wiring: 6",
         "diagnostics: 1",
@@ -72,7 +72,7 @@ def test_cli_journey(tmp_path: Path) -> None:
 
     res = runner.invoke(app, ["query", "SELECT count(*) AS n FROM api_edges", "--data", str(data)])
     assert res.exit_code == 0
-    assert res.output.splitlines() == ["n", "14"]
+    assert res.output.splitlines() == ["n", "15"]
 
     res = runner.invoke(
         app, ["query", "INSERT INTO env_vars VALUES ('A','b','c',1)", "--data", str(data)]

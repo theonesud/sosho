@@ -27,7 +27,7 @@ def test_ingest_journey(tmp_path: Path) -> None:
     try:
         reset(con)
         assert backend.ingest(con, repo, config) == 12
-        assert frontend.ingest(con, repo, config) == 11
+        assert frontend.ingest(con, repo, config) == 12
         assert infra.ingest(con, repo, config) == 19
         lint = linters.ingest(con, repo, config)
         assert lint.failed == []

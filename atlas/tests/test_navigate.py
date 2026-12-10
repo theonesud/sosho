@@ -41,6 +41,7 @@ def check_map(runner: CliRunner, data: Path) -> None:
     assert "frontend edges=0 modules=2 loc=27 inst=-" in out
     assert "== Cycles (2) ==" in out
     assert f"unit_cycle backend/core backend/jobs {CYCLE}" in out
+    assert sum(line.startswith("unit_cycle ") for line in out) == 1
     assert "== Backend routes (6) ==" in out
     assert "GET /workflow/runs/{run_id} backend/routes/workflow/runs.py:6" in out
     assert "== Frontend entry points (3, no internal importer) ==" in out
@@ -73,6 +74,18 @@ def check_blast(runner: CliRunner, data: Path) -> None:
         "== Top-level frontend symbols ==",
         "summary: backend=2 routes=1 frontend=4 top_level=0",
     ]
+
+    res = runner.invoke(
+        app,
+        ["blast", "backend/routes/workflow/items.py:get_item", "--depth", "4", "--data", str(data)],
+    )
+    assert res.exit_code == 0, res.output
+    out = res.output.splitlines()
+    assert "  <- ANY call frontend/graph/run.ts:10 in path" in out
+    assert "d1 path property frontend/graph/run.ts:10" in out
+    assert "  d2 getItem property frontend/graph/run.ts:15" in out
+    assert "    d3 loadItem variable frontend/graph/run.ts:18" in out
+    assert "      d4 showRun variable frontend/graph/run.ts:4" in out
 
     res = runner.invoke(app, ["blast", "backend/core/util.py:used_helper", "--data", str(data)])
     assert "  d1 unused_helper function backend/core/util.py:10" in res.output.splitlines()

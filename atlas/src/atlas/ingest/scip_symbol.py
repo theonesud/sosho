@@ -2,6 +2,8 @@ import re
 
 Descriptor = tuple[str, str]
 
+TS_SCHEME = "scip-typescript "
+COUNTER = re.compile(r"\d+$")
 IDENT = re.compile(r"[A-Za-z0-9_+\-$]+")
 SCIP_KINDS = {7: "class", 11: "enum", 17: "function", 21: "interface", 26: "method", 55: "type"}
 
@@ -82,4 +84,6 @@ def describe(symbol: str, scip_kind: int) -> tuple[str, str]:
         return SCIP_KINDS.get(scip_kind, "class"), name
     if suffix == ".":
         return term_kind(found, scip_kind), name
+    if suffix == ":" and symbol.startswith(TS_SCHEME):
+        return "property", COUNTER.sub("", name)
     return (suffix if suffix in ("param", "typeparam") else "module"), name

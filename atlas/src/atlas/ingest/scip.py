@@ -6,7 +6,7 @@ from pathlib import Path
 import duckdb
 
 from atlas.config import Config
-from atlas.ingest import exclusions, scip_proto
+from atlas.ingest import exclusions, scip_proto, scip_spans
 from atlas.ingest.files import copy_rows, is_excluded
 from atlas.ingest.linters import run
 from atlas.ingest.scip_symbol import describe
@@ -18,6 +18,9 @@ DEF, IMPORT, WRITE = 1, 2, 4
 Symbol = tuple[str, str, str, str, str, int, int]
 Ref = tuple[str, str, str, int, str, str | None]
 Mark = tuple[str, str, str]
+Point = tuple[int, int]
+Extent = tuple[Point, Point, str]
+FAR = 1 << 30
 
 
 @dataclass
@@ -25,6 +28,7 @@ class Rows:
     symbols: list[Symbol] = field(default_factory=list[Symbol])
     refs: list[Ref] = field(default_factory=list[Ref])
     marks: list[Mark] = field(default_factory=list[Mark])
+    unspanned: int = 0
 
 
 @dataclass(frozen=True)
@@ -33,6 +37,7 @@ class Scope:
     prefix: str
     config: Config
     marks: dict[str, dict[int, str]]
+    root: Path | None = None
 
 
 def role_of(roles: int) -> str:
@@ -49,32 +54,59 @@ def mark_symbol(name: str, file: str, scope: Scope) -> str | None:
     return exclusions.file_reason(file, scope.config)
 
 
+def definition_spans(
+    doc: scip_proto.Document, scope: Scope, rows: Rows
+) -> tuple[list[Extent], dict[tuple[str, int], scip_spans.Span]]:
+    found = scip_spans.definition_spans(scope.root / doc.path) if scope.root else {}
+    extents: list[Extent] = []
+    named: dict[tuple[str, int], scip_spans.Span] = {}
+    for o in doc.occurrences:
+        if not o.roles & DEF or o.symbol.startswith("local "):
+            continue
+        mine = found.get((o.line, o.col))
+        if mine:
+            named[(o.symbol, o.line)] = mine
+            extents.append((mine.start, mine.end, o.symbol))
+            continue
+        if scope.root and not o.symbol.endswith("/"):
+            rows.unspanned += 1
+        if o.enclosing:
+            extents.append(((o.enclosing[0], 0), (o.enclosing[1], FAR), o.symbol))
+    return extents, named
+
+
+def innermost(extents: list[Extent], occ: scip_proto.Occurrence) -> str | None:
+    at = (occ.line, occ.col)
+    inner = [e for e in extents if e[0] <= at < e[1] and e[2] != occ.symbol]
+    if not inner:
+        return None
+    return min(inner, key=lambda e: (-e[0][0], -e[0][1], e[1]))[2]
+
+
 def document_rows(doc: scip_proto.Document, scope: Scope, rows: Rows) -> None:
     file = scope.prefix + doc.path
     if is_excluded(file, scope.config):
         return
     infos = {i.symbol: i for i in doc.symbols}
     decorated = scope.marks.get(file, {})
-    spans = [
-        (o.enclosing[0], o.enclosing[1], o.symbol)
-        for o in doc.occurrences
-        if o.roles & DEF and o.enclosing and not o.symbol.startswith("local ")
-    ]
+    extents, named = definition_spans(doc, scope, rows)
     seen: set[tuple[str, int]] = set()
     for occ in doc.occurrences:
         if not occ.symbol or occ.symbol.startswith("local "):
             continue
         role = role_of(occ.roles)
         line = occ.line + 1
-        inner = [s for s in spans if s[0] <= occ.line <= s[1] and s[2] != occ.symbol]
-        caller = min(inner, key=lambda s: s[1] - s[0])[2] if inner else None
-        rows.refs.append((scope.lang, occ.symbol, file, line, role, caller))
+        rows.refs.append((scope.lang, occ.symbol, file, line, role, innermost(extents, occ)))
         if role != "def" or (occ.symbol, line) in seen:
             continue
         seen.add((occ.symbol, line))
         info = infos.get(occ.symbol)
         kind, name = describe(occ.symbol, info.kind if info else 0)
-        end = occ.enclosing[1] + 1 if occ.enclosing else line
+        mine = named.get((occ.symbol, occ.line))
+        if kind == "property" and mine:
+            name = mine.name
+        scip_end = occ.enclosing[1] + 1 if occ.enclosing else line
+        end = mine.end[0] + 1 if mine else scip_end
         rows.symbols.append((scope.lang, occ.symbol, kind, name, file, line, end))
         reason = mark_symbol(name, file, scope)
         if kind in CALLABLE_KINDS:
@@ -142,7 +174,7 @@ def ingest(
         out = work / f"ts-{project.replace('/', '_')}.scip"
         index_typescript(root, project, out)
         for doc in load(out, "ts"):
-            document_rows(doc, Scope("ts", f"{project}/", config, {}), rows)
+            document_rows(doc, Scope("ts", f"{project}/", config, {}, root / project), rows)
     copy_rows(con, "symbols", rows.symbols)
     copy_rows(con, "symbol_refs", rows.refs)
     copy_rows(con, "symbol_exclusions", rows.marks)
