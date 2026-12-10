@@ -67,7 +67,7 @@ services:
     image: sosho-strata:db324c5
     pull_policy: build
     container_name: strata
-    restart: unless-stopped
+    restart: "no"
     depends_on:
       model-download:
         condition: service_completed_successfully
