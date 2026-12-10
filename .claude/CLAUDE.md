@@ -20,3 +20,4 @@
    - Edit docs.
    - Make mechanical moves.
    - Write reports.
+7. Use a subagent only when it is necessary. Do a small task in the main session. Examples are a known file read, a short search, and a small edit.
