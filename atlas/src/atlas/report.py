@@ -18,6 +18,14 @@ ARCH_SQL = (
     " FROM v_arch_violations"
 )
 DEAD_SQL = "SELECT lang, kind, name, file, line FROM v_dead_symbols"
+DUP_SQL = (
+    "SELECT tokens, lines, file_a || ':' || start_a, file_b || ':' || start_b"
+    " FROM v_duplicates WHERE NOT is_test"
+)
+DUP_ORDER = " ORDER BY tokens DESC, file_a, start_a"
+COMPLEXITY_SQL = "SELECT issue, name, file || ':' || line, value FROM v_complexity"
+COMPLEXITY_ORDER = " ORDER BY issue, value DESC, file, line"
+TEST_ONLY_SQL = "SELECT lang, kind, name, file || ':' || line FROM v_test_only"
 ORDER = " ORDER BY 1, 2, 3, 4"
 METRICS_ORDER = " ORDER BY fan_in + fan_out DESC, path"
 
@@ -44,6 +52,14 @@ def count_map(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
             result[f"{prefix}.{key}"] = count
             total += count
         result[prefix] = total
+    result["duplicates"] = scalar(con, "SELECT count(*) FROM v_duplicates WHERE NOT is_test")
+    for prefix, sql in (
+        ("complexity", "SELECT issue, count(*) FROM v_complexity GROUP BY issue"),
+        ("untested", "SELECT lang, count(*) FROM v_untested GROUP BY lang"),
+    ):
+        for key, count in sorted(con.execute(sql).fetchall()):
+            result[f"{prefix}.{key}"] = count
+    result["test_only"] = scalar(con, "SELECT count(*) FROM v_test_only")
     result["cycles"] = scalar(con, "SELECT count(*) FROM v_cycles")
     result["god_modules"] = scalar(con, "SELECT count(*) FROM v_module_metrics WHERE god")
     return result

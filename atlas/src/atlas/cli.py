@@ -9,7 +9,17 @@ import typer
 from atlas import graph, report
 from atlas.config import load_config
 from atlas.db import connect, reset
-from atlas.ingest import backend, frontend, imports_py, imports_ts, infra, linters, scip
+from atlas.ingest import (
+    backend,
+    duplicates,
+    frontend,
+    functions,
+    imports_py,
+    imports_ts,
+    infra,
+    linters,
+    scip,
+)
 
 app = typer.Typer(no_args_is_help=True)
 
@@ -54,6 +64,8 @@ def sync_db(root: Path, data: Path, echo: bool, deep: bool) -> duckdb.DuckDBPyCo
     infra.ingest(con, root, config)
     imports_py.ingest(con, root, config)
     imports_ts.ingest(con, root, config)
+    clones = duplicates.ingest(con, root, config, data)
+    funcs = functions.ingest(con, root, config)
     lint = linters.ingest(con, root, config)
     scip_seconds = 0.0
     if deep:
@@ -68,6 +80,8 @@ def sync_db(root: Path, data: Path, echo: bool, deep: bool) -> duckdb.DuckDBPyCo
         typer.echo(f"skipped linters: {', '.join(lint.skipped) or 'none'}")
         if lint.failed:
             typer.echo(f"failed linters: {', '.join(lint.failed)}")
+        typer.echo(f"duplicates: {clones}")
+        typer.echo(f"functions: {funcs}")
         typer.echo(f"elapsed: {time.monotonic() - start:.1f}s")
     return con
 
@@ -122,6 +136,14 @@ def audit(
         section("Architecture", arch, report.rows(con, report.ARCH_SQL), limit)
         dead = [(k, v) for k, v in counts.items() if k.startswith("dead_symbols")]
         section("Dead symbols", dead, report.rows(con, report.DEAD_SQL), limit)
+        dups = [("duplicates", counts["duplicates"])]
+        section("Duplicates", dups, report.rows(con, report.DUP_SQL, report.DUP_ORDER), limit)
+        cx = [(k, v) for k, v in counts.items() if k.startswith("complexity.")]
+        cx_rows = report.rows(con, report.COMPLEXITY_SQL, report.COMPLEXITY_ORDER)
+        section("Complexity", cx, cx_rows, limit)
+        tests = [(k, v) for k, v in counts.items() if k.startswith("untested.")]
+        tests.append(("test_only", counts["test_only"]))
+        section("Tests", tests, report.rows(con, report.TEST_ONLY_SQL), limit)
     finally:
         con.close()
     if save:

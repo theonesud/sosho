@@ -155,6 +155,38 @@ def dead_section(con: duckdb.DuckDBPyConnection, scope: list[str], limit: int) -
     return clip(f"Dead symbols ({total})", [f"{unit} {n}" for unit, n in rows], limit)
 
 
+def duplicates_section(con: duckdb.DuckDBPyConnection, scope: list[str], limit: int) -> list[str]:
+    rows = con.execute(
+        "SELECT tokens, file_a, start_a, file_b, start_b FROM v_duplicates WHERE NOT is_test"
+        " AND (in_scope(file_a, ?::VARCHAR[]) OR in_scope(file_b, ?::VARCHAR[]))"
+        " ORDER BY tokens DESC, file_a, start_a",
+        [scope, scope],
+    ).fetchall()
+    lines = [f"{t} tokens {a}:{sa} {b}:{sb}" for t, a, sa, b, sb in rows]
+    return clip(f"Duplicates ({len(lines)})", lines, limit)
+
+
+def complexity_section(con: duckdb.DuckDBPyConnection, scope: list[str], limit: int) -> list[str]:
+    rows = con.execute(
+        "SELECT c.issue, c.name, c.file, c.line, c.value FROM v_complexity c"
+        " JOIN limits l ON l.issue = c.issue WHERE in_scope(c.file, ?::VARCHAR[])"
+        " ORDER BY c.value::DOUBLE / l.value DESC, c.file, c.line",
+        [scope],
+    ).fetchall()
+    lines = [f"{issue} {name} {file}:{line} {value}" for issue, name, file, line, value in rows]
+    return clip(f"Complexity hotspots ({len(lines)})", lines, limit)
+
+
+def untested_section(con: duckdb.DuckDBPyConnection, scope: list[str], limit: int) -> list[str]:
+    rows = con.execute(
+        "SELECT m.unit, count(*) FROM v_untested u JOIN modules m ON m.path = u.file"
+        " WHERE in_scope(u.file, ?::VARCHAR[]) GROUP BY m.unit ORDER BY 2 DESC, 1",
+        [scope],
+    ).fetchall()
+    total = sum(int(n) for _, n in rows)
+    return clip(f"Untested symbols ({total})", [f"{unit} {n}" for unit, n in rows], limit)
+
+
 def map_lines(con: duckdb.DuckDBPyConnection, subdir: str | None, limit: int) -> list[str]:
     scope = [norm_scope(subdir)]
     out: list[str] = []
@@ -166,6 +198,9 @@ def map_lines(con: duckdb.DuckDBPyConnection, subdir: str | None, limit: int) ->
         routes_section,
         entries_section,
         dead_section,
+        duplicates_section,
+        complexity_section,
+        untested_section,
     ):
         out.extend(build(con, scope, limit))
     return out
@@ -464,6 +499,29 @@ def health_lines(con: duckdb.DuckDBPyConnection, scope: list[str]) -> list[str]:
         " GROUP BY lang ORDER BY lang",
         scope,
     )
+    dups = con.execute(
+        "SELECT count(*) FROM v_duplicates WHERE NOT is_test"
+        " AND (in_scope(file_a, ?::VARCHAR[]) OR in_scope(file_b, ?::VARCHAR[]))",
+        [scope, scope],
+    ).fetchone()
+    cx = grouped(
+        con,
+        "SELECT issue, count(*) FROM v_complexity WHERE in_scope(file, ?::VARCHAR[])"
+        " GROUP BY issue ORDER BY issue",
+        scope,
+    )
+    untested = grouped(
+        con,
+        "SELECT lang, count(*) FROM v_untested WHERE in_scope(file, ?::VARCHAR[])"
+        " GROUP BY lang ORDER BY lang",
+        scope,
+    )
+    test_only = grouped(
+        con,
+        "SELECT lang, count(*) FROM v_test_only WHERE in_scope(file, ?::VARCHAR[])"
+        " GROUP BY lang ORDER BY lang",
+        scope,
+    )
     cycles = [c for c, _ in con.execute("SELECT cycle, 0 FROM v_cycles").fetchall()]
     mine = [c for c in cycles if any(under(p, scope) for p in str(c).split(" -> "))]
     arch: dict[str, int] = {}
@@ -476,6 +534,10 @@ def health_lines(con: duckdb.DuckDBPyConnection, scope: list[str]) -> list[str]:
         f"cycles: {len(mine)}",
         count_pairs("arch_violations", sorted(arch.items())),
         count_pairs("dead_symbols", dead),
+        f"duplicates: {dups[0] if dups else 0}",
+        count_pairs("complexity", cx),
+        count_pairs("untested", untested),
+        count_pairs("test_only", test_only),
         count_pairs("diagnostics", diag),
     ]
 

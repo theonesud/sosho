@@ -107,3 +107,23 @@ reason = "atlas is a standalone uv project. Its tests and fixtures live in atlas
 path = "atlas/tests/test_navigate.py"
 rule = "location"
 reason = "atlas is a standalone uv project. Its tests and fixtures live in atlas/tests/ and run in the atlas environment."
+
+[[allow]]
+path = "atlas/tests/test_quality.py"
+rule = "location"
+reason = "atlas is a standalone uv project. Its tests and fixtures live in atlas/tests/ and run in the atlas environment."
+
+[[allow]]
+path = "atlas/tests/fixtures/repo/backend/quality/dup_a.py"
+rule = "location"
+reason = "atlas/tests/fixtures/repo/ is sample input for the atlas scanner. It is not a test."
+
+[[allow]]
+path = "atlas/tests/fixtures/repo/backend/quality/dup_b.py"
+rule = "location"
+reason = "atlas/tests/fixtures/repo/ is sample input for the atlas scanner. It is not a test."
+
+[[allow]]
+path = "atlas/tests/fixtures/repo/backend/quality/tests/calls.py"
+rule = "location"
+reason = "atlas/tests/fixtures/repo/ is sample input for the atlas scanner. It is not a test."

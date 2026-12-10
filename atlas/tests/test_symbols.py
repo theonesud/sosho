@@ -33,6 +33,7 @@ def test_symbols_journey(tmp_path: Path) -> None:
             "SELECT lang, kind, name, file, line FROM v_dead_symbols ORDER BY lang, file, line"
         ).fetchall() == [
             ("py", "function", "unused_helper", "backend/core/util.py", 10),
+            ("py", "function", "combine", "backend/quality/dup_b.py", 18),
             ("py", "class", "Settings", "backend/settings.py", 7),
             ("py", "variable", "SECRET", "backend/settings.py", 15),
             ("py", "variable", "MODE", "backend/settings.py", 16),
@@ -57,7 +58,7 @@ def test_symbols_journey(tmp_path: Path) -> None:
 
     res = runner.invoke(app, ["audit", *opts])
     out = res.output.splitlines()
-    assert "dead_symbols: 7" in out
-    assert "dead_symbols.py: 6" in out
+    assert "dead_symbols: 8" in out
+    assert "dead_symbols.py: 7" in out
     assert "dead_symbols.ts: 1" in out
     assert "py function unused_helper backend/core/util.py:10" in out

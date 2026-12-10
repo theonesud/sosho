@@ -25,7 +25,7 @@ def test_graph_journey(tmp_path: Path) -> None:
     data = tmp_path / ".atlas"
     res = CliRunner().invoke(app, ["sync", "--root", str(repo), "--data", str(data)])
     assert res.exit_code == 0, res.output
-    assert "modules: 21" in res.output.splitlines()
+    assert "modules: 24" in res.output.splitlines()
 
     con = connect(data / "world.duckdb")
     try:

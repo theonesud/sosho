@@ -47,6 +47,12 @@ class Config:
         "backend/database/*",
         "frontend/packages/*",
     )
+    dup_min_tokens: int = 70
+    long_function_loc: int = 60
+    complex_function_branches: int = 10
+    deep_nesting_depth: int = 4
+    many_params_count: int = 5
+    large_file_loc: int = 400
 
 
 class ConfigFile(BaseModel):
@@ -61,6 +67,12 @@ class ConfigFile(BaseModel):
     ts_projects: tuple[str, ...] | None = None
     py_projects: tuple[str, ...] | None = None
     domain_roots: tuple[str, ...] | None = None
+    dup_min_tokens: int | None = None
+    long_function_loc: int | None = None
+    complex_function_branches: int | None = None
+    deep_nesting_depth: int | None = None
+    many_params_count: int | None = None
+    large_file_loc: int | None = None
 
 
 def load_config(root: Path) -> Config:

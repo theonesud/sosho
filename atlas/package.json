@@ -5,6 +5,7 @@
   "dependencies": {
     "@sourcegraph/scip-typescript": "0.6.2",
     "dependency-cruiser": "18.9.1",
+    "jscpd": "5.4.3",
     "typescript": "6.0.3"
   }
 }

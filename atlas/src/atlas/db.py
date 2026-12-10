@@ -13,6 +13,9 @@ TABLES = (
     "symbols",
     "symbol_refs",
     "symbol_exclusions",
+    "duplicates",
+    "functions",
+    "limits",
 )
 VIEWS = (
     "v_env_drift",
@@ -22,8 +25,12 @@ VIEWS = (
     "v_module_metrics",
     "v_arch_violations",
     "v_dead_symbols",
+    "v_duplicates",
+    "v_complexity",
+    "v_untested",
+    "v_test_only",
 )
-SCHEMAS = ("schema.sql", "schema_v2.sql")
+SCHEMAS = ("schema.sql", "schema_v2.sql", "schema_v3.sql")
 
 
 def connect(path: Path) -> duckdb.DuckDBPyConnection:

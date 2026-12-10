@@ -46,7 +46,7 @@ def check_map(runner: CliRunner, data: Path) -> None:
     assert "GET /workflow/runs/{run_id} backend/routes/workflow/runs.py:6" in out
     assert "== Frontend entry points (3, no internal importer) ==" in out
     assert "frontend/packages/workflow/title.ts loc=1" in out
-    assert "== Dead symbols (7) ==" in out
+    assert "== Dead symbols (8) ==" in out
     assert "backend/core 1" in out
 
     res = runner.invoke(app, ["map", "backend/graph", "--data", str(data)])

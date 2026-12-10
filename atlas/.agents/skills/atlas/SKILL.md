@@ -30,7 +30,7 @@ These commands read the existing database. They need `uv run atlas sync --deep`.
 
 | Command | Use |
 | :--- | :--- |
-| `atlas map [SUBDIR]` | Read this first. It prints units, god modules, cycles, violations, routes, entry points, and dead symbols. |
+| `atlas map [SUBDIR]` | Read this first. It prints units, god modules, cycles, violations, routes, entry points, dead symbols, duplicates, complexity hotspots, and untested symbols. |
 | `atlas blast TARGET [--depth 3]` | Before an edit, list callers of a `path`, `path:Name`, or symbol. The walk crosses from a backend route to the frontend calls. |
 | `atlas slice [DOMAIN]` | List domains, or print the files, routes, env reads, boundary edges, and health of one domain. |
 
@@ -54,11 +54,19 @@ A `~` after a frontend symbol means atlas chose the nearest preceding symbol. Us
 | `symbols` | Definitions from SCIP (`sync --deep` only): `lang`, `symbol`, `kind`, `name`, `file`, `line`, `end_line`. |
 | `symbol_refs` | Occurrences from SCIP: `lang`, `symbol`, `file`, `line`, `role`, `caller`. |
 | `v_dead_symbols` | Defined symbols with no ref or import row. Entrypoints, tests, and overrides are excluded. |
+| `duplicates` | jscpd clones, two rows for each pair: `clone_id`, `lang`, `file`, `start_line`, `end_line`, `tokens`, `is_test`. |
+| `functions` | Every Python and TypeScript function: `loc`, `params`, `branches`, `max_depth`, `is_test`. Tree-sitter measures them. |
+| `v_duplicates` | One row for each clone with both locations. Counts skip clones that touch a test file. |
+| `v_complexity` | `long_function`, `complex_function`, `deep_nesting`, `many_params`, and `large_file` rows. Limits are fields in `atlas.toml`. Tests are skipped. |
+| `v_untested` | Function, method, class, and property symbols that no test reaches within 6 call hops (deep data). |
+| `v_test_only` | Symbols whose refs all come from test files (deep data). |
 | `v_arch_violations` | `against_flow`, `mutual`, and `unit_cycle` rows between units. |
 
 ## Limits
 
 - The `query` command opens the database in read-only mode.
 - Atlas reads TypeScript imports with dependency-cruiser. Run `pnpm --dir atlas install` first.
+- Atlas needs jscpd for duplicates. Run `pnpm --dir atlas install` first. The minimum clone size is `dup_min_tokens` (70).
+- A test that calls an HTTP route does not reach the handler by refs. Such a handler shows in `v_untested`.
 - Atlas skips deptry and knip when they are not installed.
 - Some `dead_in_infra` rows are OS or shell variables, for example `HOME`. Check a row before you delete a variable.
