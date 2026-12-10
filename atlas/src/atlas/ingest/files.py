@@ -1,5 +1,4 @@
 import csv
-import os
 import tempfile
 from collections.abc import Iterator, Sequence
 from pathlib import Path
@@ -7,21 +6,24 @@ from pathlib import Path
 import duckdb
 
 from atlas.config import Config
+from atlas.ingest.shell import run
+
+
+def tracked_files(root: Path) -> list[str]:
+    inside = run(["git", "rev-parse", "--is-inside-work-tree"], root).strip()
+    if inside != "true":
+        raise RuntimeError(f"{root} is not a git work tree. Run git init or fix --root.")
+    listed = run(["git", "ls-files", "-z", "-co", "--exclude-standard"], root)
+    return sorted(rel for rel in set(listed.split("\0")) if rel and (root / rel).is_file())
 
 
 def walk_files(root: Path, config: Config, keep_paths: bool = False) -> Iterator[str]:
     excluded = set(config.exclude_dirs)
-    for current, dirs, names in os.walk(root):
-        base = Path(current).relative_to(root)
-        dirs[:] = sorted(
-            d
-            for d in dirs
-            if d not in excluded and (keep_paths or not in_paths((base / d).as_posix(), config))
-        )
-        for name in sorted(names):
-            rel = (base / name).as_posix()
-            if keep_paths or not in_paths(rel, config):
-                yield rel
+    for rel in tracked_files(root):
+        if any(part in excluded for part in rel.split("/")[:-1]):
+            continue
+        if keep_paths or not in_paths(rel, config):
+            yield rel
 
 
 def in_paths(rel: str, config: Config) -> bool:

@@ -1,23 +1,26 @@
-import shutil
 from pathlib import Path
 
+import pytest
 from atlas.config import load_config
 from atlas.db import connect, reset
 from atlas.ingest import backend, frontend, infra, linters
 from atlas.ingest.files import walk_files
 from atlas.ingest.paths import normalize
-
-FIXTURE = Path(__file__).parent / "fixtures" / "repo"
+from repo_copy import copy_repo
 
 
 def test_ingest_journey(tmp_path: Path) -> None:
-    repo = tmp_path / "repo"
-    shutil.copytree(FIXTURE, repo)
+    repo = copy_repo(tmp_path)
     (repo / "backend" / "unused.py").write_text("import json\n", encoding="utf-8")
     legacy = repo / "packages" / "yue2" / "app.py"
     legacy.parent.mkdir(parents=True)
     legacy.write_text('@app.get("/legacy")\ndef legacy() -> None: ...\n', encoding="utf-8")
     config = load_config(repo)
+    (repo / "generated").mkdir()
+    (repo / "generated" / "skip.py").write_text('@app.get("/skip")\ndef skip() -> None: ...\n')
+    assert "generated/skip.py" not in set(walk_files(repo, config))
+    with pytest.raises(RuntimeError, match="not a git work tree"):
+        list(walk_files(tmp_path, config))
     assert "packages/yue2/app.py" not in set(walk_files(repo, config))
     assert normalize("/api/runs/${id}/?limit=${n}", config.api_prefix) == "/runs/{param}"
     assert normalize("/runs/{run_id:path}/") == "/runs/{param}"

@@ -207,6 +207,17 @@ def config_drift_section(con: duckdb.DuckDBPyConnection, scope: list[str], limit
     return clip(f"Config drift ({len(lines)})", lines, limit)
 
 
+def type_drift_section(con: duckdb.DuckDBPyConnection, scope: list[str], limit: int) -> list[str]:
+    rows = con.execute(
+        "SELECT issue, method, path_norm, detail, b_file, b_line, f_file, f_line FROM v_type_drift"
+        " WHERE in_scope(b_file, ?::VARCHAR[]) OR in_scope(f_file, ?::VARCHAR[])"
+        " ORDER BY 1, 2, 3, 4",
+        [scope, scope],
+    ).fetchall()
+    lines = [f"{i} {m} {p} {d} {bf}:{bl} {ff}:{fl}" for i, m, p, d, bf, bl, ff, fl in rows]
+    return clip(f"Type drift ({len(lines)})", lines, limit)
+
+
 def map_lines(con: duckdb.DuckDBPyConnection, subdir: str | None, limit: int) -> list[str]:
     scope = [norm_scope(subdir)]
     out: list[str] = []
@@ -223,6 +234,7 @@ def map_lines(con: duckdb.DuckDBPyConnection, subdir: str | None, limit: int) ->
         untested_section,
         doc_drift_section,
         config_drift_section,
+        type_drift_section,
     ):
         out.extend(build(con, scope, limit))
     return out
@@ -395,6 +407,22 @@ def top_level(con: duckdb.DuckDBPyConnection, symbols: list[str]) -> list[str]:
     return [str(r[0]) for r in rows]
 
 
+def contract_lines(
+    con: duckdb.DuckDBPyConnection, starts: list[Sym], file: str | None
+) -> list[str]:
+    names = [s.name for s in starts if s.lang == "py" and s.kind == "class"]
+    files = [file] if file else sorted({s.file for s in starts if s.lang == "py"})
+    rows = con.execute(
+        "SELECT DISTINCT c.method, c.path_norm, c.backend_model, c.frontend_schema,"
+        " c.f_file, c.f_line FROM api_contracts c WHERE replace(c.backend_model, '[]', '') IN"
+        " (SELECT model FROM api_schemas WHERE side = 'backend'"
+        " AND list_contains(?::VARCHAR[], file)"
+        " AND (? OR list_contains(?::VARCHAR[], model))) ORDER BY 1, 2, 3, 4",
+        [files, file is not None, names],
+    ).fetchall()
+    return [f"{m} {p} {b} -> {s} {ff}:{fl}" for m, p, b, s, ff, fl in rows]
+
+
 def blast_lines(con: duckdb.DuckDBPyConnection, target: str, depth: int, limit: int) -> list[str]:
     starts, importers, file = resolve_target(con, target)
     py = [(s.symbol, 0) for s in starts if s.lang == "py"]
@@ -434,6 +462,9 @@ def blast_lines(con: duckdb.DuckDBPyConnection, target: str, depth: int, limit: 
         for text, sym in http
     ]
     out += clip("HTTP routes", named, limit)
+    contracts = contract_lines(con, starts, file)
+    if contracts:
+        out += clip("Type contracts fed", contracts, limit)
     out += clip("Frontend (by depth)", tree_lines(ts_nodes, info, {}, ts_imp), limit)
     tops = [f"{info[s].label()}" for s in top if s in info and info[s].kind != "module"]
     out += clip("Top-level frontend symbols", tops, limit)
@@ -556,6 +587,14 @@ def health_lines(con: duckdb.DuckDBPyConnection, scope: list[str]) -> list[str]:
         " GROUP BY kind ORDER BY kind",
         scope,
     )
+    type_drift = [
+        (str(k), int(n))
+        for k, n in con.execute(
+            "SELECT issue, count(*) FROM v_type_drift WHERE in_scope(b_file, ?::VARCHAR[])"
+            " OR in_scope(f_file, ?::VARCHAR[]) GROUP BY issue ORDER BY issue",
+            [scope, scope],
+        ).fetchall()
+    ]
     cycles = [c for c, _ in con.execute("SELECT cycle, 0 FROM v_cycles").fetchall()]
     mine = [c for c in cycles if any(under(p, scope) for p in str(c).split(" -> "))]
     arch: dict[str, int] = {}
@@ -574,6 +613,7 @@ def health_lines(con: duckdb.DuckDBPyConnection, scope: list[str]) -> list[str]:
         count_pairs("test_only", test_only),
         count_pairs("doc_drift", doc_drift),
         count_pairs("config_drift", config_drift),
+        count_pairs("type_drift", type_drift),
         count_pairs("diagnostics", diag),
     ]
 

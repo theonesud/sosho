@@ -1,12 +1,11 @@
-import shutil
 from pathlib import Path
 
 from atlas.cli import app
 from atlas.db import connect
 from atlas.ingest.files import unit_of
+from repo_copy import copy_repo
 from typer.testing import CliRunner
 
-FIXTURE = Path(__file__).parent / "fixtures" / "repo"
 PY_CYCLE = "backend/graph/a.py -> backend/graph/b.py -> backend/graph/c.py -> backend/graph/a.py"
 TS_CYCLE = " -> ".join(f"frontend/graph/{n}.ts" for n in ("one", "two", "three", "one"))
 UNIT_CYCLE = "backend/core -> backend/jobs -> backend/graph -> backend/core"
@@ -20,8 +19,7 @@ def test_graph_journey(tmp_path: Path) -> None:
         "frontend/packages/workflow:tests"
     )
     assert unit_of("backend/app.py", 3) == "backend"
-    repo = tmp_path / "repo"
-    shutil.copytree(FIXTURE, repo)
+    repo = copy_repo(tmp_path)
     data = tmp_path / ".atlas"
     res = CliRunner().invoke(app, ["sync", "--root", str(repo), "--data", str(data)])
     assert res.exit_code == 0, res.output

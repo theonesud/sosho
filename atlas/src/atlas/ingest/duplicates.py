@@ -6,7 +6,7 @@ import duckdb
 
 from atlas.config import Config
 from atlas.ingest.exclusions import is_test_file
-from atlas.ingest.files import copy_rows
+from atlas.ingest.files import copy_rows, tracked_files
 from atlas.ingest.linters import as_list, run
 
 JSCPD = Path(__file__).resolve().parents[3] / "node_modules" / ".bin" / "jscpd"
@@ -29,9 +29,14 @@ def lang_of(fmt: str) -> str:
     return "py" if fmt == "python" else "ts"
 
 
-def clone_rows(report: dict[str, Any], config: Config) -> list[Row]:
+def clone_rows(report: dict[str, Any], config: Config, known: set[str]) -> list[Row]:
     rows: list[Row] = []
-    for number, clone in enumerate(as_list(report.get("duplicates")), start=1):
+    clones = [
+        c
+        for c in as_list(report.get("duplicates"))
+        if {str(c["firstFile"]["name"]), str(c["secondFile"]["name"])} <= known
+    ]
+    for number, clone in enumerate(clones, start=1):
         lang = lang_of(str(clone["format"]))
         for side in ("firstFile", "secondFile"):
             part = cast("dict[str, Any]", clone[side])
@@ -62,6 +67,8 @@ def ingest(con: duckdb.DuckDBPyConnection, root: Path, config: Config, data: Pat
     run(args, root)
     if not (out / REPORT).is_file():
         raise RuntimeError(f"jscpd wrote no report at {out / REPORT}.")
-    rows = clone_rows(json.loads((out / REPORT).read_text(encoding="utf-8")), config)
+    rows = clone_rows(
+        json.loads((out / REPORT).read_text(encoding="utf-8")), config, set(tracked_files(root))
+    )
     copy_rows(con, "duplicates", rows)
     return len(rows) // 2

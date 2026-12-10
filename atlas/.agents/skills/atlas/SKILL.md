@@ -30,8 +30,8 @@ These commands read the existing database. They need `uv run atlas sync --deep`.
 
 | Command | Use |
 | :--- | :--- |
-| `atlas map [SUBDIR]` | Read this first. It prints units, god modules, cycles, violations, routes, entry points, dead symbols, duplicates, complexity hotspots, untested symbols, docs drift, and config drift. |
-| `atlas blast TARGET [--depth 3]` | Before an edit, list callers of a `path`, `path:Name`, or symbol. The walk crosses from a backend route to the frontend calls. |
+| `atlas map [SUBDIR]` | Read this first. It prints units, god modules, cycles, violations, routes, entry points, dead symbols, duplicates, complexity hotspots, untested symbols, docs drift, config drift, and type drift. |
+| `atlas blast TARGET [--depth 3]` | Before an edit, list callers of a `path`, `path:Name`, or symbol. The walk crosses from a backend route to the frontend calls. For a pydantic model file, it also lists the type contracts the model feeds. |
 | `atlas slice [DOMAIN]` | List domains, or print the files, routes, env reads, boundary edges, and health of one domain. |
 
 A `~` after a frontend symbol means atlas chose the nearest preceding symbol. Use `--limit` to change the lines in each section.
@@ -61,13 +61,18 @@ A `~` after a frontend symbol means atlas chose the nearest preceding symbol. Us
 | `v_untested` | Function, method, class, and property symbols that no test reaches within 6 call hops (deep data). |
 | `v_test_only` | Symbols whose refs all come from test files (deep data). |
 | `doc_refs` | References in non-excluded `.md` files: `doc`, `line`, `kind`, `target`, `ok`. The kinds are `path`, `make`, `route`, `env`, and `symbol`. |
-| `v_doc_drift` | `doc_refs` rows where `ok` is false. `symbol` rows need `sync --deep`. A name is ok when SCIP or a whole word in a code file has it. |
+| `v_doc_drift` | `doc_refs` rows where `ok` is false. `symbol` rows need `sync --deep`. Only clear code forms count: `name()`, `name(...)`, `Name.attr`, and a bare name on a line that also has a `.py`, `.ts`, or `.tsx` path. A name is ok when SCIP or a whole word in a code file has it. |
 | `config_refs` | References in compose, Dockerfile, Makefile, pyproject, and code: `source`, `line`, `kind`, `target`, `ok`. |
 | `v_config_drift` | `config_refs` rows where `ok` is false. Kinds: `compose_service`, `compose_port`, `healthcheck_route`, `docker_copy`, `entry_module`, `script_path`. |
+| `api_schemas` | Fields of pydantic models and zod schemas that a route or call reaches: `side`, `model`, `field`, `type_kind`, `optional`, `file`, `line`. Backend fields use the wire name (alias rule applied). |
+| `api_contracts` | A backend route linked to the zod schema of a frontend `call(calls.x(...), schema)`: `method`, `path_norm`, `backend_model`, `frontend_schema`, locations, `strict`. A `[]` suffix marks a list. Nested models add one level of rows. |
+| `v_type_drift` | `missing_in_frontend` (strict schema only), `ignored_by_frontend` (same gap in a non-strict schema), `unknown_in_backend`, `optional_mismatch`, and `kind_mismatch` rows. |
 | `v_arch_violations` | `against_flow`, `mutual`, and `unit_cycle` rows between units. |
 
 ## Limits
 
+- Atlas lists files with `git ls-files -co --exclude-standard`. The root must be a git work tree, and ignored files are skipped.
+- Type drift reads only responses (`response_model=` or the return type), matched by class name. A frontend `.nullable()` counts as optional. A backend default counts as optional, so a field with a default that the frontend requires shows as `optional_mismatch`. Request bodies are parsed into `api_schemas` but not compared.
 - The `query` command opens the database in read-only mode.
 - Atlas reads TypeScript imports with dependency-cruiser. Run `pnpm --dir atlas install` first.
 - Atlas needs jscpd for duplicates. Run `pnpm --dir atlas install` first. The minimum clone size is `dup_min_tokens` (70).

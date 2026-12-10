@@ -1,11 +1,10 @@
-import shutil
 from pathlib import Path
 
 from atlas.cli import app
 from atlas.db import connect
+from repo_copy import copy_repo
 from typer.testing import CliRunner
 
-FIXTURE = Path(__file__).parent / "fixtures" / "repo"
 DOC_DRIFT = [
     ("README.md", 3, "make", "nope"),
     ("README.md", 4, "path", "backend/api.py:99"),
@@ -24,8 +23,7 @@ CONFIG_DRIFT = [
 
 
 def test_drift_journey(tmp_path: Path) -> None:
-    repo = tmp_path / "repo"
-    shutil.copytree(FIXTURE, repo)
+    repo = copy_repo(tmp_path)
     data = tmp_path / ".atlas"
     opts = ["--root", str(repo), "--data", str(data)]
     runner = CliRunner()

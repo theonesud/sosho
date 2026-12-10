@@ -1,17 +1,15 @@
-import shutil
 from pathlib import Path
 
 from atlas.cli import app
 from atlas.db import connect
+from repo_copy import copy_repo
 from typer.testing import CliRunner
 
-FIXTURE = Path(__file__).parent / "fixtures" / "repo"
 UTIL = "scip-python python backend . `backend.core.util`/"
 
 
 def test_symbols_journey(tmp_path: Path) -> None:
-    repo = tmp_path / "repo"
-    shutil.copytree(FIXTURE, repo)
+    repo = copy_repo(tmp_path)
     data = tmp_path / ".atlas"
     opts = ["--root", str(repo), "--data", str(data)]
     runner = CliRunner()

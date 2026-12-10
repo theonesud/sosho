@@ -7,7 +7,7 @@ import duckdb
 
 from atlas.config import Config
 from atlas.ingest import exclusions, scip_proto, scip_spans
-from atlas.ingest.files import copy_rows, is_excluded
+from atlas.ingest.files import copy_rows, is_excluded, tracked_files
 from atlas.ingest.linters import run
 from atlas.ingest.scip_symbol import describe
 
@@ -131,13 +131,16 @@ def site_packages(root: Path, project: str) -> list[str]:
     return ["--site-packages-path", str(found[0])] if found else []
 
 
-def index_python(root: Path, project: str, out: Path) -> None:
+def index_python(root: Path, project: str, out: Path, tracked: list[str]) -> None:
     if not PYREFLY.is_file():
         raise RuntimeError("pyrefly not found. Run: uv sync --project atlas")
     if not (root / project).is_dir():
         raise RuntimeError(f"{project} not found. Fix py_projects in atlas.toml.")
     out.unlink(missing_ok=True)
-    args = [str(PYREFLY), "check", project, "--search-path", ".", "--skip-interpreter-query"]
+    files = [f for f in tracked if f.startswith(f"{project}/") and f.endswith(".py")]
+    if not files:
+        raise RuntimeError(f"{project} has no tracked .py files. Fix py_projects in atlas.toml.")
+    args = [str(PYREFLY), "check", *files, "--search-path", ".", "--skip-interpreter-query"]
     args += site_packages(root, project)
     args += ["--report-scip", str(out), "--report-scip-project-name", project]
     args += ["--relative-to", "."]
@@ -162,10 +165,12 @@ def ingest(
     routes = exclusions.route_lines(con)
     rows = Rows()
     py_docs: list[scip_proto.Document] = []
+    tracked = tracked_files(root)
+    known = set(tracked)
     for project in config.py_projects:
         out = work / f"py-{project.replace('/', '_')}.scip"
-        index_python(root, project, out)
-        py_docs += load(out, "py")
+        index_python(root, project, out, tracked)
+        py_docs += [d for d in load(out, "py") if d.path in known]
     files = [d.path for d in py_docs if not is_excluded(d.path, config)]
     marks = exclusions.python_marks(root, files, routes)
     for doc in py_docs:
@@ -174,6 +179,8 @@ def ingest(
         out = work / f"ts-{project.replace('/', '_')}.scip"
         index_typescript(root, project, out)
         for doc in load(out, "ts"):
+            if f"{project}/{doc.path}" not in known:
+                continue
             document_rows(doc, Scope("ts", f"{project}/", config, {}, root / project), rows)
     copy_rows(con, "symbols", rows.symbols)
     copy_rows(con, "symbol_refs", rows.refs)

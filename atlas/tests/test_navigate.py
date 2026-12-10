@@ -1,16 +1,14 @@
-import shutil
 from pathlib import Path
 
 from atlas.cli import app
+from repo_copy import copy_repo
 from typer.testing import CliRunner
 
-FIXTURE = Path(__file__).parent / "fixtures" / "repo"
 CYCLE = "backend/core -> backend/jobs -> backend/graph -> backend/core"
 
 
 def test_navigate_journey(tmp_path: Path) -> None:
-    repo = tmp_path / "repo"
-    shutil.copytree(FIXTURE, repo)
+    repo = copy_repo(tmp_path)
     data = tmp_path / ".atlas"
     runner = CliRunner()
     shallow = tmp_path / "shallow"

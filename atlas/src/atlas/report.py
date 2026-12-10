@@ -27,6 +27,10 @@ COMPLEXITY_SQL = "SELECT issue, name, file || ':' || line, value FROM v_complexi
 COMPLEXITY_ORDER = " ORDER BY issue, value DESC, file, line"
 TEST_ONLY_SQL = "SELECT lang, kind, name, file || ':' || line FROM v_test_only"
 DOC_SQL = "SELECT kind, target, doc, line FROM v_doc_drift"
+TYPE_SQL = (
+    "SELECT issue, method || ' ' || path_norm, detail, b_file || ':' || b_line,"
+    " f_file || ':' || f_line FROM v_type_drift"
+)
 CONFIG_SQL = "SELECT kind, target, source, line FROM v_config_drift"
 ORDER = " ORDER BY 1, 2, 3, 4"
 METRICS_ORDER = " ORDER BY fan_in + fan_out DESC, path"
@@ -49,6 +53,7 @@ def count_map(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
         ("dead_symbols", "SELECT lang, count(*) FROM v_dead_symbols GROUP BY lang"),
         ("doc_drift", "SELECT kind, count(*) FROM v_doc_drift GROUP BY kind"),
         ("config_drift", "SELECT kind, count(*) FROM v_config_drift GROUP BY kind"),
+        ("type_drift", "SELECT issue, count(*) FROM v_type_drift GROUP BY issue"),
     )
     for prefix, sql in groups:
         total = 0

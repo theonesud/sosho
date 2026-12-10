@@ -12,6 +12,7 @@ from atlas.db import connect, reset
 from atlas.ingest import (
     backend,
     config_drift,
+    contracts,
     docs,
     duplicates,
     frontend,
@@ -74,6 +75,7 @@ def sync_db(root: Path, data: Path, echo: bool, deep: bool) -> duckdb.DuckDBPyCo
         scip_seconds = scip.ingest(con, root, config, data / "scip")[2]
     doc_rows = docs.ingest(con, root, config)
     config_rows = config_drift.ingest(con, root, config)
+    contract_rows = contracts.ingest(con, root, config)
     if echo:
         for table, count in con.execute(TABLE_COUNTS).fetchall():
             typer.echo(f"{table}: {count}")
@@ -88,6 +90,7 @@ def sync_db(root: Path, data: Path, echo: bool, deep: bool) -> duckdb.DuckDBPyCo
         typer.echo(f"functions: {funcs}")
         typer.echo(f"doc_refs: {doc_rows}")
         typer.echo(f"config_refs: {config_rows}")
+        typer.echo(f"api_contracts: {contract_rows}")
         typer.echo(f"elapsed: {time.monotonic() - start:.1f}s")
     return con
 
@@ -156,6 +159,8 @@ def audit(
             typer.echo("symbol checks need atlas sync --deep")
         cfg = [(k, v) for k, v in counts.items() if k.startswith("config_drift.")]
         section("Config drift", cfg, report.rows(con, report.CONFIG_SQL), limit)
+        types = [(k, v) for k, v in counts.items() if k.startswith("type_drift.")]
+        section("Type drift", types, report.rows(con, report.TYPE_SQL), limit)
     finally:
         con.close()
     if save:

@@ -1,4 +1,3 @@
-import asyncio
 import json
 import re
 import shutil
@@ -11,6 +10,7 @@ import duckdb
 
 from atlas.config import Config
 from atlas.ingest.files import insert_many, is_excluded
+from atlas.ingest.shell import run
 
 Row = tuple[str, str, str, str, str, int, str]
 
@@ -43,22 +43,6 @@ def relative(root: Path, name: str) -> str:
 def row(tool: str, code: str, category: str, message: str, where: tuple[str, int]) -> Row:
     file, line = where
     return (tool, code, category, message, file, line, file.split("/", 1)[0])
-
-
-async def execute(args: list[str], root: Path) -> str:
-    proc = await asyncio.create_subprocess_exec(
-        *args,
-        cwd=root,
-        stdin=asyncio.subprocess.DEVNULL,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.DEVNULL,
-    )
-    out, _ = await proc.communicate()
-    return out.decode()
-
-
-def run(args: list[str], root: Path) -> str:
-    return asyncio.run(execute(args, root))
 
 
 def ruff_rows(exe: str, root: Path) -> list[Row]:

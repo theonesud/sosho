@@ -19,7 +19,8 @@ LINE_SUFFIX = re.compile(r":(\d+)(?:[-:]\d+)?$")
 MAKE_RULE = re.compile(r"^([A-Za-z0-9_%/.\- ]+?)\s*:(?!=)")
 ROUTE_PARAM = re.compile(r"(?<=/)[:<][^/]*")
 BAD_PATH = re.compile(r"[\s*{}<>$|\\=,;()\[\]!?\"']|\.\.\.")
-CALL = re.compile(r"^([A-Za-z_]\w*)\((?:[A-Za-z_][\w.]*(?:, ?[A-Za-z_][\w.]*)*)?\)$")
+CALL = re.compile(r"^([A-Za-z_]\w*)\((?:\.\.\.|[A-Za-z_][\w.]*(?:, ?[A-Za-z_][\w.]*)*)?\)$")
+CODE_PATH = re.compile(r"[\w./-]+\.(?:py|tsx?)\b")
 DOTTED = re.compile(r"^([A-Z][A-Za-z0-9]*)\.([A-Za-z_]\w*)(?:\(.*\))?$")
 CAMEL = re.compile(r"^[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]*)+$")
 SNAKE = re.compile(r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$")
@@ -115,7 +116,7 @@ def path_ref(span: str, folder: Path, ctx: Context) -> tuple[str, bool] | None:
     return (span.split("#", 1)[0], ok)
 
 
-def symbol_ref(span: str, ctx: Context) -> tuple[str, bool] | None:
+def symbol_ref(span: str, ctx: Context, with_path: bool) -> tuple[str, bool] | None:
     call = CALL.match(span)
     if call:
         name = call.group(1)
@@ -124,12 +125,14 @@ def symbol_ref(span: str, ctx: Context) -> tuple[str, bool] | None:
     if dotted:
         owner, attr = dotted.groups()
         return (span, attr in ctx.known) if owner in ctx.known else None
-    if CAMEL.match(span) or SNAKE.match(span):
+    if with_path and (CAMEL.match(span) or SNAKE.match(span)):
         return (span, span in ctx.known)
     return None
 
 
-def span_ref(span: str, folder: Path, ctx: Context) -> tuple[str, str, bool] | None:
+def span_ref(
+    span: str, folder: Path, ctx: Context, with_path: bool
+) -> tuple[str, str, bool] | None:
     span = span.strip()
     make = MAKE.match(span)
     if make:
@@ -144,7 +147,7 @@ def span_ref(span: str, folder: Path, ctx: Context) -> tuple[str, str, bool] | N
         return ("path", *found)
     if not ctx.known:
         return None
-    symbol = symbol_ref(span, ctx)
+    symbol = symbol_ref(span, ctx, with_path)
     return ("symbol", *symbol) if symbol else None
 
 
@@ -168,8 +171,9 @@ def scan_doc(rel: str, text: str, ctx: Context) -> list[Ref]:
         if fenced:
             continue
         refs = route_refs(line, ctx)
+        with_path = CODE_PATH.search(line) is not None
         for span in SPAN.findall(line):
-            ref = span_ref(span, folder, ctx)
+            ref = span_ref(span, folder, ctx, with_path)
             if ref:
                 refs.append(ref)
         for link in LINK.findall(line):
