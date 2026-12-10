@@ -55,7 +55,9 @@ def fail(message: str) -> typer.Exit:
     return typer.Exit(2)
 
 
-def sync_db(root: Path, data: Path, echo: bool, deep: bool) -> duckdb.DuckDBPyConnection:
+def sync_db(
+    root: Path, data: Path, echo: bool, deep: bool, force: bool = False
+) -> duckdb.DuckDBPyConnection:
     start = time.monotonic()
     root = root.resolve()
     data = data.resolve()
@@ -71,8 +73,14 @@ def sync_db(root: Path, data: Path, echo: bool, deep: bool) -> duckdb.DuckDBPyCo
     funcs = functions.ingest(con, root, config)
     lint = linters.ingest(con, root, config)
     scip_seconds = 0.0
+    scip_notes: list[str] = []
     if deep:
-        scip_seconds = scip.ingest(con, root, config, data / "scip")[2]
+        try:
+            gate = scip.Gate.open(data / "meta.json", force)
+            *_, scip_seconds, scip_notes = scip.ingest(con, root, config, data / "scip", gate)
+        except RuntimeError as error:
+            con.close()
+            raise fail(str(error)) from error
     doc_rows = docs.ingest(con, root, config)
     config_rows = config_drift.ingest(con, root, config)
     contract_rows = contracts.ingest(con, root, config)
@@ -82,6 +90,8 @@ def sync_db(root: Path, data: Path, echo: bool, deep: bool) -> duckdb.DuckDBPyCo
         if deep:
             for table, count in con.execute(DEEP_COUNTS).fetchall():
                 typer.echo(f"{table}: {count}")
+            for note in scip_notes:
+                typer.echo(note)
             typer.echo(f"scip: {scip_seconds:.1f}s")
         typer.echo(f"skipped linters: {', '.join(lint.skipped) or 'none'}")
         if lint.failed:
@@ -114,8 +124,9 @@ def sync(
     root: RootOpt = None,
     data: DataOpt = Path(".atlas"),
     deep: Annotated[bool, typer.Option(help="Also build the SCIP symbol graph.")] = False,
+    force: Annotated[bool, typer.Option(help="With --deep, reindex every project.")] = False,
 ) -> None:
-    sync_db(root or default_root(), data, echo=True, deep=deep).close()
+    sync_db(root or default_root(), data, echo=True, deep=deep, force=force).close()
 
 
 @app.command(help="Print API drift, env drift, and tightening summary.")
@@ -151,7 +162,7 @@ def audit(
         cx_rows = report.rows(con, report.COMPLEXITY_SQL, report.COMPLEXITY_ORDER)
         section("Complexity", cx, cx_rows, limit)
         tests = [(k, v) for k, v in counts.items() if k.startswith("untested.")]
-        tests.append(("test_only", counts["test_only"]))
+        tests += [(k, v) for k, v in counts.items() if k == "test_only"]
         section("Tests", tests, report.rows(con, report.TEST_ONLY_SQL), limit)
         docs_drift = [(k, v) for k, v in counts.items() if k.startswith("doc_drift.")]
         section("Docs drift", docs_drift, report.rows(con, report.DOC_SQL), limit)
@@ -173,23 +184,37 @@ def compare(
     data: DataOpt = Path(".atlas"),
     baseline: str = "baseline",
     deep: Annotated[bool, typer.Option(help="Also build the SCIP symbol graph.")] = False,
+    force: Annotated[bool, typer.Option(help="With --deep, reindex every project.")] = False,
 ) -> None:
     path = data / f"{baseline}.json"
     if not path.is_file():
         raise fail(f"baseline {path} not found, run atlas audit --save {baseline} first")
     old = report.load(path)
-    con = sync_db(root or default_root(), data, echo=False, deep=deep)
+    con = sync_db(root or default_root(), data, echo=False, deep=deep, force=force)
     try:
         new = report.count_map(con)
     finally:
         con.close()
-    totals = ("api_drift", "env_drift", "diagnostics")
-    for key in sorted(set(old) | set(new)):
-        if key not in totals and old.get(key, 0) != new.get(key, 0):
-            typer.echo(f"{key}: {old.get(key, 0)} -> {new.get(key, 0)}")
-    for key in totals:
-        typer.echo(f"{key}: {old.get(key, 0)} -> {new.get(key, 0)}")
-    if any(new.get(key, 0) > old.get(key, 0) for key in new):
+    skipped = []
+    if ("dead_symbols" in old) != ("dead_symbols" in new):
+        skipped = sorted({k for k in (*old, *new) if report.is_deep_key(k)})
+        old = {k: v for k, v in old.items() if k not in skipped}
+        new = {k: v for k, v in new.items() if k not in skipped}
+    detail = {k for k in (*old, *new) if "." in k}
+    rose = False
+    for key in sorted(detail):
+        before, after = old.get(key, 0), new.get(key, 0)
+        if before != after:
+            typer.echo(f"{key}: {before} -> {after}")
+        rose = rose or after > before
+    if skipped:
+        typer.echo(f"skipped deep-only keys: {', '.join(skipped)}")
+    before_totals, after_totals = report.families(old), report.families(new)
+    for family in sorted(set(before_totals) | set(after_totals)):
+        before, after = before_totals.get(family, 0), after_totals.get(family, 0)
+        typer.echo(f"{family}: {before} -> {after}")
+        rose = rose or after > before
+    if rose:
         raise typer.Exit(1)
 
 

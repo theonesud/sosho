@@ -1,13 +1,17 @@
+import hashlib
+import json
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import duckdb
+from pydantic import BaseModel, ConfigDict
 
 from atlas.config import Config
 from atlas.ingest import exclusions, scip_proto, scip_spans
-from atlas.ingest.files import copy_rows, is_excluded, tracked_files
+from atlas.ingest.files import copy_rows, is_excluded, tracked_files, walk_files
 from atlas.ingest.linters import run
 from atlas.ingest.scip_symbol import describe
 
@@ -157,11 +161,69 @@ def index_typescript(root: Path, project: str, out: Path) -> None:
     run([*args, "--cwd", str(root / project)], root)
 
 
+def project_hash(root: Path, config: Config, project: str) -> str:
+    digest = hashlib.sha256()
+    for rel in walk_files(root, config, keep_paths=True):
+        if rel.startswith(f"{project}/"):
+            digest.update(rel.encode() + b"\0")
+            digest.update((root / rel).read_bytes() + b"\0")
+    return digest.hexdigest()
+
+
+class Meta(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    scip: dict[str, str] = {}
+
+
+def load_hashes(meta: Path) -> dict[str, str]:
+    if not meta.is_file():
+        return {}
+    try:
+        return Meta.model_validate_json(meta.read_text(encoding="utf-8")).scip
+    except ValueError as error:
+        raise RuntimeError(
+            f"{meta} is corrupt: {error}. Delete it or run atlas sync --deep --force."
+        ) from error
+
+
+@dataclass
+class Gate:
+    meta: Path
+    force: bool
+    hashes: dict[str, str]
+
+    @classmethod
+    def open(cls, meta: Path, force: bool) -> "Gate":
+        return cls(meta, force, load_hashes(meta))
+
+    def save(self) -> None:
+        text = json.dumps({"scip": self.hashes}, indent=2, sort_keys=True)
+        self.meta.write_text(text + "\n", encoding="utf-8")
+
+    def run(self, key: str, out: Path, digest: str, build: Callable[[], None]) -> str:
+        name = key.split(":", 1)[1]
+        if not self.force and out.is_file() and self.hashes.get(key) == digest:
+            return f"scip {name}: reused"
+        start = time.monotonic()
+        if self.hashes.pop(key, None) is not None:
+            self.save()
+        build()
+        self.hashes[key] = digest
+        self.save()
+        return f"scip {name}: indexed {time.monotonic() - start:.1f}s"
+
+
 def ingest(
-    con: duckdb.DuckDBPyConnection, root: Path, config: Config, work: Path
-) -> tuple[int, int, float]:
+    con: duckdb.DuckDBPyConnection,
+    root: Path,
+    config: Config,
+    work: Path,
+    gate: Gate,
+) -> tuple[int, int, float, list[str]]:
     start = time.monotonic()
     work.mkdir(parents=True, exist_ok=True)
+    notes: list[str] = []
     routes = exclusions.route_lines(con)
     rows = Rows()
     py_docs: list[scip_proto.Document] = []
@@ -169,7 +231,15 @@ def ingest(
     known = set(tracked)
     for project in config.py_projects:
         out = work / f"py-{project.replace('/', '_')}.scip"
-        index_python(root, project, out, tracked)
+        digest = project_hash(root, config, project)
+        notes.append(
+            gate.run(
+                f"py:{project}",
+                out,
+                digest,
+                lambda project=project, out=out: index_python(root, project, out, tracked),
+            )
+        )
         py_docs += [d for d in load(out, "py") if d.path in known]
     files = [d.path for d in py_docs if not is_excluded(d.path, config)]
     marks = exclusions.python_marks(root, files, routes)
@@ -177,7 +247,15 @@ def ingest(
         document_rows(doc, Scope("py", "", config, marks), rows)
     for project in config.ts_projects:
         out = work / f"ts-{project.replace('/', '_')}.scip"
-        index_typescript(root, project, out)
+        digest = project_hash(root, config, project)
+        notes.append(
+            gate.run(
+                f"ts:{project}",
+                out,
+                digest,
+                lambda project=project, out=out: index_typescript(root, project, out),
+            )
+        )
         for doc in load(out, "ts"):
             if f"{project}/{doc.path}" not in known:
                 continue
@@ -185,4 +263,4 @@ def ingest(
     copy_rows(con, "symbols", rows.symbols)
     copy_rows(con, "symbol_refs", rows.refs)
     copy_rows(con, "symbol_exclusions", rows.marks)
-    return len(rows.symbols), len(rows.refs), time.monotonic() - start
+    return len(rows.symbols), len(rows.refs), time.monotonic() - start, notes

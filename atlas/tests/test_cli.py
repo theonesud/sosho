@@ -52,8 +52,16 @@ def test_cli_journey(tmp_path: Path) -> None:
     assert res.exit_code == 0, res.output
     assert res.output.splitlines() == [
         "api_drift: 3 -> 3",
-        "env_drift: 9 -> 9",
+        "arch_violations: 4 -> 4",
+        "complexity: 2 -> 2",
+        "config_drift: 5 -> 5",
+        "cycles: 2 -> 2",
         "diagnostics: 1 -> 1",
+        "doc_drift: 6 -> 6",
+        "duplicates: 1 -> 1",
+        "env_drift: 9 -> 9",
+        "god_modules: 0 -> 0",
+        "type_drift: 0 -> 0",
     ]
 
     extra = repo / "frontend" / "extra.ts"

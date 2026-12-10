@@ -142,3 +142,8 @@ reason = "atlas is a standalone uv project. Its tests and fixtures live in atlas
 path = "atlas/tests/repo_copy.py"
 rule = "location"
 reason = "atlas is a standalone uv project. Its tests and fixtures live in atlas/tests/ and run in the atlas environment."
+
+[[allow]]
+path = "atlas/tests/test_deep_cache.py"
+rule = "location"
+reason = "atlas is a standalone uv project. Its tests and fixtures live in atlas/tests/ and run in the atlas environment."

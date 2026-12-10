@@ -9,32 +9,37 @@ Atlas scans the repository into one DuckDB file. SQL views report the drift. Run
 
 ## Procedure
 
-1. Before a refactor, cleanup, or tightening task, record a baseline:
+1. Record a baseline before a refactor, cleanup, rename, or delete task:
 
    ```sh
-   cd atlas && uv run atlas sync && uv run atlas audit --save baseline
+   cd atlas && uv run atlas sync --deep && uv run atlas audit --save baseline
    ```
 
-2. Before you delete or rename an endpoint, an env variable, or a file, check its cross-stack use with SQL:
+2. To orient, run `uv run atlas map`. Then run `uv run atlas slice <domain>` for the domain you change.
+3. Before you edit a file or symbol, run `uv run atlas blast <target>`. Read the callers and the HTTP routes it lists.
+4. For a custom question, run `uv run atlas query "<sql>"`. Use the tables and views below.
+5. Make the change in small commits.
+6. To verify, run `uv run atlas compare --deep`. Exit code 1 means a count rose. Fix each rise. Exit code 0 is required.
 
-   ```sh
-   uv run atlas query "SELECT * FROM api_edges WHERE path_norm LIKE '/workflow/runs%'"
-   ```
-
-3. Make the change in small commits.
-4. After the change, run `uv run atlas compare`. Exit code 1 means a count went up. Fix each regression before you report the task as done.
-
-## Navigation commands
-
-These commands read the existing database. They need `uv run atlas sync --deep`. Without deep data, they exit with an error.
+## Commands
 
 | Command | Use |
 | :--- | :--- |
-| `atlas map [SUBDIR]` | Read this first. It prints units, god modules, cycles, violations, routes, entry points, dead symbols, duplicates, complexity hotspots, untested symbols, docs drift, config drift, and type drift. |
-| `atlas blast TARGET [--depth 3]` | Before an edit, list callers of a `path`, `path:Name`, or symbol. The walk crosses from a backend route to the frontend calls. For a pydantic model file, it also lists the type contracts the model feeds. |
-| `atlas slice [DOMAIN]` | List domains, or print the files, routes, env reads, boundary edges, and health of one domain. |
+| `atlas sync [--deep] [--force]` | Rebuild the database. `--deep` adds the SCIP symbol graph. |
+| `atlas audit [--save NAME]` | Print all findings. `--save` writes the counts to `<data>/NAME.json`. |
+| `atlas compare [--deep] [--baseline NAME]` | Sync, then compare each count with the baseline. |
+| `atlas map [SUBDIR]` | Print units, hot spots, routes, entry points, and all drift. Needs deep data. |
+| `atlas blast TARGET [--depth 3]` | List callers of a `path`, `path:Name`, or symbol. The walk crosses from a route to the frontend calls. Needs deep data. |
+| `atlas slice [DOMAIN]` | List domains, or print one domain. Needs deep data. |
+| `atlas query SQL` | Run read-only SQL. |
 
-A `~` after a frontend symbol means atlas chose the nearest preceding symbol. Use `--limit` to change the lines in each section.
+## Deep cache
+
+- Atlas hashes the tracked files of each SCIP project. It stores the hashes in `<data>/meta.json`.
+- If the hash and the `.scip` file match, atlas prints `scip <project>: reused` and skips the indexer.
+- Use `--force` to reindex all projects. A corrupt `meta.json` is an error. Delete the file to continue.
+- A `compare` between a fast baseline and a deep sync skips the deep-only keys. It prints them in one line.
+- A `~` after a frontend symbol means atlas chose the nearest preceding symbol. Use `--limit` to change the lines in each section.
 
 ## Tables and views
 

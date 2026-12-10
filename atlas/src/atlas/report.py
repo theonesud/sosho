@@ -32,6 +32,7 @@ TYPE_SQL = (
     " f_file || ':' || f_line FROM v_type_drift"
 )
 CONFIG_SQL = "SELECT kind, target, source, line FROM v_config_drift"
+DEEP_PREFIXES = ("dead_symbols", "untested.", "test_only", "doc_drift.symbol")
 ORDER = " ORDER BY 1, 2, 3, 4"
 METRICS_ORDER = " ORDER BY fan_in + fan_out DESC, path"
 
@@ -50,11 +51,13 @@ def count_map(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
             "SELECT tool || '.' || category, count(*) FROM diagnostics GROUP BY ALL",
         ),
         ("arch_violations", "SELECT rule, count(*) FROM v_arch_violations GROUP BY rule"),
-        ("dead_symbols", "SELECT lang, count(*) FROM v_dead_symbols GROUP BY lang"),
         ("doc_drift", "SELECT kind, count(*) FROM v_doc_drift GROUP BY kind"),
         ("config_drift", "SELECT kind, count(*) FROM v_config_drift GROUP BY kind"),
         ("type_drift", "SELECT issue, count(*) FROM v_type_drift GROUP BY issue"),
     )
+    deep = scalar(con, "SELECT count(*) FROM symbols") > 0
+    if deep:
+        groups += (("dead_symbols", "SELECT lang, count(*) FROM v_dead_symbols GROUP BY lang"),)
     for prefix, sql in groups:
         total = 0
         for key, count in sorted(con.execute(sql).fetchall()):
@@ -64,14 +67,31 @@ def count_map(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
     result["duplicates"] = scalar(con, "SELECT count(*) FROM v_duplicates WHERE NOT is_test")
     for prefix, sql in (
         ("complexity", "SELECT issue, count(*) FROM v_complexity GROUP BY issue"),
-        ("untested", "SELECT lang, count(*) FROM v_untested GROUP BY lang"),
+        *(("untested", "SELECT lang, count(*) FROM v_untested GROUP BY lang"),) * deep,
     ):
         for key, count in sorted(con.execute(sql).fetchall()):
             result[f"{prefix}.{key}"] = count
-    result["test_only"] = scalar(con, "SELECT count(*) FROM v_test_only")
+    if deep:
+        result["test_only"] = scalar(con, "SELECT count(*) FROM v_test_only")
     result["cycles"] = scalar(con, "SELECT count(*) FROM v_cycles")
     result["god_modules"] = scalar(con, "SELECT count(*) FROM v_module_metrics WHERE god")
     return result
+
+
+def is_deep_key(key: str) -> bool:
+    return key.startswith(DEEP_PREFIXES)
+
+
+def families(counts: dict[str, int]) -> dict[str, int]:
+    summed: dict[str, int] = {}
+    for key, value in counts.items():
+        family, dot, _ = key.partition(".")
+        if dot:
+            summed[family] = summed.get(family, 0) + value
+    for key, value in counts.items():
+        if "." not in key and key not in summed:
+            summed[key] = value
+    return summed
 
 
 def scalar(con: duckdb.DuckDBPyConnection, sql: str) -> int:
