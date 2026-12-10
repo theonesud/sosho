@@ -1,0 +1,43 @@
+---
+name: atlas
+description: Audit cross-stack drift and code bloat across the FastAPI backend, the React frontend, Docker, and compose. Use before and after a refactor, cleanup, rename, or delete task to measure API drift, env drift, and linter findings.
+---
+
+# Atlas
+
+Atlas scans the repository into one DuckDB file. SQL views report the drift. Run every command from the `atlas/` folder.
+
+## Procedure
+
+1. Before a refactor, cleanup, or tightening task, record a baseline:
+
+   ```sh
+   cd atlas && uv run atlas sync && uv run atlas audit --save baseline
+   ```
+
+2. Before you delete or rename an endpoint, an env variable, or a file, check its cross-stack use with SQL:
+
+   ```sh
+   uv run atlas query "SELECT * FROM api_edges WHERE path_norm LIKE '/workflow/runs%'"
+   ```
+
+3. Make the change in small commits.
+4. After the change, run `uv run atlas compare`. Exit code 1 means a count went up. Fix each regression before you report the task as done.
+
+## Tables and views
+
+| Name | Content |
+| :--- | :--- |
+| `api_edges` | Backend routes and frontend calls: `side`, `method`, `path`, `path_norm`, `file`, `line`. |
+| `env_vars` | Env reads and definitions: `name`, `role`, `file`, `line`. The role is `read_py`, `read_ts`, `read_compose`, or `defined_*`. |
+| `infra_wiring` | Compose services, ports, health checks, and Dockerfile `EXPOSE` lines. |
+| `diagnostics` | Linter findings: `tool`, `code`, `category`, `message`, `file`, `line`, `top_dir`. |
+| `v_api_drift` | `orphan_endpoint` and `broken_call` rows. |
+| `v_env_drift` | `missing_in_infra`, `dead_in_infra`, and `public_secret` rows. |
+| `v_tightening_summary` | Linter finding counts by tool, category, and top folder. |
+
+## Limits
+
+- The `query` command opens the database in read-only mode.
+- Atlas skips deptry and knip when they are not installed.
+- Some `dead_in_infra` rows are OS or shell variables, for example `HOME`. Check a row before you delete a variable.
