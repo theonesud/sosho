@@ -11,6 +11,8 @@ from atlas.config import load_config
 from atlas.db import connect, reset
 from atlas.ingest import (
     backend,
+    config_drift,
+    docs,
     duplicates,
     frontend,
     functions,
@@ -70,6 +72,8 @@ def sync_db(root: Path, data: Path, echo: bool, deep: bool) -> duckdb.DuckDBPyCo
     scip_seconds = 0.0
     if deep:
         scip_seconds = scip.ingest(con, root, config, data / "scip")[2]
+    doc_rows = docs.ingest(con, root, config)
+    config_rows = config_drift.ingest(con, root, config)
     if echo:
         for table, count in con.execute(TABLE_COUNTS).fetchall():
             typer.echo(f"{table}: {count}")
@@ -82,11 +86,13 @@ def sync_db(root: Path, data: Path, echo: bool, deep: bool) -> duckdb.DuckDBPyCo
             typer.echo(f"failed linters: {', '.join(lint.failed)}")
         typer.echo(f"duplicates: {clones}")
         typer.echo(f"functions: {funcs}")
+        typer.echo(f"doc_refs: {doc_rows}")
+        typer.echo(f"config_refs: {config_rows}")
         typer.echo(f"elapsed: {time.monotonic() - start:.1f}s")
     return con
 
 
-LOCATED = ("API drift", "Env drift", "Dead symbols")
+LOCATED = ("API drift", "Env drift", "Dead symbols", "Docs drift", "Config drift")
 
 
 def section(title: str, counts: list[tuple[str, int]], rows: list[report.Row], limit: int) -> None:
@@ -144,6 +150,12 @@ def audit(
         tests = [(k, v) for k, v in counts.items() if k.startswith("untested.")]
         tests.append(("test_only", counts["test_only"]))
         section("Tests", tests, report.rows(con, report.TEST_ONLY_SQL), limit)
+        docs_drift = [(k, v) for k, v in counts.items() if k.startswith("doc_drift.")]
+        section("Docs drift", docs_drift, report.rows(con, report.DOC_SQL), limit)
+        if not report.scalar(con, "SELECT count(*) FROM symbols"):
+            typer.echo("symbol checks need atlas sync --deep")
+        cfg = [(k, v) for k, v in counts.items() if k.startswith("config_drift.")]
+        section("Config drift", cfg, report.rows(con, report.CONFIG_SQL), limit)
     finally:
         con.close()
     if save:

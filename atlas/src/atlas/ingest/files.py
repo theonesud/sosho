@@ -9,16 +9,18 @@ import duckdb
 from atlas.config import Config
 
 
-def walk_files(root: Path, config: Config) -> Iterator[str]:
+def walk_files(root: Path, config: Config, keep_paths: bool = False) -> Iterator[str]:
     excluded = set(config.exclude_dirs)
     for current, dirs, names in os.walk(root):
         base = Path(current).relative_to(root)
         dirs[:] = sorted(
-            d for d in dirs if d not in excluded and not in_paths((base / d).as_posix(), config)
+            d
+            for d in dirs
+            if d not in excluded and (keep_paths or not in_paths((base / d).as_posix(), config))
         )
         for name in sorted(names):
             rel = (base / name).as_posix()
-            if not in_paths(rel, config):
+            if keep_paths or not in_paths(rel, config):
                 yield rel
 
 

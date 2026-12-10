@@ -30,7 +30,7 @@ These commands read the existing database. They need `uv run atlas sync --deep`.
 
 | Command | Use |
 | :--- | :--- |
-| `atlas map [SUBDIR]` | Read this first. It prints units, god modules, cycles, violations, routes, entry points, dead symbols, duplicates, complexity hotspots, and untested symbols. |
+| `atlas map [SUBDIR]` | Read this first. It prints units, god modules, cycles, violations, routes, entry points, dead symbols, duplicates, complexity hotspots, untested symbols, docs drift, and config drift. |
 | `atlas blast TARGET [--depth 3]` | Before an edit, list callers of a `path`, `path:Name`, or symbol. The walk crosses from a backend route to the frontend calls. |
 | `atlas slice [DOMAIN]` | List domains, or print the files, routes, env reads, boundary edges, and health of one domain. |
 
@@ -60,6 +60,10 @@ A `~` after a frontend symbol means atlas chose the nearest preceding symbol. Us
 | `v_complexity` | `long_function`, `complex_function`, `deep_nesting`, `many_params`, and `large_file` rows. Limits are fields in `atlas.toml`. Tests are skipped. |
 | `v_untested` | Function, method, class, and property symbols that no test reaches within 6 call hops (deep data). |
 | `v_test_only` | Symbols whose refs all come from test files (deep data). |
+| `doc_refs` | References in non-excluded `.md` files: `doc`, `line`, `kind`, `target`, `ok`. The kinds are `path`, `make`, `route`, `env`, and `symbol`. |
+| `v_doc_drift` | `doc_refs` rows where `ok` is false. `symbol` rows need `sync --deep`. A name is ok when SCIP or a whole word in a code file has it. |
+| `config_refs` | References in compose, Dockerfile, Makefile, pyproject, and code: `source`, `line`, `kind`, `target`, `ok`. |
+| `v_config_drift` | `config_refs` rows where `ok` is false. Kinds: `compose_service`, `compose_port`, `healthcheck_route`, `docker_copy`, `entry_module`, `script_path`. |
 | `v_arch_violations` | `against_flow`, `mutual`, and `unit_cycle` rows between units. |
 
 ## Limits
@@ -68,5 +72,7 @@ A `~` after a frontend symbol means atlas chose the nearest preceding symbol. Us
 - Atlas reads TypeScript imports with dependency-cruiser. Run `pnpm --dir atlas install` first.
 - Atlas needs jscpd for duplicates. Run `pnpm --dir atlas install` first. The minimum clone size is `dup_min_tokens` (70).
 - A test that calls an HTTP route does not reach the handler by refs. Such a handler shows in `v_untested`.
+- Docs drift skips fenced code blocks. A relative path also resolves by its tail, so `a/b.ts` is ok when any file ends with `/a/b.ts`. Check each row: paths to generated or excluded folders and tool names can be false.
+- `entry_module` checks the attribute (`app` in `a.b:app`) only with deep data. A `localhost:PORT` literal passes when compose publishes, exposes, or passes `--port` for it.
 - Atlas skips deptry and knip when they are not installed.
 - Some `dead_in_infra` rows are OS or shell variables, for example `HOME`. Check a row before you delete a variable.

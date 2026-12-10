@@ -13,3 +13,7 @@ services:
     environment:
       APP_POLL: "5"
       NOISE: ${APP_SECRET_KEY:-dev}
+    depends_on:
+      - api
+      - cache
+    command: ["python", "-m", "backend.missing"]

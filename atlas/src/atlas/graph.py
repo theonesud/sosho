@@ -187,6 +187,26 @@ def untested_section(con: duckdb.DuckDBPyConnection, scope: list[str], limit: in
     return clip(f"Untested symbols ({total})", [f"{unit} {n}" for unit, n in rows], limit)
 
 
+def doc_drift_section(con: duckdb.DuckDBPyConnection, scope: list[str], limit: int) -> list[str]:
+    rows = con.execute(
+        "SELECT kind, target, doc, line FROM v_doc_drift WHERE in_scope(doc, ?::VARCHAR[])"
+        " ORDER BY 1, 2, 3, 4",
+        [scope],
+    ).fetchall()
+    lines = [f"{kind} {target} {doc}:{line}" for kind, target, doc, line in rows]
+    return clip(f"Docs drift ({len(lines)})", lines, limit)
+
+
+def config_drift_section(con: duckdb.DuckDBPyConnection, scope: list[str], limit: int) -> list[str]:
+    rows = con.execute(
+        "SELECT kind, target, source, line FROM v_config_drift"
+        " WHERE in_scope(source, ?::VARCHAR[]) ORDER BY 1, 2, 3, 4",
+        [scope],
+    ).fetchall()
+    lines = [f"{kind} {target} {source}:{line}" for kind, target, source, line in rows]
+    return clip(f"Config drift ({len(lines)})", lines, limit)
+
+
 def map_lines(con: duckdb.DuckDBPyConnection, subdir: str | None, limit: int) -> list[str]:
     scope = [norm_scope(subdir)]
     out: list[str] = []
@@ -201,6 +221,8 @@ def map_lines(con: duckdb.DuckDBPyConnection, subdir: str | None, limit: int) ->
         duplicates_section,
         complexity_section,
         untested_section,
+        doc_drift_section,
+        config_drift_section,
     ):
         out.extend(build(con, scope, limit))
     return out
@@ -522,6 +544,18 @@ def health_lines(con: duckdb.DuckDBPyConnection, scope: list[str]) -> list[str]:
         " GROUP BY lang ORDER BY lang",
         scope,
     )
+    doc_drift = grouped(
+        con,
+        "SELECT kind, count(*) FROM v_doc_drift WHERE in_scope(doc, ?::VARCHAR[])"
+        " GROUP BY kind ORDER BY kind",
+        scope,
+    )
+    config_drift = grouped(
+        con,
+        "SELECT kind, count(*) FROM v_config_drift WHERE in_scope(source, ?::VARCHAR[])"
+        " GROUP BY kind ORDER BY kind",
+        scope,
+    )
     cycles = [c for c, _ in con.execute("SELECT cycle, 0 FROM v_cycles").fetchall()]
     mine = [c for c in cycles if any(under(p, scope) for p in str(c).split(" -> "))]
     arch: dict[str, int] = {}
@@ -538,6 +572,8 @@ def health_lines(con: duckdb.DuckDBPyConnection, scope: list[str]) -> list[str]:
         count_pairs("complexity", cx),
         count_pairs("untested", untested),
         count_pairs("test_only", test_only),
+        count_pairs("doc_drift", doc_drift),
+        count_pairs("config_drift", config_drift),
         count_pairs("diagnostics", diag),
     ]
 
