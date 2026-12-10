@@ -32,3 +32,14 @@ def is_excluded(rel: str, config: Config) -> bool:
 def insert_many(con: duckdb.DuckDBPyConnection, sql: str, rows: Sequence[Sequence[object]]) -> None:
     if rows:
         con.executemany(sql, rows)
+
+
+def unit_of(rel: str, depth: int) -> str:
+    parts = rel.split("/")
+    dirs, name = parts[:-1], parts[-1]
+    if "tests" in dirs:
+        return "/".join(dirs[: dirs.index("tests") + 1])
+    unit = "/".join(dirs[:depth]) or "."
+    if name.startswith("test_") or ".test." in name or ".spec." in name:
+        return f"{unit}:tests"
+    return unit

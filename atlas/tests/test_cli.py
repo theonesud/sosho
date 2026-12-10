@@ -22,8 +22,15 @@ def test_cli_journey(tmp_path: Path) -> None:
     res = runner.invoke(app, ["sync", *opts])
     assert res.exit_code == 0, res.output
     lines = res.output.splitlines()
-    assert lines[:4] == ["api_edges: 13", "env_vars: 23", "infra_wiring: 6", "diagnostics: 1"]
-    assert lines[4].startswith("skipped linters: ")
+    assert lines[:6] == [
+        "api_edges: 13",
+        "env_vars: 23",
+        "infra_wiring: 6",
+        "diagnostics: 1",
+        "modules: 20",
+        "module_edges: 25",
+    ]
+    assert lines[6].startswith("skipped linters: ")
 
     res = runner.invoke(app, ["audit", "--save", "baseline", *opts])
     assert res.exit_code == 0, res.output

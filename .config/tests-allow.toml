@@ -57,3 +57,43 @@ reason = "The fixture reads environment variables with os.getenv and os.environ.
 path = "atlas/tests/test_cli.py"
 rule = "location"
 reason = "atlas is a standalone uv project. Its tests and fixtures live in atlas/tests/ and run in the atlas environment."
+
+[[allow]]
+path = "atlas/tests/test_graph.py"
+rule = "location"
+reason = "atlas is a standalone uv project. Its tests and fixtures live in atlas/tests/ and run in the atlas environment."
+
+[[allow]]
+path = "atlas/tests/fixtures/repo/backend/core/base.py"
+rule = "location"
+reason = "atlas/tests/fixtures/repo/ is sample input for the atlas scanner. It is not a test."
+
+[[allow]]
+path = "atlas/tests/fixtures/repo/backend/core/util.py"
+rule = "location"
+reason = "atlas/tests/fixtures/repo/ is sample input for the atlas scanner. It is not a test."
+
+[[allow]]
+path = "atlas/tests/fixtures/repo/backend/graph/a.py"
+rule = "location"
+reason = "atlas/tests/fixtures/repo/ is sample input for the atlas scanner. It is not a test."
+
+[[allow]]
+path = "atlas/tests/fixtures/repo/backend/graph/b.py"
+rule = "location"
+reason = "atlas/tests/fixtures/repo/ is sample input for the atlas scanner. It is not a test."
+
+[[allow]]
+path = "atlas/tests/fixtures/repo/backend/graph/c.py"
+rule = "location"
+reason = "atlas/tests/fixtures/repo/ is sample input for the atlas scanner. It is not a test."
+
+[[allow]]
+path = "atlas/tests/fixtures/repo/backend/graph/d.py"
+rule = "location"
+reason = "atlas/tests/fixtures/repo/ is sample input for the atlas scanner. It is not a test."
+
+[[allow]]
+path = "atlas/tests/fixtures/repo/backend/jobs/run.py"
+rule = "location"
+reason = "atlas/tests/fixtures/repo/ is sample input for the atlas scanner. It is not a test."

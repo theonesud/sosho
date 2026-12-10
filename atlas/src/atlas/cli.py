@@ -8,7 +8,7 @@ import typer
 from atlas import report
 from atlas.config import load_config
 from atlas.db import connect, reset
-from atlas.ingest import backend, frontend, infra, linters
+from atlas.ingest import backend, frontend, imports_py, imports_ts, infra, linters
 
 app = typer.Typer(no_args_is_help=True)
 
@@ -17,7 +17,9 @@ TABLE_COUNTS = (
     "SELECT 'api_edges', count(*) FROM api_edges UNION ALL "
     "SELECT 'env_vars', count(*) FROM env_vars UNION ALL "
     "SELECT 'infra_wiring', count(*) FROM infra_wiring UNION ALL "
-    "SELECT 'diagnostics', count(*) FROM diagnostics"
+    "SELECT 'diagnostics', count(*) FROM diagnostics UNION ALL "
+    "SELECT 'modules', count(*) FROM modules UNION ALL "
+    "SELECT 'module_edges', count(*) FROM module_edges"
 )
 
 
@@ -43,6 +45,8 @@ def sync_db(root: Path, data: Path, echo: bool) -> duckdb.DuckDBPyConnection:
     backend.ingest(con, root, config)
     frontend.ingest(con, root, config)
     infra.ingest(con, root, config)
+    imports_py.ingest(con, root, config)
+    imports_ts.ingest(con, root, config)
     lint = linters.ingest(con, root, config)
     if echo:
         for table, count in con.execute(TABLE_COUNTS).fetchall():
@@ -54,11 +58,14 @@ def sync_db(root: Path, data: Path, echo: bool) -> duckdb.DuckDBPyConnection:
     return con
 
 
+LOCATED = ("API drift", "Env drift")
+
+
 def section(title: str, counts: list[tuple[str, int]], rows: list[report.Row], limit: int) -> None:
     typer.echo(f"== {title} ==")
     for key, count in counts:
         typer.echo(f"{key}: {count}")
-    located = title != "Tightening summary"
+    located = title in LOCATED
     for row in rows[:limit]:
         typer.echo(report.format_row(row, located))
     if len(rows) > limit:
@@ -89,6 +96,12 @@ def audit(
         section("API drift", api, report.rows(con, report.API_SQL), limit)
         section("Env drift", env, report.rows(con, report.ENV_SQL), limit)
         section("Tightening summary", diag, report.rows(con, report.TIGHT_SQL), limit)
+        arch = [(k, v) for k, v in counts.items() if k.startswith("arch_violations.")]
+        cycles = [("cycles", counts["cycles"])]
+        section("Cycles", cycles, report.rows(con, report.CYCLES_SQL, " ORDER BY 1"), limit)
+        metrics = report.rows(con, report.METRICS_SQL, report.METRICS_ORDER)
+        section("Module metrics", [("god_modules", counts["god_modules"])], metrics, limit)
+        section("Architecture", arch, report.rows(con, report.ARCH_SQL), limit)
     finally:
         con.close()
     if save:

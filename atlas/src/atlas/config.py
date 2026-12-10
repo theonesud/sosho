@@ -37,6 +37,9 @@ class Config:
         ".agents/skills",
         "models",
     )
+    unit_depth: int = 3
+    python_roots: tuple[str, ...] | None = None
+    ts_projects: tuple[str, ...] = ("frontend",)
 
 
 class ConfigFile(BaseModel):
@@ -46,6 +49,9 @@ class ConfigFile(BaseModel):
     fetch_wrappers: tuple[str, ...] | None = None
     exclude_dirs: tuple[str, ...] | None = None
     exclude_paths: tuple[str, ...] | None = None
+    unit_depth: int | None = None
+    python_roots: tuple[str, ...] | None = None
+    ts_projects: tuple[str, ...] | None = None
 
 
 def load_config(root: Path) -> Config:

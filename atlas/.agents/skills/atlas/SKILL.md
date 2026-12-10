@@ -32,12 +32,18 @@ Atlas scans the repository into one DuckDB file. SQL views report the drift. Run
 | `env_vars` | Env reads and definitions: `name`, `role`, `file`, `line`. The role is `read_py`, `read_ts`, `read_compose`, or `defined_*`. |
 | `infra_wiring` | Compose services, ports, health checks, and Dockerfile `EXPOSE` lines. |
 | `diagnostics` | Linter findings: `tool`, `code`, `category`, `message`, `file`, `line`, `top_dir`. |
+| `modules` | Source files: `lang`, `path`, `unit`, `loc`. |
+| `module_edges` | Imports: `lang`, `src`, `dst`, `external`, `line`. The `line` is 0 for TypeScript. |
 | `v_api_drift` | `orphan_endpoint` and `broken_call` rows. |
 | `v_env_drift` | `missing_in_infra`, `dead_in_infra`, and `public_secret` rows. |
 | `v_tightening_summary` | Linter finding counts by tool, category, and top folder. |
+| `v_cycles` | Import cycles of up to 8 files. |
+| `v_module_metrics` | Fan in, fan out, instability, and `god` flag for each file. |
+| `v_arch_violations` | `against_flow`, `mutual`, and `unit_cycle` rows between units. |
 
 ## Limits
 
 - The `query` command opens the database in read-only mode.
+- Atlas reads TypeScript imports with dependency-cruiser. Run `pnpm --dir atlas install` first.
 - Atlas skips deptry and knip when they are not installed.
 - Some `dead_in_infra` rows are OS or shell variables, for example `HOME`. Check a row before you delete a variable.
