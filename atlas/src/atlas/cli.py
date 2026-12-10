@@ -1,11 +1,12 @@
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated
 
 import duckdb
 import typer
 
-from atlas import report
+from atlas import graph, report
 from atlas.config import load_config
 from atlas.db import connect, reset
 from atlas.ingest import backend, frontend, imports_py, imports_ts, infra, linters, scip
@@ -172,3 +173,54 @@ def query(sql: str, data: DataOpt = Path(".atlas")) -> None:
         typer.echo("\t".join(str(item) for item in found_row))
     if len(found) > MAX_QUERY_ROWS:
         typer.echo(f"... {len(found) - MAX_QUERY_ROWS} more")
+
+
+LimitOpt = Annotated[int, typer.Option(help="Max lines per section.")]
+
+
+def read_graph(data: Path, build: Callable[[duckdb.DuckDBPyConnection], list[str]]) -> None:
+    try:
+        con = graph.open_db(data / "world.duckdb")
+        try:
+            lines = build(con)
+        finally:
+            con.close()
+    except graph.GraphError as error:
+        raise fail(str(error)) from error
+    typer.echo("\n".join(lines))
+
+
+@app.command(help="Print a dense map of units, hot spots, routes, and dead code.")
+def map(
+    subdir: Annotated[str | None, typer.Argument(help="Limit output to paths under it.")] = None,
+    data: DataOpt = Path(".atlas"),
+    limit: LimitOpt = 15,
+) -> None:
+    read_graph(data, lambda con: graph.map_lines(con, subdir, limit))
+
+
+@app.command(help="Show what an edit reaches, from backend through HTTP to frontend.")
+def blast(
+    target: Annotated[str, typer.Argument(help="path, path:Name, or a bare symbol name.")],
+    data: DataOpt = Path(".atlas"),
+    depth: Annotated[int, typer.Option(help="Caller hops to walk.")] = 3,
+    limit: LimitOpt = 40,
+) -> None:
+    read_graph(data, lambda con: graph.blast_lines(con, target, depth, limit))
+
+
+@app.command(help="List domains, or print one domain with routes, env, edges, and health.")
+def slice(
+    domain: Annotated[str | None, typer.Argument(help="Domain name.")] = None,
+    root: RootOpt = None,
+    data: DataOpt = Path(".atlas"),
+    limit: LimitOpt = 15,
+) -> None:
+    config = load_config((root or default_root()).resolve())
+
+    def build(con: duckdb.DuckDBPyConnection) -> list[str]:
+        if domain is None:
+            return graph.slice_list(con, config, limit)
+        return graph.slice_lines(con, config, domain, limit)
+
+    read_graph(data, build)

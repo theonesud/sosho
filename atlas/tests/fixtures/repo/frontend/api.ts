@@ -19,7 +19,4 @@ export function call(spec: { path: string }): Promise<Response> {
 export const streamUrl = (id: string): string =>
   `${API_PREFIX}${WORKFLOW_PATH}/runs/${encodeURIComponent(id)}/events`;
 
-export const loadRun = (id: string) =>
-  fetch(`/api/workflow/runs/${id}/?verbose=1`, { method: "GET" });
-
 export const health = () => fetch("/api/health");

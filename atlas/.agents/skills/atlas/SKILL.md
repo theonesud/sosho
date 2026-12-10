@@ -24,6 +24,18 @@ Atlas scans the repository into one DuckDB file. SQL views report the drift. Run
 3. Make the change in small commits.
 4. After the change, run `uv run atlas compare`. Exit code 1 means a count went up. Fix each regression before you report the task as done.
 
+## Navigation commands
+
+These commands read the existing database. They need `uv run atlas sync --deep`. Without deep data, they exit with an error.
+
+| Command | Use |
+| :--- | :--- |
+| `atlas map [SUBDIR]` | Read this first. It prints units, god modules, cycles, violations, routes, entry points, and dead symbols. |
+| `atlas blast TARGET [--depth 3]` | Before an edit, list callers of a `path`, `path:Name`, or symbol. The walk crosses from a backend route to the frontend calls. |
+| `atlas slice [DOMAIN]` | List domains, or print the files, routes, env reads, boundary edges, and health of one domain. |
+
+A `~` after a frontend symbol means atlas chose the nearest preceding symbol. Use `--limit` to change the lines in each section.
+
 ## Tables and views
 
 | Name | Content |

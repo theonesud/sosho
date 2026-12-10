@@ -41,6 +41,12 @@ class Config:
     python_roots: tuple[str, ...] | None = None
     ts_projects: tuple[str, ...] = ("frontend",)
     py_projects: tuple[str, ...] = ("backend",)
+    domain_roots: tuple[str, ...] = (
+        "backend/routes/*",
+        "backend/packages/*",
+        "backend/database/*",
+        "frontend/packages/*",
+    )
 
 
 class ConfigFile(BaseModel):
@@ -54,6 +60,7 @@ class ConfigFile(BaseModel):
     python_roots: tuple[str, ...] | None = None
     ts_projects: tuple[str, ...] | None = None
     py_projects: tuple[str, ...] | None = None
+    domain_roots: tuple[str, ...] | None = None
 
 
 def load_config(root: Path) -> Config:

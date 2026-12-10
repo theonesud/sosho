@@ -27,8 +27,8 @@ def test_cli_journey(tmp_path: Path) -> None:
         "env_vars: 23",
         "infra_wiring: 6",
         "diagnostics: 1",
-        "modules: 20",
-        "module_edges: 25",
+        "modules: 22",
+        "module_edges: 26",
     ]
     assert lines[6].startswith("skipped linters: ")
 
