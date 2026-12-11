@@ -18,7 +18,8 @@ Atlas scans the repository into one DuckDB file. SQL views report the drift. Run
 2. To orient, run `uv run atlas map`. Then run `uv run atlas slice <domain>` for the domain you change.
 3. Before you edit a file or symbol, run `uv run atlas blast <target>`. Read the callers and the HTTP routes it lists.
 4. For a custom question, run `uv run atlas query "<sql>"`. Use the tables and views below.
-5. Before you edit more than 3 files, run `uv run atlas checkpoint`. Prefer a `libcst`, `ts-morph`, or `ast-grep` script with `uv run atlas codemod <script> --dry-run` over manual edits.
+5. Before you edit more than 3 files, run `uv run atlas checkpoint`. Prefer a `libcst`, `ts-morph`, or `ast-grep` script from `src/atlas/templates/codemods/` with `uv run atlas codemod <script> --dry-run` over manual edits.
+6. Record non-obvious architectural constraints in `.atlas/intent.yaml` or `docs/adr/*.md` frontmatter. Run `make -C atlas coverage` when you need runtime test coverage in `test_coverage`.
 6. After you change a FastAPI route or Pydantic model when `openapi_app` is set, run `uv run atlas sync-contracts`.
 7. Make the change in small commits.
 8. To verify, run `uv run atlas compare --deep`. Exit code 1 means a count rose. Fix each rise. Exit code 0 is required.
@@ -85,7 +86,7 @@ Atlas scans the repository into one DuckDB file. SQL views report the drift. Run
 | `config_refs` | References in compose, Dockerfile, Makefile, pyproject, and code: `source`, `line`, `kind`, `target`, `ok`. |
 | `v_config_drift` | `config_refs` rows where `ok` is false. Kinds: `compose_service`, `compose_port`, `healthcheck_route`, `docker_copy`, `entry_module`, `script_path`. |
 | `api_schemas` | Fields of pydantic models and zod schemas that a route or call reaches: `side`, `model`, `field`, `type_kind`, `optional`, `file`, `line`. Backend fields use the wire name (alias rule applied). |
-| `api_contracts` | A backend route linked to the zod schema of a frontend `call(calls.x(...), schema)`: `method`, `path_norm`, `backend_model`, `frontend_schema`, locations, `strict`. A `[]` suffix marks a list. Nested models add one level of rows. |
+| `api_contracts` | A backend route linked to the zod schema of a frontend `call(calls.x(...), respSchema, reqSchema?)`: `method`, `path_norm`, `backend_model`, `frontend_schema`, locations, `strict`. A `[]` suffix marks a list. Nested models resolve up to 4 levels. |
 | `v_type_drift` | `missing_in_frontend` (strict schema only), `ignored_by_frontend` (same gap in a non-strict schema), `unknown_in_backend`, `optional_mismatch`, and `kind_mismatch` rows. |
 | `v_arch_violations` | `against_flow`, `mutual`, and `unit_cycle` rows between units. |
 | `test_coverage` | Per-test Python `.coverage` and TypeScript Vitest coverage hit counts. |
@@ -98,12 +99,12 @@ Atlas scans the repository into one DuckDB file. SQL views report the drift. Run
 
 ## Limits
 
+- Type drift compares responses (`response_model=` or the return type) and request bodies (`call(calls.x(...), respSchema, reqSchema)`), matched by class name. A frontend `.nullable()` counts as optional. On the backend, response `optional_mismatch` checks nullable types (`| None` or `Optional[...]`) against frontend `.optional()` or `.nullable()` in both directions.
 - Atlas lists files with `git ls-files -co --exclude-standard`. The root must be a git work tree, and ignored files are skipped.
-- Type drift reads only responses (`response_model=` or the return type), matched by class name. A frontend `.nullable()` counts as optional. On the backend, response `optional_mismatch` checks nullable types (`| None` or `Optional[...]`) against frontend `.optional()` or `.nullable()` in both directions. Request bodies are parsed into `api_schemas` but not compared.
 - The `query` command opens the database in read-only mode.
 - Atlas reads TypeScript imports with dependency-cruiser. Run `pnpm --dir atlas install` first.
 - Atlas needs jscpd for duplicates. Run `pnpm --dir atlas install` first. The minimum clone size is `dup_min_tokens` (70).
-- A test that calls an HTTP route does not reach the handler by refs. Such a handler shows in `v_untested`.
+- A test that calls an HTTP route does not reach the handler by static refs. Run `make -C atlas coverage` so `.coverage` marks covered handlers as tested in `v_untested`.
 - Docs drift skips fenced code blocks. A relative path also resolves by its tail, so `a/b.ts` is ok when any file ends with `/a/b.ts`. Check each row: paths to generated or excluded folders and tool names can be false.
 - `entry_module` checks the attribute (`app` in `a.b:app`) only with deep data. A `localhost:PORT` literal passes when compose publishes, exposes, or passes `--port` for it.
 - Atlas skips deptry and knip when they are not installed.

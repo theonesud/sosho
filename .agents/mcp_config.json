@@ -9,6 +9,11 @@
       "command": "npx",
       "args": ["-y", "@playwright/mcp@0.0.86", "--headless"],
       "env": {}
+    },
+    "atlas": {
+      "command": "uv",
+      "args": ["run", "--project", "atlas", "atlas", "mcp"],
+      "env": {}
     }
   }
 }

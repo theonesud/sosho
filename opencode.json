@@ -59,6 +59,11 @@
       "type": "local",
       "command": ["npx", "-y", "@playwright/mcp@0.0.86", "--headless"],
       "environment": {}
+    },
+    "atlas": {
+      "type": "local",
+      "command": ["uv", "run", "--project", "atlas", "atlas", "mcp"],
+      "environment": {}
     }
   }
 }

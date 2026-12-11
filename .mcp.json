@@ -11,6 +11,12 @@
       "command": "npx",
       "args": ["-y", "@playwright/mcp@0.0.86", "--headless"],
       "env": {}
+    },
+    "atlas": {
+      "type": "stdio",
+      "command": "uv",
+      "args": ["run", "--project", "atlas", "atlas", "mcp"],
+      "env": {}
     }
   }
 }
