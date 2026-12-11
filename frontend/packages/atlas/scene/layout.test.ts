@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type AtlasSnapshot, atlasSnapshotSchema } from "../model/schema";
-import { applyNodeOffsets } from "./dagre";
+import { applyNodeOffsets, visibleEdgesFor } from "./dagre";
 import { buildUnifiedGraph } from "./layout";
 
 const sample: AtlasSnapshot = {
@@ -145,23 +145,46 @@ const sample: AtlasSnapshot = {
 };
 
 describe("atlas unified layout", () => {
-  it("builds clustered unit graph and file graph with all units and hints", () => {
+  it("builds pyramid tree graph and reveals dependency wires on selection", () => {
     const unitGraph = buildUnifiedGraph(sample, {
       unit: null,
       query: "",
     });
-    expect(unitGraph.nodes).toHaveLength(3);
-    expect(unitGraph.edges.map((e) => e.kind).sort()).toEqual(["api", "import"]);
-    expect(unitGraph.markedEdges.size).toBe(1);
+    const root = unitGraph.nodes.find((n) => n.id === "root:sosho");
+    const fe = unitGraph.nodes.find((n) => n.id === "frontend");
+    const feShell = unitGraph.nodes.find((n) => n.id === "frontend/shell");
+    if (!root || !fe || !feShell) throw new Error("missing tree nodes");
+    expect(root.rect.y < fe.rect.y).toBe(true);
+    expect(fe.rect.y < feShell.rect.y).toBe(true);
 
-    const feNode = unitGraph.nodes.find((n) => n.id === "frontend/shell");
-    const beNode = unitGraph.nodes.find((n) => n.id === "backend/routes");
-    expect(feNode && beNode && feNode.rect.x + feNode.rect.width < beNode.rect.x).toBe(true);
+    expect(unitGraph.edges.every((e) => e.kind === "tree")).toBe(true);
+    expect(unitGraph.depEdges.map((e) => e.kind).sort()).toEqual(["api", "import"]);
+
+    const atRest = visibleEdgesFor(unitGraph, {
+      selectedNodeId: null,
+      blastEdgeIds: null,
+      showAllWires: false,
+    });
+    expect(atRest.scene.edges).toHaveLength(unitGraph.edges.length);
+
+    const onSelect = visibleEdgesFor(unitGraph, {
+      selectedNodeId: "frontend/shell",
+      blastEdgeIds: null,
+      showAllWires: false,
+    });
+    expect(onSelect.scene.edges.length).toBe(unitGraph.edges.length + 2);
+
+    const allWires = visibleEdgesFor(unitGraph, {
+      selectedNodeId: null,
+      blastEdgeIds: null,
+      showAllWires: true,
+    });
+    expect(allWires.scene.edges.length).toBe(unitGraph.edges.length + unitGraph.depEdges.length);
 
     const shifted = applyNodeOffsets(unitGraph, new Map([["frontend/shell", { x: 40, y: 20 }]]));
     const shiftedFe = shifted.nodes.find((n) => n.id === "frontend/shell");
-    expect(shiftedFe?.rect.x).toBe((feNode?.rect.x ?? 0) + 40);
-    expect(shiftedFe?.rect.y).toBe((feNode?.rect.y ?? 0) + 20);
+    expect(shiftedFe?.rect.x).toBe(feShell.rect.x + 40);
+    expect(shiftedFe?.rect.y).toBe(feShell.rect.y + 20);
 
     const fileGraph = buildUnifiedGraph(sample, {
       unit: "backend/routes",
@@ -171,7 +194,7 @@ describe("atlas unified layout", () => {
       "backend/routes/a.py",
       "frontend/shell/b.ts",
     ]);
-    expect(fileGraph.edges.map((e) => e.kind).sort()).toEqual(["api", "import"]);
+    expect(fileGraph.depEdges.map((e) => e.kind).sort()).toEqual(["api", "import"]);
   });
 
   it("parses nullable method and backend_model", () => {

@@ -3,6 +3,7 @@ import { Icon, type IconName } from "../../../shell/ui/primitives";
 import type { AtlasGraphNode, AtlasNodeKind } from "../scene/types";
 
 const KIND_ICON: Readonly<Record<AtlasNodeKind, IconName>> = {
+  group: "nested",
   unit: "nested",
   module: "code",
 };

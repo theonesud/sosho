@@ -2,7 +2,7 @@ import type { Rect, Scene } from "../../../shell/canvas/scene";
 
 export type AtlasSeverity = "ok" | "warning" | "danger";
 
-export type AtlasNodeKind = "unit" | "module";
+export type AtlasNodeKind = "group" | "unit" | "module";
 
 export interface AtlasBadge {
   readonly label: string;
@@ -23,7 +23,7 @@ export interface AtlasGraphNode {
 
 export interface AtlasGraphEdge {
   readonly id: string;
-  readonly kind: "import" | "api";
+  readonly kind: "tree" | "import" | "api";
   readonly from: string;
   readonly to: string;
   readonly label: string;
@@ -35,5 +35,6 @@ export interface AtlasGraph {
   readonly scene: Scene;
   readonly nodes: readonly AtlasGraphNode[];
   readonly edges: readonly AtlasGraphEdge[];
+  readonly depEdges: readonly AtlasGraphEdge[];
   readonly markedEdges: ReadonlySet<string>;
 }

@@ -318,9 +318,11 @@ export function AtlasInspector({
   const title = node ? node.title : `${edge?.label ?? "Edge"}`;
   const badgeTone = node ? node.severity : (edge?.severity ?? "ok");
   const badgeLabel = node
-    ? node.kind === "unit"
-      ? "area"
-      : "file"
+    ? node.kind === "group"
+      ? "group"
+      : node.kind === "unit"
+        ? "area"
+        : "file"
     : edge?.kind === "api"
       ? "api"
       : "import";

@@ -7,6 +7,8 @@ interface AtlasHudProps {
   readonly route: AtlasRoute;
   readonly issuesOnly: boolean;
   readonly onIssuesOnlyChange: (value: boolean) => void;
+  readonly showAllWires: boolean;
+  readonly onShowAllWiresChange: (value: boolean) => void;
   readonly nodeCount: number;
   readonly edgeCount: number;
 }
@@ -17,6 +19,8 @@ export function AtlasHud({
   route,
   issuesOnly,
   onIssuesOnlyChange,
+  showAllWires,
+  onShowAllWiresChange,
   nodeCount,
   edgeCount,
 }: AtlasHudProps) {
@@ -45,6 +49,14 @@ export function AtlasHud({
             onClick={() => onIssuesOnlyChange(!issuesOnly)}
           >
             Issues only
+          </Button>
+          <Button
+            type="button"
+            aria-pressed={showAllWires}
+            data-active={showAllWires ? "" : undefined}
+            onClick={() => onShowAllWiresChange(!showAllWires)}
+          >
+            All wires
           </Button>
         </div>
       }

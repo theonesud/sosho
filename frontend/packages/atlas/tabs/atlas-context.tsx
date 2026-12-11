@@ -18,6 +18,8 @@ interface AtlasContextValue {
   readonly setQuery: (value: string) => void;
   readonly blastEnabled: boolean;
   readonly setBlastEnabled: (value: boolean) => void;
+  readonly showAllWires: boolean;
+  readonly setShowAllWires: (value: boolean) => void;
 }
 
 const AtlasContext = createContext<AtlasContextValue | null>(null);
@@ -27,6 +29,7 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
   const [issuesOnly, setIssuesOnly] = useState(false);
   const [query, setQuery] = useState("");
   const [blastEnabled, setBlastEnabled] = useState(false);
+  const [showAllWires, setShowAllWires] = useState(false);
   const [nonce, setNonce] = useState(0);
 
   const refresh = useCallback(() => {
@@ -66,6 +69,8 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
         setQuery,
         blastEnabled,
         setBlastEnabled,
+        showAllWires,
+        setShowAllWires,
       }}
     >
       {children}

@@ -8,7 +8,7 @@ import type { RouteBase } from "../../../shell/package";
 import { type AtlasRoute, isAtlasRoute } from "../model/route";
 import type { AtlasSnapshot } from "../model/schema";
 import { blastRadius } from "../scene/blast";
-import { applyNodeOffsets } from "../scene/dagre";
+import { applyNodeOffsets, visibleEdgesFor } from "../scene/dagre";
 import { buildUnifiedGraph } from "../scene/layout";
 import { useAtlas } from "../tabs/atlas-context";
 import { AtlasHud } from "./atlas-hud";
@@ -41,7 +41,15 @@ function AtlasReady({
   readonly snapshot: AtlasSnapshot;
   readonly route: AtlasRoute;
 }) {
-  const { issuesOnly, setIssuesOnly, query, blastEnabled, setBlastEnabled } = useAtlas();
+  const {
+    issuesOnly,
+    setIssuesOnly,
+    query,
+    blastEnabled,
+    setBlastEnabled,
+    showAllWires,
+    setShowAllWires,
+  } = useAtlas();
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(route.node);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [offsets, setOffsets] = useState<ReadonlyMap<string, Point>>(() => new Map());
@@ -87,7 +95,7 @@ function AtlasReady({
   );
 
   const nodeTitles = useMemo(() => new Map(graph.nodes.map((n) => [n.id, n.title])), [graph.nodes]);
-  const edgeById = useMemo(() => new Map(graph.edges.map((e) => [e.id, e])), [graph.edges]);
+  const edgeById = useMemo(() => new Map(graph.depEdges.map((e) => [e.id, e])), [graph.depEdges]);
 
   const activeNode = selectedNodeId ? (nodeById.get(selectedNodeId) ?? null) : null;
   const activeEdge = selectedEdgeId ? (edgeById.get(selectedEdgeId) ?? null) : null;
@@ -95,15 +103,18 @@ function AtlasReady({
 
   const blast = useMemo(() => {
     if (!blastEnabled || !activeNode) return null;
-    return blastRadius(graph.edges, activeNode.id, 3);
-  }, [blastEnabled, activeNode, graph.edges]);
+    return blastRadius(graph.depEdges, activeNode.id, 3);
+  }, [blastEnabled, activeNode, graph.depEdges]);
 
-  const markedEdges = useMemo(() => {
-    if (!blast) return graph.markedEdges;
-    const next = new Set(graph.markedEdges);
-    for (const id of blast.edgeIds) next.add(id);
-    return next;
-  }, [blast, graph.markedEdges]);
+  const { scene, markedEdges } = useMemo(
+    () =>
+      visibleEdgesFor(graph, {
+        selectedNodeId: activeNode?.id ?? null,
+        blastEdgeIds: blast?.edgeIds ?? null,
+        showAllWires,
+      }),
+    [graph, activeNode, blast, showAllWires],
+  );
 
   const blastRoleFor = (id: string): BlastRole => {
     if (!blast || !activeNode) return null;
@@ -132,8 +143,10 @@ function AtlasReady({
         route={route}
         issuesOnly={issuesOnly}
         onIssuesOnlyChange={setIssuesOnly}
+        showAllWires={showAllWires}
+        onShowAllWiresChange={setShowAllWires}
         nodeCount={graph.nodes.length}
-        edgeCount={graph.edges.length}
+        edgeCount={scene.edges.length}
       />
       {graph.nodes.length === 0 ? (
         <div className="atlas-state">
@@ -142,7 +155,7 @@ function AtlasReady({
       ) : (
         <CanvasHost
           probe={probe}
-          scene={graph.scene}
+          scene={scene}
           fitScene={baseGraph.scene}
           viewKey={route.unit ?? ""}
           interactions={null}

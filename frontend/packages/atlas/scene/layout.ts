@@ -1,12 +1,15 @@
 import { isRealTypeDrift } from "../model/labels";
 import type { AtlasSnapshot } from "../model/schema";
-import { layoutClusteredGraph, layoutGraph, type RawNode } from "./dagre";
+import { layoutGraph, layoutTreeGraph, type RawNode } from "./dagre";
 import type { AtlasBadge, AtlasGraph, AtlasGraphEdge, AtlasSeverity } from "./types";
 
 export interface LayoutOptions {
   readonly unit: string | null;
   readonly query: string;
 }
+
+const ROOT_ID = "root:sosho";
+const TOOLS_ID = "group:tools";
 
 function matchesQuery(query: string, ...parts: readonly string[]): boolean {
   const needle = query.trim().toLowerCase();
@@ -19,6 +22,21 @@ function shortPath(path: string): string {
   return parts.length <= 2 ? path : parts.slice(-2).join("/");
 }
 
+function shortUnitTitle(unit: string): string {
+  if (unit.endsWith(":tests")) return "tests";
+  const slash = unit.lastIndexOf("/");
+  return slash >= 0 ? unit.slice(slash + 1) : unit;
+}
+
+function parentUnitOf(unit: string): string {
+  if (unit === TOOLS_ID) return ROOT_ID;
+  if (unit.endsWith(":tests")) return unit.slice(0, -":tests".length);
+  const slash = unit.lastIndexOf("/");
+  if (slash >= 0) return unit.slice(0, slash);
+  if (unit === "frontend" || unit === "backend") return ROOT_ID;
+  return TOOLS_ID;
+}
+
 function addCount(map: Map<string, number>, key: string | undefined, delta = 1): void {
   if (!key) return;
   map.set(key, (map.get(key) ?? 0) + delta);
@@ -26,6 +44,15 @@ function addCount(map: Map<string, number>, key: string | undefined, delta = 1):
 
 function unitForFile(file: string, unitOf: ReadonlyMap<string, string>): string | undefined {
   return unitOf.get(file);
+}
+
+function sortUnitIds(ids: readonly string[]): string[] {
+  return [...ids].sort((a, b) => {
+    const aTest = a.endsWith(":tests") || a.endsWith("/tests");
+    const bTest = b.endsWith(":tests") || b.endsWith("/tests");
+    if (aTest !== bTest) return aTest ? 1 : -1;
+    return a.localeCompare(b);
+  });
 }
 
 function buildUnitGraph(snapshot: AtlasSnapshot, options: LayoutOptions): AtlasGraph {
@@ -56,8 +83,20 @@ function buildUnitGraph(snapshot: AtlasSnapshot, options: LayoutOptions): AtlasG
     addCount(cloneByUnit, unitForFile(dup.file_b, unitOf));
   }
 
-  const rawNodes: RawNode[] = [];
-  for (const unit of snapshot.units) {
+  const nodeMap = new Map<string, RawNode>();
+  const totalFiles = snapshot.units.reduce((sum, u) => sum + u.file_count, 0);
+  const totalLoc = snapshot.units.reduce((sum, u) => sum + u.loc, 0);
+  nodeMap.set(ROOT_ID, {
+    id: ROOT_ID,
+    kind: "group",
+    title: "sosho",
+    subtitle: `${totalFiles} files · ${totalLoc} lines`,
+    severity: "ok",
+    badges: [],
+  });
+
+  const matchingUnits = snapshot.units.filter((u) => matchesQuery(options.query, u.unit));
+  for (const unit of matchingUnits) {
     const mismatches = mismatchByUnit.get(unit.unit) ?? 0;
     const hints = hintByUnit.get(unit.unit) ?? 0;
     const unused = unusedByUnit.get(unit.unit) ?? 0;
@@ -68,7 +107,6 @@ function buildUnitGraph(snapshot: AtlasSnapshot, options: LayoutOptions): AtlasG
     const hasWarning =
       unused > 0 || hotspots > 0 || clones > 0 || unit.diagnostic_count > 0 || hints > 0;
     const severity: AtlasSeverity = hasDanger ? "danger" : hasWarning ? "warning" : "ok";
-    if (!matchesQuery(options.query, unit.unit)) continue;
 
     const badges: AtlasBadge[] = [];
     if (mismatches > 0) badges.push({ label: `${mismatches} contract`, tone: "danger" });
@@ -84,15 +122,67 @@ function buildUnitGraph(snapshot: AtlasSnapshot, options: LayoutOptions): AtlasG
     }
     if (hints > 0) badges.push({ label: `${hints} hints`, tone: "warning" });
 
-    rawNodes.push({
+    nodeMap.set(unit.unit, {
       id: unit.unit,
       kind: "unit",
-      title: unit.unit,
+      title: shortUnitTitle(unit.unit),
       subtitle: `${unit.file_count} files · ${unit.loc} lines`,
       severity,
       badges,
       unit: unit.unit,
     });
+  }
+
+  const ensureParent = (id: string): void => {
+    if (nodeMap.has(id)) return;
+    if (id === TOOLS_ID) {
+      nodeMap.set(TOOLS_ID, {
+        id: TOOLS_ID,
+        kind: "group",
+        title: "tools",
+        subtitle: "scripts and containers",
+        severity: "ok",
+        badges: [],
+      });
+      return;
+    }
+    nodeMap.set(id, {
+      id,
+      kind: "group",
+      title: shortUnitTitle(id),
+      subtitle: id,
+      severity: "ok",
+      badges: [],
+    });
+    const above = parentUnitOf(id);
+    if (above !== id) ensureParent(above);
+  };
+
+  for (const unit of matchingUnits) {
+    const parent = parentUnitOf(unit.unit);
+    if (parent !== unit.unit) ensureParent(parent);
+  }
+
+  const orderedIds = sortUnitIds([...nodeMap.keys()].filter((id) => id !== ROOT_ID));
+  const rootNode = nodeMap.get(ROOT_ID);
+  const rawNodes: RawNode[] = rootNode ? [rootNode] : [];
+  const treeEdges: AtlasGraphEdge[] = [];
+  for (const id of orderedIds) {
+    const node = nodeMap.get(id);
+    if (!node) continue;
+    rawNodes.push(node);
+    const parent = parentUnitOf(id);
+    if (nodeMap.has(parent)) {
+      treeEdges.push({
+        id: `tree:${parent}->${id}`,
+        kind: "tree",
+        from: parent,
+        to: id,
+        label: "",
+        severity: "ok",
+        detail: `${parent} / ${id}`,
+      });
+    }
   }
 
   const violationEdges = new Set(
@@ -106,10 +196,10 @@ function buildUnitGraph(snapshot: AtlasSnapshot, options: LayoutOptions): AtlasG
     addCount(importPairs, `${srcUnit}->${dstUnit}`);
   }
 
-  const rawEdges: AtlasGraphEdge[] = [];
+  const depEdges: AtlasGraphEdge[] = [];
   for (const [key, count] of importPairs) {
     const [from = "", to = ""] = key.split("->");
-    rawEdges.push({
+    depEdges.push({
       id: `imp:${key}`,
       kind: "import",
       from,
@@ -147,7 +237,7 @@ function buildUnitGraph(snapshot: AtlasSnapshot, options: LayoutOptions): AtlasG
   for (const [key, info] of apiPairs) {
     const [from = "", to = ""] = key.split("->");
     const severity: AtlasSeverity = info.real > 0 ? "danger" : info.hint > 0 ? "warning" : "ok";
-    rawEdges.push({
+    depEdges.push({
       id: `api:${key}`,
       kind: "api",
       from,
@@ -157,7 +247,7 @@ function buildUnitGraph(snapshot: AtlasSnapshot, options: LayoutOptions): AtlasG
       detail: `${from} calls ${to} (${info.count} contracts, ${info.real} mismatches)`,
     });
   }
-  return layoutClusteredGraph(rawNodes, rawEdges);
+  return layoutTreeGraph(rawNodes, treeEdges, depEdges);
 }
 
 function buildFileGraph(snapshot: AtlasSnapshot, unit: string, options: LayoutOptions): AtlasGraph {
@@ -248,12 +338,12 @@ function buildFileGraph(snapshot: AtlasSnapshot, unit: string, options: LayoutOp
 
   const badPairs = new Set(snapshot.arch_violations.map((v) => `${v.src}->${v.dst}`));
   const seen = new Set<string>();
-  const rawEdges: AtlasGraphEdge[] = [];
+  const depEdges: AtlasGraphEdge[] = [];
   for (const edge of snapshot.module_edges) {
     const key = `${edge.src}->${edge.dst}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    rawEdges.push({
+    depEdges.push({
       id: `mod:${key}`,
       kind: "import",
       from: edge.src,
@@ -277,7 +367,7 @@ function buildFileGraph(snapshot: AtlasSnapshot, unit: string, options: LayoutOp
     const drift = driftByRoute.get(routeKey);
     const severity: AtlasSeverity =
       drift && drift.real > 0 ? "danger" : drift && drift.hint > 0 ? "warning" : "ok";
-    rawEdges.push({
+    depEdges.push({
       id: `api:${c.f_file}->${c.b_file}:${c.f_line}`,
       kind: "api",
       from: c.f_file,
@@ -287,7 +377,7 @@ function buildFileGraph(snapshot: AtlasSnapshot, unit: string, options: LayoutOp
       detail: `${routeKey} (${c.frontend_schema} -> ${c.backend_model ?? "untyped"})`,
     });
   }
-  return layoutGraph(rawNodes, rawEdges);
+  return layoutGraph(rawNodes, depEdges);
 }
 
 export function buildUnifiedGraph(snapshot: AtlasSnapshot, options: LayoutOptions): AtlasGraph {
