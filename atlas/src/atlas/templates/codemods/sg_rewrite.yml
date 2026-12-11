@@ -1,0 +1,5 @@
+id: rewrite-example
+language: python
+rule:
+  pattern: old_helper($ARG)
+fix: new_helper($ARG)

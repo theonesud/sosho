@@ -43,7 +43,7 @@ addopts = "--strict-markers"
 line-length = 100
 target-version = "py313"
 src = ["src"]
-extend-exclude = ["tests/fixtures"]
+extend-exclude = ["tests/fixtures", "src/atlas/templates"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "ANN", "S", "RUF"]
@@ -56,4 +56,4 @@ select = ["E", "F", "I", "UP", "B", "SIM", "ANN", "S", "RUF"]
 typeCheckingMode = "strict"
 pythonVersion = "3.13"
 include = ["src", "tests"]
-exclude = ["tests/fixtures"]
+exclude = ["tests/fixtures", "src/atlas/templates"]

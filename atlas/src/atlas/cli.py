@@ -7,7 +7,7 @@ from typing import Annotated
 import duckdb
 import typer
 
-from atlas import graph, report, vcs
+from atlas import codemod, graph, report, vcs
 from atlas.config import load_config
 from atlas.db import connect, reset, snapshot_symbols
 from atlas.ingest import (
@@ -358,3 +358,50 @@ def rollback(
     except vcs.VcsError as error:
         raise fail(str(error)) from error
     typer.echo(f"restored {cp.label} ({cp.backend}): {cp.ref}")
+
+
+@app.command("codemod", help="Run a programmatic codemod inside a transactional snapshot.")
+def codemod_cmd(
+    script: Annotated[Path, typer.Argument(help="Path to .py, .ts, or .yml codemod.")],
+    root: RootOpt = None,
+    data: DataOpt = Path(".atlas"),
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Revert changes after preview.")
+    ] = False,
+    auto_rollback: Annotated[
+        bool, typer.Option("--auto-rollback", help="Revert if any count rises.")
+    ] = False,
+) -> None:
+    repo = (root or default_root()).resolve()
+    data_dir = data.resolve()
+    deep = False
+    if (data_dir / "world.duckdb").is_file():
+        con = connect(data_dir / "world.duckdb")
+        try:
+            deep = report.scalar(con, "SELECT count(*) FROM symbols") > 0
+        finally:
+            con.close()
+    opts = codemod.CodemodOpts(dry_run=dry_run, auto_rollback=auto_rollback, deep=deep)
+    try:
+        res = codemod.run_codemod(
+            repo,
+            data_dir,
+            script,
+            lambda r, d, is_deep: sync_db(r, d, echo=False, deep=is_deep),
+            opts,
+        )
+    except (codemod.CodemodError, vcs.VcsError) as error:
+        raise fail(str(error)) from error
+    if res.diff_lines:
+        typer.echo("== Symbol diff ==")
+        for line in res.diff_lines:
+            typer.echo(line)
+    if res.delta_lines:
+        typer.echo("== Metric deltas ==")
+        for line in res.delta_lines:
+            typer.echo(line)
+    if res.stderr.strip() and not res.ok:
+        typer.echo(res.stderr.strip(), err=True)
+    typer.echo(f"codemod {res.reason} (rolled_back={res.rolled_back})")
+    if not res.ok:
+        raise typer.Exit(1)
