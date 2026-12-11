@@ -12,6 +12,7 @@ dependencies = [
   "pyrefly==1.5.3",
   "libcst==1.9.0",
   "rope==1.16.0",
+  "fastmcp==4.2.8",
 ]
 
 [project.scripts]

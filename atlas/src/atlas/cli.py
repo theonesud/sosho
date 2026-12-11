@@ -1,6 +1,5 @@
 import shutil
 import sys
-import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated
@@ -8,23 +7,12 @@ from typing import Annotated
 import duckdb
 import typer
 
-from atlas import codemod, graph, intelligence, openapi_sync, report, vcs
+from atlas import codemod, graph, intelligence, mcp_server, openapi_sync, report, syncer, vcs
 from atlas.config import load_config
-from atlas.db import connect, reset, snapshot_symbols
+from atlas.db import connect, snapshot_symbols
 from atlas.ingest import (
-    backend,
-    cochange,
-    config_drift,
-    contracts,
-    coverage,
-    docs,
     duplicates,
-    frontend,
-    functions,
-    imports_py,
     imports_ts,
-    infra,
-    intent,
     linters,
     scip,
     shell,
@@ -64,57 +52,10 @@ def fail(message: str) -> typer.Exit:
 def sync_db(
     root: Path, data: Path, echo: bool, deep: bool, force: bool = False
 ) -> duckdb.DuckDBPyConnection:
-    start = time.monotonic()
-    root = root.resolve()
-    data = data.resolve()
-    config = load_config(root)
-    con = connect(data / "world.duckdb")
-    reset(con)
-    backend.ingest(con, root, config)
-    frontend.ingest(con, root, config)
-    infra.ingest(con, root, config)
-    imports_py.ingest(con, root, config)
-    imports_ts.ingest(con, root, config)
-    clones = duplicates.ingest(con, root, config, data)
-    funcs = functions.ingest(con, root, config)
-    lint = linters.ingest(con, root, config)
-    scip_seconds = 0.0
-    scip_notes: list[str] = []
-    if deep:
-        try:
-            gate = scip.Gate.open(data / "meta.json", force)
-            *_, scip_seconds, scip_notes = scip.ingest(con, root, config, data / "scip", gate)
-        except RuntimeError as error:
-            con.close()
-            raise fail(str(error)) from error
-    doc_rows = docs.ingest(con, root, config)
-    config_rows = config_drift.ingest(con, root, config)
-    contract_rows = contracts.ingest(con, root, config)
-    cochange_rows = cochange.ingest(con, root, config)
-    coverage_rows = coverage.ingest(con, root, config)
-    intent_rows = intent.ingest(con, root, data)
-    if echo:
-        for table, count in con.execute(TABLE_COUNTS).fetchall():
-            typer.echo(f"{table}: {count}")
-        if deep:
-            for table, count in con.execute(DEEP_COUNTS).fetchall():
-                typer.echo(f"{table}: {count}")
-            for note in scip_notes:
-                typer.echo(note)
-            typer.echo(f"scip: {scip_seconds:.1f}s")
-        typer.echo(f"skipped linters: {', '.join(lint.skipped) or 'none'}")
-        if lint.failed:
-            typer.echo(f"failed linters: {', '.join(lint.failed)}")
-        typer.echo(f"duplicates: {clones}")
-        typer.echo(f"functions: {funcs}")
-        typer.echo(f"doc_refs: {doc_rows}")
-        typer.echo(f"config_refs: {config_rows}")
-        typer.echo(f"api_contracts: {contract_rows}")
-        typer.echo(f"cochange: {cochange_rows}")
-        typer.echo(f"test_coverage: {coverage_rows}")
-        typer.echo(f"intent_notes: {intent_rows}")
-        typer.echo(f"elapsed: {time.monotonic() - start:.1f}s")
-    return con
+    try:
+        return syncer.sync_db(root, data, echo=echo, deep=deep, force=force)
+    except RuntimeError as error:
+        raise fail(str(error)) from error
 
 
 LOCATED = ("API drift", "Env drift", "Dead symbols", "Docs drift", "Config drift")
@@ -504,3 +445,8 @@ def affected_tests_cmd(
             typer.echo(res.stderr, err=True, nl=False)
         if res.returncode != 0:
             raise typer.Exit(res.returncode)
+
+
+@app.command("mcp", help="Run the Atlas MCP server over stdio.")
+def mcp_cmd() -> None:
+    mcp_server.serve()
