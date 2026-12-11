@@ -42,6 +42,9 @@ Atlas scans the repository into one DuckDB file. SQL views report the drift. Run
 | `atlas test-affected` | List or run tests affected by uncommitted changes. |
 | `atlas why TARGET` | Print intent notes and git co-change partners for a file or symbol. |
 | `atlas hotspots` | Rank top refactor targets by churn, coupling, lint, and coverage. |
+| `atlas mcp` | Run the Atlas Model Context Protocol server over stdio. |
+| `atlas explore init\|compare\|promote` | Create, score, and promote parallel refactor workspaces. |
+| `atlas gate [--baseline REF]` | Fail only if metrics regress relative to a baseline Git ref. |
 
 ## Deep cache
 
