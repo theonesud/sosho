@@ -81,12 +81,11 @@ def step_mac_override_validates() -> None:
     assert result.returncode == 0, f"docker compose mac override exited with {result.returncode}"
     override = yaml.safe_load((ROOT / "compose.mac.yaml").read_text(encoding="utf-8"))
     services = override["services"]
+    assert services["model-download"]["profiles"] == ["local"]
+    assert services["llama-cpp"]["profiles"] == ["local"]
     assert services["strata"]["profiles"] == ["strata"]
+    assert services["litellm"]["depends_on"]["llama-cpp"]["required"] is False
     assert services["litellm"]["depends_on"]["strata"]["required"] is False
-    models = services["model-download"]["environment"]["MODELS"]
-    assert "Qwen3.6-35B-A3B" not in models
-    assert "Qwen3-1.7B" in models
-    assert "embeddinggemma-300M" in models
 
 
 def test_compose_safety_journey() -> None:

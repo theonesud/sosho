@@ -1,18 +1,18 @@
 services:
   model-download:
-    environment:
-      MODELS: |
-        unsloth/Qwen3-1.7B-GGUF Qwen3-1.7B Qwen3-1.7B-Q4_K_M.gguf
-        ggml-org/embeddinggemma-300M-GGUF embeddinggemma-300M embeddinggemma-300M-Q8_0.gguf
+    profiles: [local]
 
   llama-cpp:
-    image: ghcr.io/ggml-org/llama.cpp:server-b12407
+    profiles: [local]
 
   strata:
     profiles: [strata]
 
   litellm:
     depends_on:
+      llama-cpp:
+        condition: service_started
+        required: false
       strata:
         condition: service_healthy
         required: false
