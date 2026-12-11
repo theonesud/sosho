@@ -1,5 +1,4 @@
 import shutil
-import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated
@@ -26,7 +25,6 @@ from atlas.ingest import (
     imports_ts,
     linters,
     scip,
-    shell,
 )
 
 app = typer.Typer(no_args_is_help=True)
@@ -136,6 +134,13 @@ def audit(
         section("Config drift", cfg, report.rows(con, report.CONFIG_SQL), limit)
         types = [(k, v) for k, v in counts.items() if k.startswith("type_drift.")]
         section("Type drift", types, report.rows(con, report.TYPE_SQL), limit)
+        if "stale_intent" in counts:
+            section(
+                "Stale intent",
+                [("stale_intent", counts["stale_intent"])],
+                report.rows(con, report.STALE_INTENT_SQL, " ORDER BY 1"),
+                limit,
+            )
     finally:
         con.close()
     if save:
@@ -451,14 +456,14 @@ def affected_tests_cmd(
     typer.echo(f"affected_ts: {len(ts_tests)}")
     for item in ts_tests:
         typer.echo(f"  {item}")
-    if run_tests and py_tests:
-        res = shell.run_result([sys.executable, "-m", "pytest", *py_tests], repo)
-        if res.stdout:
-            typer.echo(res.stdout, nl=False)
-        if res.stderr:
-            typer.echo(res.stderr, err=True, nl=False)
-        if res.returncode != 0:
-            raise typer.Exit(res.returncode)
+    if run_tests and (py_tests or ts_tests):
+        rc, out, err = intelligence.run_affected(repo, load_config(repo), py_tests, ts_tests)
+        if out:
+            typer.echo(out, nl=False)
+        if err:
+            typer.echo(err, err=True, nl=False)
+        if rc != 0:
+            raise typer.Exit(rc)
 
 
 @app.command("mcp", help="Run the Atlas MCP server over stdio.")

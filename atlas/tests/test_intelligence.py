@@ -14,13 +14,15 @@ def make_cochange_history(repo: Path) -> None:
     for idx in range(2):
         api_file = repo / "backend" / "api.py"
         compose_file = repo / "compose.yaml"
+        test_file = repo / "frontend" / "cochange.test.ts"
         api_file.write_text(
             api_file.read_text(encoding="utf-8") + f"\n# c{idx}\n", encoding="utf-8"
         )
         compose_file.write_text(
             compose_file.read_text(encoding="utf-8") + f"\n# c{idx}\n", encoding="utf-8"
         )
-        run(["git", "add", "backend/api.py", "compose.yaml"], repo)
+        test_file.write_text(f"export const t{idx} = {idx};\n", encoding="utf-8")
+        run(["git", "add", "backend/api.py", "compose.yaml", "frontend/cochange.test.ts"], repo)
         run(["git", "commit", "-m", f"cochange {idx}"], repo)
 
 
@@ -86,6 +88,11 @@ def test_intelligence_journey(tmp_path: Path) -> None:
     try:
         hidden = con.execute("SELECT file_a, file_b FROM v_hidden_coupling").fetchall()
         assert ("backend/api.py", "compose.yaml") in hidden
+        assert not any("cochange.test.ts" in pair for pair in hidden)
+        untested_api = con.execute(
+            "SELECT count(*) FROM v_untested WHERE file = 'backend/api.py'"
+        ).fetchone()
+        assert untested_api == (0,)
         cov_rows = con.execute("SELECT DISTINCT lang FROM test_coverage").fetchall()
         cov_langs = {r[0] for r in cov_rows}
         assert cov_langs == {"py", "ts"}
@@ -103,6 +110,17 @@ def test_intelligence_journey(tmp_path: Path) -> None:
     res = runner.invoke(app, ["hotspots", "--data", str(data)])
     assert res.exit_code == 0, res.output
     assert "== Untested hotspots" in res.output
+
+    res = runner.invoke(app, ["audit", "--data", str(data)])
+    assert res.exit_code == 0, res.output
+    assert "== Stale intent ==" in res.output
+    assert "stale-note" in res.output
+
+    health_file = repo / "backend" / "routes" / "health.py"
+    health_file.write_text(health_file.read_text(encoding="utf-8") + "\n# edit\n", encoding="utf-8")
+    res = runner.invoke(app, ["test-affected", *opts])
+    assert res.exit_code == 0, res.output
+    assert "<vitest>" in res.output
 
     api_file = repo / "backend" / "api.py"
     api_file.write_text(api_file.read_text(encoding="utf-8") + "\n# edit\n", encoding="utf-8")

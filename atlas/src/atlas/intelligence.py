@@ -1,7 +1,10 @@
+import shutil
+import sys
 from pathlib import Path
 
 import duckdb
 
+from atlas.config import Config
 from atlas.ingest import shell
 
 
@@ -96,8 +99,26 @@ def affected_tests(
     if not changed:
         return [], []
     importers = con.execute(
-        "SELECT DISTINCT src FROM module_edges WHERE NOT external"
-        " AND list_contains(?::VARCHAR[], dst)",
+        "WITH RECURSIVE imp(file, depth) AS ("
+        " SELECT unnest(?::VARCHAR[]), 0"
+        " UNION"
+        " SELECT e.src, i.depth + 1 FROM imp i"
+        " JOIN module_edges e ON e.dst = i.file"
+        " WHERE NOT e.external AND i.depth < 3"
+        "),"
+        " http_fe AS ("
+        " SELECT DISTINCT f.file FROM api_edges b"
+        " JOIN api_edges f ON f.side = 'frontend' AND f.path_norm = b.path_norm"
+        " WHERE b.side = 'backend' AND b.file IN (SELECT file FROM imp)"
+        "),"
+        " fe_imp(file, depth) AS ("
+        " SELECT file, 0 FROM http_fe"
+        " UNION"
+        " SELECT e.src, f.depth + 1 FROM fe_imp f"
+        " JOIN module_edges e ON e.dst = f.file"
+        " WHERE NOT e.external AND f.depth < 2"
+        ")"
+        " SELECT DISTINCT file FROM imp UNION SELECT DISTINCT file FROM fe_imp",
         [changed],
     ).fetchall()
     impacted = sorted(set(changed) | {str(r[0]) for r in importers})
@@ -109,3 +130,30 @@ def affected_tests(
     py_tests = [str(tid) for lang, tid in rows if lang == "py"]
     ts_tests = [str(tid) for lang, tid in rows if lang == "ts"]
     return py_tests, ts_tests
+
+
+def run_affected(
+    repo: Path, config: Config, py_tests: list[str], ts_tests: list[str]
+) -> tuple[int, str, str]:
+    out: list[str] = []
+    err: list[str] = []
+    rc = 0
+    if py_tests:
+        res = shell.run_result([sys.executable, "-m", "pytest", *py_tests], repo)
+        out.append(res.stdout)
+        err.append(res.stderr)
+        if res.returncode != 0:
+            rc = res.returncode
+    if ts_tests and shutil.which("pnpm"):
+        explicit = [t for t in ts_tests if t != "<vitest>"]
+        for project in config.ts_projects:
+            if not (repo / project / "package.json").is_file():
+                continue
+            scoped = [t for t in explicit if t.startswith(f"{project}/")]
+            args = ["pnpm", "--dir", project, "exec", "vitest", "run", *scoped]
+            res = shell.run_result(args, repo)
+            out.append(res.stdout)
+            err.append(res.stderr)
+            if res.returncode != 0:
+                rc = res.returncode
+    return rc, "".join(out), "".join(err)
