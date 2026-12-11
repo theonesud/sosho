@@ -7,7 +7,7 @@ from typing import Annotated
 import duckdb
 import typer
 
-from atlas import codemod, graph, report, vcs
+from atlas import codemod, graph, openapi_sync, report, vcs
 from atlas.config import load_config
 from atlas.db import connect, reset, snapshot_symbols
 from atlas.ingest import (
@@ -299,8 +299,12 @@ def doctor() -> None:
         ("depcruise", imports_ts.DEPCRUISE.is_file(), "run: pnpm --dir atlas install"),
         ("jscpd", duplicates.JSCPD.is_file(), "run: pnpm --dir atlas install"),
         ("scip-typescript", scip.SCIP_TS.is_file(), "run: pnpm --dir atlas install"),
+        ("tsx", codemod.TSX.is_file(), "run: pnpm --dir atlas install"),
+        ("ast-grep", codemod.AST_GREP.is_file(), "run: pnpm --dir atlas install"),
+        ("openapi-ts", openapi_sync.OPENAPI_TS.is_file(), "run: pnpm --dir atlas install"),
     )
     optional = (
+        ("jj", shutil.which("jj") is not None, "optional transactional VCS (falls back to git)"),
         ("ruff", shutil.which("ruff") is not None, "optional Python linter"),
         ("deptry", shutil.which("deptry") is not None, "optional Python dependency linter"),
         ("knip", shutil.which("knip") is not None, "optional TypeScript dead code linter"),
@@ -405,3 +409,22 @@ def codemod_cmd(
     typer.echo(f"codemod {res.reason} (rolled_back={res.rolled_back})")
     if not res.ok:
         raise typer.Exit(1)
+
+
+@app.command("sync-contracts", help="Export OpenAPI, regenerate TypeScript client, and run tsc.")
+def sync_contracts_cmd(
+    root: RootOpt = None,
+    data: DataOpt = Path(".atlas"),
+) -> None:
+    repo = (root or default_root()).resolve()
+    data_dir = data.resolve()
+    config = load_config(repo)
+    try:
+        ok, lines = openapi_sync.sync_contracts(repo, data_dir, config)
+    except openapi_sync.SyncError as error:
+        raise fail(str(error)) from error
+    for line in lines:
+        typer.echo(line)
+    if not ok:
+        raise typer.Exit(1)
+    typer.echo("sync-contracts: ok")

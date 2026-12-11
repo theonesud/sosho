@@ -54,6 +54,8 @@ class Config:
     many_params_count: int = 5
     large_file_loc: int = 400
     ruff_config: str | None = None
+    openapi_app: str | None = None
+    openapi_out: str | None = None
 
 
 class ConfigFile(BaseModel):
@@ -75,6 +77,8 @@ class ConfigFile(BaseModel):
     many_params_count: int | None = None
     large_file_loc: int | None = None
     ruff_config: str | None = None
+    openapi_app: str | None = None
+    openapi_out: str | None = None
 
 
 def load_config(root: Path) -> Config:

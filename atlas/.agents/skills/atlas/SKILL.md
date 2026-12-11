@@ -18,8 +18,10 @@ Atlas scans the repository into one DuckDB file. SQL views report the drift. Run
 2. To orient, run `uv run atlas map`. Then run `uv run atlas slice <domain>` for the domain you change.
 3. Before you edit a file or symbol, run `uv run atlas blast <target>`. Read the callers and the HTTP routes it lists.
 4. For a custom question, run `uv run atlas query "<sql>"`. Use the tables and views below.
-5. Make the change in small commits.
-6. To verify, run `uv run atlas compare --deep`. Exit code 1 means a count rose. Fix each rise. Exit code 0 is required.
+5. Before you edit more than 3 files, run `uv run atlas checkpoint`. Prefer a `libcst`, `ts-morph`, or `ast-grep` script with `uv run atlas codemod <script> --dry-run` over manual edits.
+6. After you change a FastAPI route or Pydantic model when `openapi_app` is set, run `uv run atlas sync-contracts`.
+7. Make the change in small commits.
+8. To verify, run `uv run atlas compare --deep`. Exit code 1 means a count rose. Fix each rise. Exit code 0 is required.
 
 ## Commands
 
@@ -33,6 +35,10 @@ Atlas scans the repository into one DuckDB file. SQL views report the drift. Run
 | `atlas slice [DOMAIN]` | List domains, or print one domain. Needs deep data. |
 | `atlas query SQL` | Run read-only SQL. |
 | `atlas doctor` | Check required and optional Atlas tools. |
+| `atlas checkpoint [LABEL]` | Save a VCS snapshot, baseline counts, and `symbols_prev`. |
+| `atlas codemod SCRIPT` | Run a `.py`, `.ts`, or `.yml` codemod in a snapshot with `--dry-run` or `--auto-rollback`. |
+| `atlas sync-contracts` | Export OpenAPI, regenerate TypeScript client, and run `tsc --noEmit`. |
+| `atlas rollback [LABEL]` | Restore the working tree to a saved checkpoint. |
 
 ## Deep cache
 
@@ -58,6 +64,8 @@ Atlas scans the repository into one DuckDB file. SQL views report the drift. Run
 | `v_cycles` | Import cycles of up to 8 files. |
 | `v_module_metrics` | Fan in, fan out, instability, and `god` flag for each file. |
 | `symbols` | Definitions from SCIP (`sync --deep` only): `lang`, `symbol`, `kind`, `name`, `file`, `line`, `end_line`. |
+| `symbols_prev` | Symbol snapshot saved by `atlas checkpoint` or before `atlas codemod`. |
+| `v_symbol_diff` | Added, removed, moved, and renamed symbols between `symbols_prev` and `symbols`. |
 | `symbol_refs` | Occurrences from SCIP: `lang`, `symbol`, `file`, `line`, `role`, `caller`. |
 | `v_dead_symbols` | Defined symbols with no ref or import row. Entrypoints, tests, and overrides are excluded. |
 | `duplicates` | jscpd clones, two rows for each pair: `clone_id`, `lang`, `file`, `start_line`, `end_line`, `tokens`, `is_test`. |
