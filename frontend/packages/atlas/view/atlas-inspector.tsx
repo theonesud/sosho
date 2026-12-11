@@ -15,7 +15,7 @@ interface AtlasInspectorProps {
   readonly showHints: boolean;
   readonly nodeTitles: ReadonlyMap<string, string>;
   readonly onFocusNode: (id: string) => void;
-  readonly onDrillUnit: (unit: string) => void;
+  readonly onDrillUnit: (unit: string, focusNodeId?: string) => void;
   readonly onClose: () => void;
 }
 
@@ -83,37 +83,33 @@ function NodeDetails({
   readonly showHints: boolean;
   readonly nodeTitles: ReadonlyMap<string, string>;
   readonly onFocusNode: (id: string) => void;
-  readonly onDrillUnit: (unit: string) => void;
+  readonly onDrillUnit: (unit: string, focusNodeId?: string) => void;
 }) {
   const file = node.filePath;
-  const routeKey = node.routeKey;
+  const isUnit = node.kind === "unit";
+  const unitFiles = isUnit
+    ? new Set(snapshot.modules.filter((m) => m.unit === node.id).map((m) => m.path))
+    : null;
+  const matchesFile = (path: string) => (file ? path === file : (unitFiles?.has(path) ?? false));
+
   const mod = file ? snapshot.modules.find((m) => m.path === file) : undefined;
-  const diags = file
-    ? snapshot.diagnostics.filter((d) => d.file === file)
-    : node.kind === "unit"
-      ? snapshot.diagnostics.filter((d) =>
-          snapshot.modules.some((m) => m.unit === node.id && m.path === d.file),
-        )
-      : [];
-  const comp = file ? snapshot.complexity.filter((c) => c.file === file) : [];
-  const dups = file
-    ? snapshot.duplicates.filter((d) => d.file_a === file || d.file_b === file)
-    : [];
-  const dead = file ? snapshot.dead_symbols.filter((s) => s.file === file) : [];
-  const allTypeDrift = routeKey
-    ? snapshot.type_drift.filter((t) => `${t.method ?? "ANY"} ${t.path_norm}` === routeKey)
-    : [];
+  const spot = file ? snapshot.hotspots.find((h) => h.path === file) : undefined;
+  const unitHotspots = isUnit ? snapshot.hotspots.filter((h) => h.unit === node.id) : [];
+
+  const allTypeDrift = snapshot.type_drift.filter(
+    (t) => matchesFile(t.b_file) || matchesFile(t.f_file),
+  );
   const typeDrift = showHints ? allTypeDrift : allTypeDrift.filter((t) => isRealTypeDrift(t.issue));
   const hiddenHints = allTypeDrift.length - typeDrift.length;
-  const arch = file
-    ? snapshot.arch_violations.filter((a) => a.src === file || a.dst === file)
-    : node.kind === "unit"
-      ? snapshot.arch_violations.filter((a) => {
-          const srcUnit = snapshot.modules.find((m) => m.path === a.src)?.unit;
-          const dstUnit = snapshot.modules.find((m) => m.path === a.dst)?.unit;
-          return srcUnit === node.id || dstUnit === node.id;
-        })
-      : [];
+
+  const unused = snapshot.api_drift.filter(
+    (d) => d.issue === "orphan_endpoint" && matchesFile(d.file),
+  );
+  const arch = snapshot.arch_violations.filter((a) => matchesFile(a.src) || matchesFile(a.dst));
+  const comp = snapshot.complexity.filter((c) => matchesFile(c.file));
+  const dups = snapshot.duplicates.filter((d) => matchesFile(d.file_a) || matchesFile(d.file_b));
+  const diags = snapshot.diagnostics.filter((d) => matchesFile(d.file));
+  const dead = file ? snapshot.dead_symbols.filter((s) => s.file === file) : [];
 
   return (
     <div className="atlas-insp-body">
@@ -125,10 +121,15 @@ function NodeDetails({
             {mod.fan_in} callers · {mod.fan_out} dependencies · {mod.loc} lines
           </div>
         ) : null}
+        {spot ? (
+          <div>
+            Hotspot priority {Math.round(spot.score)} · {spot.commits} commits
+          </div>
+        ) : null}
       </div>
 
       <div className="atlas-hud-group">
-        {node.kind === "unit" ? (
+        {isUnit ? (
           <Button type="button" onClick={() => onDrillUnit(node.id)}>
             Open files
           </Button>
@@ -169,7 +170,7 @@ function NodeDetails({
       {typeDrift.length > 0 ? (
         <Section title="Contract mismatches" count={typeDrift.length}>
           <ul className="atlas-finding-list">
-            {typeDrift.map((t) => (
+            {typeDrift.slice(0, 20).map((t) => (
               <li
                 key={`${t.issue}:${t.field}:${t.b_file}:${t.b_line}:${t.f_file}:${t.f_line}`}
                 className="atlas-finding"
@@ -181,7 +182,10 @@ function NodeDetails({
                   {issueLabel(t.issue)}
                 </span>
                 <span className="mono">
-                  {t.field}: {t.b_file}:{t.b_line} / {t.f_file}:{t.f_line}
+                  {t.method ?? "ANY"} {t.path_norm} · {t.field}
+                </span>
+                <span className="mono">
+                  {t.b_file}:{t.b_line} / {t.f_file}:{t.f_line}
                 </span>
                 <span>{t.detail}</span>
               </li>
@@ -190,8 +194,22 @@ function NodeDetails({
         </Section>
       ) : null}
 
+      {unused.length > 0 ? (
+        <Section title="Unused endpoints" count={unused.length}>
+          <ul className="atlas-finding-list">
+            {unused.map((u) => (
+              <li key={`${u.method}:${u.path_norm}:${u.line}`} className="atlas-finding">
+                <span className="mono">
+                  {u.method ?? "ANY"} {u.path_norm} at {u.file}:{u.line}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
+
       {arch.length > 0 ? (
-        <Section title="Architecture violations" count={arch.length}>
+        <Section title="Architecture rules" count={arch.length}>
           <ul className="atlas-finding-list">
             {arch.map((a) => (
               <li key={`${a.rule}:${a.src}:${a.line}:${a.dst}`} className="atlas-finding">
@@ -205,6 +223,23 @@ function NodeDetails({
               </li>
             ))}
           </ul>
+        </Section>
+      ) : null}
+
+      {unitHotspots.length > 0 ? (
+        <Section title="Hotspot files" count={unitHotspots.length}>
+          <div className="atlas-insp-list">
+            {unitHotspots.slice(0, 10).map((h) => (
+              <button
+                key={h.path}
+                type="button"
+                className="atlas-insp-link"
+                onClick={() => onDrillUnit(node.id, h.path)}
+              >
+                {h.path} (priority {Math.round(h.score)})
+              </button>
+            ))}
+          </div>
         </Section>
       ) : null}
 
@@ -262,7 +297,7 @@ function NodeDetails({
       ) : null}
 
       {dead.length > 0 ? (
-        <Section title="Dead symbols" count={dead.length}>
+        <Section title="Unused symbols" count={dead.length}>
           <ul className="atlas-finding-list">
             {dead.slice(0, 20).map((s) => (
               <li key={`${s.symbol}:${s.file}:${s.line}`} className="atlas-finding">
@@ -294,13 +329,20 @@ export function AtlasInspector({
   if (!node && !edge) return null;
   const title = node ? node.title : `${edge?.label ?? "Edge"}`;
   const badgeTone = node ? node.severity : (edge?.severity ?? "ok");
+  const badgeLabel = node
+    ? node.kind === "unit"
+      ? "area"
+      : "file"
+    : edge?.kind === "api"
+      ? "api"
+      : "import";
 
   return (
     <FloatingPanel
       label="Atlas inspector"
       badge={
         <span className="atlas-pill" data-tone={badgeTone}>
-          {node ? node.kind : "edge"}
+          {badgeLabel}
         </span>
       }
       title={<span>{title}</span>}

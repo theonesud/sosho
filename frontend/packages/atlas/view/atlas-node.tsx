@@ -5,9 +5,6 @@ import type { AtlasGraphNode, AtlasNodeKind } from "../scene/types";
 const KIND_ICON: Readonly<Record<AtlasNodeKind, IconName>> = {
   unit: "nested",
   module: "code",
-  frontend: "play",
-  backend: "workflow",
-  hotspot: "warning",
 };
 
 export type BlastRole = "selected" | "upstream" | "downstream" | "dim" | null;

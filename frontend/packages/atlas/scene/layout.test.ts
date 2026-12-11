@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type AtlasSnapshot, atlasSnapshotSchema } from "../model/schema";
-import { buildArchitectureGraph, buildDriftGraph, buildHotspotsGraph } from "./layout";
+import { buildUnifiedGraph } from "./layout";
 
 const sample: AtlasSnapshot = {
   meta: { generated_at: "2026-01-01T00:00:00Z", deep: true, counts: {} },
@@ -19,6 +19,15 @@ const sample: AtlasSnapshot = {
       file_count: 1,
       loc: 60,
       lang_counts: { ts: 1 },
+      god_count: 0,
+      diagnostic_count: 0,
+      arch_violation_count: 0,
+    },
+    {
+      unit: "backend/tests",
+      file_count: 1,
+      loc: 10,
+      lang_counts: { py: 1 },
       god_count: 0,
       diagnostic_count: 0,
       arch_violation_count: 0,
@@ -43,6 +52,16 @@ const sample: AtlasSnapshot = {
       fan_in: 0,
       fan_out: 1,
       instability: 1,
+      god: false,
+    },
+    {
+      path: "backend/tests/t.py",
+      unit: "backend/tests",
+      lang: "py",
+      loc: 10,
+      fan_in: 0,
+      fan_out: 0,
+      instability: 0,
       god: false,
     },
   ],
@@ -124,62 +143,42 @@ const sample: AtlasSnapshot = {
   doc_drift: [],
 };
 
-describe("atlas layouts", () => {
-  it("builds unit, drift, and hotspot scenes", () => {
-    const arch = buildArchitectureGraph(sample, { unit: null, issuesOnly: false, query: "" });
-    expect(arch.nodes).toHaveLength(2);
-    expect(arch.edges).toHaveLength(1);
-
-    const driftDefault = buildDriftGraph(sample, {
+describe("atlas unified layout", () => {
+  it("builds unit and file graphs with import and API edges", () => {
+    const unitGraph = buildUnifiedGraph(sample, {
       unit: null,
       issuesOnly: false,
       query: "",
+      showTests: false,
       showHints: false,
     });
-    expect(driftDefault.nodes).toHaveLength(3);
-    expect(driftDefault.markedEdges.size).toBe(0);
+    expect(unitGraph.nodes).toHaveLength(2);
+    expect(unitGraph.edges.map((e) => e.kind).sort()).toEqual(["api", "import"]);
+    expect(unitGraph.markedEdges.size).toBe(0);
 
-    const driftHints = buildDriftGraph(sample, {
+    const withHints = buildUnifiedGraph(sample, {
       unit: null,
       issuesOnly: false,
       query: "",
+      showTests: true,
       showHints: true,
     });
-    expect(driftHints.markedEdges.size).toBe(1);
+    expect(withHints.nodes).toHaveLength(3);
+    expect(withHints.markedEdges.size).toBe(1);
 
-    const withTestUnit: AtlasSnapshot = {
-      ...sample,
-      units: [
-        ...sample.units,
-        {
-          unit: "backend/tests",
-          file_count: 1,
-          loc: 10,
-          lang_counts: { py: 1 },
-          god_count: 0,
-          diagnostic_count: 0,
-          arch_violation_count: 0,
-        },
-      ],
-    };
-    expect(
-      buildArchitectureGraph(withTestUnit, { unit: null, issuesOnly: false, query: "" }).nodes,
-    ).toHaveLength(2);
-    expect(
-      buildArchitectureGraph(withTestUnit, {
-        unit: null,
-        issuesOnly: false,
-        query: "",
-        showTests: true,
-      }).nodes,
-    ).toHaveLength(3);
-
-    const hot = buildHotspotsGraph(sample, { unit: null, issuesOnly: false, query: "" });
-    expect(hot.nodes).toHaveLength(1);
-    expect(hot.scene.bounds.width).toBeGreaterThan(0);
+    const fileGraph = buildUnifiedGraph(sample, {
+      unit: "backend/routes",
+      issuesOnly: false,
+      query: "",
+    });
+    expect(fileGraph.nodes.map((n) => n.id).sort()).toEqual([
+      "backend/routes/a.py",
+      "frontend/shell/b.ts",
+    ]);
+    expect(fileGraph.edges.map((e) => e.kind).sort()).toEqual(["api", "import"]);
   });
 
-  it("parses and lays out nullable method and backend_model", () => {
+  it("parses nullable method and backend_model", () => {
     const parsed = atlasSnapshotSchema.parse({
       ...sample,
       api_edges: [
@@ -207,7 +206,11 @@ describe("atlas layouts", () => {
         },
       ],
     });
-    const drift = buildDriftGraph(parsed, { unit: null, issuesOnly: false, query: "" });
-    expect(drift.nodes.length).toBeGreaterThanOrEqual(2);
+    const fileGraph = buildUnifiedGraph(parsed, {
+      unit: "backend/routes",
+      issuesOnly: false,
+      query: "",
+    });
+    expect(fileGraph.nodes.length).toBeGreaterThanOrEqual(2);
   });
 });

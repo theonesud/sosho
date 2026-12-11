@@ -4,7 +4,7 @@ import { formatTimestamp } from "../../../shell/lib/format-time";
 import { TextField } from "../../../shell/ui/controls";
 import { IconTip } from "../../../shell/ui/primitives";
 import { isRealTypeDrift, issueLabel } from "../model/labels";
-import { type AtlasView, isAtlasRoute } from "../model/route";
+import { isAtlasRoute } from "../model/route";
 import type { AtlasSnapshot } from "../model/schema";
 import { useAtlas } from "./atlas-context";
 
@@ -12,9 +12,8 @@ interface IssueLink {
   readonly key: string;
   readonly label: string;
   readonly detail: string;
-  readonly view: AtlasView;
   readonly unit: string | null;
-  readonly node: string | null;
+  readonly node: string;
 }
 
 function shortName(path: string): string {
@@ -28,6 +27,8 @@ function collectIssues(snapshot: AtlasSnapshot): {
   readonly health: readonly IssueLink[];
   readonly unused: readonly IssueLink[];
 } {
+  const unitOf = new Map(snapshot.modules.map((m) => [m.path, m.unit]));
+
   const contracts: IssueLink[] = [];
   const seenContract = new Set<string>();
   for (const row of snapshot.type_drift) {
@@ -39,10 +40,9 @@ function collectIssues(snapshot: AtlasSnapshot): {
     contracts.push({
       key,
       label: `${row.field} · ${issueLabel(row.issue)}`,
-      detail: routeKey,
-      view: "drift",
-      unit: null,
-      node: `be:${routeKey}`,
+      detail: `${routeKey} · ${shortName(row.b_file)}`,
+      unit: unitOf.get(row.b_file) ?? unitOf.get(row.f_file) ?? null,
+      node: row.b_file,
     });
   }
   for (const row of snapshot.api_drift) {
@@ -51,22 +51,18 @@ function collectIssues(snapshot: AtlasSnapshot): {
       key: `broken:${row.path_norm}:${row.line}`,
       label: `${row.method ?? "ANY"} ${row.path_norm}`,
       detail: `${shortName(row.file)}:${row.line}`,
-      view: "drift",
-      unit: null,
-      node: null,
+      unit: unitOf.get(row.file) ?? null,
+      node: row.file,
     });
   }
 
-  const unitOf = new Map(snapshot.modules.map((m) => [m.path, m.unit]));
   const architecture: IssueLink[] = [];
   for (const row of snapshot.arch_violations) {
-    const unit = unitOf.get(row.src) ?? null;
     architecture.push({
       key: `arch:${row.src}:${row.dst}:${row.line}`,
       label: `${issueLabel(row.rule)} · ${shortName(row.src)}`,
       detail: `to ${shortName(row.dst)}`,
-      view: "architecture",
-      unit,
+      unit: unitOf.get(row.src) ?? null,
       node: row.src,
     });
   }
@@ -76,7 +72,6 @@ function collectIssues(snapshot: AtlasSnapshot): {
       key: `god:${mod.path}`,
       label: `Overloaded · ${shortName(mod.path)}`,
       detail: `${mod.fan_in} callers · ${mod.fan_out} deps`,
-      view: "architecture",
       unit: mod.unit,
       node: mod.path,
     });
@@ -86,8 +81,7 @@ function collectIssues(snapshot: AtlasSnapshot): {
     key: `hot:${spot.path}`,
     label: shortName(spot.path),
     detail: `priority ${Math.round(spot.score)} · ${spot.commits} commits`,
-    view: "hotspots",
-    unit: null,
+    unit: spot.unit,
     node: spot.path,
   }));
 
@@ -99,9 +93,8 @@ function collectIssues(snapshot: AtlasSnapshot): {
         key: `orphan:${routeKey}`,
         label: routeKey,
         detail: `${shortName(row.file)}:${row.line}`,
-        view: "drift",
-        unit: null,
-        node: `be:${routeKey}`,
+        unit: unitOf.get(row.file) ?? null,
+        node: row.file,
       };
     });
 
@@ -163,7 +156,7 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
   const deadCount = snapshot?.dead_symbols.length ?? 0;
 
   const openIssue = (item: IssueLink) => {
-    navigate({ kind: "atlas", view: item.view, unit: item.unit, node: item.node });
+    navigate({ kind: "atlas", unit: item.unit, node: item.node });
   };
 
   return (
@@ -177,13 +170,8 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
             onChange={setQuery}
           />
         ) : (
-          <Button
-            type="button"
-            onClick={() =>
-              navigate({ kind: "atlas", view: "architecture", unit: null, node: null })
-            }
-          >
-            Open System map
+          <Button type="button" onClick={() => navigate({ kind: "atlas", unit: null, node: null })}>
+            Open Atlas
           </Button>
         )}
         <IconTip icon="refresh" label="Refresh snapshot" onClick={refresh} />

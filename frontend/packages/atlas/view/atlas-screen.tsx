@@ -6,31 +6,11 @@ import type { RouteBase } from "../../../shell/package";
 import { type AtlasRoute, isAtlasRoute } from "../model/route";
 import type { AtlasSnapshot } from "../model/schema";
 import { blastRadius } from "../scene/blast";
-import { buildArchitectureGraph, buildDriftGraph, buildHotspotsGraph } from "../scene/layout";
-import type { AtlasGraph } from "../scene/types";
+import { buildUnifiedGraph } from "../scene/layout";
 import { useAtlas } from "../tabs/atlas-context";
 import { AtlasHud } from "./atlas-hud";
 import { AtlasInspector } from "./atlas-inspector";
 import { AtlasNode, type BlastRole } from "./atlas-node";
-
-function buildGraph(
-  snapshot: AtlasSnapshot,
-  route: AtlasRoute,
-  issuesOnly: boolean,
-  query: string,
-  showTests: boolean,
-  showHints: boolean,
-): AtlasGraph {
-  const options = { unit: route.unit, issuesOnly, query, showTests, showHints };
-  switch (route.view) {
-    case "architecture":
-      return buildArchitectureGraph(snapshot, options);
-    case "drift":
-      return buildDriftGraph(snapshot, options);
-    case "hotspots":
-      return buildHotspotsGraph(snapshot, options);
-  }
-}
 
 function AtlasLegend() {
   return (
@@ -74,8 +54,15 @@ function AtlasReady({
   const probe = useRef<CanvasProbe | null>(null);
 
   const graph = useMemo(
-    () => buildGraph(snapshot, route, issuesOnly, query, showTests, showHints),
-    [snapshot, route, issuesOnly, query, showTests, showHints],
+    () =>
+      buildUnifiedGraph(snapshot, {
+        unit: route.unit,
+        issuesOnly,
+        query,
+        showTests,
+        showHints,
+      }),
+    [snapshot, route.unit, issuesOnly, query, showTests, showHints],
   );
   const nodeById = useMemo(() => new Map(graph.nodes.map((n) => [n.id, n])), [graph.nodes]);
 
@@ -120,10 +107,10 @@ function AtlasReady({
     if (target) probe.current?.centerOn(target.rect);
   };
 
-  const drillUnit = (unit: string) => {
-    setSelectedNodeId(null);
+  const drillUnit = (unit: string, focusNodeId?: string) => {
+    setSelectedNodeId(focusNodeId ?? null);
     setSelectedEdgeId(null);
-    navigate({ kind: "atlas", view: route.view, unit, node: null });
+    navigate({ kind: "atlas", unit, node: focusNodeId ?? null });
   };
 
   return (
@@ -151,7 +138,7 @@ function AtlasReady({
           probe={probe}
           scene={graph.scene}
           fitScene={graph.scene}
-          viewKey={`${route.view}:${route.unit ?? ""}`}
+          viewKey={route.unit ?? ""}
           interactions={null}
           panelOpen={panelOpen}
           selectedEdge={selectedEdgeId}
