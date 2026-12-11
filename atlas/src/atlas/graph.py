@@ -3,6 +3,7 @@ from typing import NamedTuple
 
 import duckdb
 
+from atlas import intelligence
 from atlas.config import Config
 from atlas.ingest.files import copy_rows
 
@@ -468,6 +469,7 @@ def blast_lines(con: duckdb.DuckDBPyConnection, target: str, depth: int, limit: 
     out += clip("Frontend (by depth)", tree_lines(ts_nodes, info, {}, ts_imp), limit)
     tops = [f"{info[s].label()}" for s in top if s in info and info[s].kind != "module"]
     out += clip("Top-level frontend symbols", tops, limit)
+    out.extend(intelligence.context_footer(con, sorted({s.file for s in starts})))
     out.append(
         f"summary: backend={len(py_nodes)} routes={len(handlers)} "
         f"frontend={len(ts_nodes)} top_level={len(tops)}"
@@ -650,4 +652,6 @@ def slice_lines(
     out += routes_section(con, scope, limit)
     out += env_section(con, scope, limit)
     out += boundary_section(con, scope, limit)
-    return [*out, *health_lines(con, scope)]
+    out += health_lines(con, scope)
+    out.extend(intelligence.context_footer(con, scope))
+    return out

@@ -1,4 +1,5 @@
 import shutil
+import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -7,7 +8,7 @@ from typing import Annotated
 import duckdb
 import typer
 
-from atlas import codemod, graph, openapi_sync, report, vcs
+from atlas import codemod, graph, intelligence, openapi_sync, report, vcs
 from atlas.config import load_config
 from atlas.db import connect, reset, snapshot_symbols
 from atlas.ingest import (
@@ -26,6 +27,7 @@ from atlas.ingest import (
     intent,
     linters,
     scip,
+    shell,
 )
 
 app = typer.Typer(no_args_is_help=True)
@@ -437,3 +439,68 @@ def sync_contracts_cmd(
     if not ok:
         raise typer.Exit(1)
     typer.echo("sync-contracts: ok")
+
+
+@app.command(help="Show intent notes and git co-change partners for a file or symbol.")
+def why(
+    target: Annotated[str, typer.Argument(help="File path or path:Symbol.")],
+    data: DataOpt = Path(".atlas"),
+    limit: LimitOpt = 15,
+) -> None:
+    db_path = data / "world.duckdb"
+    if not db_path.is_file():
+        raise fail("no database found, run atlas sync first")
+    con = duckdb.connect(str(db_path), read_only=True)
+    try:
+        lines = intelligence.why_lines(con, target, limit)
+    finally:
+        con.close()
+    typer.echo("\n".join(lines))
+
+
+@app.command(help="Rank top refactor targets by churn, coupling, lint, and coverage.")
+def hotspots(
+    data: DataOpt = Path(".atlas"),
+    limit: LimitOpt = 15,
+) -> None:
+    db_path = data / "world.duckdb"
+    if not db_path.is_file():
+        raise fail("no database found, run atlas sync first")
+    con = duckdb.connect(str(db_path), read_only=True)
+    try:
+        lines = intelligence.hotspots_lines(con, limit)
+    finally:
+        con.close()
+    typer.echo("\n".join(lines))
+
+
+@app.command("test-affected", help="List or run tests affected by uncommitted changes.")
+def affected_tests_cmd(
+    base: Annotated[str, typer.Option(help="Git base ref for diff.")] = "HEAD",
+    run_tests: Annotated[bool, typer.Option("--run", help="Run affected pytest targets.")] = False,
+    root: RootOpt = None,
+    data: DataOpt = Path(".atlas"),
+) -> None:
+    repo = (root or default_root()).resolve()
+    db_path = data / "world.duckdb"
+    if not db_path.is_file():
+        raise fail("no database found, run atlas sync first")
+    con = duckdb.connect(str(db_path), read_only=True)
+    try:
+        py_tests, ts_tests = intelligence.affected_tests(con, repo, base)
+    finally:
+        con.close()
+    typer.echo(f"affected_py: {len(py_tests)}")
+    for item in py_tests:
+        typer.echo(f"  {item}")
+    typer.echo(f"affected_ts: {len(ts_tests)}")
+    for item in ts_tests:
+        typer.echo(f"  {item}")
+    if run_tests and py_tests:
+        res = shell.run_result([sys.executable, "-m", "pytest", *py_tests], repo)
+        if res.stdout:
+            typer.echo(res.stdout, nl=False)
+        if res.stderr:
+            typer.echo(res.stderr, err=True, nl=False)
+        if res.returncode != 0:
+            raise typer.Exit(res.returncode)
