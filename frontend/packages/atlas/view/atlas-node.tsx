@@ -17,10 +17,9 @@ interface AtlasNodeProps {
   readonly selected: boolean;
   readonly blastRole: BlastRole;
   readonly onSelect: () => void;
-  readonly onDrillUnit?: ((unit: string) => void) | undefined;
 }
 
-export function AtlasNode({ node, selected, blastRole, onSelect, onDrillUnit }: AtlasNodeProps) {
+export function AtlasNode({ node, selected, blastRole, onSelect }: AtlasNodeProps) {
   return (
     <NodeShell
       path={node.id}
@@ -36,20 +35,7 @@ export function AtlasNode({ node, selected, blastRole, onSelect, onDrillUnit }: 
         ...(blastRole ? { "data-blast": blastRole } : {}),
       }}
       chip={<Icon name={KIND_ICON[node.kind]} size={14} />}
-      extras={
-        node.kind === "unit" && onDrillUnit ? (
-          <button
-            type="button"
-            className="atlas-drill-btn"
-            onClick={(event) => {
-              event.stopPropagation();
-              onDrillUnit(node.id);
-            }}
-          >
-            Files
-          </button>
-        ) : null
-      }
+      extras={null}
       onSelect={onSelect}
     >
       <div className="atlas-node-body">

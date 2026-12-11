@@ -130,9 +130,49 @@ describe("atlas layouts", () => {
     expect(arch.nodes).toHaveLength(2);
     expect(arch.edges).toHaveLength(1);
 
-    const drift = buildDriftGraph(sample, { unit: null, issuesOnly: false, query: "" });
-    expect(drift.nodes).toHaveLength(3);
-    expect(drift.markedEdges.size).toBe(1);
+    const driftDefault = buildDriftGraph(sample, {
+      unit: null,
+      issuesOnly: false,
+      query: "",
+      showHints: false,
+    });
+    expect(driftDefault.nodes).toHaveLength(3);
+    expect(driftDefault.markedEdges.size).toBe(0);
+
+    const driftHints = buildDriftGraph(sample, {
+      unit: null,
+      issuesOnly: false,
+      query: "",
+      showHints: true,
+    });
+    expect(driftHints.markedEdges.size).toBe(1);
+
+    const withTestUnit: AtlasSnapshot = {
+      ...sample,
+      units: [
+        ...sample.units,
+        {
+          unit: "backend/tests",
+          file_count: 1,
+          loc: 10,
+          lang_counts: { py: 1 },
+          god_count: 0,
+          diagnostic_count: 0,
+          arch_violation_count: 0,
+        },
+      ],
+    };
+    expect(
+      buildArchitectureGraph(withTestUnit, { unit: null, issuesOnly: false, query: "" }).nodes,
+    ).toHaveLength(2);
+    expect(
+      buildArchitectureGraph(withTestUnit, {
+        unit: null,
+        issuesOnly: false,
+        query: "",
+        showTests: true,
+      }).nodes,
+    ).toHaveLength(3);
 
     const hot = buildHotspotsGraph(sample, { unit: null, issuesOnly: false, query: "" });
     expect(hot.nodes).toHaveLength(1);

@@ -1,3 +1,4 @@
+import { isRealTypeDrift, isTestUnit } from "../model/labels";
 import type { AtlasSnapshot } from "../model/schema";
 import { layoutGraph, type RawNode } from "./dagre";
 import type { AtlasBadge, AtlasGraph, AtlasGraphEdge, AtlasSeverity } from "./types";
@@ -6,6 +7,8 @@ export interface LayoutOptions {
   readonly unit: string | null;
   readonly issuesOnly: boolean;
   readonly query: string;
+  readonly showTests?: boolean;
+  readonly showHints?: boolean;
   readonly hotspotLimit?: number;
 }
 
@@ -41,15 +44,17 @@ function countByFile<T extends { readonly file: string }>(
 }
 
 function buildUnitNodes(snapshot: AtlasSnapshot, options: LayoutOptions): AtlasGraph {
+  const showTests = options.showTests === true;
   const rawNodes: RawNode[] = [];
   for (const unit of snapshot.units) {
+    if (!showTests && isTestUnit(unit.unit)) continue;
     const hasIssues = unit.god_count > 0 || unit.arch_violation_count > 0;
     if (options.issuesOnly && !hasIssues && unit.diagnostic_count === 0) continue;
     if (!matchesQuery(options.query, unit.unit)) continue;
     const badges: AtlasBadge[] = [];
-    if (unit.god_count > 0) badges.push({ label: `${unit.god_count} god`, tone: "danger" });
+    if (unit.god_count > 0) badges.push({ label: `${unit.god_count} overloaded`, tone: "danger" });
     if (unit.arch_violation_count > 0) {
-      badges.push({ label: `${unit.arch_violation_count} arch`, tone: "danger" });
+      badges.push({ label: `${unit.arch_violation_count} rule`, tone: "danger" });
     }
     if (unit.diagnostic_count > 0) {
       badges.push({ label: `${unit.diagnostic_count} lint`, tone: "warning" });
@@ -64,7 +69,7 @@ function buildUnitNodes(snapshot: AtlasSnapshot, options: LayoutOptions): AtlasG
       id: unit.unit,
       kind: "unit",
       title: unit.unit,
-      subtitle: `${unit.file_count} files · ${unit.loc} loc`,
+      subtitle: `${unit.file_count} files · ${unit.loc} lines`,
       severity,
       badges,
       unit: unit.unit,
@@ -100,6 +105,7 @@ function buildUnitNodes(snapshot: AtlasSnapshot, options: LayoutOptions): AtlasG
 }
 
 function buildFileNodes(snapshot: AtlasSnapshot, unit: string, options: LayoutOptions): AtlasGraph {
+  const showTests = options.showTests === true;
   const diagCounts = countByFile(snapshot.diagnostics);
   const complexCounts = countByFile(snapshot.complexity);
   const inUnit = new Set(snapshot.modules.filter((m) => m.unit === unit).map((m) => m.path));
@@ -113,13 +119,14 @@ function buildFileNodes(snapshot: AtlasSnapshot, unit: string, options: LayoutOp
   const rawNodes: RawNode[] = [];
   for (const mod of snapshot.modules) {
     if (!visible.has(mod.path)) continue;
+    if (!showTests && !inUnit.has(mod.path) && isTestUnit(mod.unit)) continue;
     const lint = diagCounts.get(mod.path) ?? 0;
     const comp = complexCounts.get(mod.path) ?? 0;
     const isIssue = mod.god || lint > 0 || comp > 0;
     if (options.issuesOnly && !isIssue) continue;
     if (!matchesQuery(options.query, mod.path, mod.unit)) continue;
     const badges: AtlasBadge[] = [];
-    if (mod.god) badges.push({ label: "god", tone: "danger" });
+    if (mod.god) badges.push({ label: "overloaded", tone: "danger" });
     if (lint > 0) badges.push({ label: `${lint} lint`, tone: "warning" });
     if (comp > 0) badges.push({ label: `${comp} complex`, tone: "warning" });
     const severity: AtlasSeverity = mod.god ? "danger" : lint > 0 || comp > 0 ? "warning" : "ok";
@@ -127,7 +134,7 @@ function buildFileNodes(snapshot: AtlasSnapshot, unit: string, options: LayoutOp
       id: mod.path,
       kind: "module",
       title: shortPath(mod.path),
-      subtitle: `${mod.unit} · ${mod.loc} loc`,
+      subtitle: `${mod.unit} · ${mod.loc} lines`,
       severity,
       badges,
       unit: mod.unit,
@@ -165,12 +172,16 @@ export function buildArchitectureGraph(
 }
 
 export function buildDriftGraph(snapshot: AtlasSnapshot, options: LayoutOptions): AtlasGraph {
+  const showHints = options.showHints === true;
+  const visibleDrift = showHints
+    ? snapshot.type_drift
+    : snapshot.type_drift.filter((row) => isRealTypeDrift(row.issue));
   const driftByRoute = new Map<string, number>();
   const dangerByRoute = new Map<string, number>();
-  for (const row of snapshot.type_drift) {
+  for (const row of visibleDrift) {
     const key = `${row.method ?? "ANY"} ${row.path_norm}`;
     driftByRoute.set(key, (driftByRoute.get(key) ?? 0) + 1);
-    if (row.issue === "unknown_in_backend" || row.issue === "kind_mismatch") {
+    if (isRealTypeDrift(row.issue)) {
       dangerByRoute.set(key, (dangerByRoute.get(key) ?? 0) + 1);
     }
   }
@@ -212,6 +223,7 @@ export function buildDriftGraph(snapshot: AtlasSnapshot, options: LayoutOptions)
     const feId = `fe:${contract.f_file}:${contract.frontend_schema}`;
     const beId = `be:${routeKey}`;
     const severity: AtlasSeverity = dangerCount > 0 ? "danger" : driftCount > 0 ? "warning" : "ok";
+    const badgeLabel = dangerCount > 0 ? `${driftCount} mismatch` : `${driftCount} hint`;
 
     addNode({
       id: feId,
@@ -219,7 +231,7 @@ export function buildDriftGraph(snapshot: AtlasSnapshot, options: LayoutOptions)
       title: contract.frontend_schema,
       subtitle: shortPath(contract.f_file),
       severity,
-      badges: driftCount > 0 ? [{ label: `${driftCount} drift`, tone: severity }] : [],
+      badges: driftCount > 0 ? [{ label: badgeLabel, tone: severity }] : [],
       filePath: contract.f_file,
       routeKey,
     });
@@ -229,7 +241,7 @@ export function buildDriftGraph(snapshot: AtlasSnapshot, options: LayoutOptions)
       title: routeKey,
       subtitle: `${backendModel} · ${shortPath(contract.b_file)}`,
       severity,
-      badges: driftCount > 0 ? [{ label: `${driftCount} drift`, tone: severity }] : [],
+      badges: driftCount > 0 ? [{ label: badgeLabel, tone: severity }] : [],
       filePath: contract.b_file,
       routeKey,
     });
@@ -239,7 +251,7 @@ export function buildDriftGraph(snapshot: AtlasSnapshot, options: LayoutOptions)
       to: beId,
       label: routeKey,
       severity,
-      detail: `${contract.frontend_schema} -> ${backendModel} (${driftCount} type drift)`,
+      detail: `${contract.frontend_schema} -> ${backendModel} (${driftCount} issues)`,
     });
   }
 
@@ -254,7 +266,7 @@ export function buildDriftGraph(snapshot: AtlasSnapshot, options: LayoutOptions)
       title: routeKey,
       subtitle: shortPath(edge.file),
       severity: "warning",
-      badges: [{ label: "orphan", tone: "warning" }],
+      badges: [{ label: "unused endpoint", tone: "warning" }],
       filePath: edge.file,
       routeKey,
     });
@@ -263,6 +275,7 @@ export function buildDriftGraph(snapshot: AtlasSnapshot, options: LayoutOptions)
 }
 
 export function buildHotspotsGraph(snapshot: AtlasSnapshot, options: LayoutOptions): AtlasGraph {
+  const showTests = options.showTests === true;
   const diagCounts = countByFile(snapshot.diagnostics);
   const complexCounts = countByFile(snapshot.complexity);
   const dupCounts = new Map<string, number>();
@@ -275,6 +288,7 @@ export function buildHotspotsGraph(snapshot: AtlasSnapshot, options: LayoutOptio
   const rawNodes: RawNode[] = [];
   for (const spot of snapshot.hotspots) {
     if (rawNodes.length >= limit) break;
+    if (!showTests && isTestUnit(spot.unit)) continue;
     if (options.unit && spot.unit !== options.unit) continue;
     const lint = diagCounts.get(spot.path) ?? 0;
     const comp = complexCounts.get(spot.path) ?? 0;
@@ -282,17 +296,17 @@ export function buildHotspotsGraph(snapshot: AtlasSnapshot, options: LayoutOptio
     if (options.issuesOnly && lint === 0 && comp === 0 && dups === 0) continue;
     if (!matchesQuery(options.query, spot.path, spot.unit)) continue;
 
-    const badges: AtlasBadge[] = [{ label: `score ${Math.round(spot.score)}`, tone: "warning" }];
+    const badges: AtlasBadge[] = [{ label: `priority ${Math.round(spot.score)}`, tone: "warning" }];
     if (lint > 0) badges.push({ label: `${lint} lint`, tone: "warning" });
     if (comp > 0) badges.push({ label: `${comp} complex`, tone: "danger" });
-    if (dups > 0) badges.push({ label: `${dups} dup`, tone: "warning" });
+    if (dups > 0) badges.push({ label: `${dups} clones`, tone: "warning" });
 
     const severity: AtlasSeverity = comp > 0 || spot.score >= 150 ? "danger" : "warning";
     rawNodes.push({
       id: spot.path,
       kind: "hotspot",
       title: shortPath(spot.path),
-      subtitle: `${spot.unit} · ${spot.commits} commits · deg ${spot.fan_in + spot.fan_out}`,
+      subtitle: `${spot.commits} commits · ${spot.fan_in + spot.fan_out} connections`,
       severity,
       badges,
       unit: spot.unit,

@@ -1,5 +1,5 @@
 import { Button } from "@ui-sdk/react/button";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { CanvasHost, type CanvasProbe } from "../../../shell/canvas/canvas-host";
 import { navigate } from "../../../shell/frame/router";
 import type { RouteBase } from "../../../shell/package";
@@ -18,8 +18,10 @@ function buildGraph(
   route: AtlasRoute,
   issuesOnly: boolean,
   query: string,
+  showTests: boolean,
+  showHints: boolean,
 ): AtlasGraph {
-  const options = { unit: route.unit, issuesOnly, query };
+  const options = { unit: route.unit, issuesOnly, query, showTests, showHints };
   switch (route.view) {
     case "architecture":
       return buildArchitectureGraph(snapshot, options);
@@ -30,6 +32,25 @@ function buildGraph(
   }
 }
 
+function AtlasLegend() {
+  return (
+    <div className="atlas-legend float" data-no-pan="" role="note" aria-label="Canvas legend">
+      <span className="atlas-legend-item">
+        <span className="atlas-dot" data-tone="danger" />
+        Error
+      </span>
+      <span className="atlas-legend-item">
+        <span className="atlas-dot" data-tone="warning" />
+        Warning or Uses
+      </span>
+      <span className="atlas-legend-item">
+        <span className="atlas-dot" data-tone="caller" />
+        Called by
+      </span>
+    </div>
+  );
+}
+
 function AtlasReady({
   snapshot,
   route,
@@ -37,16 +58,34 @@ function AtlasReady({
   readonly snapshot: AtlasSnapshot;
   readonly route: AtlasRoute;
 }) {
-  const { issuesOnly, setIssuesOnly, query, blastEnabled, setBlastEnabled, refresh } = useAtlas();
+  const {
+    issuesOnly,
+    setIssuesOnly,
+    query,
+    blastEnabled,
+    setBlastEnabled,
+    showTests,
+    setShowTests,
+    showHints,
+    setShowHints,
+  } = useAtlas();
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(route.node);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const probe = useRef<CanvasProbe | null>(null);
 
   const graph = useMemo(
-    () => buildGraph(snapshot, route, issuesOnly, query),
-    [snapshot, route, issuesOnly, query],
+    () => buildGraph(snapshot, route, issuesOnly, query, showTests, showHints),
+    [snapshot, route, issuesOnly, query, showTests, showHints],
   );
   const nodeById = useMemo(() => new Map(graph.nodes.map((n) => [n.id, n])), [graph.nodes]);
+
+  useEffect(() => {
+    setSelectedNodeId(route.node);
+    setSelectedEdgeId(null);
+    if (!route.node) return;
+    const target = nodeById.get(route.node);
+    if (target) probe.current?.centerOn(target.rect);
+  }, [route.node, nodeById]);
   const nodeTitles = useMemo(() => new Map(graph.nodes.map((n) => [n.id, n.title])), [graph.nodes]);
   const edgeById = useMemo(() => new Map(graph.edges.map((e) => [e.id, e])), [graph.edges]);
 
@@ -93,11 +132,12 @@ function AtlasReady({
         route={route}
         issuesOnly={issuesOnly}
         onIssuesOnlyChange={setIssuesOnly}
-        blastEnabled={blastEnabled}
-        onBlastEnabledChange={setBlastEnabled}
+        showTests={showTests}
+        onShowTestsChange={setShowTests}
+        showHints={showHints}
+        onShowHintsChange={setShowHints}
         nodeCount={graph.nodes.length}
         edgeCount={graph.edges.length}
-        onRefresh={refresh}
       />
       {graph.nodes.length === 0 ? (
         <div className="atlas-state">
@@ -127,7 +167,7 @@ function AtlasReady({
           onMoveNode={null}
           selectedNodes={activeNode ? [activeNode.id] : []}
           overlay={null}
-          help={null}
+          help={<AtlasLegend />}
         >
           {() =>
             graph.nodes.map((node) => (
@@ -140,7 +180,6 @@ function AtlasReady({
                   setSelectedNodeId(node.id);
                   setSelectedEdgeId(null);
                 }}
-                onDrillUnit={node.kind === "unit" ? drillUnit : undefined}
               />
             ))
           }
@@ -152,6 +191,9 @@ function AtlasReady({
           node={activeNode}
           edge={activeEdge}
           blast={blast}
+          blastEnabled={blastEnabled}
+          onBlastEnabledChange={setBlastEnabled}
+          showHints={showHints}
           nodeTitles={nodeTitles}
           onFocusNode={focusNode}
           onDrillUnit={drillUnit}

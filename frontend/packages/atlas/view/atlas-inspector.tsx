@@ -1,5 +1,6 @@
 import { Button } from "@ui-sdk/react/button";
 import { FloatingPanel } from "../../../shell/inspector/floating-panel";
+import { isRealTypeDrift, issueLabel } from "../model/labels";
 import type { AtlasSnapshot } from "../model/schema";
 import type { BlastResult } from "../scene/blast";
 import type { AtlasGraphEdge, AtlasGraphNode } from "../scene/types";
@@ -9,6 +10,9 @@ interface AtlasInspectorProps {
   readonly node: AtlasGraphNode | null;
   readonly edge: AtlasGraphEdge | null;
   readonly blast: BlastResult | null;
+  readonly blastEnabled: boolean;
+  readonly onBlastEnabledChange: (value: boolean) => void;
+  readonly showHints: boolean;
   readonly nodeTitles: ReadonlyMap<string, string>;
   readonly onFocusNode: (id: string) => void;
   readonly onDrillUnit: (unit: string) => void;
@@ -64,6 +68,9 @@ function NodeDetails({
   snapshot,
   node,
   blast,
+  blastEnabled,
+  onBlastEnabledChange,
+  showHints,
   nodeTitles,
   onFocusNode,
   onDrillUnit,
@@ -71,6 +78,9 @@ function NodeDetails({
   readonly snapshot: AtlasSnapshot;
   readonly node: AtlasGraphNode;
   readonly blast: BlastResult | null;
+  readonly blastEnabled: boolean;
+  readonly onBlastEnabledChange: (value: boolean) => void;
+  readonly showHints: boolean;
   readonly nodeTitles: ReadonlyMap<string, string>;
   readonly onFocusNode: (id: string) => void;
   readonly onDrillUnit: (unit: string) => void;
@@ -90,9 +100,11 @@ function NodeDetails({
     ? snapshot.duplicates.filter((d) => d.file_a === file || d.file_b === file)
     : [];
   const dead = file ? snapshot.dead_symbols.filter((s) => s.file === file) : [];
-  const typeDrift = routeKey
+  const allTypeDrift = routeKey
     ? snapshot.type_drift.filter((t) => `${t.method ?? "ANY"} ${t.path_norm}` === routeKey)
     : [];
+  const typeDrift = showHints ? allTypeDrift : allTypeDrift.filter((t) => isRealTypeDrift(t.issue));
+  const hiddenHints = allTypeDrift.length - typeDrift.length;
   const arch = file
     ? snapshot.arch_violations.filter((a) => a.src === file || a.dst === file)
     : node.kind === "unit"
@@ -110,27 +122,37 @@ function NodeDetails({
         {file ? <div className="mono">{file}</div> : null}
         {mod ? (
           <div>
-            fan-in {mod.fan_in} · fan-out {mod.fan_out} · instability {mod.instability.toFixed(2)}
+            {mod.fan_in} callers · {mod.fan_out} dependencies · {mod.loc} lines
           </div>
         ) : null}
       </div>
 
-      {node.kind === "unit" ? (
-        <Button type="button" onClick={() => onDrillUnit(node.id)}>
-          Drill into files
+      <div className="atlas-hud-group">
+        {node.kind === "unit" ? (
+          <Button type="button" onClick={() => onDrillUnit(node.id)}>
+            Open files
+          </Button>
+        ) : null}
+        <Button
+          type="button"
+          aria-pressed={blastEnabled}
+          data-active={blastEnabled ? "" : undefined}
+          onClick={() => onBlastEnabledChange(!blastEnabled)}
+        >
+          Highlight impact
         </Button>
-      ) : null}
+      </div>
 
       {blast ? (
         <>
           <NeighborList
-            title="Upstream callers"
+            title="Called by"
             ids={blast.upstream}
             nodeTitles={nodeTitles}
             onFocus={onFocusNode}
           />
           <NeighborList
-            title="Downstream targets"
+            title="Uses"
             ids={blast.downstream}
             nodeTitles={nodeTitles}
             onFocus={onFocusNode}
@@ -138,8 +160,14 @@ function NodeDetails({
         </>
       ) : null}
 
+      {hiddenHints > 0 ? (
+        <div className="atlas-meta">
+          {hiddenHints} optionality hints hidden. Toggle Show hints in the bar to view them.
+        </div>
+      ) : null}
+
       {typeDrift.length > 0 ? (
-        <Section title="Type drift" count={typeDrift.length}>
+        <Section title="Contract mismatches" count={typeDrift.length}>
           <ul className="atlas-finding-list">
             {typeDrift.map((t) => (
               <li
@@ -148,9 +176,9 @@ function NodeDetails({
               >
                 <span
                   className="atlas-pill"
-                  data-tone={t.issue === "unknown_in_backend" ? "danger" : "warning"}
+                  data-tone={isRealTypeDrift(t.issue) ? "danger" : "warning"}
                 >
-                  {t.issue}
+                  {issueLabel(t.issue)}
                 </span>
                 <span className="mono">
                   {t.field}: {t.b_file}:{t.b_line} / {t.f_file}:{t.f_line}
@@ -168,7 +196,7 @@ function NodeDetails({
             {arch.map((a) => (
               <li key={`${a.rule}:${a.src}:${a.line}:${a.dst}`} className="atlas-finding">
                 <span className="atlas-pill" data-tone="danger">
-                  {a.rule}
+                  {issueLabel(a.rule)}
                 </span>
                 <span className="mono">
                   {a.src}:{a.line} → {a.dst}
@@ -186,7 +214,7 @@ function NodeDetails({
             {comp.map((c) => (
               <li key={`${c.issue}:${c.file}:${c.line}:${c.name}`} className="atlas-finding">
                 <span className="atlas-pill" data-tone="warning">
-                  {c.issue} ({c.value})
+                  {issueLabel(c.issue)} ({c.value})
                 </span>
                 <span className="mono">
                   {c.name} at {c.file}:{c.line}
@@ -255,6 +283,9 @@ export function AtlasInspector({
   node,
   edge,
   blast,
+  blastEnabled,
+  onBlastEnabledChange,
+  showHints,
   nodeTitles,
   onFocusNode,
   onDrillUnit,
@@ -280,6 +311,9 @@ export function AtlasInspector({
           snapshot={snapshot}
           node={node}
           blast={blast}
+          blastEnabled={blastEnabled}
+          onBlastEnabledChange={onBlastEnabledChange}
+          showHints={showHints}
           nodeTitles={nodeTitles}
           onFocusNode={onFocusNode}
           onDrillUnit={onDrillUnit}

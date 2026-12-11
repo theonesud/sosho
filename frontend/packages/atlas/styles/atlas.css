@@ -266,3 +266,72 @@
     color: var(--text-1);
   }
 }
+
+@layer surfaces {
+  .atlas-issue-group {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    margin-bottom: var(--space-2);
+  }
+
+  .atlas-issue-group .atlas-section-label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .atlas-issue-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    gap: 1px;
+  }
+
+  .atlas-issue-detail {
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    color: var(--text-3);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .atlas-legend {
+    position: absolute;
+    left: var(--canvas-bar-inset);
+    bottom: var(--canvas-bar-inset);
+    z-index: var(--z-sticky);
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-1) var(--space-3);
+    font-size: var(--text-xs);
+    color: var(--text-2);
+  }
+
+  .atlas-legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+
+  .atlas-dot {
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: var(--radius-round);
+    background: var(--text-3);
+  }
+
+  .atlas-dot[data-tone="danger"] {
+    background: var(--status-failed);
+  }
+
+  .atlas-dot[data-tone="warning"] {
+    background: var(--status-waiting);
+  }
+
+  .atlas-dot[data-tone="caller"] {
+    background: var(--status-running);
+  }
+}

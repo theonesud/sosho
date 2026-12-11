@@ -6,23 +6,23 @@ import {
 } from "@ui-sdk/react/segmented-control";
 import { navigate } from "../../../shell/frame/router";
 import { Hud } from "../../../shell/hud/hud";
-import { IconTip } from "../../../shell/ui/primitives";
 import type { AtlasRoute, AtlasView } from "../model/route";
 
 interface AtlasHudProps {
   readonly route: AtlasRoute;
   readonly issuesOnly: boolean;
   readonly onIssuesOnlyChange: (value: boolean) => void;
-  readonly blastEnabled: boolean;
-  readonly onBlastEnabledChange: (value: boolean) => void;
+  readonly showTests: boolean;
+  readonly onShowTestsChange: (value: boolean) => void;
+  readonly showHints: boolean;
+  readonly onShowHintsChange: (value: boolean) => void;
   readonly nodeCount: number;
   readonly edgeCount: number;
-  readonly onRefresh: () => void;
 }
 
 const VIEW_LABELS: readonly { readonly id: AtlasView; readonly label: string }[] = [
-  { id: "architecture", label: "Architecture" },
-  { id: "drift", label: "API Drift" },
+  { id: "architecture", label: "System map" },
+  { id: "drift", label: "API contracts" },
   { id: "hotspots", label: "Hotspots" },
 ];
 
@@ -32,11 +32,12 @@ export function AtlasHud({
   route,
   issuesOnly,
   onIssuesOnlyChange,
-  blastEnabled,
-  onBlastEnabledChange,
+  showTests,
+  onShowTestsChange,
+  showHints,
+  onShowHintsChange,
   nodeCount,
   edgeCount,
-  onRefresh,
 }: AtlasHudProps) {
   const title = route.unit ? `Atlas · ${route.unit}` : "Atlas";
   return (
@@ -74,7 +75,7 @@ export function AtlasHud({
               type="button"
               onClick={() => navigate({ kind: "atlas", view: route.view, unit: null, node: null })}
             >
-              All units
+              All areas
             </Button>
           ) : null}
         </div>
@@ -89,15 +90,25 @@ export function AtlasHud({
           >
             Issues only
           </Button>
-          <Button
-            type="button"
-            aria-pressed={blastEnabled}
-            data-active={blastEnabled ? "" : undefined}
-            onClick={() => onBlastEnabledChange(!blastEnabled)}
-          >
-            Blast radius
-          </Button>
-          <IconTip icon="refresh" label="Refresh snapshot" onClick={onRefresh} />
+          {route.view === "drift" ? (
+            <Button
+              type="button"
+              aria-pressed={showHints}
+              data-active={showHints ? "" : undefined}
+              onClick={() => onShowHintsChange(!showHints)}
+            >
+              Show hints
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              aria-pressed={showTests}
+              data-active={showTests ? "" : undefined}
+              onClick={() => onShowTestsChange(!showTests)}
+            >
+              Show tests
+            </Button>
+          )}
         </div>
       }
       actions={
