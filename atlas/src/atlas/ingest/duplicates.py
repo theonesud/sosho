@@ -7,7 +7,8 @@ import duckdb
 from atlas.config import Config
 from atlas.ingest.exclusions import is_test_file
 from atlas.ingest.files import copy_rows, tracked_files
-from atlas.ingest.linters import as_list, run
+from atlas.ingest.linters import as_list
+from atlas.ingest.shell import run_result
 
 JSCPD = Path(__file__).resolve().parents[3] / "node_modules" / ".bin" / "jscpd"
 FORMATS = "python,typescript,tsx"
@@ -64,9 +65,11 @@ def ingest(con: duckdb.DuckDBPyConnection, root: Path, config: Config, data: Pat
     args = [str(JSCPD), ".", "--min-tokens", str(config.dup_min_tokens), "--format", FORMATS]
     args += ["--ignore", ",".join(ignore_globs(root, config, data))]
     args += ["--reporters", "json", "--output", str(out), "--silent", "--no-tips"]
-    run(args, root)
+    res = run_result(args, root)
     if not (out / REPORT).is_file():
-        raise RuntimeError(f"jscpd wrote no report at {out / REPORT}.")
+        err = res.stderr.strip().splitlines()
+        hint = f" ({err[-1]})" if err else ""
+        raise RuntimeError(f"jscpd wrote no report at {out / REPORT}{hint}.")
     rows = clone_rows(
         json.loads((out / REPORT).read_text(encoding="utf-8")), config, set(tracked_files(root))
     )

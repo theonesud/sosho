@@ -1,3 +1,4 @@
+import shutil
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -288,3 +289,27 @@ def slice(
         return graph.slice_lines(con, config, domain, limit)
 
     read_graph(data, build)
+
+
+@app.command(help="Check required and optional Atlas tools.")
+def doctor() -> None:
+    required = (
+        ("git", shutil.which("git") is not None, "install git"),
+        ("pyrefly", scip.PYREFLY.is_file(), "run: uv sync --project atlas"),
+        ("depcruise", imports_ts.DEPCRUISE.is_file(), "run: pnpm --dir atlas install"),
+        ("jscpd", duplicates.JSCPD.is_file(), "run: pnpm --dir atlas install"),
+        ("scip-typescript", scip.SCIP_TS.is_file(), "run: pnpm --dir atlas install"),
+    )
+    optional = (
+        ("ruff", shutil.which("ruff") is not None, "optional Python linter"),
+        ("deptry", shutil.which("deptry") is not None, "optional Python dependency linter"),
+        ("knip", shutil.which("knip") is not None, "optional TypeScript dead code linter"),
+    )
+    missing = False
+    for name, ok, hint in required:
+        typer.echo(f"{name}: {'ok' if ok else f'missing ({hint})'}")
+        missing = missing or not ok
+    for name, ok, hint in optional:
+        typer.echo(f"{name}: {'ok' if ok else f'missing ({hint})'}")
+    if missing:
+        raise typer.Exit(1)

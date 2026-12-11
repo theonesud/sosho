@@ -12,8 +12,8 @@ from pydantic import BaseModel, ConfigDict
 from atlas.config import Config
 from atlas.ingest import exclusions, scip_proto, scip_spans
 from atlas.ingest.files import copy_rows, is_excluded, tracked_files, walk_files
-from atlas.ingest.linters import run
 from atlas.ingest.scip_symbol import describe
+from atlas.ingest.shell import run_result
 
 PYREFLY = Path(sys.executable).parent / "pyrefly"
 SCIP_TS = Path(__file__).resolve().parents[3] / "node_modules" / ".bin" / "scip-typescript"
@@ -148,7 +148,11 @@ def index_python(root: Path, project: str, out: Path, tracked: list[str]) -> Non
     args += site_packages(root, project)
     args += ["--report-scip", str(out), "--report-scip-project-name", project]
     args += ["--relative-to", "."]
-    run(args, root)
+    res = run_result(args, root)
+    if res.returncode != 0 and (not out.is_file() or out.stat().st_size == 0):
+        err = res.stderr.strip().splitlines()
+        hint = f" ({err[-1]})" if err else ""
+        raise RuntimeError(f"pyrefly failed{hint}")
 
 
 def index_typescript(root: Path, project: str, out: Path) -> None:
@@ -158,7 +162,11 @@ def index_typescript(root: Path, project: str, out: Path) -> None:
         raise RuntimeError(f"{project}/tsconfig.json not found. Fix ts_projects in atlas.toml.")
     out.unlink(missing_ok=True)
     args = [str(SCIP_TS), "index", "--no-progress-bar", "--output", str(out)]
-    run([*args, "--cwd", str(root / project)], root)
+    res = run_result([*args, "--cwd", str(root / project)], root)
+    if res.returncode != 0 and (not out.is_file() or out.stat().st_size == 0):
+        err = res.stderr.strip().splitlines()
+        hint = f" ({err[-1]})" if err else ""
+        raise RuntimeError(f"scip-typescript failed{hint}")
 
 
 def project_hash(root: Path, config: Config, project: str) -> str:

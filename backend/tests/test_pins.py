@@ -99,10 +99,11 @@ def step_mise_and_node() -> None:
 
 
 def step_images_and_inline_installs() -> None:
+    for name in ("compose.yaml", "compose.mac.yaml"):
+        services = yaml.safe_load((ROOT / name).read_text())["services"]
+        images = [s["image"] for s in services.values() if "image" in s and "build" not in s]
+        assert [image for image in images if not image_is_pinned(image)] == []
     text = (ROOT / "compose.yaml").read_text()
-    services = yaml.safe_load(text)["services"]
-    images = [s["image"] for s in services.values() if "image" in s and "build" not in s]
-    assert [image for image in images if not image_is_pinned(image)] == []
     bad: list[str] = []
     for path in tracked("docker/Dockerfile*"):
         images = [

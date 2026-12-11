@@ -2,6 +2,7 @@ import shutil
 import subprocess
 
 import pytest
+import yaml
 
 from backend.tests.config_support import (
     LLAMA_HOST,
@@ -55,7 +56,41 @@ def step_only_strata_reserves_the_gpu() -> None:
     assert not services[LLAMA_HOST].deploy, "llama-cpp reserves a GPU"
 
 
+def step_mac_override_validates() -> None:
+    docker = shutil.which("docker")
+    if docker is None:
+        pytest.fail("docker not found on PATH.")
+    result = subprocess.run(  # noqa: S603
+        [
+            docker,
+            "compose",
+            "-p",
+            "sosho",
+            "-f",
+            "compose.yaml",
+            "-f",
+            "compose.mac.yaml",
+            "config",
+            "-q",
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        check=False,
+        timeout=120,
+    )
+    assert result.returncode == 0, f"docker compose mac override exited with {result.returncode}"
+    override = yaml.safe_load((ROOT / "compose.mac.yaml").read_text(encoding="utf-8"))
+    services = override["services"]
+    assert services["strata"]["profiles"] == ["strata"]
+    assert services["litellm"]["depends_on"]["strata"]["required"] is False
+    models = services["model-download"]["environment"]["MODELS"]
+    assert "Qwen3.6-35B-A3B" not in models
+    assert "Qwen3-1.7B" in models
+    assert "embeddinggemma-300M" in models
+
+
 def test_compose_safety_journey() -> None:
     step_compose_validates()
     step_services_are_safe()
     step_only_strata_reserves_the_gpu()
+    step_mac_override_validates()

@@ -86,5 +86,11 @@ def test_ingest_journey(tmp_path: Path) -> None:
         assert con.execute(
             "SELECT category, file, line, top_dir FROM diagnostics WHERE code = 'F401'"
         ).fetchall() == [("F", "backend/unused.py", 1, "backend")]
+
+        (repo / "ruff.custom.toml").write_text('[lint]\nignore = ["F401"]\n', encoding="utf-8")
+        (repo / "atlas.toml").write_text('ruff_config = "ruff.custom.toml"\n', encoding="utf-8")
+        con.execute("DELETE FROM diagnostics")
+        linters.ingest(con, repo, load_config(repo))
+        assert con.execute("SELECT * FROM diagnostics WHERE code = 'F401'").fetchall() == []
     finally:
         con.close()

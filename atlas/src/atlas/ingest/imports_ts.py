@@ -7,7 +7,8 @@ import duckdb
 
 from atlas.config import Config
 from atlas.ingest.files import copy_rows, tracked_files, unit_of
-from atlas.ingest.linters import as_list, run
+from atlas.ingest.linters import as_list
+from atlas.ingest.shell import run_result
 
 Edge = tuple[str, str, str, bool, int]
 Module = tuple[str, str, str, int]
@@ -50,12 +51,19 @@ def project_rows(
     known = set(tracked)
     args = [str(DEPCRUISE), *files, "--no-config", "--output-type", "json"]
     args += ["--ts-config", f"{project}/tsconfig.json", "--exclude", exclusion(config)]
-    data = json.loads(run(args, root) or "{}")
+    res = run_result(args, root)
+    if res.returncode != 0 and not res.stdout.strip():
+        err = res.stderr.strip().splitlines()
+        hint = f" ({err[-1]})" if err else ""
+        raise RuntimeError(f"dependency-cruiser failed for {project}{hint}")
+    data = json.loads(res.stdout or "{}")
     modules: list[Module] = []
     edges: dict[Edge, None] = {}
     items = as_list(cast("dict[str, Any]", data).get("modules"))
     if not items:
-        raise RuntimeError(f"dependency-cruiser found no modules in {project}.")
+        err = res.stderr.strip().splitlines()
+        hint = f" ({err[-1]})" if err else ""
+        raise RuntimeError(f"dependency-cruiser found no modules in {project}{hint}.")
     for item in items:
         src = str(item["source"])
         path = root / src

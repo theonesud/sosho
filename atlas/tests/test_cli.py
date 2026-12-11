@@ -84,3 +84,8 @@ def test_cli_journey(tmp_path: Path) -> None:
     )
     assert res.exit_code == 2
     assert "error:" in res.output
+
+    res = runner.invoke(app, ["doctor"])
+    assert res.exit_code == 0, res.output
+    for tool in ("git", "pyrefly", "depcruise", "jscpd", "scip-typescript"):
+        assert f"{tool}: ok" in res.output.splitlines()

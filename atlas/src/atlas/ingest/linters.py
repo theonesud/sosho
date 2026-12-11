@@ -45,8 +45,11 @@ def row(tool: str, code: str, category: str, message: str, where: tuple[str, int
     return (tool, code, category, message, file, line, file.split("/", 1)[0])
 
 
-def ruff_rows(exe: str, root: Path) -> list[Row]:
-    done = run([exe, "check", "--output-format", "json", "--exit-zero", "--no-cache", "."], root)
+def ruff_rows(exe: str, root: Path, config: Config) -> list[Row]:
+    args = [exe, "check", "--output-format", "json", "--exit-zero", "--no-cache"]
+    if config.ruff_config and (root / config.ruff_config).is_file():
+        args += ["--config", config.ruff_config]
+    done = run([*args, "."], root)
     rows: list[Row] = []
     for item in as_list(json.loads(done or "[]")):
         code = str(item.get("code") or "syntax")
@@ -112,7 +115,11 @@ def knip_rows(exe: str, root: Path) -> list[Row]:
 
 def ingest(con: duckdb.DuckDBPyConnection, root: Path, config: Config) -> LintResult:
     result = LintResult()
-    tools = (("ruff", ruff_rows), ("deptry", deptry_rows), ("knip", knip_rows))
+
+    def run_ruff(exe: str, root_dir: Path) -> list[Row]:
+        return ruff_rows(exe, root_dir, config)
+
+    tools = (("ruff", run_ruff), ("deptry", deptry_rows), ("knip", knip_rows))
     for name, collect in tools:
         exe = shutil.which(name)
         if exe is None:

@@ -53,6 +53,7 @@ class Config:
     deep_nesting_depth: int = 4
     many_params_count: int = 5
     large_file_loc: int = 400
+    ruff_config: str | None = None
 
 
 class ConfigFile(BaseModel):
@@ -73,6 +74,7 @@ class ConfigFile(BaseModel):
     deep_nesting_depth: int | None = None
     many_params_count: int | None = None
     large_file_loc: int | None = None
+    ruff_config: str | None = None
 
 
 def load_config(root: Path) -> Config:
