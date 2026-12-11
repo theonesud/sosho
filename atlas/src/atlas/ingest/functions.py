@@ -22,6 +22,7 @@ PY_BRANCH = frozenset(
         "except_group_clause",
         "conditional_expression",
         "boolean_operator",
+        "if_clause",
     )
 )
 TS_BRANCH = frozenset(
@@ -57,7 +58,7 @@ TS_BLOCK = frozenset(
         "try_statement",
     )
 )
-TS_LOGICAL = frozenset(("&&", "||"))
+TS_LOGICAL = frozenset(("&&", "||", "??"))
 TS_NAMED_VALUE = frozenset(("variable_declarator", "public_field_definition", "pair"))
 TS_FUNCTION_VALUES = frozenset(("arrow_function", "function_expression", "function"))
 SELF_NAMES = frozenset(("self", "cls"))

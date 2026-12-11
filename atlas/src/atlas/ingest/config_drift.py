@@ -159,7 +159,12 @@ def port_rows(root: Path, files: list[str], facts: Facts) -> list[Ref]:
     rows: list[Ref] = []
     for rel in files:
         name = rel.rsplit("/", 1)[-1]
-        wanted = name.endswith(PORT_SUFFIXES) or name in PORT_NAMES or name.startswith("Dockerfile")
+        wanted = (
+            name.endswith(PORT_SUFFIXES)
+            or name in PORT_NAMES
+            or name.startswith("Dockerfile")
+            or name.endswith(".Dockerfile")
+        )
         if not wanted or name.endswith(LOCKS):
             continue
         text = (root / rel).read_text(encoding="utf-8", errors="replace")
@@ -236,7 +241,7 @@ def ingest(con: duckdb.DuckDBPyConnection, root: Path, config: Config) -> int:
         text = (root / rel).read_text(encoding="utf-8") if is_config(base) else ""
         if base in COMPOSE_NAMES:
             services.extend(compose.parse(rel, text))
-        elif base.startswith("Dockerfile"):
+        elif base.startswith("Dockerfile") or base.endswith(".Dockerfile"):
             dockerfiles[rel] = [
                 (n, ln.partition(" ")[0].upper(), ln.partition(" ")[2].strip())
                 for n, ln in logical_lines(text)
@@ -275,7 +280,7 @@ def ingest(con: duckdb.DuckDBPyConnection, root: Path, config: Config) -> int:
 
 
 def is_config(base: str) -> bool:
-    return base in COMPOSE_NAMES or base.startswith("Dockerfile")
+    return base in COMPOSE_NAMES or base.startswith("Dockerfile") or base.endswith(".Dockerfile")
 
 
 def expose_ports(dockerfiles: dict[str, list[Instruction]]) -> set[int]:

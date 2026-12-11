@@ -89,3 +89,26 @@ def test_drift_journey(tmp_path: Path) -> None:
     res = runner.invoke(app, ["slice", "workflow", *opts])
     assert "doc_drift: 0" in res.output.splitlines()
     assert "config_drift: 0" in res.output.splitlines()
+
+
+def test_dockerfile_and_compose_indent(tmp_path: Path) -> None:
+    repo = copy_repo(tmp_path)
+    data = tmp_path / ".atlas"
+    opts = ["--root", str(repo), "--data", str(data)]
+    (repo / "app.Dockerfile").write_text("FROM python:3.13\nEXPOSE 9000\n", encoding="utf-8")
+    (repo / "compose.yaml").write_text(
+        "services:\n    web:\n        image: nginx\n        ports:\n            - '9000:9000'\n",
+        encoding="utf-8",
+    )
+    res = CliRunner().invoke(app, ["sync", *opts])
+    assert res.exit_code == 0, res.output
+    con = connect(data / "world.duckdb")
+    try:
+        wiring = con.execute(
+            "SELECT kind, service, value FROM infra_wiring"
+            " WHERE service IN ('app.Dockerfile', 'web')"
+        ).fetchall()
+        assert ("expose", "app.Dockerfile", "9000") in wiring
+        assert ("service", "web", "nginx") in wiring
+    finally:
+        con.close()

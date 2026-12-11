@@ -82,7 +82,7 @@ def compose(rel: str, source: str) -> tuple[list[Env], list[Wiring]]:
     services = as_dict(as_dict(yaml.safe_load(source)).get("services"))
     for name, raw in services.items():
         spec = as_dict(raw)
-        start = find_line(lines, rf"^  {re.escape(str(name))}:") - 1
+        start = find_line(lines, rf"^\s+{re.escape(str(name))}:") - 1
         kind = "image" if "image" in spec else "build"
         wiring.append(("service", str(name), kind, str(spec.get(kind, "")), rel, start + 1))
         environment: object = spec.get("environment") or {}
@@ -113,7 +113,7 @@ def ingest(con: duckdb.DuckDBPyConnection, root: Path, config: Config) -> int:
         base = rel.rsplit("/", 1)[-1]
         if base == ".env.example":
             envs.extend(env_example(rel, (root / rel).read_text(encoding="utf-8")))
-        elif base.startswith("Dockerfile"):
+        elif base.startswith("Dockerfile") or base.endswith(".Dockerfile"):
             found_env, found_wiring = dockerfile(rel, (root / rel).read_text(encoding="utf-8"))
             envs.extend(found_env)
             wiring.extend(found_wiring)

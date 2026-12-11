@@ -86,7 +86,7 @@ def parse(rel: str, source: str) -> list[Service]:
     found: list[Service] = []
     for name, raw in as_dict(as_dict(yaml.safe_load(source)).get("services")).items():
         spec = as_dict(raw)
-        start = find_line(lines, rf"^  {re.escape(str(name))}:") - 1
+        start = find_line(lines, rf"^\s+{re.escape(str(name))}:") - 1
         context, dockerfile = build_of(rel, spec)
         command = command_tokens(spec.get("command") or "")
         depends: object = spec.get("depends_on") or []

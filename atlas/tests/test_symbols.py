@@ -60,3 +60,25 @@ def test_symbols_journey(tmp_path: Path) -> None:
     assert "dead_symbols.py: 7" in out
     assert "dead_symbols.ts: 1" in out
     assert "py function unused_helper backend/core/util.py:10" in out
+
+    (repo / "backend" / "unrelated.py").write_text(
+        "class BaseA:\n"
+        "    def shared_name(self) -> None: ...\n"
+        "class BaseB:\n"
+        "    pass\n"
+        "class ChildB(BaseB):\n"
+        "    def shared_name(self) -> None: ...\n",
+        encoding="utf-8",
+    )
+    res = runner.invoke(app, ["sync", "--deep", *opts])
+    assert res.exit_code == 0, res.output
+    con = connect(data / "world.duckdb")
+    try:
+        excluded = con.execute(
+            "SELECT s.file, s.name, x.reason FROM symbol_exclusions x"
+            " JOIN symbols s USING (symbol)"
+            " WHERE s.file = 'backend/unrelated.py' AND s.name = 'shared_name'"
+        ).fetchall()
+        assert excluded == []
+    finally:
+        con.close()

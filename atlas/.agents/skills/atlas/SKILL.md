@@ -32,6 +32,7 @@ Atlas scans the repository into one DuckDB file. SQL views report the drift. Run
 | `atlas blast TARGET [--depth 3]` | List callers of a `path`, `path:Name`, or symbol. The walk crosses from a route to the frontend calls. Needs deep data. |
 | `atlas slice [DOMAIN]` | List domains, or print one domain. Needs deep data. |
 | `atlas query SQL` | Run read-only SQL. |
+| `atlas doctor` | Check required and optional Atlas tools. |
 
 ## Deep cache
 
@@ -39,7 +40,7 @@ Atlas scans the repository into one DuckDB file. SQL views report the drift. Run
 - If the hash and the `.scip` file match, atlas prints `scip <project>: reused` and skips the indexer.
 - Use `--force` to reindex all projects. A corrupt `meta.json` is an error. Delete the file to continue.
 - A `compare` between a fast baseline and a deep sync skips the deep-only keys. It prints them in one line.
-- A `~` after a frontend symbol means atlas chose the nearest preceding symbol. Use `--limit` to change the lines in each section.
+- Use `--limit` to change the lines in each section.
 
 ## Tables and views
 
@@ -77,7 +78,7 @@ Atlas scans the repository into one DuckDB file. SQL views report the drift. Run
 ## Limits
 
 - Atlas lists files with `git ls-files -co --exclude-standard`. The root must be a git work tree, and ignored files are skipped.
-- Type drift reads only responses (`response_model=` or the return type), matched by class name. A frontend `.nullable()` counts as optional. A backend default counts as optional, so a field with a default that the frontend requires shows as `optional_mismatch`. Request bodies are parsed into `api_schemas` but not compared.
+- Type drift reads only responses (`response_model=` or the return type), matched by class name. A frontend `.nullable()` counts as optional. On the backend, response `optional_mismatch` checks nullable types (`| None` or `Optional[...]`) against frontend `.optional()` or `.nullable()` in both directions. Request bodies are parsed into `api_schemas` but not compared.
 - The `query` command opens the database in read-only mode.
 - Atlas reads TypeScript imports with dependency-cruiser. Run `pnpm --dir atlas install` first.
 - Atlas needs jscpd for duplicates. Run `pnpm --dir atlas install` first. The minimum clone size is `dup_min_tokens` (70).

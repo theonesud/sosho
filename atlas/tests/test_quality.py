@@ -1,7 +1,9 @@
 from pathlib import Path
 
 from atlas.cli import app
+from atlas.config import load_config
 from atlas.db import connect
+from atlas.ingest.functions import file_rows
 from repo_copy import copy_repo
 from typer.testing import CliRunner
 
@@ -98,3 +100,22 @@ def test_quality_journey(tmp_path: Path) -> None:
 
     res = runner.invoke(app, ["slice", "workflow", *opts])
     assert "duplicates: 0" in res.output.splitlines()
+
+
+def test_branch_counts(tmp_path: Path) -> None:
+    repo = copy_repo(tmp_path)
+    config = load_config(repo)
+    py_rows = file_rows(
+        "backend/comp.py",
+        b"def f(xs):\n    return [x for x in xs if x > 0]\n",
+        "py",
+        config,
+    )
+    assert py_rows[0][7] == 2
+    ts_rows = file_rows(
+        "frontend/nullish.ts",
+        b"export const g = (a?: string, b?: string) => a ?? b ?? 'x';\n",
+        "ts",
+        config,
+    )
+    assert ts_rows[0][7] == 3

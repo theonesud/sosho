@@ -107,17 +107,37 @@ def class_nodes(trees: dict[str, Node]) -> list[tuple[str, Node]]:
     return [(f, n) for f, t in trees.items() for n in walk(t) if n.type == "class_definition"]
 
 
-def inherited_names(classes: list[tuple[str, Node]]) -> tuple[set[str], set[str]]:
-    based = {b for _, node in classes for b in base_names(node)}
+def inherited_names(
+    classes: list[tuple[str, Node]],
+) -> tuple[set[str], dict[str, set[str]], dict[str, list[str]]]:
     protocol: set[str] = set()
-    inherited: set[str] = set()
+    methods: dict[str, set[str]] = {}
+    bases: dict[str, list[str]] = {}
     for _, node in classes:
-        names = {text(m.child_by_field_name("name")) for m in methods_of(node)}
-        if set(base_names(node)) & set(EXCLUSIONS.protocol_bases):
-            protocol |= names
-        if text(node.child_by_field_name("name")) in based:
-            inherited |= names
-    return protocol, inherited
+        cls_name = text(node.child_by_field_name("name"))
+        cls_bases = base_names(node)
+        cls_methods = {text(m.child_by_field_name("name")) for m in methods_of(node)}
+        methods.setdefault(cls_name, set()).update(cls_methods)
+        bases.setdefault(cls_name, []).extend(cls_bases)
+        if "Protocol" in cls_bases:
+            protocol |= cls_methods
+    return protocol, methods, bases
+
+
+def ancestor_methods(
+    cls_name: str, methods: dict[str, set[str]], bases: dict[str, list[str]]
+) -> set[str]:
+    seen: set[str] = set()
+    stack = list(bases.get(cls_name, []))
+    found: set[str] = set()
+    while stack:
+        base = stack.pop()
+        if base in seen:
+            continue
+        seen.add(base)
+        found |= methods.get(base, set())
+        stack.extend(bases.get(base, []))
+    return found
 
 
 def python_marks(
@@ -125,15 +145,16 @@ def python_marks(
 ) -> dict[str, dict[int, str]]:
     trees = {f: parse("python", (root / f).read_bytes()) for f in files}
     classes = class_nodes(trees)
-    protocol, inherited = inherited_names(classes)
+    protocol, methods, bases = inherited_names(classes)
     out = {f: decorator_marks(t, routes.get(f, set())) for f, t in trees.items()}
     for file, node in classes:
-        has_bases = bool(base_names(node))
+        cls_name = text(node.child_by_field_name("name"))
+        inherited = ancestor_methods(cls_name, methods, bases)
         for method in methods_of(node):
             name_node = method.child_by_field_name("name")
             if name_node is None:
                 continue
-            if text(name_node) in protocol or (has_bases and text(name_node) in inherited):
+            if text(name_node) in protocol or text(name_node) in inherited:
                 out[file].setdefault(line_of(name_node), "overrides_base")
     return out
 
