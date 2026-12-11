@@ -66,37 +66,55 @@ def save_store(data: Path, store: ExploreStore) -> None:
     (data / EXPLORE_FILE).write_text(store.model_dump_json(indent=2) + "\n", encoding="utf-8")
 
 
-def init_workspaces(root: Path, data: Path, names: list[str]) -> list[tuple[str, Path]]:
-    root, data = root.resolve(), data.resolve()
-    if len(names) < 2:
-        raise ExploreError("provide at least two workspace names")
-    backend = vcs.detect_backend(root)
-    if backend == "jj":
-        base_ref = vcs.must_run(
-            ["jj", "log", "-r", "@", "--no-graph", "-T", "commit_id"], root
-        ).strip()
-    else:
-        base_ref = vcs.must_run(["git", "rev-parse", "HEAD"], root).strip()
-    created: list[tuple[str, Path]] = []
+def jj_init_or_fallback(
+    root: Path, names: list[str]
+) -> tuple[str, str, dict[str, str], dict[str, str]]:
+    base_ref = vcs.must_run(["jj", "log", "-r", "@", "--no-graph", "-T", "commit_id"], root).strip()
+    workspaces: dict[str, str] = {}
+    for idx, name in enumerate(names):
+        ws = root.parent / f"{root.name}-{name}"
+        res = shell.run_result(["jj", "workspace", "add", str(ws), "--name", name], root)
+        if res.returncode != 0:
+            for done_name in names[:idx]:
+                shell.run_result(["jj", "workspace", "forget", done_name], root)
+                shutil.rmtree(root.parent / f"{root.name}-{done_name}", ignore_errors=True)
+            return git_init_workspaces(root, names)
+        workspaces[name] = str(ws)
+    return "jj", base_ref, workspaces, {}
+
+
+def git_init_workspaces(
+    root: Path, names: list[str]
+) -> tuple[str, str, dict[str, str], dict[str, str]]:
+    base_ref = vcs.must_run(["git", "rev-parse", "HEAD"], root).strip()
     workspaces: dict[str, str] = {}
     branches: dict[str, str] = {}
     for name in names:
         ws = root.parent / f"{root.name}-{name}"
+        branch = f"atlas-explore-{name}"
+        vcs.must_run(["git", "worktree", "add", "-b", branch, str(ws), "HEAD"], root)
+        workspaces[name] = str(ws)
+        branches[name] = branch
+    return "git", base_ref, workspaces, branches
+
+
+def init_workspaces(root: Path, data: Path, names: list[str]) -> list[tuple[str, Path]]:
+    root, data = root.resolve(), data.resolve()
+    if len(names) < 2:
+        raise ExploreError("provide at least two workspace names")
+    for name in names:
+        ws = root.parent / f"{root.name}-{name}"
         if ws.exists():
             raise ExploreError(f"workspace path already exists: {ws}")
-        if backend == "jj":
-            vcs.must_run(["jj", "workspace", "add", str(ws), "--name", name], root)
-        else:
-            branch = f"atlas-explore-{name}"
-            vcs.must_run(["git", "worktree", "add", "-b", branch, str(ws), "HEAD"], root)
-            branches[name] = branch
-        workspaces[name] = str(ws)
-        created.append((name, ws))
+    if vcs.detect_backend(root) == "jj":
+        backend, base_ref, workspaces, branches = jj_init_or_fallback(root, names)
+    else:
+        backend, base_ref, workspaces, branches = git_init_workspaces(root, names)
     save_store(
         data,
         ExploreStore(backend=backend, base_ref=base_ref, workspaces=workspaces, branches=branches),
     )
-    return created
+    return [(name, Path(workspaces[name])) for name in names]
 
 
 def score_workspace(name: str, ws: Path, ws_data: Path, ctx: ScoreCtx) -> WorkspaceScore:
@@ -169,6 +187,7 @@ def promote_workspace(root: Path, data: Path, winner: str) -> str:
         raise ExploreError(f"unknown workspace {winner!r}")
     ws = Path(store.workspaces[winner])
     if store.backend == "jj":
+        vcs.must_run(["jj", "status"], ws)
         vcs.must_run(["jj", "squash", "--from", f"{winner}@", "--into", "@"], root)
         for name, ws_str in store.workspaces.items():
             vcs.must_run(["jj", "workspace", "forget", name], root)

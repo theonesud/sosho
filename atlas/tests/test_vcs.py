@@ -56,3 +56,34 @@ def test_checkpoint_and_rollback_journey(tmp_path: Path) -> None:
         assert prev_count[0] > 0
     finally:
         con.close()
+
+
+def test_jj_checkpoint_and_rollback(tmp_path: Path) -> None:
+    repo = copy_repo(tmp_path)
+    run(["git", "add", "-A"], repo)
+    run(["git", "commit", "-m", "init"], repo)
+    run(["jj", "git", "init", "--colocate"], repo)
+    data = tmp_path / ".atlas"
+    opts = ["--root", str(repo), "--data", str(data)]
+    runner = CliRunner()
+
+    target = repo / "backend" / "api.py"
+    original = target.read_text(encoding="utf-8")
+    dead_file = repo / "backend" / "settings.py"
+    dead_original = dead_file.read_text(encoding="utf-8")
+
+    res = runner.invoke(app, ["checkpoint", "clean", *opts])
+    assert res.exit_code == 0, res.output
+    assert "checkpoint clean (jj):" in res.output
+
+    target.write_text("# mutated\n", encoding="utf-8")
+    dead_file.unlink()
+    extra = repo / "backend" / "extra_jj.py"
+    extra.write_text("x = 1\n", encoding="utf-8")
+
+    res = runner.invoke(app, ["rollback", "clean", *opts])
+    assert res.exit_code == 0, res.output
+    assert "restored clean (jj):" in res.output
+    assert target.read_text(encoding="utf-8") == original
+    assert dead_file.read_text(encoding="utf-8") == dead_original
+    assert not extra.exists()
