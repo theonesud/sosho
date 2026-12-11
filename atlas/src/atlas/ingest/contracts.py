@@ -46,7 +46,9 @@ def root_of(schema: Schema) -> tuple[Schema, bool]:
 def schema_name(schema: Schema) -> str | None:
     if schema.name:
         return schema.name
-    return "<inline>" if schema.kind != "unknown" else None
+    if schema.kind == "unknown":
+        return None
+    return f"<inline:{schema.file}:{schema.line}>" if schema.file else "<inline>"
 
 
 def call_spans(sources: dict[str, Node]) -> dict[tuple[str, str], list[Span]]:
@@ -118,13 +120,14 @@ def backend_rows(name: str, catalog: Catalog, out: Collected, response: bool = T
 
 
 def frontend_rows(schema: Schema, out: Collected) -> None:
-    key = ("frontend", schema.name or "")
-    if not schema.name or key in out.schemas or schema.kind != "object":
+    name = schema_name(schema)
+    key = ("frontend", name or "")
+    if not name or key in out.schemas or schema.kind != "object":
         return
     out.schemas[key] = [
         (
             "frontend",
-            schema.name,
+            name,
             f.name,
             f.schema.kind,
             f.optional or f.schema.nullable,
@@ -138,35 +141,43 @@ def frontend_rows(schema: Schema, out: Collected) -> None:
 def nested_contracts(
     route: Route, model: str, schema: Schema, catalog: Catalog, out: Collected
 ) -> None:
-    seen = {(c[0], c[1], c[2], c[3]) for c in out.contracts}
+    seen = {(c[0], c[1], c[2] or "", c[3] or "") for c in out.contracts}
     method, norm, _, _ = route
-    for entry in catalog.models[model].fields:
-        typ = analyze(entry.type_text, catalog)
-        match = schema.fields.get(entry.wire)
-        if typ.model is None or match is None:
-            continue
-        child, _ = root_of(match.schema)
-        if child.kind != "object" or not child.name:
-            continue
-        if (method, norm, typ.model, child.name) in seen:
-            continue
-        seen.add((method, norm, typ.model, child.name))
-        backend_rows(typ.model, catalog, out)
-        frontend_rows(child, out)
-        b_file = catalog.models[model].file
-        out.contracts.append(
-            (
-                method,
-                norm,
-                typ.model,
-                child.name,
-                b_file,
-                entry.line,
-                match.file,
-                match.line,
-                child.strict,
+
+    def walk_nested(cur_model: str, cur_schema: Schema, depth: int) -> None:
+        if depth >= 4:
+            return
+        for entry in catalog.models[cur_model].fields:
+            typ = analyze(entry.type_text, catalog)
+            match = cur_schema.fields.get(entry.wire)
+            if typ.model is None or match is None:
+                continue
+            child, _ = root_of(match.schema)
+            child_name = schema_name(child)
+            if child.kind != "object" or not child_name:
+                continue
+            if (method, norm, typ.model, child_name) in seen:
+                continue
+            seen.add((method, norm, typ.model, child_name))
+            backend_rows(typ.model, catalog, out)
+            frontend_rows(child, out)
+            b_file = catalog.models[cur_model].file
+            out.contracts.append(
+                (
+                    method,
+                    norm,
+                    typ.model,
+                    child_name,
+                    b_file,
+                    entry.line,
+                    match.file,
+                    match.line,
+                    child.strict,
+                )
             )
-        )
+            walk_nested(typ.model, child, depth + 1)
+
+    walk_nested(model, schema, 0)
 
 
 def contract_rows(

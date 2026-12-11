@@ -48,10 +48,13 @@ WHERE EXISTS (SELECT 1 FROM b WHERE b.model = c.bm)
   AND NOT EXISTS (SELECT 1 FROM b WHERE b.model = c.bm AND b.field = f.field)
 UNION ALL
 SELECT 'optional_mismatch', c.method, c.path_norm, b.field,
-    c.bm || '.' || b.field || ' optional in backend, required in ' || c.fm,
+    CASE WHEN b.optional
+         THEN c.bm || '.' || b.field || ' optional in backend, required in ' || c.fm
+         ELSE c.bm || '.' || b.field || ' required in backend, optional in ' || c.fm
+    END,
     b.file, b.line, f.file, f.line
 FROM c JOIN b ON b.model = c.bm JOIN f ON f.model = c.fm AND f.field = b.field
-WHERE b.optional AND NOT f.optional
+WHERE b.optional <> f.optional
 UNION ALL
 SELECT 'kind_mismatch', c.method, c.path_norm, b.field,
     c.bm || '.' || b.field || ' is ' || b.type_kind || ', ' || c.fm || ' has ' || f.type_kind,

@@ -2,6 +2,8 @@ from pathlib import Path
 
 from atlas.cli import app
 from atlas.db import connect
+from atlas.ingest.parse import parse
+from atlas.ingest.zod_schemas import Ctx, Defs, schema_of
 from repo_copy import copy_repo
 from typer.testing import CliRunner
 
@@ -148,6 +150,14 @@ def test_types_journey(tmp_path: Path) -> None:
     finally:
         con.close()
 
+    tree = parse("typescript", b"const x = z.optional(z.nullable(z.string()));\n")
+    defs = Defs()
+    defs.add("a.ts", tree)
+    wrapped = schema_of(defs.local[("a.ts", "x")], Ctx("a.ts", defs))
+    assert wrapped.kind == "string"
+    assert wrapped.optional is True
+    assert wrapped.nullable is True
+
     res = runner.invoke(app, ["audit", *opts])
     out = res.output.splitlines()
     assert "== Type drift ==" in out
@@ -174,3 +184,60 @@ def test_types_journey(tmp_path: Path) -> None:
         "type_drift: 4 (kind_mismatch 1, missing_in_frontend 1, optional_mismatch 1,"
         " unknown_in_backend 1)"
     ]
+
+
+def test_types_nested_and_inline(tmp_path: Path) -> None:
+    repo = copy_repo(tmp_path)
+    items = repo / ITEMS
+    items.write_text(
+        items.read_text(encoding="utf-8").replace(
+            "from fastapi import APIRouter\n",
+            "from fastapi import APIRouter\nfrom pydantic import BaseModel\n",
+        )
+        + "\nclass Leaf(BaseModel):\n    val: int\n"
+        + "class Mid(BaseModel):\n    leaf: Leaf\n"
+        + "class Top(BaseModel):\n    mid: Mid\n    req: str\n"
+        + '@router.get("/deep")\ndef get_deep() -> Top:\n    raise NotImplementedError\n',
+        encoding="utf-8",
+    )
+    api = repo / "frontend" / "api.ts"
+    api.write_text(
+        api.read_text(encoding="utf-8").replace(
+            '  missing: () => get("/missing"),',
+            '  missing: () => get("/missing"),\n  deep: () => get("/items/deep"),',
+        ),
+        encoding="utf-8",
+    )
+    (repo / "frontend" / "deep.ts").write_text(
+        "const optVal = z.optional(z.nullable(z.string()));\n"
+        "const leafSchema = z.object({ val: z.string() });\n"
+        "const midSchema = z.object({ leaf: leafSchema });\n"
+        "const req = z.string().optional();\n"
+        "export const loadDeep = () => call(calls.deep(), z.object({ mid: midSchema, req }));\n"
+        "export const checkOpt = optVal;\n",
+        encoding="utf-8",
+    )
+    data = tmp_path / ".atlas"
+    opts = ["--root", str(repo), "--data", str(data)]
+    res = CliRunner().invoke(app, ["sync", *opts])
+    assert res.exit_code == 0, res.output
+    con = connect(data / "world.duckdb")
+    try:
+        drift = con.execute(
+            "SELECT issue, field, detail FROM v_type_drift ORDER BY issue"
+        ).fetchall()
+        assert ("kind_mismatch", "val", "Leaf.val is number, leafSchema has string") in drift
+        assert any(
+            i == "optional_mismatch" and f == "req" and "required in backend, optional in" in d
+            for i, f, d in drift
+        )
+    finally:
+        con.close()
+
+    tree = parse("typescript", b"const x = z.optional(z.nullable(z.string()));\n")
+    defs = Defs()
+    defs.add("a.ts", tree)
+    wrapped = schema_of(defs.local[("a.ts", "x")], Ctx("a.ts", defs))
+    assert wrapped.kind == "string"
+    assert wrapped.optional is True
+    assert wrapped.nullable is True

@@ -142,7 +142,9 @@ def object_fields(obj: Node, ctx: Ctx) -> dict[str, ZField]:
             found[name] = ZField(name, schema, schema.optional, ctx.file, line_of(child))
         elif child.type == "shorthand_property_identifier":
             schema = reference(text(child), inner)
-            found[text(child)] = ZField(text(child), schema, False, ctx.file, line_of(child))
+            found[text(child)] = ZField(
+                text(child), schema, schema.optional, ctx.file, line_of(child)
+            )
         elif child.type == "spread_element" and child.named_children:
             target = child.named_children[0]
             owner = target.child_by_field_name("object")
@@ -162,14 +164,21 @@ def constructor(name: str, args: list[Node], ctx: Ctx) -> Schema:
     first = args[0] if args else None
     inner = ctx.deeper()
     if name in OBJECTS and first is not None and first.type == "object":
-        return Schema("object", fields=object_fields(first, ctx), strict=name == "strictObject")
+        return Schema(
+            "object",
+            fields=object_fields(first, ctx),
+            strict=name == "strictObject",
+            file=ctx.file,
+            line=line_of(first),
+        )
     if name == "array" and first is not None:
         return Schema("array", item=schema_of(first, inner))
     if name in ("union", "xor") and first is not None and first.type == "array":
         return union_of([schema_of(m, inner) for m in first.named_children])
-    if name in ("optional", "nullable") and first is not None:
-        wrapped = schema_of(first, inner)
-        return replace(wrapped, optional=name == "optional", nullable=name == "nullable")
+    if name == "optional" and first is not None:
+        return replace(schema_of(first, inner), optional=True)
+    if name == "nullable" and first is not None:
+        return replace(schema_of(first, inner), nullable=True)
     return Schema(KINDS.get(name, "unknown"))
 
 

@@ -61,6 +61,7 @@ class Model:
 @dataclass
 class Catalog:
     models: dict[str, Model] = field(default_factory=dict[str, Model])
+    scoped: dict[tuple[str, str], Model] = field(default_factory=dict[tuple[str, str], Model])
     enums: set[str] = field(default_factory=set[str])
     aliases: dict[str, str] = field(default_factory=dict[str, str])
 
@@ -278,6 +279,7 @@ def build_catalog(root: Path, files: list[str]) -> Catalog:
     configs: dict[str, dict[str, str]] = {}
     for rel in files:
         for model, config in scan_module(rel, parse("python", (root / rel).read_bytes()), catalog):
+            catalog.scoped[(model.file, model.name)] = model
             catalog.models.setdefault(model.name, model)
             configs.setdefault(model.name, config)
     for name in list(catalog.models):
