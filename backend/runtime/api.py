@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from backend.routes import workflow
+from backend.routes import atlas, workflow
 from backend.routes.errors import install_error_handlers
 from backend.routes.middleware import ApiPrefixMiddleware, BodyLimitMiddleware
 from backend.routes.system import health, ui
@@ -34,6 +34,7 @@ def create_app(ctx: AppContext) -> FastAPI:
     app.add_middleware(ApiPrefixMiddleware)
     install_error_handlers(app)
     app.include_router(health.router)
+    app.include_router(atlas.router)
     app.include_router(workflow.router)
     ui.install_ui(app, ctx.settings)
     return app

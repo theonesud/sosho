@@ -45,6 +45,10 @@ class Settings(BaseSettings):
     skills_dir: Path = REPO_ROOT / ".agents" / "skills"
     runs_dir: Path = Field(default_factory=lambda: Path.home() / ".sosho" / "runs")
     web_dist: Path = REPO_ROOT / "frontend" / "dist"
+    atlas_data_dir: Path = Field(
+        default=REPO_ROOT / "atlas" / ".atlas",
+        validation_alias=AliasChoices("SOSHO_ATLAS_DATA_DIR"),
+    )
     session_client_hosts: list[str] = [LOOPBACK_HOST, "::1", "localhost"]
 
     def origins(self) -> list[str]:

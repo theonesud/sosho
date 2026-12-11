@@ -10,9 +10,10 @@ from backend.routes.auth import SESSION_COOKIE, session_value
 from backend.routes.errors import http_error
 from backend.routes.settings import ApiSettings
 
-UI_PATHS = ["/", "/workflow/w/{page:path}"]
+UI_PATHS = ["/", "/workflow/w/{page:path}", "/atlas", "/atlas/{page:path}"]
 NOT_API = re.compile(
     r"/(api|assets|health)(?:/|$)"
+    r"|/atlas/snapshot(?:/|$)"
     r"|/workflow/(catalog|check|hooks|human|library|runs|workflows)(?:/|$)"
 )
 
