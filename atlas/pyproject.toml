@@ -10,6 +10,8 @@ dependencies = [
   "pyyaml==6.0.4",
   "pydantic==2.14.4",
   "pyrefly==1.5.3",
+  "libcst==1.9.0",
+  "rope==1.16.0",
 ]
 
 [project.scripts]

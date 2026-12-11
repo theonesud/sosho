@@ -36,8 +36,16 @@ VIEWS = (
     "v_doc_drift",
     "v_config_drift",
     "v_type_drift",
+    "v_symbol_diff",
 )
-SCHEMAS = ("schema.sql", "schema_v2.sql", "schema_v3.sql", "schema_v4.sql", "schema_v5.sql")
+SCHEMAS = (
+    "schema.sql",
+    "schema_v2.sql",
+    "schema_v3.sql",
+    "schema_v4.sql",
+    "schema_v5.sql",
+    "schema_v6.sql",
+)
 
 
 def connect(path: Path) -> duckdb.DuckDBPyConnection:
@@ -52,3 +60,10 @@ def reset(con: duckdb.DuckDBPyConnection) -> None:
         con.execute(f"DROP TABLE IF EXISTS {table}")
     for name in SCHEMAS:
         con.execute(resources.files("atlas").joinpath(name).read_text(encoding="utf-8"))
+
+
+def snapshot_symbols(con: duckdb.DuckDBPyConnection) -> int:
+    con.execute("DELETE FROM symbols_prev")
+    con.execute("INSERT INTO symbols_prev SELECT * FROM symbols")
+    found = con.execute("SELECT count(*) FROM symbols_prev").fetchone()
+    return int(found[0]) if found else 0

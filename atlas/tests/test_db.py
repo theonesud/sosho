@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from atlas.db import connect, reset
+from atlas.db import connect, reset, snapshot_symbols
 
 
 def test_drift_views_journey(tmp_path: Path) -> None:
@@ -65,5 +65,42 @@ def test_drift_views_journey(tmp_path: Path) -> None:
             " (SELECT count(*) FROM infra_wiring), (SELECT count(*) FROM diagnostics)"
         ).fetchone()
         assert counts == (0, 0, 0, 0)
+    finally:
+        con.close()
+
+
+def test_symbol_diff_and_snapshot_persistence(tmp_path: Path) -> None:
+    con = connect(tmp_path / ".atlas" / "world.duckdb")
+    try:
+        reset(con)
+        con.executemany(
+            "INSERT INTO symbols VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [
+                ("py", "sym_keep", "function", "keep_fn", "a.py", 1, 5),
+                ("py", "sym_rm", "function", "old_fn", "a.py", 10, 12),
+                ("py", "sym_mv_1", "function", "move_fn", "a.py", 20, 25),
+                ("py", "sym_ren_1", "function", "before_fn", "a.py", 30, 35),
+            ],
+        )
+        assert snapshot_symbols(con) == 4
+        reset(con)
+        con.executemany(
+            "INSERT INTO symbols VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [
+                ("py", "sym_keep", "function", "keep_fn", "a.py", 1, 5),
+                ("py", "sym_add", "function", "new_fn", "b.py", 1, 4),
+                ("py", "sym_mv_2", "function", "move_fn", "b.py", 10, 15),
+                ("py", "sym_ren_2", "function", "after_fn", "a.py", 30, 35),
+            ],
+        )
+        diff = con.execute(
+            "SELECT change, name, old_file, new_file FROM v_symbol_diff ORDER BY change, name"
+        ).fetchall()
+        assert diff == [
+            ("added", "new_fn", None, "b.py"),
+            ("moved", "move_fn", "a.py", "b.py"),
+            ("removed", "old_fn", "a.py", None),
+            ("renamed", "before_fn -> after_fn", "a.py", "a.py"),
+        ]
     finally:
         con.close()
