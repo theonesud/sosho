@@ -3,6 +3,7 @@ import { atlasRoutes, isAtlasRoute } from "./model/route";
 import { AtlasProvider } from "./tabs/atlas-context";
 import { AtlasPane } from "./tabs/panel";
 import { AtlasScreen } from "./view/atlas-screen";
+import "./styles/atlas.css";
 
 export const atlasPackage: ShellPackage = {
   id: "atlas",
