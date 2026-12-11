@@ -7,9 +7,9 @@ from typing import Annotated
 import duckdb
 import typer
 
-from atlas import graph, report
+from atlas import graph, report, vcs
 from atlas.config import load_config
-from atlas.db import connect, reset
+from atlas.db import connect, reset, snapshot_symbols
 from atlas.ingest import (
     backend,
     config_drift,
@@ -313,3 +313,48 @@ def doctor() -> None:
         typer.echo(f"{name}: {'ok' if ok else f'missing ({hint})'}")
     if missing:
         raise typer.Exit(1)
+
+
+@app.command(help="Save a VCS snapshot, baseline counts, and symbol snapshot.")
+def checkpoint(
+    label: Annotated[str, typer.Argument(help="Checkpoint label.")] = "last",
+    root: RootOpt = None,
+    data: DataOpt = Path(".atlas"),
+    deep: Annotated[bool, typer.Option(help="Also build the SCIP symbol graph.")] = False,
+) -> None:
+    repo = (root or default_root()).resolve()
+    data_dir = data.resolve()
+    try:
+        cp = vcs.create_checkpoint(repo, data_dir, label)
+    except vcs.VcsError as error:
+        raise fail(str(error)) from error
+    db_path = data_dir / "world.duckdb"
+    if not db_path.is_file():
+        con = sync_db(repo, data_dir, echo=False, deep=deep)
+    else:
+        con = connect(db_path)
+    try:
+        counts = report.count_map(con)
+        snapped = snapshot_symbols(con)
+    finally:
+        con.close()
+    report.save(data_dir / "baseline.json", counts)
+    if label != "last":
+        report.save(data_dir / f"{label}.json", counts)
+    typer.echo(f"checkpoint {cp.label} ({cp.backend}): {cp.ref}")
+    typer.echo(f"symbols_prev: {snapped}")
+
+
+@app.command(help="Restore the working tree to a saved checkpoint.")
+def rollback(
+    label: Annotated[str, typer.Argument(help="Checkpoint label.")] = "last",
+    root: RootOpt = None,
+    data: DataOpt = Path(".atlas"),
+) -> None:
+    repo = (root or default_root()).resolve()
+    data_dir = data.resolve()
+    try:
+        cp = vcs.restore_checkpoint(repo, data_dir, label)
+    except vcs.VcsError as error:
+        raise fail(str(error)) from error
+    typer.echo(f"restored {cp.label} ({cp.backend}): {cp.ref}")
