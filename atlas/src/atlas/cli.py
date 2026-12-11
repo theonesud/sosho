@@ -7,7 +7,17 @@ from typing import Annotated
 import duckdb
 import typer
 
-from atlas import codemod, graph, intelligence, mcp_server, openapi_sync, report, syncer, vcs
+from atlas import (
+    codemod,
+    explore,
+    graph,
+    intelligence,
+    mcp_server,
+    openapi_sync,
+    report,
+    syncer,
+    vcs,
+)
 from atlas.config import load_config
 from atlas.db import connect, snapshot_symbols
 from atlas.ingest import (
@@ -450,3 +460,60 @@ def affected_tests_cmd(
 @app.command("mcp", help="Run the Atlas MCP server over stdio.")
 def mcp_cmd() -> None:
     mcp_server.serve()
+
+
+explore_app = typer.Typer(help="Run parallel speculative refactors in isolated workspaces.")
+app.add_typer(explore_app, name="explore")
+
+
+@explore_app.command("init", help="Create isolated sibling workspaces from the current commit.")
+def explore_init(
+    names: Annotated[list[str], typer.Argument(help="Workspace names (at least two).")],
+    root: RootOpt = None,
+    data: DataOpt = Path(".atlas"),
+) -> None:
+    repo = (root or default_root()).resolve()
+    try:
+        created = explore.init_workspaces(repo, data.resolve(), names)
+    except (explore.ExploreError, vcs.VcsError) as error:
+        raise fail(str(error)) from error
+    for name, ws in created:
+        typer.echo(f"{name}: {ws}")
+
+
+@explore_app.command("compare", help="Sync and score all active explore workspaces.")
+def explore_compare(
+    root: RootOpt = None,
+    data: DataOpt = Path(".atlas"),
+    deep: Annotated[bool, typer.Option(help="Also build the SCIP symbol graph.")] = False,
+) -> None:
+    repo = (root or default_root()).resolve()
+    try:
+        scores = explore.compare_workspaces(
+            repo,
+            data.resolve(),
+            lambda r, d, is_deep: sync_db(r, d, echo=False, deep=is_deep),
+            deep=deep,
+        )
+    except explore.ExploreError as error:
+        raise fail(str(error)) from error
+    for score in scores:
+        status = "PASS" if score.passed else f"FAIL ({','.join(score.failures)})"
+        typer.echo(
+            f"{score.name} {status} coupling={score.coupling}"
+            f" dead={score.dead_symbols} diff={score.symbol_diff}"
+        )
+
+
+@explore_app.command("promote", help="Apply the winning workspace to the main tree and clean up.")
+def explore_promote(
+    winner: Annotated[str, typer.Argument(help="Winning workspace name.")],
+    root: RootOpt = None,
+    data: DataOpt = Path(".atlas"),
+) -> None:
+    repo = (root or default_root()).resolve()
+    try:
+        name = explore.promote_workspace(repo, data.resolve(), winner)
+    except (explore.ExploreError, vcs.VcsError) as error:
+        raise fail(str(error)) from error
+    typer.echo(f"promoted: {name}")
