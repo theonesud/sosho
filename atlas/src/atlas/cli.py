@@ -12,8 +12,10 @@ from atlas.config import load_config
 from atlas.db import connect, reset, snapshot_symbols
 from atlas.ingest import (
     backend,
+    cochange,
     config_drift,
     contracts,
+    coverage,
     docs,
     duplicates,
     frontend,
@@ -21,6 +23,7 @@ from atlas.ingest import (
     imports_py,
     imports_ts,
     infra,
+    intent,
     linters,
     scip,
 )
@@ -85,6 +88,9 @@ def sync_db(
     doc_rows = docs.ingest(con, root, config)
     config_rows = config_drift.ingest(con, root, config)
     contract_rows = contracts.ingest(con, root, config)
+    cochange_rows = cochange.ingest(con, root, config)
+    coverage_rows = coverage.ingest(con, root, config)
+    intent_rows = intent.ingest(con, root, data)
     if echo:
         for table, count in con.execute(TABLE_COUNTS).fetchall():
             typer.echo(f"{table}: {count}")
@@ -102,6 +108,9 @@ def sync_db(
         typer.echo(f"doc_refs: {doc_rows}")
         typer.echo(f"config_refs: {config_rows}")
         typer.echo(f"api_contracts: {contract_rows}")
+        typer.echo(f"cochange: {cochange_rows}")
+        typer.echo(f"test_coverage: {coverage_rows}")
+        typer.echo(f"intent_notes: {intent_rows}")
         typer.echo(f"elapsed: {time.monotonic() - start:.1f}s")
     return con
 

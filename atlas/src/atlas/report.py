@@ -32,6 +32,7 @@ TYPE_SQL = (
     " f_file || ':' || f_line FROM v_type_drift"
 )
 CONFIG_SQL = "SELECT kind, target, source, line FROM v_config_drift"
+STALE_INTENT_SQL = "SELECT id, target, source_ref FROM v_stale_intent"
 DEEP_PREFIXES = ("dead_symbols", "untested.", "test_only", "doc_drift.symbol")
 ORDER = " ORDER BY 1, 2, 3, 4"
 METRICS_ORDER = " ORDER BY fan_in + fan_out DESC, path"
@@ -75,6 +76,8 @@ def count_map(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
         result["test_only"] = scalar(con, "SELECT count(*) FROM v_test_only")
     result["cycles"] = scalar(con, "SELECT count(*) FROM v_cycles")
     result["god_modules"] = scalar(con, "SELECT count(*) FROM v_module_metrics WHERE god")
+    if scalar(con, "SELECT count(*) FROM intent_notes") > 0:
+        result["stale_intent"] = scalar(con, "SELECT count(*) FROM v_stale_intent")
     return result
 
 
