@@ -7,7 +7,8 @@ from pathlib import Path
 import duckdb
 from pydantic import BaseModel, ConfigDict
 
-from atlas import report, vcs
+from atlas import intelligence, report, vcs
+from atlas.config import load_config
 from atlas.db import connect
 from atlas.ingest import shell
 from atlas.ingest.files import copy_rows
@@ -46,6 +47,8 @@ class ScoreCtx:
     sync_fn: Callable[[Path, Path, bool], duckdb.DuckDBPyConnection]
     deep: bool
     prev_symbols: list[tuple[object, ...]]
+    run_tests: bool = False
+    base_ref: str = "HEAD"
 
 
 def load_store(data: Path) -> ExploreStore:
@@ -113,6 +116,12 @@ def score_workspace(name: str, ws: Path, ws_data: Path, ctx: ScoreCtx) -> Worksp
         failures = [
             gate for gate in HARD_GATES if ws_counts.get(gate, 0) > ctx.base_counts.get(gate, 0)
         ]
+        if ctx.run_tests:
+            py_tests, ts_tests = intelligence.affected_tests(con, ws, base=ctx.base_ref)
+            if py_tests or ts_tests:
+                rc, _, _ = intelligence.run_affected(ws, load_config(ws), py_tests, ts_tests)
+                if rc != 0:
+                    failures.append("tests")
         return WorkspaceScore(
             name=name,
             passed=not failures,
@@ -131,6 +140,7 @@ def compare_workspaces(
     data: Path,
     sync_fn: Callable[[Path, Path, bool], duckdb.DuckDBPyConnection],
     deep: bool = False,
+    run_tests: bool = False,
 ) -> list[WorkspaceScore]:
     root, data = root.resolve(), data.resolve()
     store = load_store(data)
@@ -141,7 +151,7 @@ def compare_workspaces(
         prev_symbols = con.execute("SELECT * FROM symbols").fetchall() if deep else []
     finally:
         con.close()
-    ctx = ScoreCtx(base_counts, sync_fn, deep, prev_symbols)
+    ctx = ScoreCtx(base_counts, sync_fn, deep, prev_symbols, run_tests, store.base_ref)
     scores = [
         score_workspace(name, Path(ws_str), data / "explore" / name, ctx)
         for name, ws_str in store.workspaces.items()

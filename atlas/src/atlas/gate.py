@@ -6,6 +6,7 @@ from pathlib import Path
 import duckdb
 
 from atlas import report, vcs
+from atlas.db import connect
 from atlas.ingest import shell
 
 
@@ -75,6 +76,13 @@ def run_gate(
     deep: bool = False,
 ) -> GateResult:
     root, data = root.resolve(), data.resolve()
+    db_path = data / "world.duckdb"
+    if not deep and db_path.is_file():
+        existing = connect(db_path)
+        try:
+            deep = report.scalar(existing, "SELECT count(*) FROM symbols") > 0
+        finally:
+            existing.close()
     old = report.families(baseline_counts(root, baseline_ref, deep, sync_fn))
     con = sync_fn(root, data, deep)
     try:

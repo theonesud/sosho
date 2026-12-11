@@ -495,6 +495,7 @@ def explore_compare(
     root: RootOpt = None,
     data: DataOpt = Path(".atlas"),
     deep: Annotated[bool, typer.Option(help="Also build the SCIP symbol graph.")] = False,
+    run_tests: Annotated[bool, typer.Option("--run-tests", help="Run affected tests.")] = False,
 ) -> None:
     repo = (root or default_root()).resolve()
     try:
@@ -503,6 +504,7 @@ def explore_compare(
             data.resolve(),
             lambda r, d, is_deep: sync_db(r, d, echo=False, deep=is_deep),
             deep=deep,
+            run_tests=run_tests,
         )
     except explore.ExploreError as error:
         raise fail(str(error)) from error
