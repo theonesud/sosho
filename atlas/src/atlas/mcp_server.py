@@ -23,7 +23,6 @@ def sync_repo(root: Path, data: Path, deep: bool) -> duckdb.DuckDBPyConnection:
 
 
 def atlas_audit(data: str = ".atlas", limit: int = 40) -> str:
-    """Return full-stack drift and tightening counts from the Atlas database."""
     db_path = Path(data) / "world.duckdb"
     if not db_path.is_file():
         return "error: no database found, run atlas sync first"
@@ -45,7 +44,6 @@ def atlas_audit(data: str = ".atlas", limit: int = 40) -> str:
 
 
 def atlas_map(subdir: str | None = None, data: str = ".atlas", limit: int = 15) -> str:
-    """Print units, hot spots, routes, entry points, and drift for deep data."""
     con = graph.open_db(Path(data) / "world.duckdb")
     try:
         return "\n".join(graph.map_lines(con, subdir, limit))
@@ -59,7 +57,6 @@ def atlas_slice(
     data: str = ".atlas",
     limit: int = 15,
 ) -> str:
-    """List domains, or print routes, env, edges, and health for one domain."""
     config = load_config(repo_root(root))
     con = graph.open_db(Path(data) / "world.duckdb")
     try:
@@ -74,7 +71,6 @@ def atlas_slice(
 
 
 def atlas_blast(target: str, depth: int = 3, data: str = ".atlas", limit: int = 40) -> str:
-    """Trace callers of a file, path:Name, or symbol across backend, HTTP, and frontend."""
     con = graph.open_db(Path(data) / "world.duckdb")
     try:
         return "\n".join(graph.blast_lines(con, target, depth, limit))
@@ -89,7 +85,6 @@ def atlas_codemod(
     root: str | None = None,
     data: str = ".atlas",
 ) -> str:
-    """Run a .py, .ts, or .yml codemod inside a transactional VCS snapshot."""
     opts = codemod.CodemodOpts(dry_run=dry_run, auto_rollback=auto_rollback)
     res = codemod.run_codemod(repo_root(root), Path(data), Path(script), sync_repo, opts)
     out = [f"codemod {res.reason} (ok={res.ok}, rolled_back={res.rolled_back})"]
@@ -110,7 +105,6 @@ def atlas_verify(
     root: str | None = None,
     data: str = ".atlas",
 ) -> str:
-    """Sync database, compare counts against baseline, and list affected tests."""
     repo = repo_root(root)
     data_dir = Path(data)
     con = sync_repo(repo, data_dir, deep)
@@ -135,7 +129,6 @@ def atlas_verify(
 
 
 def atlas_query(sql: str, data: str = ".atlas") -> str:
-    """Run read-only SQL against the Atlas DuckDB database."""
     db_path = Path(data) / "world.duckdb"
     if not db_path.is_file():
         return "error: no database found, run atlas sync first"
@@ -155,18 +148,24 @@ def atlas_query(sql: str, data: str = ".atlas") -> str:
     return "\n".join(lines)
 
 
+TOOLS = (
+    (atlas_audit, "Return full-stack drift and tightening counts from the Atlas database."),
+    (atlas_map, "Print units, hot spots, routes, entry points, and drift for deep data."),
+    (atlas_slice, "List domains, or print routes, env, edges, and health for one domain."),
+    (
+        atlas_blast,
+        "Trace callers of a file, path:Name, or symbol across backend, HTTP, and frontend.",
+    ),
+    (atlas_codemod, "Run a .py, .ts, or .yml codemod inside a transactional VCS snapshot."),
+    (atlas_verify, "Sync database, compare counts against baseline, and list affected tests."),
+    (atlas_query, "Run read-only SQL against the Atlas DuckDB database."),
+)
+
+
 def build_server() -> FastMCP:
     mcp = FastMCP("atlas")
-    for fn in (
-        atlas_audit,
-        atlas_map,
-        atlas_slice,
-        atlas_blast,
-        atlas_codemod,
-        atlas_verify,
-        atlas_query,
-    ):
-        mcp.tool(fn)
+    for fn, desc in TOOLS:
+        mcp.tool(fn, description=desc)
     return mcp
 
 

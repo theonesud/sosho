@@ -67,3 +67,53 @@ def test_codemod_dry_run_auto_rollback_and_apply(tmp_path: Path) -> None:
     assert res.exit_code == 1, res.output
     assert "codemod regression detected (rolled_back=True)" in res.output
     assert api_ts.read_text(encoding="utf-8") == api_before
+
+
+def test_codemod_forwarded_args_and_ts_morph(tmp_path: Path) -> None:
+    repo = copy_repo(tmp_path)
+    data = tmp_path / ".atlas"
+    runner = CliRunner()
+
+    template = (
+        Path(__file__).resolve().parents[1]
+        / "src"
+        / "atlas"
+        / "templates"
+        / "codemods"
+        / "py_extract_service.py"
+    )
+    res = runner.invoke(
+        app,
+        [
+            "codemod",
+            str(template),
+            "--root",
+            str(repo),
+            "--data",
+            str(data),
+            "--",
+            "--old",
+            "used_helper",
+            "--new",
+            "used_helper_v3",
+            "backend/core/util.py",
+        ],
+    )
+    assert res.exit_code == 0, res.output
+    assert "used_helper_v3" in (repo / "backend" / "core" / "util.py").read_text(encoding="utf-8")
+
+    ts_script = tmp_path / "ts_rename.ts"
+    ts_script.write_text(
+        'import { Project } from "ts-morph";\n'
+        'const project = new Project({ tsConfigFilePath: "frontend/tsconfig.json" });\n'
+        'const sf = project.addSourceFileAtPath("frontend/env.ts");\n'
+        'sf.addStatements("export const CODEMOD_MARK = 1;");\n'
+        "project.saveSync();\n",
+        encoding="utf-8",
+    )
+    res = runner.invoke(
+        app,
+        ["codemod", str(ts_script), "--root", str(repo), "--data", str(data)],
+    )
+    assert res.exit_code == 0, res.output
+    assert "CODEMOD_MARK" in (repo / "frontend" / "env.ts").read_text(encoding="utf-8")

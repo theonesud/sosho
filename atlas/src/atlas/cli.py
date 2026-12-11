@@ -327,18 +327,21 @@ def rollback(
     typer.echo(f"restored {cp.label} ({cp.backend}): {cp.ref}")
 
 
-@app.command("codemod", help="Run a programmatic codemod inside a transactional snapshot.")
+@app.command(
+    "codemod",
+    context_settings={"allow_extra_args": True, "ignore_unknown_options": True},
+    help="Run a programmatic codemod inside a transactional snapshot.",
+)
 def codemod_cmd(
+    ctx: typer.Context,
     script: Annotated[Path, typer.Argument(help="Path to .py, .ts, or .yml codemod.")],
     root: RootOpt = None,
     data: DataOpt = Path(".atlas"),
-    dry_run: Annotated[
-        bool, typer.Option("--dry-run", help="Revert changes after preview.")
-    ] = False,
-    auto_rollback: Annotated[
-        bool, typer.Option("--auto-rollback", help="Revert if any count rises.")
-    ] = False,
 ) -> None:
+    raw_args = list(ctx.args)
+    dry_run = "--dry-run" in raw_args
+    auto_rollback = "--auto-rollback" in raw_args
+    extra = tuple(a for a in raw_args if a not in ("--dry-run", "--auto-rollback"))
     repo = (root or default_root()).resolve()
     data_dir = data.resolve()
     deep = False
@@ -348,7 +351,7 @@ def codemod_cmd(
             deep = report.scalar(con, "SELECT count(*) FROM symbols") > 0
         finally:
             con.close()
-    opts = codemod.CodemodOpts(dry_run=dry_run, auto_rollback=auto_rollback, deep=deep)
+    opts = codemod.CodemodOpts(dry_run=dry_run, auto_rollback=auto_rollback, deep=deep, args=extra)
     try:
         res = codemod.run_codemod(
             repo,

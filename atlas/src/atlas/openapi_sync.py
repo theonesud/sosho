@@ -1,4 +1,3 @@
-import importlib
 import json
 import sys
 from pathlib import Path
@@ -85,6 +84,3 @@ def sync_contracts(root: Path, data: Path, config: Config) -> tuple[bool, list[s
     export_openapi(root, config.openapi_app, spec_json, config.py_projects)
     generate_client(root, spec_json, root / config.openapi_out)
     return typecheck_frontend(root, config.ts_projects)
-
-
-_ = importlib

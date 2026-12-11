@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 
 from atlas.cli import app
-from atlas.openapi_sync import export_openapi
+from atlas.openapi_sync import export_openapi, generate_client
 from repo_copy import copy_repo
 from typer.testing import CliRunner
 
@@ -20,7 +20,17 @@ def test_sync_contracts_and_export(tmp_path: Path) -> None:
     stub.write_text(
         "class App:\n"
         "    def openapi(self) -> dict[str, object]:\n"
-        '        return {"openapi": "3.1.0", "info": {"title": "stub", "version": "1.0"}}\n'
+        "        return {\n"
+        '            "openapi": "3.1.0",\n'
+        '            "info": {"title": "stub", "version": "1.0"},\n'
+        '            "paths": {\n'
+        '                "/health": {\n'
+        '                    "get": {\n'
+        '                        "responses": {"200": {"description": "ok"}}\n'
+        "                    }\n"
+        "                }\n"
+        "            },\n"
+        "        }\n"
         "app = App()\n",
         encoding="utf-8",
     )
@@ -29,3 +39,7 @@ def test_sync_contracts_and_export(tmp_path: Path) -> None:
     loaded = json.loads(out_json.read_text(encoding="utf-8"))
     assert loaded["openapi"] == "3.1.0"
     assert loaded["info"]["title"] == "stub"
+
+    gen_dir = repo / "frontend" / "gen"
+    generate_client(repo, out_json, gen_dir)
+    assert any(gen_dir.glob("*.ts"))

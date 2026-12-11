@@ -9,8 +9,9 @@ from atlas import report, vcs
 from atlas.db import connect, snapshot_symbols
 from atlas.ingest import shell
 
-TSX = Path(__file__).resolve().parents[2] / "node_modules" / ".bin" / "tsx"
-AST_GREP = Path(__file__).resolve().parents[2] / "node_modules" / ".bin" / "ast-grep"
+NODE_MODULES = Path(__file__).resolve().parents[2] / "node_modules"
+TSX = NODE_MODULES / ".bin" / "tsx"
+AST_GREP = NODE_MODULES / ".bin" / "ast-grep"
 
 
 class CodemodError(Exception):
@@ -115,7 +116,8 @@ def run_codemod(
     cmd = dispatch_command(script, opts.args)
     old = baseline_snapshot(root, data, opts.deep, sync_fn)
     vcs.create_checkpoint(root, data, "_codemod")
-    res = shell.run_result(cmd, root)
+    env = {"NODE_PATH": str(NODE_MODULES)} if script.suffix.lower() in (".ts", ".mts") else None
+    res = shell.run_result(cmd, root, env=env)
     if res.returncode != 0:
         vcs.restore_checkpoint(root, data, "_codemod")
         return CodemodResult(
