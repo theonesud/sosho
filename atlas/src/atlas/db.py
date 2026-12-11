@@ -20,6 +20,10 @@ TABLES = (
     "config_refs",
     "api_schemas",
     "api_contracts",
+    "test_coverage",
+    "git_cochange",
+    "file_churn",
+    "intent_notes",
 )
 VIEWS = (
     "v_env_drift",
@@ -37,6 +41,9 @@ VIEWS = (
     "v_config_drift",
     "v_type_drift",
     "v_symbol_diff",
+    "v_hidden_coupling",
+    "v_untested_hotspots",
+    "v_stale_intent",
 )
 SCHEMAS = (
     "schema.sql",
@@ -45,6 +52,7 @@ SCHEMAS = (
     "schema_v4.sql",
     "schema_v5.sql",
     "schema_v6.sql",
+    "schema_v7.sql",
 )
 
 
