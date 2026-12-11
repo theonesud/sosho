@@ -90,8 +90,13 @@ start() {
 
   stop_server
   mkdir -p "${STATE_DIR}"
-  setsid pnpm --dir frontend dev --host 127.0.0.1 --port "${WEB_PORT}" --strictPort \
-    >"${LOG}" 2>&1 </dev/null &
+  if command -v setsid >/dev/null 2>&1; then
+    setsid pnpm --dir frontend dev --host 127.0.0.1 --port "${WEB_PORT}" --strictPort \
+      >"${LOG}" 2>&1 </dev/null &
+  else
+    nohup pnpm --dir frontend dev --host 127.0.0.1 --port "${WEB_PORT}" --strictPort \
+      >"${LOG}" 2>&1 </dev/null &
+  fi
   echo "$!" >"${PIDFILE}"
 
   wait_for_200 "${WEB_URL}/" 60 || die "Dev server did not answer. Read ${LOG}."

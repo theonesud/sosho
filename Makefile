@@ -179,7 +179,7 @@ down:
 
 logs:
 	@trap 'kill 0' INT TERM EXIT; \
-	if [ -f "$$HOME/.config/systemd/user/sosho-workflow-worker.service" ]; then ./bin/workflow-worker-service.sh logs & fi; \
+	if [ -f "$$HOME/.config/systemd/user/sosho-workflow-worker.service" ] || [ -f /tmp/sosho-worker/worker.log ]; then ./bin/workflow-worker-service.sh logs & fi; \
 	$(RUN) $(COMPOSE) --profile music logs -f $(S); \
 	wait
 

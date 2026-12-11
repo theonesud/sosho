@@ -7,12 +7,51 @@ UNIT_NAME="sosho-workflow-worker.service"
 UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 UNIT_PATH="$UNIT_DIR/$UNIT_NAME"
 PYTHON="$ROOT/backend/.venv/bin/python"
+STATE_DIR="/tmp/sosho-worker"
+PIDFILE="$STATE_DIR/worker.pid"
+LOG="$STATE_DIR/worker.log"
+
+has_systemd() {
+  command -v systemctl >/dev/null 2>&1
+}
 
 need_systemd() {
-  command -v systemctl >/dev/null 2>&1 || {
+  has_systemd || {
     echo "Error: systemctl not found. The workflow worker service needs systemd on Linux." >&2
     exit 1
   }
+}
+
+stop_local_worker() {
+  local pid="" i
+  [ -f "$PIDFILE" ] && pid="$(cat "$PIDFILE")"
+  if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+    kill "$pid" 2>/dev/null || true
+    for ((i = 0; i < 5; i++)); do
+      kill -0 "$pid" 2>/dev/null || break
+      sleep 1
+    done
+  fi
+  rm -f "$PIDFILE"
+}
+
+start_local_worker() {
+  local pid
+  [ -x "$PYTHON" ] || {
+    echo "Error: $PYTHON not found. Run make setup first." >&2
+    exit 1
+  }
+  stop_local_worker
+  mkdir -p "$STATE_DIR"
+  nohup "$0" run >"$LOG" 2>&1 </dev/null &
+  pid="$!"
+  echo "$pid" >"$PIDFILE"
+  sleep 1
+  if ! kill -0 "$pid" 2>/dev/null; then
+    echo "Error: workflow worker exited early. Read $LOG." >&2
+    exit 1
+  fi
+  echo "Started workflow worker pid $pid. Log: $LOG"
 }
 
 trim() {
@@ -108,39 +147,61 @@ main() {
       exec "$PYTHON" -m backend worker
       ;;
     install)
-      need_systemd
-      [ -x "$PYTHON" ] || {
-        echo "Error: $PYTHON not found. Run make setup first." >&2
-        exit 1
-      }
-      write_unit
-      systemctl --user daemon-reload
-      systemctl --user enable --now "$UNIT_NAME"
-      echo "Installed and started $UNIT_PATH"
+      if has_systemd; then
+        [ -x "$PYTHON" ] || {
+          echo "Error: $PYTHON not found. Run make setup first." >&2
+          exit 1
+        }
+        write_unit
+        systemctl --user daemon-reload
+        systemctl --user enable --now "$UNIT_NAME"
+        echo "Installed and started $UNIT_PATH"
+      else
+        start_local_worker
+      fi
       ;;
     uninstall)
-      need_systemd
-      systemctl --user disable --now "$UNIT_NAME" 2>/dev/null || true
-      rm -f "$UNIT_PATH"
-      systemctl --user daemon-reload
-      echo "Removed $UNIT_PATH"
+      if has_systemd; then
+        systemctl --user disable --now "$UNIT_NAME" 2>/dev/null || true
+        rm -f "$UNIT_PATH"
+        systemctl --user daemon-reload
+        echo "Removed $UNIT_PATH"
+      else
+        stop_local_worker
+        rm -f "$LOG"
+        echo "Stopped workflow worker"
+      fi
       ;;
     restart)
-      command -v systemctl >/dev/null 2>&1 || exit 0
-      [ -f "$UNIT_PATH" ] || exit 0
-      if systemctl --user restart "$UNIT_NAME"; then
-        echo "Restarted $UNIT_NAME"
+      if has_systemd; then
+        [ -f "$UNIT_PATH" ] || exit 0
+        if systemctl --user restart "$UNIT_NAME"; then
+          echo "Restarted $UNIT_NAME"
+        fi
+      else
+        start_local_worker
       fi
       ;;
     stop)
-      command -v systemctl >/dev/null 2>&1 || exit 0
-      [ -f "$UNIT_PATH" ] || exit 0
-      systemctl --user stop "$UNIT_NAME" 2>/dev/null || true
-      echo "Stopped $UNIT_NAME"
+      if has_systemd; then
+        [ -f "$UNIT_PATH" ] || exit 0
+        systemctl --user stop "$UNIT_NAME" 2>/dev/null || true
+        echo "Stopped $UNIT_NAME"
+      else
+        stop_local_worker
+        echo "Stopped workflow worker"
+      fi
       ;;
     logs)
-      need_systemd
-      exec journalctl --user -u "$UNIT_NAME" -f
+      if has_systemd; then
+        exec journalctl --user -u "$UNIT_NAME" -f
+      else
+        [ -f "$LOG" ] || {
+          echo "Error: $LOG not found." >&2
+          exit 1
+        }
+        exec tail -f "$LOG"
+      fi
       ;;
     *)
       echo "Usage: workflow-worker-service.sh run|install|uninstall|restart|logs" >&2
