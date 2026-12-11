@@ -18,6 +18,7 @@ export interface SidebarTab {
   readonly Badge?: ComponentType;
   readonly Rail?: ComponentType;
   readonly Pane: ComponentType<{ readonly active: boolean }>;
+  readonly activeFor?: (route: RouteBase) => boolean;
 }
 
 export interface ScreenDef {

@@ -1,5 +1,6 @@
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
-import { type ComponentType, useState } from "react";
+import { type ComponentType, useEffect, useRef, useState } from "react";
+import { useRoute } from "../frame/router";
 import type { SidebarTab } from "../package";
 import { Icon, IconTip } from "../ui/primitives";
 
@@ -30,7 +31,23 @@ function Rail({
 }
 
 function SidebarTabs({ tabs }: { readonly tabs: readonly SidebarTab[] }) {
-  const [tab, setTab] = useState<string | null>(tabs[0]?.id ?? null);
+  const route = useRoute();
+  const [tab, setTab] = useState<string | null>(() => {
+    const matched = tabs.find((item) => item.activeFor?.(route));
+    return matched?.id ?? tabs[0]?.id ?? null;
+  });
+  const matchedId = tabs.find((item) => item.activeFor?.(route))?.id ?? null;
+  const prevMatched = useRef<string | null>(matchedId);
+
+  useEffect(() => {
+    if (matchedId !== null) {
+      setTab(matchedId);
+    } else if (prevMatched.current !== null) {
+      setTab(tabs[0]?.id ?? null);
+    }
+    prevMatched.current = matchedId;
+  }, [matchedId, tabs]);
+
   return (
     <Tabs className="wp-tabs" value={tab} onValueChange={setTab}>
       <TabsList aria-label="Left panel">

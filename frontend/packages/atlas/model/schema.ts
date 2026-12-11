@@ -1,0 +1,184 @@
+import { z } from "zod";
+
+export const atlasMetaSchema = z.object({
+  generated_at: z.string(),
+  deep: z.boolean(),
+  counts: z.record(z.string(), z.number()),
+});
+
+export const atlasUnitSchema = z.object({
+  unit: z.string(),
+  file_count: z.number(),
+  loc: z.number(),
+  lang_counts: z.record(z.string(), z.number()),
+  god_count: z.number(),
+  diagnostic_count: z.number(),
+  arch_violation_count: z.number(),
+});
+
+export const atlasModuleSchema = z.object({
+  path: z.string(),
+  unit: z.string(),
+  lang: z.string(),
+  loc: z.number(),
+  fan_in: z.number(),
+  fan_out: z.number(),
+  instability: z.number(),
+  god: z.boolean(),
+});
+
+export const atlasModuleEdgeSchema = z.object({
+  src: z.string(),
+  dst: z.string(),
+  lang: z.string(),
+  line: z.number(),
+});
+
+export const atlasCycleSchema = z.object({
+  cycle: z.string(),
+  length: z.number(),
+});
+
+export const atlasArchViolationSchema = z.object({
+  rule: z.string(),
+  src: z.string(),
+  dst: z.string(),
+  line: z.number(),
+  detail: z.string(),
+});
+
+export const atlasApiEdgeSchema = z.object({
+  side: z.string(),
+  method: z.string(),
+  path: z.string(),
+  path_norm: z.string(),
+  file: z.string(),
+  line: z.number(),
+});
+
+export const atlasApiContractSchema = z.object({
+  method: z.string(),
+  path_norm: z.string(),
+  backend_model: z.string(),
+  frontend_schema: z.string(),
+  b_file: z.string(),
+  b_line: z.number(),
+  f_file: z.string(),
+  f_line: z.number(),
+  strict: z.boolean(),
+});
+
+export const atlasApiDriftSchema = z.object({
+  issue: z.string(),
+  method: z.string().nullable(),
+  path_norm: z.string(),
+  file: z.string(),
+  line: z.number(),
+});
+
+export const atlasTypeDriftSchema = z.object({
+  issue: z.string(),
+  method: z.string(),
+  path_norm: z.string(),
+  field: z.string(),
+  detail: z.string(),
+  b_file: z.string(),
+  b_line: z.number(),
+  f_file: z.string(),
+  f_line: z.number(),
+});
+
+export const atlasHotspotSchema = z.object({
+  path: z.string(),
+  unit: z.string(),
+  commits: z.number(),
+  fan_in: z.number(),
+  fan_out: z.number(),
+  violations: z.number(),
+  cov_hits: z.number(),
+  score: z.number(),
+});
+
+export const atlasComplexitySchema = z.object({
+  issue: z.string(),
+  lang: z.string(),
+  file: z.string(),
+  line: z.number(),
+  name: z.string(),
+  value: z.number(),
+});
+
+export const atlasDuplicateSchema = z.object({
+  clone_id: z.number(),
+  lang: z.string(),
+  tokens: z.number(),
+  lines: z.number(),
+  file_a: z.string(),
+  start_a: z.number(),
+  end_a: z.number(),
+  file_b: z.string(),
+  start_b: z.number(),
+  end_b: z.number(),
+});
+
+export const atlasDiagnosticSchema = z.object({
+  tool: z.string(),
+  code: z.string(),
+  category: z.string(),
+  message: z.string(),
+  file: z.string(),
+  line: z.number(),
+  top_dir: z.string(),
+});
+
+export const atlasDeadSymbolSchema = z.object({
+  lang: z.string(),
+  kind: z.string(),
+  name: z.string(),
+  file: z.string(),
+  line: z.number(),
+  symbol: z.string(),
+});
+
+export const atlasConfigDriftSchema = z.object({
+  source: z.string(),
+  line: z.number(),
+  kind: z.string(),
+  target: z.string(),
+});
+
+export const atlasDocDriftSchema = z.object({
+  doc: z.string(),
+  line: z.number(),
+  kind: z.string(),
+  target: z.string(),
+});
+
+export const atlasSnapshotSchema = z.object({
+  meta: atlasMetaSchema,
+  units: z.array(atlasUnitSchema),
+  modules: z.array(atlasModuleSchema),
+  module_edges: z.array(atlasModuleEdgeSchema),
+  cycles: z.array(atlasCycleSchema),
+  arch_violations: z.array(atlasArchViolationSchema),
+  api_edges: z.array(atlasApiEdgeSchema),
+  api_contracts: z.array(atlasApiContractSchema),
+  api_drift: z.array(atlasApiDriftSchema),
+  type_drift: z.array(atlasTypeDriftSchema),
+  hotspots: z.array(atlasHotspotSchema),
+  complexity: z.array(atlasComplexitySchema),
+  duplicates: z.array(atlasDuplicateSchema),
+  diagnostics: z.array(atlasDiagnosticSchema),
+  dead_symbols: z.array(atlasDeadSymbolSchema),
+  config_drift: z.array(atlasConfigDriftSchema),
+  doc_drift: z.array(atlasDocDriftSchema),
+});
+
+export type AtlasSnapshot = z.infer<typeof atlasSnapshotSchema>;
+export type AtlasUnit = z.infer<typeof atlasUnitSchema>;
+export type AtlasModule = z.infer<typeof atlasModuleSchema>;
+export type AtlasModuleEdge = z.infer<typeof atlasModuleEdgeSchema>;
+export type AtlasApiContract = z.infer<typeof atlasApiContractSchema>;
+export type AtlasApiDrift = z.infer<typeof atlasApiDriftSchema>;
+export type AtlasTypeDrift = z.infer<typeof atlasTypeDriftSchema>;
+export type AtlasHotspot = z.infer<typeof atlasHotspotSchema>;
