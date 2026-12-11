@@ -194,8 +194,18 @@ def scan_source(source: Source, consts: Consts, config: Config) -> tuple[list[Ed
         elif node.type in ("string", "template_string") and node.id not in seen:
             parent = node.parent.type if node.parent is not None else ""
             value = render(node, consts)
-            is_import = parent in ("import_statement", "export_statement")
-            if not is_import and value is not None and value[0].startswith(api):
+            skip_parent = parent in (
+                "import_statement",
+                "export_statement",
+                "literal_type",
+                "type_annotation",
+                "jsx_text",
+            ) or (
+                parent == "pair"
+                and node.parent is not None
+                and node.parent.child_by_field_name("key") == node
+            )
+            if not skip_parent and value is not None and value[0].startswith(api):
                 raw = (
                     value[0] + "{param}"
                     if node.type == "string" and value[0].endswith("/")

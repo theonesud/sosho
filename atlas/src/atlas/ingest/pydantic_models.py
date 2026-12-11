@@ -184,28 +184,39 @@ def scan_module(rel: str, tree: Node, catalog: Catalog) -> list[tuple[Model, dic
     return found
 
 
-def is_model(name: str, catalog: Catalog, seen: frozenset[str] = frozenset()) -> bool:
-    model = catalog.models.get(name)
+def lookup_model(name: str, catalog: Catalog, file: str | None = None) -> Model | None:
+    if file is not None and (file, name) in catalog.scoped:
+        return catalog.scoped[(file, name)]
+    return catalog.models.get(name)
+
+
+def is_model(
+    name: str, catalog: Catalog, seen: frozenset[str] = frozenset(), file: str | None = None
+) -> bool:
+    model = lookup_model(name, catalog, file)
     if model is None or name in seen:
         return False
     return "BaseModel" in model.bases or any(
-        is_model(b, catalog, seen | {name}) for b in model.bases
+        is_model(b, catalog, seen | {name}, model.file) for b in model.bases
     )
 
 
-def resolve(name: str, catalog: Catalog, configs: dict[str, dict[str, str]]) -> Model:
-    model = catalog.models[name]
+def resolve(
+    key: tuple[str, str], catalog: Catalog, configs: dict[tuple[str, str], dict[str, str]]
+) -> Model:
+    model = catalog.scoped[key]
     if model.resolved:
         return model
     model.resolved = True
-    config = configs[name]
+    config = configs[key]
     generator = config.get("alias_generator")
     by_name = config.get("populate_by_name") == "True"
     own_names = {f.name for f in model.own}
     inherited: dict[str, ModelField] = {}
     for base in model.bases:
-        if base in catalog.models and base != name:
-            parent = resolve(base, catalog, configs)
+        parent_model = lookup_model(base, catalog, model.file)
+        if parent_model is not None and base != model.name:
+            parent = resolve((parent_model.file, parent_model.name), catalog, configs)
             inherited.update({f.name: f for f in parent.fields if f.name not in own_names})
             generator = generator or parent.generator
             by_name = by_name or parent.by_name
@@ -245,45 +256,46 @@ def split_top(source: str, sep: str) -> list[str]:
     return parts
 
 
-def analyze(source: str, catalog: Catalog, depth: int = 0) -> Typ:
+def analyze(source: str, catalog: Catalog, depth: int = 0, file: str | None = None) -> Typ:
     source = source.strip().strip("'\"")
     parts = [p for p in split_top(source, "|") if p != "None"]
     if not parts:
         return UNKNOWN
     if len(parts) == 1:
-        return analyze_part(parts[0], catalog, depth)
-    kinds = {analyze_part(p, catalog, depth) for p in parts}
+        return analyze_part(parts[0], catalog, depth, file)
+    kinds = {analyze_part(p, catalog, depth, file) for p in parts}
     return kinds.pop() if len(kinds) == 1 else UNKNOWN
 
 
-def analyze_part(part: str, catalog: Catalog, depth: int) -> Typ:
+def analyze_part(part: str, catalog: Catalog, depth: int, file: str | None = None) -> Typ:
     found = GENERIC.match(part)
     name = (found.group(1) if found else part).split(".")[-1]
     args = split_top(found.group(2), ",") if found else []
     if name in WRAPPERS and args:
-        return analyze(args[0], catalog, depth)
+        return analyze(args[0], catalog, depth, file)
     if name in ARRAYS:
-        inner = analyze(args[0], catalog, depth) if args else UNKNOWN
+        inner = analyze(args[0], catalog, depth, file) if args else UNKNOWN
         return Typ("array", inner.model, True)
     if name in catalog.aliases and depth < 3:
-        return analyze(catalog.aliases[name], catalog, depth + 1)
+        return analyze(catalog.aliases[name], catalog, depth + 1, file)
     if name in catalog.enums:
         return Typ("enum", None, False)
-    if is_model(name, catalog):
+    if is_model(name, catalog, file=file):
         return Typ("object", name, False)
     return Typ(KIND_NAMES.get(name, "unknown"), None, False)
 
 
 def build_catalog(root: Path, files: list[str]) -> Catalog:
     catalog = Catalog()
-    configs: dict[str, dict[str, str]] = {}
+    configs: dict[tuple[str, str], dict[str, str]] = {}
     for rel in files:
         for model, config in scan_module(rel, parse("python", (root / rel).read_bytes()), catalog):
-            catalog.scoped[(model.file, model.name)] = model
+            key = (model.file, model.name)
+            catalog.scoped[key] = model
             catalog.models.setdefault(model.name, model)
-            configs.setdefault(model.name, config)
-    for name in list(catalog.models):
-        resolve(name, catalog, configs)
+            configs.setdefault(key, config)
+    for key in list(catalog.scoped):
+        resolve(key, catalog, configs)
     return catalog
 
 
@@ -304,7 +316,7 @@ def route_function(tree: Node, line: int) -> tuple[Node, Node | None] | None:
     return None
 
 
-def request_model(function: Node, catalog: Catalog) -> str | None:
+def request_model(function: Node, catalog: Catalog, file: str | None = None) -> str | None:
     params = function.child_by_field_name("parameters")
     for param in params.named_children if params is not None else []:
         if param.type not in ("typed_parameter", "typed_default_parameter"):
@@ -313,19 +325,19 @@ def request_model(function: Node, catalog: Catalog) -> str | None:
         default = param.child_by_field_name("value")
         if kind is None or (default is not None and text(default).startswith("Depends")):
             continue
-        typ = analyze(text(kind), catalog)
+        typ = analyze(text(kind), catalog, file=file)
         if typ.model is not None and not typ.array:
             return typ.model
     return None
 
 
-def route_types(tree: Node, line: int, catalog: Catalog) -> RouteTypes:
+def route_types(tree: Node, line: int, catalog: Catalog, file: str | None = None) -> RouteTypes:
     found = route_function(tree, line)
     if found is None:
         return RouteTypes(None, None)
     function, call = found
     declared = keyword(call, "response_model") if call is not None else None
     annotation = declared or function.child_by_field_name("return_type")
-    typ = analyze(text(annotation), catalog) if annotation is not None else None
+    typ = analyze(text(annotation), catalog, file=file) if annotation is not None else None
     response = typ if typ is not None and typ.model is not None else None
-    return RouteTypes(response, request_model(function, catalog))
+    return RouteTypes(response, request_model(function, catalog, file=file))

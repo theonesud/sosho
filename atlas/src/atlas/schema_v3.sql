@@ -102,6 +102,31 @@ WHERE (
       SELECT 1 FROM reached w WHERE w.lang = s.lang AND w.symbol = s.symbol
   );
 
+CREATE OR REPLACE VIEW v_dead_symbols AS
+SELECT s.lang, s.kind, s.name, s.file, s.line, s.symbol
+FROM symbols s
+WHERE (
+      s.kind IN ('function', 'method', 'class', 'interface', 'type', 'enum', 'variable')
+      OR (
+          s.kind = 'property'
+          AND EXISTS (
+              SELECT 1 FROM functions f
+              WHERE f.lang = s.lang AND f.file = s.file AND f.line = s.line
+          )
+      )
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM symbol_exclusions x WHERE x.lang = s.lang AND x.symbol = s.symbol
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM symbol_refs r
+      WHERE r.lang = s.lang
+        AND r.symbol = s.symbol
+        AND r.role IN ('ref', 'import')
+        AND (r.file <> s.file OR r.line <> s.line)
+        AND r.caller IS DISTINCT FROM s.symbol
+  );
+
 CREATE VIEW v_test_only AS
 WITH
 test_files AS (

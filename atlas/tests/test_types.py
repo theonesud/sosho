@@ -241,3 +241,61 @@ def test_types_nested_and_inline(tmp_path: Path) -> None:
     assert wrapped.kind == "string"
     assert wrapped.optional is True
     assert wrapped.nullable is True
+
+
+def test_request_body_and_scoped_models(tmp_path: Path) -> None:
+    repo = copy_repo(tmp_path)
+    items = repo / ITEMS
+    items.write_text(
+        items.read_text(encoding="utf-8").replace(
+            "from fastapi import APIRouter\n",
+            "from fastapi import APIRouter\nfrom pydantic import BaseModel\n",
+        )
+        + "\nclass DupModel(BaseModel):\n    alpha: str\n"
+        + "class CreateReq(BaseModel):\n    name: str\n    count: int\n"
+        + "class CreateResp(BaseModel):\n    id: str\n"
+        + '@router.post("/create")\n'
+        + "def create_item_typed(body: CreateReq) -> CreateResp:\n"
+        + "    return CreateResp(id='1')\n"
+        + '@router.get("/dup")\n'
+        + "def get_dup() -> DupModel:\n"
+        + "    return DupModel(alpha='x')\n",
+        encoding="utf-8",
+    )
+    (repo / "backend" / "other_models.py").write_text(
+        "from pydantic import BaseModel\nclass DupModel(BaseModel):\n    beta: int\n",
+        encoding="utf-8",
+    )
+    api = repo / "frontend" / "api.ts"
+    api.write_text(
+        api.read_text(encoding="utf-8").replace(
+            '  missing: () => get("/missing"),',
+            '  missing: () => get("/missing"),\n'
+            '  createTyped: () => ({ method: "POST", path: "/items/create" }),\n'
+            '  dup: () => get("/items/dup"),',
+        ),
+        encoding="utf-8",
+    )
+    (repo / "frontend" / "req_test.ts").write_text(
+        "const reqSchema = z.object({ name: z.string(), count: z.string() });\n"
+        "const respSchema = z.object({ id: z.string() });\n"
+        "const dupSchema = z.object({ alpha: z.string() });\n"
+        "export const doCreate = () => call(calls.createTyped(), respSchema, reqSchema);\n"
+        "export const doDup = () => call(calls.dup(), dupSchema);\n",
+        encoding="utf-8",
+    )
+    data = tmp_path / ".atlas"
+    res = CliRunner().invoke(app, ["sync", "--root", str(repo), "--data", str(data)])
+    assert res.exit_code == 0, res.output
+    con = connect(data / "world.duckdb")
+    try:
+        drift = con.execute("SELECT issue, method, field, detail FROM v_type_drift").fetchall()
+        assert (
+            "kind_mismatch",
+            "POST req",
+            "count",
+            "CreateReq.count is number, reqSchema has string",
+        ) in drift
+        assert not any(f == "beta" for _, _, f, _ in drift)
+    finally:
+        con.close()
