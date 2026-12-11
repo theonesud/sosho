@@ -73,7 +73,7 @@ def jj_init_or_fallback(
     workspaces: dict[str, str] = {}
     for idx, name in enumerate(names):
         ws = root.parent / f"{root.name}-{name}"
-        res = shell.run_result(["jj", "workspace", "add", str(ws), "--name", name], root)
+        res = shell.run_result(["jj", "workspace", "add", str(ws), "--name", name, "-r", "@"], root)
         if res.returncode != 0:
             for done_name in names[:idx]:
                 shell.run_result(["jj", "workspace", "forget", done_name], root)

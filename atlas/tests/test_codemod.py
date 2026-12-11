@@ -117,3 +117,49 @@ def test_codemod_forwarded_args_and_ts_morph(tmp_path: Path) -> None:
     )
     assert res.exit_code == 0, res.output
     assert "CODEMOD_MARK" in (repo / "frontend" / "env.ts").read_text(encoding="utf-8")
+
+
+def test_codemod_rope_move_module(tmp_path: Path) -> None:
+    repo = copy_repo(tmp_path)
+    data = tmp_path / ".atlas"
+    runner = CliRunner()
+
+    pkg_a = repo / "backend" / "pkg_a"
+    pkg_b = repo / "backend" / "pkg_b"
+    pkg_a.mkdir(parents=True)
+    pkg_b.mkdir(parents=True)
+    (repo / "backend" / "__init__.py").write_text("", encoding="utf-8")
+    (pkg_a / "__init__.py").write_text("", encoding="utf-8")
+    (pkg_b / "__init__.py").write_text("", encoding="utf-8")
+    (pkg_a / "helper.py").write_text("def ping() -> int:\n    return 1\n", encoding="utf-8")
+    caller = repo / "backend" / "caller.py"
+    caller.write_text("from backend.pkg_a.helper import ping\n\nVAL = ping()\n", encoding="utf-8")
+
+    template = (
+        Path(__file__).resolve().parents[1]
+        / "src"
+        / "atlas"
+        / "templates"
+        / "codemods"
+        / "py_move_module.py"
+    )
+    res = runner.invoke(
+        app,
+        [
+            "codemod",
+            str(template),
+            "--root",
+            str(repo),
+            "--data",
+            str(data),
+            "--",
+            "--src",
+            "backend/pkg_a/helper.py",
+            "--dst",
+            "backend/pkg_b",
+        ],
+    )
+    assert res.exit_code == 0, res.output
+    assert (pkg_b / "helper.py").is_file()
+    assert not (pkg_a / "helper.py").exists()
+    assert "from backend.pkg_b.helper import ping" in caller.read_text(encoding="utf-8")

@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 from atlas.cli import app
@@ -16,6 +17,8 @@ def test_explore_init_compare_and_promote(tmp_path: Path) -> None:
 
     res = runner.invoke(app, ["explore", "init", "plan-a", "plan-b", *opts])
     assert res.exit_code == 0, res.output
+    store_data = json.loads((data / "explore.json").read_text(encoding="utf-8"))
+    assert store_data["backend"] == "git"
     ws_a = repo.parent / f"{repo.name}-plan-a"
     ws_b = repo.parent / f"{repo.name}-plan-b"
     assert ws_a.is_dir()
@@ -51,6 +54,8 @@ def test_jj_explore_init_compare_and_promote(tmp_path: Path) -> None:
 
     res = runner.invoke(app, ["explore", "init", "plan-a", "plan-b", *opts])
     assert res.exit_code == 0, res.output
+    store_data = json.loads((data / "explore.json").read_text(encoding="utf-8"))
+    assert store_data["backend"] == "jj"
     ws_a = repo.parent / f"{repo.name}-plan-a"
     ws_b = repo.parent / f"{repo.name}-plan-b"
     assert ws_a.is_dir()
