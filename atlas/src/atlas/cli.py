@@ -10,6 +10,7 @@ import typer
 from atlas import (
     codemod,
     explore,
+    gate,
     graph,
     intelligence,
     mcp_server,
@@ -517,3 +518,30 @@ def explore_promote(
     except (explore.ExploreError, vcs.VcsError) as error:
         raise fail(str(error)) from error
     typer.echo(f"promoted: {name}")
+
+
+@app.command("gate", help="Fail only if metrics regress relative to a baseline Git ref.")
+def gate_cmd(
+    baseline: Annotated[str, typer.Option(help="Baseline Git ref.")] = "HEAD",
+    deep: Annotated[bool, typer.Option(help="Also build the SCIP symbol graph.")] = False,
+    root: RootOpt = None,
+    data: DataOpt = Path(".atlas"),
+) -> None:
+    repo = (root or default_root()).resolve()
+    try:
+        res = gate_mod(repo, data.resolve(), baseline, deep)
+    except (gate.GateError, vcs.VcsError) as error:
+        raise fail(str(error)) from error
+    typer.echo(res.markdown)
+    if not res.passed:
+        raise typer.Exit(1)
+
+
+def gate_mod(repo: Path, data_dir: Path, baseline: str, deep: bool) -> gate.GateResult:
+    return gate.run_gate(
+        repo,
+        data_dir,
+        baseline,
+        lambda r, d, is_deep: sync_db(r, d, echo=False, deep=is_deep),
+        deep=deep,
+    )
