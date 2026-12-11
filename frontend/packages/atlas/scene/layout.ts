@@ -1,14 +1,11 @@
-import { isRealTypeDrift, isTestUnit } from "../model/labels";
+import { isRealTypeDrift } from "../model/labels";
 import type { AtlasSnapshot } from "../model/schema";
-import { layoutGraph, type RawNode } from "./dagre";
+import { layoutClusteredGraph, layoutGraph, type RawNode } from "./dagre";
 import type { AtlasBadge, AtlasGraph, AtlasGraphEdge, AtlasSeverity } from "./types";
 
 export interface LayoutOptions {
   readonly unit: string | null;
-  readonly issuesOnly: boolean;
   readonly query: string;
-  readonly showTests?: boolean;
-  readonly showHints?: boolean;
 }
 
 function matchesQuery(query: string, ...parts: readonly string[]): boolean {
@@ -32,8 +29,6 @@ function unitForFile(file: string, unitOf: ReadonlyMap<string, string>): string 
 }
 
 function buildUnitGraph(snapshot: AtlasSnapshot, options: LayoutOptions): AtlasGraph {
-  const showTests = options.showTests === true;
-  const showHints = options.showHints === true;
   const unitOf = new Map(snapshot.modules.map((m) => [m.path, m.unit]));
 
   const mismatchByUnit = new Map<string, number>();
@@ -43,11 +38,10 @@ function buildUnitGraph(snapshot: AtlasSnapshot, options: LayoutOptions): AtlasG
   const cloneByUnit = new Map<string, number>();
 
   for (const row of snapshot.type_drift) {
-    const isReal = isRealTypeDrift(row.issue);
-    if (isReal) {
+    if (isRealTypeDrift(row.issue)) {
       addCount(mismatchByUnit, unitForFile(row.b_file, unitOf));
       addCount(mismatchByUnit, unitForFile(row.f_file, unitOf));
-    } else if (showHints) {
+    } else {
       addCount(hintByUnit, unitForFile(row.b_file, unitOf));
       addCount(hintByUnit, unitForFile(row.f_file, unitOf));
     }
@@ -64,7 +58,6 @@ function buildUnitGraph(snapshot: AtlasSnapshot, options: LayoutOptions): AtlasG
 
   const rawNodes: RawNode[] = [];
   for (const unit of snapshot.units) {
-    if (!showTests && isTestUnit(unit.unit)) continue;
     const mismatches = mismatchByUnit.get(unit.unit) ?? 0;
     const hints = hintByUnit.get(unit.unit) ?? 0;
     const unused = unusedByUnit.get(unit.unit) ?? 0;
@@ -75,7 +68,6 @@ function buildUnitGraph(snapshot: AtlasSnapshot, options: LayoutOptions): AtlasG
     const hasWarning =
       unused > 0 || hotspots > 0 || clones > 0 || unit.diagnostic_count > 0 || hints > 0;
     const severity: AtlasSeverity = hasDanger ? "danger" : hasWarning ? "warning" : "ok";
-    if (options.issuesOnly && severity === "ok") continue;
     if (!matchesQuery(options.query, unit.unit)) continue;
 
     const badges: AtlasBadge[] = [];
@@ -133,7 +125,7 @@ function buildUnitGraph(snapshot: AtlasSnapshot, options: LayoutOptions): AtlasG
     const routeKey = `${row.method ?? "ANY"} ${row.path_norm}`;
     const entry = driftByRoute.get(routeKey) ?? { real: 0, hint: 0 };
     if (isRealTypeDrift(row.issue)) entry.real += 1;
-    else if (showHints) entry.hint += 1;
+    else entry.hint += 1;
     driftByRoute.set(routeKey, entry);
   }
 
@@ -165,12 +157,10 @@ function buildUnitGraph(snapshot: AtlasSnapshot, options: LayoutOptions): AtlasG
       detail: `${from} calls ${to} (${info.count} contracts, ${info.real} mismatches)`,
     });
   }
-  return layoutGraph(rawNodes, rawEdges);
+  return layoutClusteredGraph(rawNodes, rawEdges);
 }
 
 function buildFileGraph(snapshot: AtlasSnapshot, unit: string, options: LayoutOptions): AtlasGraph {
-  const showTests = options.showTests === true;
-  const showHints = options.showHints === true;
   const inUnit = new Set(snapshot.modules.filter((m) => m.unit === unit).map((m) => m.path));
   const neighbors = new Set<string>();
   for (const edge of snapshot.module_edges) {
@@ -196,7 +186,7 @@ function buildFileGraph(snapshot: AtlasSnapshot, unit: string, options: LayoutOp
     if (isRealTypeDrift(row.issue)) {
       addCount(mismatchByFile, row.b_file);
       addCount(mismatchByFile, row.f_file);
-    } else if (showHints) {
+    } else {
       addCount(hintByFile, row.b_file);
       addCount(hintByFile, row.f_file);
     }
@@ -219,7 +209,6 @@ function buildFileGraph(snapshot: AtlasSnapshot, unit: string, options: LayoutOp
   const rawNodes: RawNode[] = [];
   for (const mod of snapshot.modules) {
     if (!visible.has(mod.path)) continue;
-    if (!showTests && !inUnit.has(mod.path) && isTestUnit(mod.unit)) continue;
     const mismatches = mismatchByFile.get(mod.path) ?? 0;
     const hints = hintByFile.get(mod.path) ?? 0;
     const unused = unusedByFile.get(mod.path) ?? 0;
@@ -232,7 +221,6 @@ function buildFileGraph(snapshot: AtlasSnapshot, unit: string, options: LayoutOp
     const hasDanger = mismatches > 0 || mod.god || arch > 0 || comp > 0;
     const hasWarning = unused > 0 || clones > 0 || lint > 0 || hints > 0 || spot !== undefined;
     const severity: AtlasSeverity = hasDanger ? "danger" : hasWarning ? "warning" : "ok";
-    if (options.issuesOnly && severity === "ok") continue;
     if (!matchesQuery(options.query, mod.path, mod.unit)) continue;
 
     const badges: AtlasBadge[] = [];
@@ -281,7 +269,7 @@ function buildFileGraph(snapshot: AtlasSnapshot, unit: string, options: LayoutOp
     const routeKey = `${row.method ?? "ANY"} ${row.path_norm}`;
     const entry = driftByRoute.get(routeKey) ?? { real: 0, hint: 0 };
     if (isRealTypeDrift(row.issue)) entry.real += 1;
-    else if (showHints) entry.hint += 1;
+    else entry.hint += 1;
     driftByRoute.set(routeKey, entry);
   }
   for (const c of snapshot.api_contracts) {

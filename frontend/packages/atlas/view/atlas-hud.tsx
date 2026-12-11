@@ -7,10 +7,6 @@ interface AtlasHudProps {
   readonly route: AtlasRoute;
   readonly issuesOnly: boolean;
   readonly onIssuesOnlyChange: (value: boolean) => void;
-  readonly showTests: boolean;
-  readonly onShowTestsChange: (value: boolean) => void;
-  readonly showHints: boolean;
-  readonly onShowHintsChange: (value: boolean) => void;
   readonly nodeCount: number;
   readonly edgeCount: number;
 }
@@ -21,10 +17,6 @@ export function AtlasHud({
   route,
   issuesOnly,
   onIssuesOnlyChange,
-  showTests,
-  onShowTestsChange,
-  showHints,
-  onShowHintsChange,
   nodeCount,
   edgeCount,
 }: AtlasHudProps) {
@@ -53,22 +45,6 @@ export function AtlasHud({
             onClick={() => onIssuesOnlyChange(!issuesOnly)}
           >
             Issues only
-          </Button>
-          <Button
-            type="button"
-            aria-pressed={showTests}
-            data-active={showTests ? "" : undefined}
-            onClick={() => onShowTestsChange(!showTests)}
-          >
-            Show tests
-          </Button>
-          <Button
-            type="button"
-            aria-pressed={showHints}
-            data-active={showHints ? "" : undefined}
-            onClick={() => onShowHintsChange(!showHints)}
-          >
-            Show hints
           </Button>
         </div>
       }

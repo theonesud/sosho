@@ -1,11 +1,14 @@
 import { Button } from "@ui-sdk/react/button";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CanvasHost, type CanvasProbe } from "../../../shell/canvas/canvas-host";
+import type { Point } from "../../../shell/canvas/scene";
+import type { MoveNodes } from "../../../shell/canvas/use-node-drag";
 import { navigate } from "../../../shell/frame/router";
 import type { RouteBase } from "../../../shell/package";
 import { type AtlasRoute, isAtlasRoute } from "../model/route";
 import type { AtlasSnapshot } from "../model/schema";
 import { blastRadius } from "../scene/blast";
+import { applyNodeOffsets } from "../scene/dagre";
 import { buildUnifiedGraph } from "../scene/layout";
 import { useAtlas } from "../tabs/atlas-context";
 import { AtlasHud } from "./atlas-hud";
@@ -38,32 +41,20 @@ function AtlasReady({
   readonly snapshot: AtlasSnapshot;
   readonly route: AtlasRoute;
 }) {
-  const {
-    issuesOnly,
-    setIssuesOnly,
-    query,
-    blastEnabled,
-    setBlastEnabled,
-    showTests,
-    setShowTests,
-    showHints,
-    setShowHints,
-  } = useAtlas();
+  const { issuesOnly, setIssuesOnly, query, blastEnabled, setBlastEnabled } = useAtlas();
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(route.node);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
+  const [offsets, setOffsets] = useState<ReadonlyMap<string, Point>>(() => new Map());
+  const dragStart = useRef<ReadonlyMap<string, Point>>(new Map());
+  const offsetsRef = useRef(offsets);
+  offsetsRef.current = offsets;
   const probe = useRef<CanvasProbe | null>(null);
 
-  const graph = useMemo(
-    () =>
-      buildUnifiedGraph(snapshot, {
-        unit: route.unit,
-        issuesOnly,
-        query,
-        showTests,
-        showHints,
-      }),
-    [snapshot, route.unit, issuesOnly, query, showTests, showHints],
+  const baseGraph = useMemo(
+    () => buildUnifiedGraph(snapshot, { unit: route.unit, query }),
+    [snapshot, route.unit, query],
   );
+  const graph = useMemo(() => applyNodeOffsets(baseGraph, offsets), [baseGraph, offsets]);
   const nodeById = useMemo(() => new Map(graph.nodes.map((n) => [n.id, n])), [graph.nodes]);
 
   useEffect(() => {
@@ -73,6 +64,28 @@ function AtlasReady({
     const target = nodeById.get(route.node);
     if (target) probe.current?.centerOn(target.rect);
   }, [route.node, nodeById]);
+
+  const moveNodes = useMemo<MoveNodes>(
+    () => ({
+      begin: () => {
+        dragStart.current = offsetsRef.current;
+      },
+      move: (origins, delta) => {
+        const next = new Map(dragStart.current);
+        for (const id of origins.keys()) {
+          const base = dragStart.current.get(id) ?? { x: 0, y: 0 };
+          next.set(id, { x: base.x + delta.x, y: base.y + delta.y });
+        }
+        setOffsets(next);
+      },
+      commit: () => {},
+      cancel: () => {
+        setOffsets(dragStart.current);
+      },
+    }),
+    [],
+  );
+
   const nodeTitles = useMemo(() => new Map(graph.nodes.map((n) => [n.id, n.title])), [graph.nodes]);
   const edgeById = useMemo(() => new Map(graph.edges.map((e) => [e.id, e])), [graph.edges]);
 
@@ -119,25 +132,18 @@ function AtlasReady({
         route={route}
         issuesOnly={issuesOnly}
         onIssuesOnlyChange={setIssuesOnly}
-        showTests={showTests}
-        onShowTestsChange={setShowTests}
-        showHints={showHints}
-        onShowHintsChange={setShowHints}
         nodeCount={graph.nodes.length}
         edgeCount={graph.edges.length}
       />
       {graph.nodes.length === 0 ? (
         <div className="atlas-state">
-          <p>No nodes match the current filter.</p>
-          <Button type="button" onClick={() => setIssuesOnly(false)}>
-            Show all nodes
-          </Button>
+          <p>No nodes match the filter.</p>
         </div>
       ) : (
         <CanvasHost
           probe={probe}
           scene={graph.scene}
-          fitScene={graph.scene}
+          fitScene={baseGraph.scene}
           viewKey={route.unit ?? ""}
           interactions={null}
           panelOpen={panelOpen}
@@ -151,7 +157,7 @@ function AtlasReady({
             setSelectedNodeId(null);
             setSelectedEdgeId(null);
           }}
-          onMoveNode={null}
+          onMoveNode={moveNodes}
           selectedNodes={activeNode ? [activeNode.id] : []}
           overlay={null}
           help={<AtlasLegend />}
@@ -162,11 +168,13 @@ function AtlasReady({
                 key={node.id}
                 node={node}
                 selected={activeNode?.id === node.id}
+                dimmed={issuesOnly && node.severity === "ok"}
                 blastRole={blastRoleFor(node.id)}
                 onSelect={() => {
                   setSelectedNodeId(node.id);
                   setSelectedEdgeId(null);
                 }}
+                onDrillUnit={node.kind === "unit" ? drillUnit : undefined}
               />
             ))
           }
@@ -180,7 +188,6 @@ function AtlasReady({
           blast={blast}
           blastEnabled={blastEnabled}
           onBlastEnabledChange={setBlastEnabled}
-          showHints={showHints}
           nodeTitles={nodeTitles}
           onFocusNode={focusNode}
           onDrillUnit={drillUnit}
@@ -228,5 +235,5 @@ export function AtlasScreen({ route }: { readonly route: RouteBase }) {
       </div>
     );
   }
-  return <AtlasReady snapshot={state.snapshot} route={route} />;
+  return <AtlasReady key={route.unit ?? ""} snapshot={state.snapshot} route={route} />;
 }

@@ -335,3 +335,28 @@
     background: var(--status-running);
   }
 }
+
+@layer surfaces {
+  .atlas-node-wrap {
+    display: contents;
+  }
+
+  .atlas-node[data-dim] {
+    opacity: 0.22;
+  }
+
+  .atlas-area-label {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+
+  .atlas-badge-count[data-tone="danger"] {
+    color: var(--status-failed);
+  }
+
+  .atlas-badge-count[data-tone="warning"] {
+    color: var(--status-waiting);
+  }
+}

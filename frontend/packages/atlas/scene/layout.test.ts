@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type AtlasSnapshot, atlasSnapshotSchema } from "../model/schema";
+import { applyNodeOffsets } from "./dagre";
 import { buildUnifiedGraph } from "./layout";
 
 const sample: AtlasSnapshot = {
@@ -144,31 +145,26 @@ const sample: AtlasSnapshot = {
 };
 
 describe("atlas unified layout", () => {
-  it("builds unit and file graphs with import and API edges", () => {
+  it("builds clustered unit graph and file graph with all units and hints", () => {
     const unitGraph = buildUnifiedGraph(sample, {
       unit: null,
-      issuesOnly: false,
       query: "",
-      showTests: false,
-      showHints: false,
     });
-    expect(unitGraph.nodes).toHaveLength(2);
+    expect(unitGraph.nodes).toHaveLength(3);
     expect(unitGraph.edges.map((e) => e.kind).sort()).toEqual(["api", "import"]);
-    expect(unitGraph.markedEdges.size).toBe(0);
+    expect(unitGraph.markedEdges.size).toBe(1);
 
-    const withHints = buildUnifiedGraph(sample, {
-      unit: null,
-      issuesOnly: false,
-      query: "",
-      showTests: true,
-      showHints: true,
-    });
-    expect(withHints.nodes).toHaveLength(3);
-    expect(withHints.markedEdges.size).toBe(1);
+    const feNode = unitGraph.nodes.find((n) => n.id === "frontend/shell");
+    const beNode = unitGraph.nodes.find((n) => n.id === "backend/routes");
+    expect(feNode && beNode && feNode.rect.x + feNode.rect.width < beNode.rect.x).toBe(true);
+
+    const shifted = applyNodeOffsets(unitGraph, new Map([["frontend/shell", { x: 40, y: 20 }]]));
+    const shiftedFe = shifted.nodes.find((n) => n.id === "frontend/shell");
+    expect(shiftedFe?.rect.x).toBe((feNode?.rect.x ?? 0) + 40);
+    expect(shiftedFe?.rect.y).toBe((feNode?.rect.y ?? 0) + 20);
 
     const fileGraph = buildUnifiedGraph(sample, {
       unit: "backend/routes",
-      issuesOnly: false,
       query: "",
     });
     expect(fileGraph.nodes.map((n) => n.id).sort()).toEqual([
@@ -208,7 +204,6 @@ describe("atlas unified layout", () => {
     });
     const fileGraph = buildUnifiedGraph(parsed, {
       unit: "backend/routes",
-      issuesOnly: false,
       query: "",
     });
     expect(fileGraph.nodes.length).toBeGreaterThanOrEqual(2);

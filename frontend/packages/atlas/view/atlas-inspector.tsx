@@ -12,7 +12,6 @@ interface AtlasInspectorProps {
   readonly blast: BlastResult | null;
   readonly blastEnabled: boolean;
   readonly onBlastEnabledChange: (value: boolean) => void;
-  readonly showHints: boolean;
   readonly nodeTitles: ReadonlyMap<string, string>;
   readonly onFocusNode: (id: string) => void;
   readonly onDrillUnit: (unit: string, focusNodeId?: string) => void;
@@ -70,7 +69,6 @@ function NodeDetails({
   blast,
   blastEnabled,
   onBlastEnabledChange,
-  showHints,
   nodeTitles,
   onFocusNode,
   onDrillUnit,
@@ -80,7 +78,6 @@ function NodeDetails({
   readonly blast: BlastResult | null;
   readonly blastEnabled: boolean;
   readonly onBlastEnabledChange: (value: boolean) => void;
-  readonly showHints: boolean;
   readonly nodeTitles: ReadonlyMap<string, string>;
   readonly onFocusNode: (id: string) => void;
   readonly onDrillUnit: (unit: string, focusNodeId?: string) => void;
@@ -96,11 +93,9 @@ function NodeDetails({
   const spot = file ? snapshot.hotspots.find((h) => h.path === file) : undefined;
   const unitHotspots = isUnit ? snapshot.hotspots.filter((h) => h.unit === node.id) : [];
 
-  const allTypeDrift = snapshot.type_drift.filter(
+  const typeDrift = snapshot.type_drift.filter(
     (t) => matchesFile(t.b_file) || matchesFile(t.f_file),
   );
-  const typeDrift = showHints ? allTypeDrift : allTypeDrift.filter((t) => isRealTypeDrift(t.issue));
-  const hiddenHints = allTypeDrift.length - typeDrift.length;
 
   const unused = snapshot.api_drift.filter(
     (d) => d.issue === "orphan_endpoint" && matchesFile(d.file),
@@ -159,12 +154,6 @@ function NodeDetails({
             onFocus={onFocusNode}
           />
         </>
-      ) : null}
-
-      {hiddenHints > 0 ? (
-        <div className="atlas-meta">
-          {hiddenHints} optionality hints hidden. Toggle Show hints in the bar to view them.
-        </div>
       ) : null}
 
       {typeDrift.length > 0 ? (
@@ -320,7 +309,6 @@ export function AtlasInspector({
   blast,
   blastEnabled,
   onBlastEnabledChange,
-  showHints,
   nodeTitles,
   onFocusNode,
   onDrillUnit,
@@ -355,7 +343,6 @@ export function AtlasInspector({
           blast={blast}
           blastEnabled={blastEnabled}
           onBlastEnabledChange={onBlastEnabledChange}
-          showHints={showHints}
           nodeTitles={nodeTitles}
           onFocusNode={onFocusNode}
           onDrillUnit={onDrillUnit}
