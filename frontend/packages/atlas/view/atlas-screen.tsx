@@ -88,7 +88,7 @@ function AtlasReady({
   };
 
   return (
-    <div className="atlas-stage">
+    <div className="editor atlas-stage">
       <AtlasHud
         route={route}
         issuesOnly={issuesOnly}
@@ -146,19 +146,21 @@ function AtlasReady({
           }
         </CanvasHost>
       )}
-      <AtlasInspector
-        snapshot={snapshot}
-        node={activeNode}
-        edge={activeEdge}
-        blast={blast}
-        nodeTitles={nodeTitles}
-        onFocusNode={focusNode}
-        onDrillUnit={drillUnit}
-        onClose={() => {
-          setSelectedNodeId(null);
-          setSelectedEdgeId(null);
-        }}
-      />
+      <div className="panel-slot" data-open={panelOpen ? "" : undefined} inert={!panelOpen}>
+        <AtlasInspector
+          snapshot={snapshot}
+          node={activeNode}
+          edge={activeEdge}
+          blast={blast}
+          nodeTitles={nodeTitles}
+          onFocusNode={focusNode}
+          onDrillUnit={drillUnit}
+          onClose={() => {
+            setSelectedNodeId(null);
+            setSelectedEdgeId(null);
+          }}
+        />
+      </div>
     </div>
   );
 }
