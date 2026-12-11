@@ -39,6 +39,9 @@ Atlas scans the repository into one DuckDB file. SQL views report the drift. Run
 | `atlas codemod SCRIPT` | Run a `.py`, `.ts`, or `.yml` codemod in a snapshot with `--dry-run` or `--auto-rollback`. |
 | `atlas sync-contracts` | Export OpenAPI, regenerate TypeScript client, and run `tsc --noEmit`. |
 | `atlas rollback [LABEL]` | Restore the working tree to a saved checkpoint. |
+| `atlas test-affected` | List or run tests affected by uncommitted changes. |
+| `atlas why TARGET` | Print intent notes and git co-change partners for a file or symbol. |
+| `atlas hotspots` | Rank top refactor targets by churn, coupling, lint, and coverage. |
 
 ## Deep cache
 
@@ -82,6 +85,13 @@ Atlas scans the repository into one DuckDB file. SQL views report the drift. Run
 | `api_contracts` | A backend route linked to the zod schema of a frontend `call(calls.x(...), schema)`: `method`, `path_norm`, `backend_model`, `frontend_schema`, locations, `strict`. A `[]` suffix marks a list. Nested models add one level of rows. |
 | `v_type_drift` | `missing_in_frontend` (strict schema only), `ignored_by_frontend` (same gap in a non-strict schema), `unknown_in_backend`, `optional_mismatch`, and `kind_mismatch` rows. |
 | `v_arch_violations` | `against_flow`, `mutual`, and `unit_cycle` rows between units. |
+| `test_coverage` | Per-test Python `.coverage` and TypeScript Vitest coverage hit counts. |
+| `git_cochange` | File pairs changed together in recent git history with coupling score. |
+| `file_churn` | Commit count per file over the last 12 months. |
+| `intent_notes` | Architectural intent notes and constraints from `intent.yaml` and ADRs. |
+| `v_hidden_coupling` | High-coupling `git_cochange` pairs with no import or API edge. |
+| `v_untested_hotspots` | Non-test modules ranked by churn, degree, lint findings, and coverage. |
+| `v_stale_intent` | `intent_notes` whose target hash no longer matches the codebase. |
 
 ## Limits
 
