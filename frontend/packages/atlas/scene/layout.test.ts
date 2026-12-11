@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { AtlasSnapshot } from "../model/schema";
+import { type AtlasSnapshot, atlasSnapshotSchema } from "../model/schema";
 import { buildArchitectureGraph, buildDriftGraph, buildHotspotsGraph } from "./layout";
 
 const sample: AtlasSnapshot = {
@@ -137,5 +137,37 @@ describe("atlas layouts", () => {
     const hot = buildHotspotsGraph(sample, { unit: null, issuesOnly: false, query: "" });
     expect(hot.nodes).toHaveLength(1);
     expect(hot.scene.bounds.width).toBeGreaterThan(0);
+  });
+
+  it("parses and lays out nullable method and backend_model", () => {
+    const parsed = atlasSnapshotSchema.parse({
+      ...sample,
+      api_edges: [
+        ...sample.api_edges,
+        {
+          side: "frontend",
+          method: null,
+          path: "/items",
+          path_norm: "/items",
+          file: "frontend/shell/b.ts",
+          line: 9,
+        },
+      ],
+      api_contracts: [
+        {
+          method: "GET",
+          path_norm: "/untyped",
+          backend_model: null,
+          frontend_schema: "untypedSchema",
+          b_file: "backend/routes/a.py",
+          b_line: 20,
+          f_file: "frontend/shell/b.ts",
+          f_line: 22,
+          strict: false,
+        },
+      ],
+    });
+    const drift = buildDriftGraph(parsed, { unit: null, issuesOnly: false, query: "" });
+    expect(drift.nodes.length).toBeGreaterThanOrEqual(2);
   });
 });

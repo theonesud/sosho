@@ -91,7 +91,7 @@ function NodeDetails({
     : [];
   const dead = file ? snapshot.dead_symbols.filter((s) => s.file === file) : [];
   const typeDrift = routeKey
-    ? snapshot.type_drift.filter((t) => `${t.method} ${t.path_norm}` === routeKey)
+    ? snapshot.type_drift.filter((t) => `${t.method ?? "ANY"} ${t.path_norm}` === routeKey)
     : [];
   const arch = file
     ? snapshot.arch_violations.filter((a) => a.src === file || a.dst === file)

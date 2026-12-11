@@ -49,7 +49,7 @@ export const atlasArchViolationSchema = z.object({
 
 export const atlasApiEdgeSchema = z.object({
   side: z.string(),
-  method: z.string(),
+  method: z.string().nullable(),
   path: z.string(),
   path_norm: z.string(),
   file: z.string(),
@@ -59,7 +59,7 @@ export const atlasApiEdgeSchema = z.object({
 export const atlasApiContractSchema = z.object({
   method: z.string(),
   path_norm: z.string(),
-  backend_model: z.string(),
+  backend_model: z.string().nullable(),
   frontend_schema: z.string(),
   b_file: z.string(),
   b_line: z.number(),
@@ -78,7 +78,7 @@ export const atlasApiDriftSchema = z.object({
 
 export const atlasTypeDriftSchema = z.object({
   issue: z.string(),
-  method: z.string(),
+  method: z.string().nullable(),
   path_norm: z.string(),
   field: z.string(),
   detail: z.string(),

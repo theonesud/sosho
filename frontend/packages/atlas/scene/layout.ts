@@ -168,7 +168,7 @@ export function buildDriftGraph(snapshot: AtlasSnapshot, options: LayoutOptions)
   const driftByRoute = new Map<string, number>();
   const dangerByRoute = new Map<string, number>();
   for (const row of snapshot.type_drift) {
-    const key = `${row.method} ${row.path_norm}`;
+    const key = `${row.method ?? "ANY"} ${row.path_norm}`;
     driftByRoute.set(key, (driftByRoute.get(key) ?? 0) + 1);
     if (row.issue === "unknown_in_backend" || row.issue === "kind_mismatch") {
       dangerByRoute.set(key, (dangerByRoute.get(key) ?? 0) + 1);
@@ -195,12 +195,13 @@ export function buildDriftGraph(snapshot: AtlasSnapshot, options: LayoutOptions)
     const driftCount = driftByRoute.get(routeKey) ?? 0;
     const dangerCount = dangerByRoute.get(routeKey) ?? 0;
     if (options.issuesOnly && driftCount === 0) continue;
+    const backendModel = contract.backend_model ?? "untyped";
     if (
       !matchesQuery(
         options.query,
         routeKey,
         contract.frontend_schema,
-        contract.backend_model,
+        backendModel,
         contract.f_file,
         contract.b_file,
       )
@@ -226,7 +227,7 @@ export function buildDriftGraph(snapshot: AtlasSnapshot, options: LayoutOptions)
       id: beId,
       kind: "backend",
       title: routeKey,
-      subtitle: `${contract.backend_model} · ${shortPath(contract.b_file)}`,
+      subtitle: `${backendModel} · ${shortPath(contract.b_file)}`,
       severity,
       badges: driftCount > 0 ? [{ label: `${driftCount} drift`, tone: severity }] : [],
       filePath: contract.b_file,
@@ -238,13 +239,13 @@ export function buildDriftGraph(snapshot: AtlasSnapshot, options: LayoutOptions)
       to: beId,
       label: routeKey,
       severity,
-      detail: `${contract.frontend_schema} -> ${contract.backend_model} (${driftCount} type drift)`,
+      detail: `${contract.frontend_schema} -> ${backendModel} (${driftCount} type drift)`,
     });
   }
 
   for (const edge of snapshot.api_edges) {
     if (edge.side !== "backend") continue;
-    const routeKey = `${edge.method} ${edge.path_norm}`;
+    const routeKey = `${edge.method ?? "ANY"} ${edge.path_norm}`;
     if (!orphanKeys.has(routeKey)) continue;
     if (!matchesQuery(options.query, routeKey, edge.file)) continue;
     addNode({
