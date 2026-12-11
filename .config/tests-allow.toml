@@ -182,3 +182,8 @@ reason = "atlas is a standalone uv project. Its tests and fixtures live in atlas
 path = "atlas/tests/test_gate.py"
 rule = "location"
 reason = "atlas is a standalone uv project. Its tests and fixtures live in atlas/tests/ and run in the atlas environment."
+
+[[allow]]
+path = "atlas/tests/test_export_ui.py"
+rule = "location"
+reason = "atlas is a standalone uv project. Its tests and fixtures live in atlas/tests/ and run in the atlas environment."

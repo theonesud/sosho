@@ -1,0 +1,289 @@
+import json
+import os
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import duckdb
+
+from atlas.report import scalar
+
+
+def _rows(con: duckdb.DuckDBPyConnection, sql: str, keys: tuple[str, ...]) -> list[dict[str, Any]]:
+    return [dict(zip(keys, row, strict=True)) for row in con.execute(sql).fetchall()]
+
+
+def _units(con: duckdb.DuckDBPyConnection) -> list[dict[str, Any]]:
+    base = con.execute(
+        """
+        SELECT
+            m.unit,
+            count(*)::INTEGER AS file_count,
+            coalesce(sum(m.loc), 0)::INTEGER AS loc,
+            count(*) FILTER (WHERE v.god)::INTEGER AS god_count
+        FROM modules m
+        LEFT JOIN v_module_metrics v ON v.path = m.path
+        GROUP BY m.unit
+        ORDER BY m.unit
+        """
+    ).fetchall()
+    langs_rows = con.execute(
+        "SELECT unit, lang, count(*)::INTEGER FROM modules GROUP BY unit, lang ORDER BY unit, lang"
+    ).fetchall()
+    langs_by_unit: dict[str, dict[str, int]] = {}
+    for unit, lang, count in langs_rows:
+        langs_by_unit.setdefault(unit, {})[lang] = count
+
+    diag_rows = con.execute(
+        """
+        SELECT m.unit, count(*)::INTEGER
+        FROM diagnostics d
+        JOIN modules m ON m.path = d.file
+        GROUP BY m.unit
+        """
+    ).fetchall()
+    diag_by_unit = dict(diag_rows)
+
+    arch_rows = con.execute(
+        """
+        SELECT m.unit, count(*)::INTEGER
+        FROM v_arch_violations a
+        JOIN modules m ON m.path = a.src OR m.path = a.dst
+        GROUP BY m.unit
+        """
+    ).fetchall()
+    arch_by_unit = dict(arch_rows)
+
+    return [
+        {
+            "unit": unit,
+            "file_count": file_count,
+            "loc": loc,
+            "lang_counts": langs_by_unit.get(unit, {}),
+            "god_count": god_count,
+            "diagnostic_count": diag_by_unit.get(unit, 0),
+            "arch_violation_count": arch_by_unit.get(unit, 0),
+        }
+        for unit, file_count, loc, god_count in base
+    ]
+
+
+def _counts(con: duckdb.DuckDBPyConnection, deep: bool) -> dict[str, int]:
+    return {
+        "modules": scalar(con, "SELECT count(*) FROM modules"),
+        "module_edges": scalar(con, "SELECT count(*) FROM module_edges WHERE NOT external"),
+        "api_edges": scalar(con, "SELECT count(*) FROM api_edges"),
+        "api_contracts": scalar(con, "SELECT count(*) FROM api_contracts"),
+        "orphan_endpoints": scalar(
+            con, "SELECT count(*) FROM v_api_drift WHERE issue = 'orphan_endpoint'"
+        ),
+        "broken_calls": scalar(con, "SELECT count(*) FROM v_api_drift WHERE issue = 'broken_call'"),
+        "type_drift": scalar(con, "SELECT count(*) FROM v_type_drift"),
+        "cycles": scalar(con, "SELECT count(*) FROM v_cycles"),
+        "god_modules": scalar(con, "SELECT count(*) FROM v_module_metrics WHERE god"),
+        "arch_violations": scalar(con, "SELECT count(*) FROM v_arch_violations"),
+        "diagnostics": scalar(con, "SELECT count(*) FROM diagnostics"),
+        "duplicates": scalar(con, "SELECT count(*) FROM v_duplicates WHERE NOT is_test"),
+        "complex_functions": scalar(
+            con, "SELECT count(*) FROM v_complexity WHERE issue = 'complex_function'"
+        ),
+        "large_files": scalar(con, "SELECT count(*) FROM v_complexity WHERE issue = 'large_file'"),
+        "dead_symbols": scalar(con, "SELECT count(*) FROM v_dead_symbols") if deep else 0,
+        "doc_drift": scalar(con, "SELECT count(*) FROM v_doc_drift"),
+        "config_drift": scalar(con, "SELECT count(*) FROM v_config_drift"),
+    }
+
+
+def build_ui_snapshot(con: duckdb.DuckDBPyConnection, deep: bool) -> dict[str, Any]:
+    return {
+        "meta": {
+            "generated_at": datetime.now(UTC).isoformat(),
+            "deep": deep,
+            "counts": _counts(con, deep),
+        },
+        "units": _units(con),
+        "modules": _rows(
+            con,
+            """
+            SELECT
+                m.path,
+                m.unit,
+                m.lang,
+                m.loc,
+                coalesce(v.fan_in, 0)::INTEGER AS fan_in,
+                coalesce(v.fan_out, 0)::INTEGER AS fan_out,
+                coalesce(v.instability, 0.0)::DOUBLE AS instability,
+                coalesce(v.god, false) AS god
+            FROM modules m
+            LEFT JOIN v_module_metrics v ON v.path = m.path
+            ORDER BY m.path
+            """,
+            ("path", "unit", "lang", "loc", "fan_in", "fan_out", "instability", "god"),
+        ),
+        "module_edges": _rows(
+            con,
+            (
+                "SELECT src, dst, lang, line FROM module_edges "
+                "WHERE NOT external ORDER BY src, dst, line"
+            ),
+            ("src", "dst", "lang", "line"),
+        ),
+        "cycles": _rows(
+            con,
+            "SELECT cycle, length FROM v_cycles ORDER BY length DESC, cycle",
+            ("cycle", "length"),
+        ),
+        "arch_violations": _rows(
+            con,
+            "SELECT rule, src, dst, line, detail FROM v_arch_violations ORDER BY rule, src, dst",
+            ("rule", "src", "dst", "line", "detail"),
+        ),
+        "api_edges": _rows(
+            con,
+            (
+                "SELECT side, method, path, path_norm, file, line FROM api_edges "
+                "ORDER BY side, path_norm, method, file, line"
+            ),
+            ("side", "method", "path", "path_norm", "file", "line"),
+        ),
+        "api_contracts": _rows(
+            con,
+            """
+            SELECT
+                method, path_norm, backend_model, frontend_schema,
+                b_file, b_line, f_file, f_line, strict
+            FROM api_contracts
+            ORDER BY path_norm, method, f_file, f_line
+            """,
+            (
+                "method",
+                "path_norm",
+                "backend_model",
+                "frontend_schema",
+                "b_file",
+                "b_line",
+                "f_file",
+                "f_line",
+                "strict",
+            ),
+        ),
+        "api_drift": _rows(
+            con,
+            (
+                "SELECT issue, method, path_norm, file, line FROM v_api_drift "
+                "ORDER BY issue, path_norm, file, line"
+            ),
+            ("issue", "method", "path_norm", "file", "line"),
+        ),
+        "type_drift": _rows(
+            con,
+            """
+            SELECT issue, method, path_norm, field, detail, b_file, b_line, f_file, f_line
+            FROM v_type_drift
+            ORDER BY issue, path_norm, field, f_file, f_line
+            """,
+            (
+                "issue",
+                "method",
+                "path_norm",
+                "field",
+                "detail",
+                "b_file",
+                "b_line",
+                "f_file",
+                "f_line",
+            ),
+        ),
+        "hotspots": _rows(
+            con,
+            """
+            SELECT
+                path,
+                unit,
+                commits,
+                fan_in::INTEGER AS fan_in,
+                fan_out::INTEGER AS fan_out,
+                violations::INTEGER AS violations,
+                cov_hits::INTEGER AS cov_hits,
+                score
+            FROM v_untested_hotspots
+            LIMIT 60
+            """,
+            ("path", "unit", "commits", "fan_in", "fan_out", "violations", "cov_hits", "score"),
+        ),
+        "complexity": _rows(
+            con,
+            (
+                "SELECT issue, lang, file, line, name, value FROM v_complexity "
+                "ORDER BY issue, value DESC, file, line"
+            ),
+            ("issue", "lang", "file", "line", "name", "value"),
+        ),
+        "duplicates": _rows(
+            con,
+            """
+            SELECT clone_id, lang, tokens, lines, file_a, start_a, end_a, file_b, start_b, end_b
+            FROM v_duplicates
+            WHERE NOT is_test
+            ORDER BY tokens DESC, file_a, start_a
+            """,
+            (
+                "clone_id",
+                "lang",
+                "tokens",
+                "lines",
+                "file_a",
+                "start_a",
+                "end_a",
+                "file_b",
+                "start_b",
+                "end_b",
+            ),
+        ),
+        "diagnostics": _rows(
+            con,
+            (
+                "SELECT tool, code, category, message, file, line, top_dir FROM diagnostics "
+                "ORDER BY file, line, code"
+            ),
+            ("tool", "code", "category", "message", "file", "line", "top_dir"),
+        ),
+        "dead_symbols": (
+            _rows(
+                con,
+                (
+                    "SELECT lang, kind, name, file, line, symbol FROM v_dead_symbols "
+                    "ORDER BY file, line, name"
+                ),
+                ("lang", "kind", "name", "file", "line", "symbol"),
+            )
+            if deep
+            else []
+        ),
+        "config_drift": _rows(
+            con,
+            (
+                "SELECT source, line, kind, target FROM v_config_drift "
+                "ORDER BY source, line, kind, target"
+            ),
+            ("source", "line", "kind", "target"),
+        ),
+        "doc_drift": _rows(
+            con,
+            "SELECT doc, line, kind, target FROM v_doc_drift ORDER BY doc, line, kind, target",
+            ("doc", "line", "kind", "target"),
+        ),
+    }
+
+
+def export_ui_snapshot(con: duckdb.DuckDBPyConnection, data: Path, deep: bool) -> Path:
+    data.mkdir(parents=True, exist_ok=True)
+    target = data / "ui.json"
+    temp = data / "ui.json.tmp"
+    payload = build_ui_snapshot(con, deep)
+    with temp.open("w", encoding="utf-8") as handle:
+        json.dump(payload, handle, separators=(",", ":"))
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(temp, target)
+    return target

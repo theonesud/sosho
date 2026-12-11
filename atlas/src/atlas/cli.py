@@ -9,6 +9,7 @@ import typer
 from atlas import (
     codemod,
     explore,
+    export_ui,
     gate,
     graph,
     intelligence,
@@ -528,6 +529,20 @@ def explore_promote(
     except (explore.ExploreError, vcs.VcsError) as error:
         raise fail(str(error)) from error
     typer.echo(f"promoted: {name}")
+
+
+@app.command("export-ui", help="Write ui.json snapshot from the existing database.")
+def export_ui_cmd(data: DataOpt = Path(".atlas")) -> None:
+    path = data / "world.duckdb"
+    if not path.is_file():
+        raise fail("no database found, run atlas sync first")
+    con = duckdb.connect(str(path), read_only=True)
+    try:
+        deep = report.scalar(con, "SELECT count(*) FROM symbols") > 0
+        out = export_ui.export_ui_snapshot(con, data.resolve(), deep)
+    finally:
+        con.close()
+    typer.echo(f"exported: {out}")
 
 
 @app.command("gate", help="Fail only if metrics regress relative to a baseline Git ref.")

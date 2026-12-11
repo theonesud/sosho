@@ -6,6 +6,7 @@ import typer
 
 from atlas.config import load_config
 from atlas.db import connect, reset
+from atlas.export_ui import export_ui_snapshot
 from atlas.ingest import (
     backend,
     cochange,
@@ -66,6 +67,7 @@ def sync_db(
     cochange_rows = cochange.ingest(con, root, config)
     coverage_rows = coverage.ingest(con, root, config)
     intent_rows = intent.ingest(con, root, data)
+    export_ui_snapshot(con, data, deep)
     if echo:
         for table, count in con.execute(TABLE_COUNTS).fetchall():
             typer.echo(f"{table}: {count}")
