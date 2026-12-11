@@ -67,18 +67,30 @@ def render_template(node: Node, consts: Consts) -> tuple[str, bool]:
     return out, complete
 
 
-def collect_consts(sources: list[Source]) -> Consts:
-    consts: Consts = {}
-    declarators = [n for s in sources for n in walk(s.root) if n.type == "variable_declarator"]
+def collect_consts(sources: list[Source]) -> dict[str, Consts]:
+    exported: Consts = {}
+    per_file: dict[str, Consts] = {s.rel: {} for s in sources}
     for _ in range(3):
-        for node in declarators:
-            name = node.child_by_field_name("name")
-            if name is None or name.type != "identifier":
-                continue
-            value = render(node.child_by_field_name("value"), consts)
-            if value is not None and value[1] and text(name) not in consts:
-                consts[text(name)] = value[0]
-    return consts
+        for source in sources:
+            consts = per_file[source.rel]
+            merged = {**exported, **consts}
+            for node in walk(source.root):
+                if node.type != "variable_declarator":
+                    continue
+                name = node.child_by_field_name("name")
+                if name is None or name.type != "identifier":
+                    continue
+                value = render(node.child_by_field_name("value"), merged)
+                if value is not None and value[1] and text(name) not in consts:
+                    consts[text(name)] = value[0]
+                    is_export = (
+                        node.parent is not None
+                        and node.parent.parent is not None
+                        and node.parent.parent.type == "export_statement"
+                    )
+                    if is_export:
+                        exported.setdefault(text(name), value[0])
+    return {rel: {**exported, **consts} for rel, consts in per_file.items()}
 
 
 def pair_string(obj: Node, key: str, consts: Consts) -> str | None:
@@ -157,7 +169,11 @@ def scan_source(source: Source, consts: Consts, config: Config) -> tuple[list[Ed
         if node.type == "call_expression":
             func = node.child_by_field_name("function")
             args = node.child_by_field_name("arguments")
-            name = text(func) if func is not None and func.type == "identifier" else ""
+            name = ""
+            if func is not None and func.type == "identifier":
+                name = text(func)
+            elif func is not None and func.type == "member_expression":
+                name = text(func.child_by_field_name("property"))
             if name in config.fetch_wrappers and args is not None and args.named_children:
                 first = args.named_children[0]
                 value = render(first, consts)
@@ -206,7 +222,7 @@ def ingest(con: duckdb.DuckDBPyConnection, root: Path, config: Config) -> int:
     consts = collect_consts(sources)
     rows = 0
     for source in sources:
-        edges, envs = scan_source(source, consts, config)
+        edges, envs = scan_source(source, consts[source.rel], config)
         insert_many(
             con,
             "INSERT INTO api_edges VALUES ('frontend', ?, ?, ?, ?, ?)",

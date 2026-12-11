@@ -94,3 +94,63 @@ def test_ingest_journey(tmp_path: Path) -> None:
         assert con.execute("SELECT * FROM diagnostics WHERE code = 'F401'").fetchall() == []
     finally:
         con.close()
+
+
+def test_parser_edge_cases(tmp_path: Path) -> None:
+    repo = copy_repo(tmp_path)
+    (repo / "backend" / "sub_routes.py").write_text(
+        "from fastapi import APIRouter\n"
+        "router = APIRouter()\n"
+        '@router.websocket("/ws")\n'
+        "def ws() -> None: ...\n",
+        encoding="utf-8",
+    )
+    (repo / "backend" / "api.py").write_text(
+        (repo / "backend" / "api.py").read_text(encoding="utf-8")
+        + "\nimport backend.sub_routes\n"
+        + 'app.include_router(backend.sub_routes.router, prefix="/api")\n'
+        + 'app.add_api_route("/api/ping", lambda: None, methods=["HEAD", "GET"])\n',
+        encoding="utf-8",
+    )
+    (repo / "backend" / "extra_settings.py").write_text(
+        "from os import getenv\n"
+        "import os\n"
+        "from backend.settings import Settings\n"
+        "class ExtraSettings(Settings):\n"
+        "    extra_flag: str\n"
+        'v1 = os.environ.pop("POP_KEY", "")\n'
+        'v2 = getenv("BARE_GETENV", "")\n',
+        encoding="utf-8",
+    )
+    (repo / "frontend" / "a.ts").write_text(
+        'const BASE = "/api/alpha";\nexport const callA = () => api.get(`${BASE}/one`);\n',
+        encoding="utf-8",
+    )
+    (repo / "frontend" / "b.ts").write_text(
+        'const BASE = "/api/beta";\nexport const callB = () => api.post(`${BASE}/two`);\n',
+        encoding="utf-8",
+    )
+    con = connect(tmp_path / ".atlas" / "world.duckdb")
+    try:
+        reset(con)
+        config = load_config(repo)
+        backend.ingest(con, repo, config)
+        frontend.ingest(con, repo, config)
+        routes = set(
+            con.execute("SELECT method, path_norm FROM api_edges WHERE side = 'backend'").fetchall()
+        )
+        assert ("WS", "/api/ws") in routes
+        assert ("HEAD", "/api/ping") in routes
+        assert ("GET", "/api/ping") in routes
+        rows = con.execute("SELECT DISTINCT name FROM env_vars WHERE role = 'read_py'").fetchall()
+        envs = {r[0] for r in rows}
+        assert {"EXTRA_FLAG", "POP_KEY", "BARE_GETENV"} <= envs
+        fe_routes = set(
+            con.execute(
+                "SELECT method, path_norm FROM api_edges WHERE side = 'frontend'"
+            ).fetchall()
+        )
+        assert ("GET", "/alpha/one") in fe_routes
+        assert ("POST", "/beta/two") in fe_routes
+    finally:
+        con.close()

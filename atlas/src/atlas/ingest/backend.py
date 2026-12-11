@@ -10,6 +10,7 @@ from atlas.ingest.parse import line_of, parse, text, walk
 from atlas.ingest.paths import join, normalize
 
 METHODS = ("get", "post", "put", "patch", "delete")
+ROUTE_DECORATORS = (*METHODS, "api_route", "websocket")
 ROUTER_FACTORIES = ("APIRouter", "FastAPI")
 Ref = tuple[str, ...]
 RouterId = tuple[str, str]
@@ -65,8 +66,10 @@ def ref_of(node: Node) -> Ref | None:
     if node.type == "attribute":
         obj = node.child_by_field_name("object")
         attr = text(node.child_by_field_name("attribute"))
-        if obj is not None and obj.type == "identifier":
-            return (text(obj), attr)
+        if obj is not None:
+            head = ref_of(obj)
+            if head is not None:
+                return (*head, attr)
     return None
 
 
@@ -77,6 +80,9 @@ def collect_imports(module: Module, node: Node) -> None:
                 target = text(name.child_by_field_name("name"))
                 alias = text(name.child_by_field_name("alias"))
                 module.imports[alias] = (target, None)
+            else:
+                target = text(name)
+                module.imports[target] = (target, None)
         return
     source = node.child_by_field_name("module_name")
     base = text(source)
@@ -96,17 +102,36 @@ def collect_imports(module: Module, node: Node) -> None:
         module.imports[alias] = (base, text(target))
 
 
+def route_methods(call: Node) -> list[str]:
+    node = keyword(call, "methods")
+    if node is None or node.type not in ("list", "tuple", "set"):
+        return ["GET"]
+    found = [s.upper() for item in node.named_children if (s := string_value(item))]
+    return found or ["GET"]
+
+
 def scan_routing(module: Module, root: Node) -> None:
     loops: dict[str, list[Ref]] = {}
-    for node in walk(root):
+
+    def visit(node: Node) -> None:
         if node.type in ("import_statement", "import_from_statement"):
             collect_imports(module, node)
-        elif node.type == "for_statement":
+            return
+        if node.type == "for_statement":
             left, right = node.child_by_field_name("left"), node.child_by_field_name("right")
+            key = text(left) if left is not None else ""
+            prev = loops.get(key)
             if left is not None and right is not None and right.type in ("tuple", "list"):
                 refs = [ref_of(item) for item in right.named_children]
-                loops[text(left)] = [r for r in refs if r is not None]
-        elif node.type == "assignment":
+                loops[key] = [r for r in refs if r is not None]
+            for child in node.children:
+                visit(child)
+            if prev is None:
+                loops.pop(key, None)
+            else:
+                loops[key] = prev
+            return
+        if node.type == "assignment":
             call = node.child_by_field_name("right")
             left = node.child_by_field_name("left")
             factory = text(call.child_by_field_name("function")) if call is not None else ""
@@ -116,6 +141,11 @@ def scan_routing(module: Module, root: Node) -> None:
             scan_decorator(module, node)
         elif node.type == "call":
             scan_include(module, node, loops)
+            scan_add_api_route(module, node)
+        for child in node.children:
+            visit(child)
+
+    visit(root)
 
 
 def scan_decorator(module: Module, node: Node) -> None:
@@ -125,11 +155,33 @@ def scan_decorator(module: Module, node: Node) -> None:
         return
     obj, method = func.child_by_field_name("object"), text(func.child_by_field_name("attribute"))
     args = positional(call)
-    if obj is None or obj.type != "identifier" or method not in METHODS or not args:
+    if obj is None or obj.type != "identifier" or method not in ROUTE_DECORATORS or not args:
+        return
+    path = string_value(args[0])
+    if path is None:
+        return
+    if method == "websocket":
+        module.routes.append((text(obj), "WS", path, line_of(node)))
+    elif method == "api_route":
+        for verb in route_methods(call):
+            module.routes.append((text(obj), verb, path, line_of(node)))
+    else:
+        module.routes.append((text(obj), method.upper(), path, line_of(node)))
+
+
+def scan_add_api_route(module: Module, node: Node) -> None:
+    func = node.child_by_field_name("function")
+    if func is None or func.type != "attribute":
+        return
+    if text(func.child_by_field_name("attribute")) != "add_api_route":
+        return
+    obj, args = func.child_by_field_name("object"), positional(node)
+    if obj is None or obj.type != "identifier" or not args:
         return
     path = string_value(args[0])
     if path is not None:
-        module.routes.append((text(obj), method.upper(), path, line_of(node)))
+        for verb in route_methods(node):
+            module.routes.append((text(obj), verb, path, line_of(node)))
 
 
 def scan_include(module: Module, node: Node, loops: dict[str, list[Ref]]) -> None:
@@ -151,18 +203,22 @@ def scan_include(module: Module, node: Node, loops: dict[str, list[Ref]]) -> Non
 
 
 def resolve(modules: dict[str, Module], module: Module, ref: Ref) -> RouterId | None:
-    imported = module.imports.get(ref[0])
     if len(ref) == 1:
         if ref[0] in module.routers:
             return (module.name, ref[0])
+        imported = module.imports.get(ref[0])
         if imported is not None and imported[1] is not None:
             return (imported[0], imported[1])
         return None
+    mod_ref = ".".join(ref[:-1])
+    imported = module.imports.get(mod_ref) or module.imports.get(ref[0])
     if imported is None:
         return None
     base, member = imported
     target = base if member is None else f"{base}.{member}"
-    return (target, ref[1]) if target in modules else None
+    if target not in modules and mod_ref in modules:
+        target = mod_ref
+    return (target, ref[-1]) if target in modules else None
 
 
 def mounted_paths(modules: dict[str, Module]) -> list[tuple[Module, str, str, int]]:
@@ -195,14 +251,27 @@ def mounted_paths(modules: dict[str, Module]) -> list[tuple[Module, str, str, in
     return result
 
 
+def has_os_getenv(root: Node) -> bool:
+    for node in walk(root):
+        if node.type != "import_from_statement":
+            continue
+        if text(node.child_by_field_name("module_name")) == "os":
+            names = [text(n) for n in node.children_by_field_name("name")]
+            if "getenv" in names:
+                return True
+    return False
+
+
 def env_reads(root: Node) -> list[tuple[str, int]]:
+    bare_getenv = has_os_getenv(root)
+    funcs = ("os.getenv", "os.environ.get", "os.environ.pop")
     found: list[tuple[str, int]] = []
     for node in walk(root):
         name: str | None = None
         if node.type == "call":
             func = text(node.child_by_field_name("function"))
             args = positional(node)
-            if func in ("os.getenv", "os.environ.get") and args:
+            if (func in funcs or (bare_getenv and func == "getenv")) and args:
                 name = string_value(args[0])
         elif node.type == "subscript" and text(node.child_by_field_name("value")) == "os.environ":
             name = string_value(node.child_by_field_name("subscript"))
@@ -241,8 +310,31 @@ def alias_names(value: Node | None) -> list[str]:
     return names
 
 
-def settings_fields(root: Node) -> list[tuple[str, int]]:
+def settings_classes(trees: dict[str, Node]) -> set[str]:
+    bases_of: dict[str, set[str]] = {}
+    for tree in trees.values():
+        for node in walk(tree):
+            if node.type != "class_definition":
+                continue
+            bases = node.child_by_field_name("superclasses")
+            if bases is None:
+                continue
+            name = text(node.child_by_field_name("name"))
+            bases_of.setdefault(name, set()).update(
+                text(b).rsplit(".", 1)[-1] for b in bases.named_children
+            )
     known = {"BaseSettings"}
+    changed = True
+    while changed:
+        changed = False
+        for name, bases in bases_of.items():
+            if name not in known and (bases & known):
+                known.add(name)
+                changed = True
+    return known
+
+
+def settings_fields(root: Node, known: set[str]) -> list[tuple[str, int]]:
     found: list[tuple[str, int]] = []
     for node in walk(root):
         if node.type != "class_definition":
@@ -253,7 +345,6 @@ def settings_fields(root: Node) -> list[tuple[str, int]]:
             continue
         if not any(text(b).rsplit(".", 1)[-1] in known for b in bases.named_children):
             continue
-        known.add(text(node.child_by_field_name("name")))
         prefix = class_prefix(body)
         for stmt in body.named_children:
             field_node = stmt.named_children[0] if stmt.type == "expression_statement" else stmt
@@ -273,16 +364,20 @@ def settings_fields(root: Node) -> list[tuple[str, int]]:
 
 def ingest(con: duckdb.DuckDBPyConnection, root: Path, config: Config) -> int:
     modules: dict[str, Module] = {}
+    trees: dict[str, Node] = {}
     env: list[tuple[str, str, str, int]] = []
     for rel in walk_files(root, config):
         if not rel.endswith(".py"):
             continue
         tree = parse("python", (root / rel).read_bytes())
+        trees[rel] = tree
         module = Module(module_name(rel), rel)
         scan_routing(module, tree)
         modules[module.name] = module
         env.extend((name, "read_py", rel, line) for name, line in env_reads(tree))
-        env.extend((name, "read_py", rel, line) for name, line in settings_fields(tree))
+    known = settings_classes(trees)
+    for rel, tree in trees.items():
+        env.extend((name, "read_py", rel, line) for name, line in settings_fields(tree, known))
     edges = [
         ("backend", method, path, normalize(path), module.file, line)
         for module, method, path, line in mounted_paths(modules)
