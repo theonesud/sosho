@@ -23,8 +23,13 @@ const TREE_V_GAP = 56;
 const GRID_H_GAP = 14;
 const GRID_V_GAP = 16;
 const ROW_V_GAP = 36;
-const MAX_BRANCH_ROW_WIDTH = 1800;
 const LEAF_WRAP_MIN = 4;
+
+function rowMaxWidth(id: string, kind: AtlasNodeKind): number {
+  if (id === "root:sosho") return 20000;
+  if (kind === "folder") return 7200;
+  return 2400;
+}
 
 export type RawNode = Omit<AtlasGraphNode, "rect">;
 
@@ -127,6 +132,7 @@ function finalize(
 function packRows(
   items: readonly string[],
   measures: ReadonlyMap<string, SubtreeMeasure>,
+  maxRowWidth: number,
 ): readonly (readonly string[])[] {
   const rows: string[][] = [];
   let current: string[] = [];
@@ -135,7 +141,7 @@ function packRows(
   for (const item of items) {
     const itemWidth = measures.get(item)?.width ?? NODE_DIMENSIONS.file.width;
     const gap = current.length > 0 ? TREE_H_GAP : 0;
-    if (current.length > 0 && rowWidth + gap + itemWidth > MAX_BRANCH_ROW_WIDTH) {
+    if (current.length > 0 && rowWidth + gap + itemWidth > maxRowWidth) {
       rows.push(current);
       current = [item];
       rowWidth = itemWidth;
@@ -182,7 +188,7 @@ function measureSubtree(
   const useLeafGrid = leaves.length >= LEAF_WRAP_MIN;
   const rowItems = useLeafGrid ? branches : kids;
   for (const item of rowItems) measureSubtree(item, nodeMap, children, measures);
-  const branchRows = packRows(rowItems, measures);
+  const branchRows = packRows(rowItems, measures, rowMaxWidth(id, self?.kind ?? "file"));
 
   let contentWidth = 0;
   let contentHeight = 0;
