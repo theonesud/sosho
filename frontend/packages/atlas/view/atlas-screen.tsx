@@ -56,7 +56,6 @@ function AtlasReady({
   const {
     issuesOnly,
     setIssuesOnly,
-    query,
     blastEnabled,
     setBlastEnabled,
     showAllWires,
@@ -70,10 +69,7 @@ function AtlasReady({
   offsetsRef.current = offsets;
   const probe = useRef<CanvasProbe | null>(null);
 
-  const baseGraph = useMemo(
-    () => buildUnifiedGraph(snapshot, { unit: route.unit, file: route.file, query }),
-    [snapshot, route.unit, route.file, query],
-  );
+  const baseGraph = useMemo(() => buildUnifiedGraph(snapshot), [snapshot]);
   const graph = useMemo(() => applyNodeOffsets(baseGraph, offsets), [baseGraph, offsets]);
   const nodeById = useMemo(() => new Map(graph.nodes.map((n) => [n.id, n])), [graph.nodes]);
 
@@ -123,9 +119,9 @@ function AtlasReady({
       visibleEdgesFor(graph, {
         selectedNodeId: activeNode?.id ?? null,
         blastEdgeIds: blast?.edgeIds ?? null,
-        showAllWires,
+        activeIssues: new Set(),
       }),
-    [graph, activeNode, blast, showAllWires],
+    [graph, activeNode, blast],
   );
 
   const blastRoleFor = (id: string): BlastRole => {

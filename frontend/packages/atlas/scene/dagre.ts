@@ -1,17 +1,45 @@
-import dagre from "@dagrejs/dagre";
 import type { Point, Rect, Scene, SceneEdge, SceneNode } from "../../../shell/canvas/scene";
-import type { AtlasGraph, AtlasGraphEdge, AtlasGraphNode } from "./types";
+import type {
+  AtlasGraph,
+  AtlasGraphEdge,
+  AtlasGraphNode,
+  AtlasIssueKey,
+  AtlasNodeKind,
+} from "./types";
 
-const NODE_WIDTH = 176;
-const NODE_HEIGHT = 76;
+const NODE_DIMENSIONS: Readonly<
+  Record<AtlasNodeKind, { readonly width: number; readonly height: number }>
+> = {
+  folder: { width: 184, height: 54 },
+  file: { width: 160, height: 44 },
+  class: { width: 136, height: 36 },
+  function: { width: 124, height: 30 },
+  variable: { width: 112, height: 26 },
+};
+
 const MARGIN = 64;
 const TREE_H_GAP = 18;
-const TREE_V_GAP = 128;
-const GRID_H_GAP = 16;
-const GRID_V_GAP = 20;
+const TREE_V_GAP = 56;
+const GRID_H_GAP = 14;
+const GRID_V_GAP = 16;
+const ROW_V_GAP = 36;
+const MAX_BRANCH_ROW_WIDTH = 1800;
 const LEAF_WRAP_MIN = 4;
 
 export type RawNode = Omit<AtlasGraphNode, "rect">;
+
+interface BoxSize {
+  readonly width: number;
+  readonly height: number;
+}
+
+interface SubtreeMeasure {
+  readonly width: number;
+  readonly height: number;
+  readonly branchRows: readonly (readonly string[])[];
+  readonly leaves: readonly string[];
+  readonly leafCols: number;
+}
 
 function anchorBottom(rect: Rect): Point {
   return { x: rect.x + rect.width / 2, y: rect.y + rect.height };
@@ -19,6 +47,10 @@ function anchorBottom(rect: Rect): Point {
 
 function anchorTop(rect: Rect): Point {
   return { x: rect.x + rect.width / 2, y: rect.y };
+}
+
+function nodeSize(kind: AtlasNodeKind): BoxSize {
+  return NODE_DIMENSIONS[kind];
 }
 
 function toSceneEdge(
@@ -46,12 +78,11 @@ function finalize(
   treeEdges: readonly AtlasGraphEdge[],
   depEdges: readonly AtlasGraphEdge[],
   rects: ReadonlyMap<string, Rect>,
-  vias: ReadonlyMap<string, readonly Point[]>,
 ): AtlasGraph {
   const sceneNodes = new Map<string, SceneNode>();
   const nodes: AtlasGraphNode[] = [];
-  let maxX = MARGIN * 2 + NODE_WIDTH;
-  let maxY = MARGIN * 2 + NODE_HEIGHT;
+  let maxX = MARGIN * 2 + NODE_DIMENSIONS.folder.width;
+  let maxY = MARGIN * 2 + NODE_DIMENSIONS.folder.height;
 
   for (const raw of rawNodes) {
     const rect = rects.get(raw.id);
@@ -81,7 +112,7 @@ function finalize(
     if (!fromBox || !toBox || edge.from === edge.to) continue;
     validDeps.push(edge);
     if (edge.severity !== "ok") markedEdges.add(edge.id);
-    sceneEdges.push(toSceneEdge(edge, fromBox, toBox, vias.get(edge.id) ?? []));
+    sceneEdges.push(toSceneEdge(edge, fromBox, toBox));
   }
 
   const scene: Scene = {
@@ -93,56 +124,168 @@ function finalize(
   return { scene, nodes, edges: validTree, depEdges: validDeps, markedEdges };
 }
 
-export function layoutGraph(
-  rawNodes: readonly RawNode[],
-  depEdges: readonly AtlasGraphEdge[],
-): AtlasGraph {
-  const graph = new dagre.graphlib.Graph();
-  graph.setGraph({
-    rankdir: "TB",
-    ranker: "network-simplex",
-    nodesep: 52,
-    ranksep: 88,
-    edgesep: 24,
-    marginx: MARGIN,
-    marginy: MARGIN,
-  });
-  graph.setDefaultEdgeLabel(() => ({}));
+function packRows(
+  items: readonly string[],
+  measures: ReadonlyMap<string, SubtreeMeasure>,
+): readonly (readonly string[])[] {
+  const rows: string[][] = [];
+  let current: string[] = [];
+  let rowWidth = 0;
 
-  for (const node of rawNodes) {
-    graph.setNode(node.id, { width: NODE_WIDTH, height: NODE_HEIGHT });
-  }
-  const nodeIds = new Set(rawNodes.map((n) => n.id));
-  const validEdges = depEdges.filter(
-    (edge) => edge.from !== edge.to && nodeIds.has(edge.from) && nodeIds.has(edge.to),
-  );
-  for (const edge of validEdges) {
-    graph.setEdge(edge.from, edge.to);
-  }
-  dagre.layout(graph);
-
-  const rects = new Map<string, Rect>();
-  for (const raw of rawNodes) {
-    const pos = graph.node(raw.id);
-    rects.set(raw.id, {
-      x: Math.round(pos.x - NODE_WIDTH / 2),
-      y: Math.round(pos.y - NODE_HEIGHT / 2),
-      width: NODE_WIDTH,
-      height: NODE_HEIGHT,
-    });
-  }
-
-  const vias = new Map<string, readonly Point[]>();
-  for (const edge of validEdges) {
-    const routed = graph.edge(edge.from, edge.to);
-    if (routed && Array.isArray(routed.points) && routed.points.length > 2) {
-      vias.set(
-        edge.id,
-        routed.points.slice(1, -1).map((p: Point) => ({ x: Math.round(p.x), y: Math.round(p.y) })),
-      );
+  for (const item of items) {
+    const itemWidth = measures.get(item)?.width ?? NODE_DIMENSIONS.file.width;
+    const gap = current.length > 0 ? TREE_H_GAP : 0;
+    if (current.length > 0 && rowWidth + gap + itemWidth > MAX_BRANCH_ROW_WIDTH) {
+      rows.push(current);
+      current = [item];
+      rowWidth = itemWidth;
+    } else {
+      current.push(item);
+      rowWidth += gap + itemWidth;
     }
   }
-  return finalize(rawNodes, [], validEdges, rects, vias);
+  if (current.length > 0) rows.push(current);
+  return rows;
+}
+
+function measureSubtree(
+  id: string,
+  nodeMap: ReadonlyMap<string, RawNode>,
+  children: ReadonlyMap<string, readonly string[]>,
+  measures: Map<string, SubtreeMeasure>,
+): SubtreeMeasure {
+  const cached = measures.get(id);
+  if (cached) return cached;
+  const self = nodeMap.get(id);
+  const selfBox = nodeSize(self?.kind ?? "file");
+  const kids = children.get(id) ?? [];
+
+  if (kids.length === 0) {
+    const leafMeasure: SubtreeMeasure = {
+      width: selfBox.width,
+      height: selfBox.height,
+      branchRows: [],
+      leaves: [],
+      leafCols: 0,
+    };
+    measures.set(id, leafMeasure);
+    return leafMeasure;
+  }
+
+  const branches: string[] = [];
+  const leaves: string[] = [];
+  for (const kid of kids) {
+    if ((children.get(kid)?.length ?? 0) > 0) branches.push(kid);
+    else leaves.push(kid);
+  }
+
+  const useLeafGrid = leaves.length >= LEAF_WRAP_MIN;
+  const rowItems = useLeafGrid ? branches : kids;
+  for (const item of rowItems) measureSubtree(item, nodeMap, children, measures);
+  const branchRows = packRows(rowItems, measures);
+
+  let contentWidth = 0;
+  let contentHeight = 0;
+  for (let r = 0; r < branchRows.length; r += 1) {
+    const row = branchRows[r] ?? [];
+    let rw = 0;
+    let rh = 0;
+    for (let c = 0; c < row.length; c += 1) {
+      const m = measures.get(row[c] ?? "");
+      if (!m) continue;
+      if (c > 0) rw += TREE_H_GAP;
+      rw += m.width;
+      rh = Math.max(rh, m.height);
+    }
+    contentWidth = Math.max(contentWidth, rw);
+    if (r > 0) contentHeight += ROW_V_GAP;
+    contentHeight += rh;
+  }
+
+  const leafCols = useLeafGrid ? Math.min(5, Math.max(2, Math.ceil(Math.sqrt(leaves.length)))) : 0;
+  if (useLeafGrid && leaves.length > 0) {
+    const leafKind = nodeMap.get(leaves[0] ?? "")?.kind ?? "function";
+    const leafBox = nodeSize(leafKind);
+    const gridW = leafCols * leafBox.width + (leafCols - 1) * GRID_H_GAP;
+    const gridRows = Math.ceil(leaves.length / leafCols);
+    const gridH = gridRows * leafBox.height + (gridRows - 1) * GRID_V_GAP;
+    contentWidth = Math.max(contentWidth, gridW);
+    if (branchRows.length > 0) contentHeight += ROW_V_GAP;
+    contentHeight += gridH;
+  }
+
+  const total: SubtreeMeasure = {
+    width: Math.max(selfBox.width, contentWidth),
+    height: selfBox.height + TREE_V_GAP + contentHeight,
+    branchRows,
+    leaves: useLeafGrid ? leaves : [],
+    leafCols,
+  };
+  measures.set(id, total);
+  return total;
+}
+
+function placeSubtree(
+  id: string,
+  left: number,
+  top: number,
+  nodeMap: ReadonlyMap<string, RawNode>,
+  measures: ReadonlyMap<string, SubtreeMeasure>,
+  rects: Map<string, Rect>,
+): void {
+  const self = nodeMap.get(id);
+  const selfBox = nodeSize(self?.kind ?? "file");
+  const measure = measures.get(id);
+  const span = measure?.width ?? selfBox.width;
+  rects.set(id, {
+    x: Math.round(left + (span - selfBox.width) / 2),
+    y: Math.round(top),
+    width: selfBox.width,
+    height: selfBox.height,
+  });
+  if (!measure) return;
+
+  let cursorY = top + selfBox.height + TREE_V_GAP;
+  for (const row of measure.branchRows) {
+    let rowW = 0;
+    let rowH = 0;
+    for (let i = 0; i < row.length; i += 1) {
+      const m = measures.get(row[i] ?? "");
+      if (!m) continue;
+      if (i > 0) rowW += TREE_H_GAP;
+      rowW += m.width;
+      rowH = Math.max(rowH, m.height);
+    }
+    let cursorX = left + (span - rowW) / 2;
+    for (const item of row) {
+      const m = measures.get(item);
+      if (!m) continue;
+      placeSubtree(item, cursorX, cursorY, nodeMap, measures, rects);
+      cursorX += m.width + TREE_H_GAP;
+    }
+    cursorY += rowH + ROW_V_GAP;
+  }
+
+  if (measure.leaves.length > 0 && measure.leafCols > 0) {
+    const leafKind = nodeMap.get(measure.leaves[0] ?? "")?.kind ?? "function";
+    const leafBox = nodeSize(leafKind);
+    const cols = measure.leafCols;
+    const gridW = cols * leafBox.width + (cols - 1) * GRID_H_GAP;
+    const gridLeft = left + (span - gridW) / 2;
+    for (let i = 0; i < measure.leaves.length; i += 1) {
+      const leaf = measure.leaves[i];
+      if (!leaf) continue;
+      const box = nodeSize(nodeMap.get(leaf)?.kind ?? leafKind);
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      rects.set(leaf, {
+        x: Math.round(gridLeft + col * (leafBox.width + GRID_H_GAP)),
+        y: Math.round(cursorY + row * (leafBox.height + GRID_V_GAP)),
+        width: box.width,
+        height: box.height,
+      });
+    }
+  }
 }
 
 export function layoutTreeGraph(
@@ -150,6 +293,9 @@ export function layoutTreeGraph(
   treeEdges: readonly AtlasGraphEdge[],
   depEdges: readonly AtlasGraphEdge[],
 ): AtlasGraph {
+  const nodeMap = new Map<string, RawNode>();
+  for (const raw of rawNodes) nodeMap.set(raw.id, raw);
+
   const children = new Map<string, string[]>();
   const hasParent = new Set<string>();
   for (const edge of treeEdges) {
@@ -159,102 +305,42 @@ export function layoutTreeGraph(
     hasParent.add(edge.to);
   }
 
-  const leafCols = (leafCount: number): number => (leafCount >= 9 ? 3 : 2);
-
-  const splitKids = (id: string) => {
-    const kids = children.get(id) ?? [];
-    const branches: string[] = [];
-    const leaves: string[] = [];
-    for (const kid of kids) {
-      if ((children.get(kid)?.length ?? 0) > 0) branches.push(kid);
-      else leaves.push(kid);
-    }
-    return { kids, branches, leaves };
-  };
-
-  const widths = new Map<string, number>();
-  const measure = (id: string): number => {
-    const { kids, branches, leaves } = splitKids(id);
-    if (kids.length === 0) {
-      widths.set(id, NODE_WIDTH);
-      return NODE_WIDTH;
-    }
-    if (leaves.length < LEAF_WRAP_MIN) {
-      let total = 0;
-      for (let i = 0; i < kids.length; i += 1) {
-        const kid = kids[i];
-        if (!kid) continue;
-        if (i > 0) total += TREE_H_GAP;
-        total += measure(kid);
-      }
-      const span = Math.max(NODE_WIDTH, total);
-      widths.set(id, span);
-      return span;
-    }
-    let total = 0;
-    for (let i = 0; i < branches.length; i += 1) {
-      const branch = branches[i];
-      if (!branch) continue;
-      if (i > 0) total += TREE_H_GAP;
-      total += measure(branch);
-    }
-    const cols = leafCols(leaves.length);
-    const gridW = cols * NODE_WIDTH + (cols - 1) * GRID_H_GAP;
-    if (branches.length > 0) total += TREE_H_GAP;
-    total += gridW;
-    const span = Math.max(NODE_WIDTH, total);
-    widths.set(id, span);
-    return span;
-  };
-
   const roots = rawNodes.filter((n) => !hasParent.has(n.id)).map((n) => n.id);
+  const measures = new Map<string, SubtreeMeasure>();
+  for (const root of roots) measureSubtree(root, nodeMap, children, measures);
+
   const rects = new Map<string, Rect>();
-
-  const place = (id: string, left: number, depth: number): void => {
-    const span = widths.get(id) ?? NODE_WIDTH;
-    const x = Math.round(left + (span - NODE_WIDTH) / 2);
-    const y = MARGIN + depth * (NODE_HEIGHT + TREE_V_GAP);
-    rects.set(id, { x, y, width: NODE_WIDTH, height: NODE_HEIGHT });
-    const { kids, branches, leaves } = splitKids(id);
-    if (leaves.length < LEAF_WRAP_MIN) {
-      let cursor = left;
-      for (const kid of kids) {
-        const kidSpan = widths.get(kid) ?? NODE_WIDTH;
-        place(kid, cursor, depth + 1);
-        cursor += kidSpan + TREE_H_GAP;
-      }
-      return;
-    }
-    let cursor = left;
-    for (const branch of branches) {
-      const branchSpan = widths.get(branch) ?? NODE_WIDTH;
-      place(branch, cursor, depth + 1);
-      cursor += branchSpan + TREE_H_GAP;
-    }
-    const cols = leafCols(leaves.length);
-    const gridStartY = MARGIN + (depth + 1) * (NODE_HEIGHT + TREE_V_GAP);
-    for (let i = 0; i < leaves.length; i += 1) {
-      const leaf = leaves[i];
-      if (!leaf) continue;
-      const col = i % cols;
-      const row = Math.floor(i / cols);
-      rects.set(leaf, {
-        x: Math.round(cursor + col * (NODE_WIDTH + GRID_H_GAP)),
-        y: Math.round(gridStartY + row * (NODE_HEIGHT + GRID_V_GAP)),
-        width: NODE_WIDTH,
-        height: NODE_HEIGHT,
-      });
-    }
-  };
-
   let cursorX = MARGIN;
   for (const root of roots) {
-    const span = measure(root);
-    place(root, cursorX, 0);
-    cursorX += span + TREE_H_GAP * 2;
+    const m = measures.get(root);
+    placeSubtree(root, cursorX, MARGIN, nodeMap, measures, rects);
+    cursorX += (m?.width ?? NODE_DIMENSIONS.folder.width) + TREE_H_GAP * 2;
   }
 
-  return finalize(rawNodes, treeEdges, depEdges, rects, new Map());
+  return finalize(rawNodes, treeEdges, depEdges, rects);
+}
+
+function isScenarioEdgeVisible(
+  edge: AtlasGraphEdge,
+  selectedNodeId: string | null,
+  blastEdgeIds: ReadonlySet<string> | null,
+  activeIssues: ReadonlySet<AtlasIssueKey>,
+): boolean {
+  if (selectedNodeId !== null && (edge.from === selectedNodeId || edge.to === selectedNodeId)) {
+    return true;
+  }
+  if (blastEdgeIds?.has(edge.id)) return true;
+  if (edge.kind === "api") {
+    return (
+      activeIssues.has("api_contracts") ||
+      activeIssues.has("type_drift") ||
+      activeIssues.has("broken_call")
+    );
+  }
+  if (edge.kind === "violation") return activeIssues.has("arch_violations");
+  if (edge.kind === "cycle") return activeIssues.has("cycles");
+  if (edge.kind === "duplicate") return activeIssues.has("duplicates");
+  return false;
 }
 
 export function visibleEdgesFor(
@@ -262,18 +348,13 @@ export function visibleEdgesFor(
   options: {
     readonly selectedNodeId: string | null;
     readonly blastEdgeIds: ReadonlySet<string> | null;
-    readonly showAllWires: boolean;
+    readonly activeIssues: ReadonlySet<AtlasIssueKey>;
   },
 ): { readonly scene: Scene; readonly markedEdges: ReadonlySet<string> } {
-  const { selectedNodeId, blastEdgeIds, showAllWires } = options;
+  const { selectedNodeId, blastEdgeIds, activeIssues } = options;
   const visibleIds = new Set<string>(graph.edges.map((e) => e.id));
   for (const edge of graph.depEdges) {
-    if (
-      showAllWires ||
-      edge.severity === "danger" ||
-      (selectedNodeId !== null && (edge.from === selectedNodeId || edge.to === selectedNodeId)) ||
-      (blastEdgeIds?.has(edge.id) ?? false)
-    ) {
+    if (isScenarioEdgeVisible(edge, selectedNodeId, blastEdgeIds, activeIssues)) {
       visibleIds.add(edge.id);
     }
   }

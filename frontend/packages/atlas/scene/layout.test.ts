@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { type AtlasSnapshot, atlasSnapshotSchema } from "../model/schema";
 import { applyNodeOffsets, visibleEdgesFor } from "./dagre";
-import { buildUnifiedGraph } from "./layout";
+import { buildUnifiedGraph, collectIssueCounts, matchingNodeIds } from "./layout";
+import type { AtlasIssueKey } from "./types";
 
 const sample: AtlasSnapshot = {
   meta: { generated_at: "2026-01-01T00:00:00Z", deep: true, counts: {} },
@@ -139,11 +140,36 @@ const sample: AtlasSnapshot = {
       top_dir: "backend",
     },
   ],
-  dead_symbols: [],
+  dead_symbols: [
+    {
+      lang: "py",
+      kind: "function",
+      name: "get_item",
+      file: "backend/routes/a.py",
+      line: 10,
+      symbol: "get_item",
+    },
+  ],
   config_drift: [],
-  doc_drift: [],
+  doc_drift: [{ doc: "docs/guide.md", line: 4, kind: "path", target: "missing.ts" }],
   symbols: [
     { lang: "py", kind: "class", name: "Item", file: "backend/routes/a.py", line: 3, end_line: 8 },
+    {
+      lang: "py",
+      kind: "method",
+      name: "validate",
+      file: "backend/routes/a.py",
+      line: 4,
+      end_line: 6,
+    },
+    {
+      lang: "py",
+      kind: "method",
+      name: "standalone_method",
+      file: "backend/routes/a.py",
+      line: 16,
+      end_line: 19,
+    },
     {
       lang: "py",
       kind: "function",
@@ -160,77 +186,114 @@ const sample: AtlasSnapshot = {
       line: 1,
       end_line: 1,
     },
+    {
+      lang: "ts",
+      kind: "interface",
+      name: "ItemDto",
+      file: "frontend/shell/b.ts",
+      line: 2,
+      end_line: 6,
+    },
   ],
 };
 
 describe("atlas unified layout", () => {
-  it("builds pyramid tree graph and reveals dependency wires on selection", () => {
-    const unitGraph = buildUnifiedGraph(sample, {
-      unit: null,
-      file: null,
-      query: "",
-    });
-    const root = unitGraph.nodes.find((n) => n.id === "root:sosho");
-    const fe = unitGraph.nodes.find((n) => n.id === "frontend");
-    const feShell = unitGraph.nodes.find((n) => n.id === "frontend/shell");
-    if (!root || !fe || !feShell) throw new Error("missing tree nodes");
+  it("builds one unified tree with all five node kinds, subtypes, and scenario wires", () => {
+    const graph = buildUnifiedGraph(sample);
+    const byId = new Map(graph.nodes.map((n) => [n.id, n]));
+
+    const root = byId.get("root:sosho");
+    const fe = byId.get("frontend");
+    const feShell = byId.get("frontend/shell");
+    const fileA = byId.get("backend/routes/a.py");
+    const docFile = byId.get("docs/guide.md");
+    const clsItem = byId.get("sym:backend/routes/a.py:3:Item");
+    const methodInside = byId.get("sym:backend/routes/a.py:4:validate");
+    const methodOutside = byId.get("sym:backend/routes/a.py:16:standalone_method");
+    const fnGetItem = byId.get("sym:backend/routes/a.py:10:get_item");
+    const ifaceDto = byId.get("sym:frontend/shell/b.ts:2:ItemDto");
+    const varRouter = byId.get("sym:backend/routes/a.py:1:ROUTER");
+
+    if (
+      !root ||
+      !fe ||
+      !feShell ||
+      !fileA ||
+      !docFile ||
+      !clsItem ||
+      !methodInside ||
+      !methodOutside ||
+      !fnGetItem ||
+      !ifaceDto ||
+      !varRouter
+    ) {
+      throw new Error("missing expected unified graph nodes");
+    }
+
     expect(root.kind).toBe("folder");
     expect(root.rect.y < fe.rect.y).toBe(true);
     expect(fe.rect.y < feShell.rect.y).toBe(true);
+    expect(fileA.kind).toBe("file");
+    expect(docFile.kind).toBe("file");
+    expect(docFile.subtype).toBe("doc");
+    expect(docFile.issues.has("doc_drift")).toBe(true);
 
-    expect(unitGraph.edges.every((e) => e.kind === "tree")).toBe(true);
-    expect(unitGraph.depEdges.map((e) => e.kind).sort()).toEqual(["api", "import"]);
+    expect(clsItem.kind).toBe("class");
+    expect(clsItem.subtype).toBeNull();
+    expect(ifaceDto.kind).toBe("class");
+    expect(ifaceDto.subtype).toBe("interface");
 
-    const atRest = visibleEdgesFor(unitGraph, {
+    expect(methodInside.kind).toBe("function");
+    expect(methodInside.subtype).toBe("method");
+    expect(methodInside.parentId).toBe(clsItem.id);
+    expect(methodOutside.kind).toBe("function");
+    expect(methodOutside.subtype).toBe("method");
+    expect(methodOutside.parentId).toBe(fileA.id);
+
+    expect(fnGetItem.kind).toBe("function");
+    expect(fnGetItem.isDead).toBe(true);
+    expect(fnGetItem.apiTone).toBe("warning");
+    expect(varRouter.kind).toBe("variable");
+
+    expect(graph.edges.every((e) => e.kind === "tree")).toBe(true);
+    expect(graph.depEdges.map((e) => e.kind).sort()).toEqual(["api", "import"]);
+
+    const atRest = visibleEdgesFor(graph, {
       selectedNodeId: null,
       blastEdgeIds: null,
-      showAllWires: false,
+      activeIssues: new Set(),
     });
-    expect(atRest.scene.edges).toHaveLength(unitGraph.edges.length);
+    expect(atRest.scene.edges).toHaveLength(graph.edges.length);
 
-    const onSelect = visibleEdgesFor(unitGraph, {
-      selectedNodeId: "frontend/shell",
-      blastEdgeIds: null,
-      showAllWires: false,
-    });
-    expect(onSelect.scene.edges.length).toBe(unitGraph.edges.length + 2);
-
-    const allWires = visibleEdgesFor(unitGraph, {
+    const onApiFilter = visibleEdgesFor(graph, {
       selectedNodeId: null,
       blastEdgeIds: null,
-      showAllWires: true,
+      activeIssues: new Set<AtlasIssueKey>(["api_contracts"]),
     });
-    expect(allWires.scene.edges.length).toBe(unitGraph.edges.length + unitGraph.depEdges.length);
+    expect(onApiFilter.scene.edges).toHaveLength(graph.edges.length + 1);
 
-    const shifted = applyNodeOffsets(unitGraph, new Map([["frontend/shell", { x: 40, y: 20 }]]));
+    const onSelect = visibleEdgesFor(graph, {
+      selectedNodeId: "frontend/shell/b.ts",
+      blastEdgeIds: null,
+      activeIssues: new Set(),
+    });
+    expect(onSelect.scene.edges).toHaveLength(graph.edges.length + 2);
+
+    const matched = matchingNodeIds(graph, new Set<AtlasIssueKey>(["doc_drift"]), "");
+    expect(matched?.has("docs/guide.md")).toBe(true);
+    expect(matched?.has("docs")).toBe(true);
+    expect(matched?.has("root:sosho")).toBe(true);
+    expect(matched?.has("frontend/shell/b.ts")).toBe(false);
+
+    const counts = collectIssueCounts(sample);
+    expect(counts.api_contracts).toBe(1);
+    expect(counts.doc_drift).toBe(1);
+    expect(counts.dead_symbols).toBe(1);
+
+    const shifted = applyNodeOffsets(graph, new Map([["frontend/shell", { x: 40, y: 20 }]]));
     const shiftedFe = shifted.nodes.find((n) => n.id === "frontend/shell");
     expect(shiftedFe?.rect.x).toBe(feShell.rect.x + 40);
     expect(shiftedFe?.rect.y).toBe(feShell.rect.y + 20);
-
-    const fileGraph = buildUnifiedGraph(sample, {
-      unit: "backend/routes",
-      file: null,
-      query: "",
-    });
-    expect(
-      fileGraph.nodes
-        .filter((n) => n.kind === "file")
-        .map((n) => n.id)
-        .sort(),
-    ).toEqual(["backend/routes/a.py", "frontend/shell/b.ts"]);
-    expect(fileGraph.depEdges.map((e) => e.kind).sort()).toEqual(["api", "import"]);
-
-    const symGraph = buildUnifiedGraph(sample, {
-      unit: "backend/routes",
-      file: "backend/routes/a.py",
-      query: "",
-    });
-    expect(symGraph.nodes.map((n) => n.kind).sort()).toEqual([
-      "class",
-      "file",
-      "function",
-      "variable",
-    ]);
   });
 
   it("parses nullable method and backend_model", () => {
@@ -261,11 +324,7 @@ describe("atlas unified layout", () => {
         },
       ],
     });
-    const fileGraph = buildUnifiedGraph(parsed, {
-      unit: "backend/routes",
-      file: null,
-      query: "",
-    });
-    expect(fileGraph.nodes.length).toBeGreaterThanOrEqual(2);
+    const graph = buildUnifiedGraph(parsed);
+    expect(graph.depEdges.some((e) => e.kind === "api" && e.detail.includes("untyped"))).toBe(true);
   });
 });
