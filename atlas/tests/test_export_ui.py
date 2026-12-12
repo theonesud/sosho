@@ -25,7 +25,10 @@ def test_export_ui_snapshot_writes_atomic_json(tmp_path: Path) -> None:
             "INSERT INTO diagnostics VALUES "
             "('ruff', 'I001', 'I', 'sort imports', 'backend/app.py', 1, 'backend')"
         )
-        out = export_ui_snapshot(con, data, deep=False)
+        con.execute(
+            "INSERT INTO symbols VALUES ('py', 's1', 'function', 'create', 'backend/app.py', 8, 9)"
+        )
+        out = export_ui_snapshot(con, data, deep=True)
     finally:
         con.close()
 
@@ -34,11 +37,12 @@ def test_export_ui_snapshot_writes_atomic_json(tmp_path: Path) -> None:
     assert not (data / "ui.json.tmp").exists()
 
     payload = json.loads(out.read_text(encoding="utf-8"))
-    assert payload["meta"]["deep"] is False
+    assert payload["meta"]["deep"] is True
     assert payload["meta"]["counts"]["modules"] == 2
     assert payload["meta"]["counts"]["module_edges"] == 1
     assert payload["meta"]["counts"]["diagnostics"] == 1
     assert payload["meta"]["counts"]["orphan_endpoints"] == 1
     assert len(payload["units"]) == 2
     assert len(payload["modules"]) == 2
-    assert payload["dead_symbols"] == []
+    assert len(payload["symbols"]) == 1
+    assert payload["symbols"][0]["name"] == "create"

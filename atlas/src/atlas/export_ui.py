@@ -260,6 +260,19 @@ def build_ui_snapshot(con: duckdb.DuckDBPyConnection, deep: bool) -> dict[str, A
             if deep
             else []
         ),
+        "symbols": (
+            _rows(
+                con,
+                (
+                    "SELECT lang, kind, name, file, line, end_line FROM symbols "
+                    "WHERE kind IN ('class', 'interface', 'function', 'method', 'variable') "
+                    "ORDER BY file, line, name"
+                ),
+                ("lang", "kind", "name", "file", "line", "end_line"),
+            )
+            if deep
+            else []
+        ),
         "config_drift": _rows(
             con,
             (
