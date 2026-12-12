@@ -14,8 +14,6 @@ interface AtlasInspectorProps {
   readonly onBlastEnabledChange: (value: boolean) => void;
   readonly nodeTitles: ReadonlyMap<string, string>;
   readonly onFocusNode: (id: string) => void;
-  readonly onDrillUnit: (unit: string, focusNodeId?: string) => void;
-  readonly onDrillFile: (file: string, unit?: string) => void;
   readonly onClose: () => void;
 }
 
@@ -72,8 +70,6 @@ function NodeDetails({
   onBlastEnabledChange,
   nodeTitles,
   onFocusNode,
-  onDrillUnit,
-  onDrillFile,
 }: {
   readonly snapshot: AtlasSnapshot;
   readonly node: AtlasGraphNode;
@@ -82,12 +78,9 @@ function NodeDetails({
   readonly onBlastEnabledChange: (value: boolean) => void;
   readonly nodeTitles: ReadonlyMap<string, string>;
   readonly onFocusNode: (id: string) => void;
-  readonly onDrillUnit: (unit: string, focusNodeId?: string) => void;
-  readonly onDrillFile: (file: string, unit?: string) => void;
 }) {
   const file = node.filePath;
   const isFolder = node.kind === "folder";
-  const isFile = node.kind === "file";
   const isSymbol = node.kind === "class" || node.kind === "function" || node.kind === "variable";
   const unitFiles =
     isFolder && node.unit
@@ -96,8 +89,6 @@ function NodeDetails({
   const matchesFile = (path: string) => (file ? path === file : (unitFiles?.has(path) ?? false));
 
   const mod = file ? snapshot.modules.find((m) => m.path === file) : undefined;
-  const fileSymbolCount =
-    isFile && file ? snapshot.symbols.filter((s) => s.file === file).length : 0;
   const spot = file ? snapshot.hotspots.find((h) => h.path === file) : undefined;
   const unitHotspots =
     isFolder && node.unit ? snapshot.hotspots.filter((h) => h.unit === node.unit) : [];
@@ -114,6 +105,8 @@ function NodeDetails({
   const dups = snapshot.duplicates.filter((d) => matchesFile(d.file_a) || matchesFile(d.file_b));
   const diags = snapshot.diagnostics.filter((d) => matchesFile(d.file));
   const dead = file ? snapshot.dead_symbols.filter((s) => s.file === file) : [];
+  const configDrift = snapshot.config_drift.filter((c) => matchesFile(c.source));
+  const docDrift = file ? snapshot.doc_drift.filter((d) => d.doc === file) : [];
 
   return (
     <div className="atlas-insp-body">
@@ -139,18 +132,8 @@ function NodeDetails({
         ) : null}
       </div>
 
-      <div className="atlas-hud-group">
-        {isFolder && node.unit ? (
-          <Button type="button" onClick={() => onDrillUnit(node.unit ?? node.id)}>
-            Open files
-          </Button>
-        ) : null}
-        {isFile && file && fileSymbolCount > 0 ? (
-          <Button type="button" onClick={() => onDrillFile(file, node.unit)}>
-            Open symbols ({fileSymbolCount})
-          </Button>
-        ) : null}
-        {!isSymbol ? (
+      {!isSymbol ? (
+        <div className="atlas-hud-group">
           <Button
             type="button"
             aria-pressed={blastEnabled}
@@ -159,8 +142,8 @@ function NodeDetails({
           >
             Highlight impact
           </Button>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
 
       {blast ? (
         <>
@@ -246,7 +229,7 @@ function NodeDetails({
                 key={h.path}
                 type="button"
                 className="atlas-insp-link"
-                onClick={() => onDrillUnit(node.unit ?? node.id, h.path)}
+                onClick={() => onFocusNode(h.path)}
               >
                 {h.path} (priority {Math.round(h.score)})
               </button>
@@ -321,6 +304,40 @@ function NodeDetails({
           </ul>
         </Section>
       ) : null}
+
+      {configDrift.length > 0 ? (
+        <Section title="Config drift" count={configDrift.length}>
+          <ul className="atlas-finding-list">
+            {configDrift.map((c) => (
+              <li key={`${c.source}:${c.line}:${c.target}`} className="atlas-finding">
+                <span className="atlas-pill" data-tone="warning">
+                  {c.kind}
+                </span>
+                <span className="mono">
+                  {c.source}:{c.line} → {c.target}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
+
+      {docDrift.length > 0 ? (
+        <Section title="Doc drift" count={docDrift.length}>
+          <ul className="atlas-finding-list">
+            {docDrift.slice(0, 20).map((d) => (
+              <li key={`${d.doc}:${d.line}:${d.target}`} className="atlas-finding">
+                <span className="atlas-pill" data-tone="warning">
+                  {d.kind}
+                </span>
+                <span className="mono">
+                  {d.doc}:{d.line} → {d.target}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
     </div>
   );
 }
@@ -334,14 +351,12 @@ export function AtlasInspector({
   onBlastEnabledChange,
   nodeTitles,
   onFocusNode,
-  onDrillUnit,
-  onDrillFile,
   onClose,
 }: AtlasInspectorProps) {
   if (!node && !edge) return null;
   const title = node ? node.title : `${edge?.label ?? "Edge"}`;
   const badgeTone = node ? node.severity : (edge?.severity ?? "ok");
-  const badgeLabel = node ? node.kind : edge?.kind === "api" ? "api" : "import";
+  const badgeLabel = node ? (node.subtype ?? node.kind) : (edge?.kind ?? "import");
 
   return (
     <FloatingPanel
@@ -363,8 +378,6 @@ export function AtlasInspector({
           onBlastEnabledChange={onBlastEnabledChange}
           nodeTitles={nodeTitles}
           onFocusNode={onFocusNode}
-          onDrillUnit={onDrillUnit}
-          onDrillFile={onDrillFile}
         />
       ) : edge ? (
         <div className="atlas-insp-body">

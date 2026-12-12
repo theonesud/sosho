@@ -1,77 +1,40 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { navigate, useRoute } from "../../../shell/frame/router";
 import { formatTimestamp } from "../../../shell/lib/format-time";
 import { TextField } from "../../../shell/ui/controls";
-import { isRealTypeDrift } from "../model/labels";
 import { isAtlasRoute } from "../model/route";
-import type { AtlasSnapshot } from "../model/schema";
+import { collectIssueCounts } from "../scene/layout";
+import type { AtlasIssueKey, AtlasSeverity } from "../scene/types";
 import { useAtlas } from "./atlas-context";
 
-interface IssueTarget {
-  readonly unit: string | null;
-  readonly node: string;
+interface IssueFilterItem {
+  readonly key: AtlasIssueKey;
+  readonly label: string;
+  readonly tone: AtlasSeverity;
 }
 
-function collectIssueTargets(snapshot: AtlasSnapshot): {
-  readonly contracts: readonly IssueTarget[];
-  readonly architecture: readonly IssueTarget[];
-  readonly health: readonly IssueTarget[];
-  readonly unused: readonly IssueTarget[];
-} {
-  const unitOf = new Map(snapshot.modules.map((m) => [m.path, m.unit]));
-
-  const contracts: IssueTarget[] = [];
-  const seenContract = new Set<string>();
-  for (const row of snapshot.type_drift) {
-    if (!isRealTypeDrift(row.issue)) continue;
-    const key = `${row.b_file}:${row.path_norm}`;
-    if (seenContract.has(key)) continue;
-    seenContract.add(key);
-    contracts.push({ unit: unitOf.get(row.b_file) ?? null, node: row.b_file });
-  }
-  for (const row of snapshot.api_drift) {
-    if (row.issue === "broken_call") {
-      contracts.push({ unit: unitOf.get(row.file) ?? null, node: row.file });
-    }
-  }
-
-  const architecture: IssueTarget[] = [];
-  for (const row of snapshot.arch_violations) {
-    architecture.push({ unit: unitOf.get(row.src) ?? null, node: row.src });
-  }
-  for (const mod of snapshot.modules) {
-    if (mod.god) architecture.push({ unit: mod.unit, node: mod.path });
-  }
-
-  const health: IssueTarget[] = snapshot.hotspots.slice(0, 12).map((spot) => ({
-    unit: spot.unit,
-    node: spot.path,
-  }));
-
-  const unused: IssueTarget[] = snapshot.api_drift
-    .filter((row) => row.issue === "orphan_endpoint")
-    .map((row) => ({ unit: unitOf.get(row.file) ?? null, node: row.file }));
-
-  return { contracts, architecture, health, unused };
-}
-
-function unitTone(
-  unit: AtlasSnapshot["units"][number],
-  mismatchUnits: ReadonlySet<string>,
-  unusedUnits: ReadonlySet<string>,
-): "danger" | "warning" | "ok" {
-  if (mismatchUnits.has(unit.unit) || unit.god_count > 0 || unit.arch_violation_count > 0) {
-    return "danger";
-  }
-  if (unusedUnits.has(unit.unit) || unit.diagnostic_count > 0) return "warning";
-  return "ok";
-}
+const ISSUE_FILTERS: readonly IssueFilterItem[] = [
+  { key: "all_issues", label: "All issues", tone: "danger" },
+  { key: "api_contracts", label: "API contracts", tone: "ok" },
+  { key: "type_drift", label: "Type drift", tone: "danger" },
+  { key: "broken_call", label: "Broken API calls", tone: "danger" },
+  { key: "orphan_endpoint", label: "Unused endpoints", tone: "warning" },
+  { key: "arch_violations", label: "Architecture rules", tone: "danger" },
+  { key: "cycles", label: "Import cycles", tone: "danger" },
+  { key: "god_modules", label: "God modules", tone: "danger" },
+  { key: "hotspots", label: "Hotspots", tone: "warning" },
+  { key: "complexity", label: "Complex or long code", tone: "danger" },
+  { key: "duplicates", label: "Duplicate code", tone: "warning" },
+  { key: "diagnostics", label: "Lint diagnostics", tone: "warning" },
+  { key: "dead_symbols", label: "Dead symbols", tone: "warning" },
+  { key: "config_drift", label: "Config drift", tone: "warning" },
+  { key: "doc_drift", label: "Doc drift", tone: "warning" },
+];
 
 export function AtlasPane({ active }: { readonly active: boolean }) {
   const route = useRoute();
   const atlasRoute = isAtlasRoute(route) ? route : null;
-  const { state, query, setQuery } = useAtlas();
-  const [cursor, setCursor] = useState<Readonly<Record<string, number>>>({});
+  const { state, query, setQuery, activeIssues, toggleIssue, clearIssues } = useAtlas();
 
   useEffect(() => {
     if (active && !atlasRoute) {
@@ -82,63 +45,14 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
   if (!active) return null;
 
   const snapshot = state.kind === "ready" ? state.snapshot : null;
-  const issues = snapshot ? collectIssueTargets(snapshot) : null;
-
-  const cycleIssue = (key: string, list: readonly IssueTarget[]) => {
-    if (list.length === 0) return;
-    const index = cursor[key] ?? 0;
-    const target = list[index % list.length];
-    if (!target) return;
-    setCursor((prev) => ({ ...prev, [key]: (index + 1) % list.length }));
-    navigate({ kind: "atlas", node: target.node });
-  };
-
-  const unitOf = snapshot ? new Map(snapshot.modules.map((m) => [m.path, m.unit])) : new Map();
-  const mismatchUnits = new Set<string>();
-  const unusedUnits = new Set<string>();
-  if (snapshot) {
-    for (const row of snapshot.type_drift) {
-      if (!isRealTypeDrift(row.issue)) continue;
-      const bUnit = unitOf.get(row.b_file);
-      const fUnit = unitOf.get(row.f_file);
-      if (bUnit) mismatchUnits.add(bUnit);
-      if (fUnit) mismatchUnits.add(fUnit);
-    }
-    for (const row of snapshot.api_drift) {
-      const u = unitOf.get(row.file);
-      if (!u) continue;
-      if (row.issue === "orphan_endpoint") unusedUnits.add(u);
-    }
-  }
-
-  const needle = query.trim().toLowerCase();
-  const units = (snapshot?.units ?? []).filter((u) =>
-    needle ? u.unit.toLowerCase().includes(needle) : true,
-  );
-  const groups = [
-    { label: "Frontend", items: units.filter((u) => u.unit.startsWith("frontend")) },
-    { label: "Backend", items: units.filter((u) => u.unit.startsWith("backend")) },
-    {
-      label: "Other",
-      items: units.filter((u) => !u.unit.startsWith("frontend") && !u.unit.startsWith("backend")),
-    },
-  ];
-
-  const issueRows = issues
-    ? [
-        { key: "contracts", label: "Broken contracts", items: issues.contracts, tone: "danger" },
-        { key: "arch", label: "Architecture rules", items: issues.architecture, tone: "danger" },
-        { key: "health", label: "Hotspots", items: issues.health, tone: "warning" },
-        { key: "unused", label: "Unused endpoints", items: issues.unused, tone: "warning" },
-      ]
-    : [];
+  const counts = snapshot ? collectIssueCounts(snapshot) : null;
 
   return (
     <div className="atlas-pane">
       <TextField
-        label="Filter areas"
+        label="Search graph"
         value={query}
-        placeholder="Filter area or path"
+        placeholder="Search folder, file, or symbol"
         onChange={setQuery}
       />
 
@@ -149,63 +63,45 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
         </div>
       ) : null}
 
-      {issueRows.length > 0 ? (
-        <div className="atlas-issue-group">
-          <div className="atlas-section-label">Issues</div>
-          <div className="atlas-view-list">
-            {issueRows.map((row) => (
-              <button
-                key={row.key}
-                type="button"
-                className="atlas-nav-row"
-                disabled={row.items.length === 0}
-                onClick={() => cycleIssue(row.key, row.items)}
-              >
-                <span className="atlas-unit-name">{row.label}</span>
-                <span
-                  className="atlas-badge-count"
-                  data-tone={row.items.length > 0 ? row.tone : undefined}
-                >
-                  {row.items.length}
-                </span>
-              </button>
-            ))}
+      {counts ? (
+        <div className="atlas-unit-list">
+          <div className="atlas-issue-group">
+            <div className="atlas-section-label">
+              <span>Issues</span>
+              {activeIssues.size > 0 ? (
+                <button type="button" className="atlas-clear-btn" onClick={clearIssues}>
+                  Clear
+                </button>
+              ) : null}
+            </div>
+            <div className="atlas-view-list">
+              {ISSUE_FILTERS.map((item) => {
+                const count = counts[item.key];
+                const isActive = activeIssues.has(item.key);
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    className="atlas-nav-row"
+                    aria-pressed={isActive}
+                    data-active={isActive ? "" : undefined}
+                    disabled={count === 0 && !isActive}
+                    onClick={() => toggleIssue(item.key)}
+                  >
+                    <span className="atlas-unit-name">{item.label}</span>
+                    <span
+                      className="atlas-badge-count"
+                      data-tone={count > 0 ? item.tone : undefined}
+                    >
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
       ) : null}
-
-      <div className="atlas-unit-list">
-        {groups.map((group) =>
-          group.items.length === 0 ? null : (
-            <div key={group.label} className="atlas-issue-group">
-              <div className="atlas-section-label">{group.label}</div>
-              <div className="atlas-view-list">
-                {group.items.map((unit) => {
-                  const tone = unitTone(unit, mismatchUnits, unusedUnits);
-                  const isActive = atlasRoute?.node === unit.unit;
-                  return (
-                    <button
-                      key={unit.unit}
-                      type="button"
-                      className="atlas-nav-row"
-                      data-active={isActive ? "" : undefined}
-                      onClick={() => {
-                        navigate({ kind: "atlas", node: unit.unit });
-                      }}
-                    >
-                      <span className="atlas-area-label">
-                        {tone === "ok" ? null : <span className="atlas-dot" data-tone={tone} />}
-                        <span className="atlas-unit-name">{unit.unit}</span>
-                      </span>
-                      <span className="atlas-badge-count">{unit.file_count}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ),
-        )}
-      </div>
     </div>
   );
 }

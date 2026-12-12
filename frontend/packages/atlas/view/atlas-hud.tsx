@@ -1,16 +1,15 @@
 import { Hud } from "../../../shell/hud/hud";
-import type { AtlasRoute } from "../model/route";
 
 interface AtlasHudProps {
-  readonly route: AtlasRoute;
-  readonly nodeCount: number;
-  readonly edgeCount: number;
+  readonly totalNodes: number;
+  readonly highlightedCount: number | null;
 }
 
 const NOOP_RENAME = async () => null;
 
-export function AtlasHud({ route, nodeCount, edgeCount }: AtlasHudProps) {
-  void route;
+export function AtlasHud({ totalNodes, highlightedCount }: AtlasHudProps) {
+  const statsText =
+    highlightedCount !== null ? `${highlightedCount} / ${totalNodes} nodes` : `${totalNodes} nodes`;
   return (
     <Hud
       label="Atlas"
@@ -21,11 +20,7 @@ export function AtlasHud({ route, nodeCount, edgeCount }: AtlasHudProps) {
       onRename={NOOP_RENAME}
       lead={null}
       tools={null}
-      actions={
-        <span className="atlas-hud-stats">
-          {nodeCount} nodes · {edgeCount} edges
-        </span>
-      }
+      actions={<span className="atlas-hud-stats">{statsText}</span>}
     />
   );
 }

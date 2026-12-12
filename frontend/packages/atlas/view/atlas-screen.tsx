@@ -1,50 +1,15 @@
 import { Button } from "@ui-sdk/react/button";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CanvasHost, type CanvasProbe } from "../../../shell/canvas/canvas-host";
-import type { Point } from "../../../shell/canvas/scene";
-import type { MoveNodes } from "../../../shell/canvas/use-node-drag";
-import { navigate } from "../../../shell/frame/router";
 import type { RouteBase } from "../../../shell/package";
 import { type AtlasRoute, isAtlasRoute } from "../model/route";
 import type { AtlasSnapshot } from "../model/schema";
 import { blastRadius } from "../scene/blast";
-import { applyNodeOffsets, visibleEdgesFor } from "../scene/dagre";
-import { buildUnifiedGraph } from "../scene/layout";
+import { visibleEdgesFor } from "../scene/dagre";
+import { buildUnifiedGraph, matchingNodeIds } from "../scene/layout";
 import { useAtlas } from "../tabs/atlas-context";
+import { AtlasCanvas, type AtlasCanvasProbe } from "./atlas-canvas";
 import { AtlasHud } from "./atlas-hud";
 import { AtlasInspector } from "./atlas-inspector";
-import { AtlasNode, type BlastRole } from "./atlas-node";
-
-function AtlasLegend() {
-  return (
-    <div className="atlas-legend float" data-no-pan="" role="note" aria-label="Canvas legend">
-      <span className="atlas-legend-item">
-        <span className="atlas-dot" data-kind="folder" />
-        Folder
-      </span>
-      <span className="atlas-legend-item">
-        <span className="atlas-dot" data-kind="file" />
-        File
-      </span>
-      <span className="atlas-legend-item">
-        <span className="atlas-dot" data-kind="class" />
-        Class
-      </span>
-      <span className="atlas-legend-item">
-        <span className="atlas-dot" data-kind="function" />
-        Function
-      </span>
-      <span className="atlas-legend-item">
-        <span className="atlas-dot" data-kind="variable" />
-        Variable
-      </span>
-      <span className="atlas-legend-item">
-        <span className="atlas-dot" data-tone="danger" />
-        Error
-      </span>
-    </div>
-  );
-}
 
 function AtlasReady({
   snapshot,
@@ -53,18 +18,20 @@ function AtlasReady({
   readonly snapshot: AtlasSnapshot;
   readonly route: AtlasRoute;
 }) {
-  const { activeIssues, blastEnabled, setBlastEnabled } = useAtlas();
+  const { activeIssues, query, blastEnabled, setBlastEnabled } = useAtlas();
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(route.node);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
-  const [offsets, setOffsets] = useState<ReadonlyMap<string, Point>>(() => new Map());
-  const dragStart = useRef<ReadonlyMap<string, Point>>(new Map());
-  const offsetsRef = useRef(offsets);
-  offsetsRef.current = offsets;
-  const probe = useRef<CanvasProbe | null>(null);
+  const probe = useRef<AtlasCanvasProbe | null>(null);
 
-  const baseGraph = useMemo(() => buildUnifiedGraph(snapshot), [snapshot]);
-  const graph = useMemo(() => applyNodeOffsets(baseGraph, offsets), [baseGraph, offsets]);
+  const graph = useMemo(() => buildUnifiedGraph(snapshot), [snapshot]);
   const nodeById = useMemo(() => new Map(graph.nodes.map((n) => [n.id, n])), [graph.nodes]);
+  const nodeTitles = useMemo(() => new Map(graph.nodes.map((n) => [n.id, n.title])), [graph.nodes]);
+  const edgeById = useMemo(() => new Map(graph.depEdges.map((e) => [e.id, e])), [graph.depEdges]);
+
+  const highlightedNodes = useMemo(
+    () => matchingNodeIds(graph, activeIssues, query),
+    [graph, activeIssues, query],
+  );
 
   useEffect(() => {
     setSelectedNodeId(route.node);
@@ -73,30 +40,6 @@ function AtlasReady({
     const target = nodeById.get(route.node);
     if (target) probe.current?.centerOn(target.rect);
   }, [route.node, nodeById]);
-
-  const moveNodes = useMemo<MoveNodes>(
-    () => ({
-      begin: () => {
-        dragStart.current = offsetsRef.current;
-      },
-      move: (origins, delta) => {
-        const next = new Map(dragStart.current);
-        for (const id of origins.keys()) {
-          const base = dragStart.current.get(id) ?? { x: 0, y: 0 };
-          next.set(id, { x: base.x + delta.x, y: base.y + delta.y });
-        }
-        setOffsets(next);
-      },
-      commit: () => {},
-      cancel: () => {
-        setOffsets(dragStart.current);
-      },
-    }),
-    [],
-  );
-
-  const nodeTitles = useMemo(() => new Map(graph.nodes.map((n) => [n.id, n.title])), [graph.nodes]);
-  const edgeById = useMemo(() => new Map(graph.depEdges.map((e) => [e.id, e])), [graph.depEdges]);
 
   const activeNode = selectedNodeId ? (nodeById.get(selectedNodeId) ?? null) : null;
   const activeEdge = selectedEdgeId ? (edgeById.get(selectedEdgeId) ?? null) : null;
@@ -107,7 +50,7 @@ function AtlasReady({
     return blastRadius(graph.depEdges, activeNode.id, 3);
   }, [blastEnabled, activeNode, graph.depEdges]);
 
-  const { scene, markedEdges } = useMemo(
+  const { scene } = useMemo(
     () =>
       visibleEdgesFor(graph, {
         selectedNodeId: activeNode?.id ?? null,
@@ -116,14 +59,7 @@ function AtlasReady({
       }),
     [graph, activeNode, blast, activeIssues],
   );
-
-  const blastRoleFor = (id: string): BlastRole => {
-    if (!blast || !activeNode) return null;
-    if (id === activeNode.id) return "selected";
-    if (blast.upstream.has(id)) return "upstream";
-    if (blast.downstream.has(id)) return "downstream";
-    return "dim";
-  };
+  const visibleEdgeIds = useMemo(() => new Set(scene.edges.map((e) => e.id)), [scene.edges]);
 
   const focusNode = (id: string) => {
     setSelectedNodeId(id);
@@ -132,67 +68,34 @@ function AtlasReady({
     if (target) probe.current?.centerOn(target.rect);
   };
 
-  const drillUnit = (_unit: string, focusNodeId?: string) => {
-    setSelectedNodeId(focusNodeId ?? null);
-    setSelectedEdgeId(null);
-    navigate({ kind: "atlas", node: focusNodeId ?? null });
-  };
-
-  const drillFile = (file: string) => {
-    setSelectedNodeId(file);
-    setSelectedEdgeId(null);
-    navigate({ kind: "atlas", node: file });
-  };
-
   return (
     <div className="editor atlas-stage">
-      <AtlasHud route={route} nodeCount={graph.nodes.length} edgeCount={scene.edges.length} />
-      {graph.nodes.length === 0 ? (
-        <div className="atlas-state">
-          <p>No nodes match the filter.</p>
-        </div>
-      ) : (
-        <CanvasHost
-          probe={probe}
-          scene={scene}
-          fitScene={baseGraph.scene}
-          viewKey="atlas"
-          interactions={null}
-          panelOpen={panelOpen}
-          selectedEdge={selectedEdgeId}
-          markedEdges={markedEdges}
-          onSelectEdge={(id) => {
-            setSelectedEdgeId(id);
-            setSelectedNodeId(null);
-          }}
-          onClear={() => {
-            setSelectedNodeId(null);
-            setSelectedEdgeId(null);
-          }}
-          onMoveNode={moveNodes}
-          selectedNodes={activeNode ? [activeNode.id] : []}
-          overlay={null}
-          help={<AtlasLegend />}
-        >
-          {() =>
-            graph.nodes.map((node) => (
-              <AtlasNode
-                key={node.id}
-                node={node}
-                selected={activeNode?.id === node.id}
-                dimmed={activeIssues.size > 0 && node.issues.size === 0}
-                blastRole={blastRoleFor(node.id)}
-                onSelect={() => {
-                  setSelectedNodeId(node.id);
-                  setSelectedEdgeId(null);
-                }}
-                onDrillUnit={node.kind === "folder" && node.unit ? drillUnit : undefined}
-                onDrillFile={node.kind === "file" && node.filePath ? drillFile : undefined}
-              />
-            ))
-          }
-        </CanvasHost>
-      )}
+      <AtlasHud
+        totalNodes={graph.nodes.length}
+        highlightedCount={highlightedNodes ? highlightedNodes.size : null}
+      />
+      <AtlasCanvas
+        probe={probe}
+        graph={graph}
+        highlightedNodes={highlightedNodes}
+        selectedNodeId={activeNode?.id ?? null}
+        selectedEdgeId={selectedEdgeId}
+        visibleEdgeIds={visibleEdgeIds}
+        blast={blast}
+        panelOpen={panelOpen}
+        onSelectNode={(id) => {
+          setSelectedNodeId(id);
+          setSelectedEdgeId(null);
+        }}
+        onSelectEdge={(id) => {
+          setSelectedEdgeId(id);
+          setSelectedNodeId(null);
+        }}
+        onClear={() => {
+          setSelectedNodeId(null);
+          setSelectedEdgeId(null);
+        }}
+      />
       <div className="panel-slot" data-open={panelOpen ? "" : undefined} inert={!panelOpen}>
         <AtlasInspector
           snapshot={snapshot}
@@ -203,8 +106,6 @@ function AtlasReady({
           onBlastEnabledChange={setBlastEnabled}
           nodeTitles={nodeTitles}
           onFocusNode={focusNode}
-          onDrillUnit={drillUnit}
-          onDrillFile={drillFile}
           onClose={() => {
             setSelectedNodeId(null);
             setSelectedEdgeId(null);
