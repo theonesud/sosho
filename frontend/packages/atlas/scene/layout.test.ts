@@ -142,18 +142,39 @@ const sample: AtlasSnapshot = {
   dead_symbols: [],
   config_drift: [],
   doc_drift: [],
+  symbols: [
+    { lang: "py", kind: "class", name: "Item", file: "backend/routes/a.py", line: 3, end_line: 8 },
+    {
+      lang: "py",
+      kind: "function",
+      name: "get_item",
+      file: "backend/routes/a.py",
+      line: 10,
+      end_line: 14,
+    },
+    {
+      lang: "py",
+      kind: "variable",
+      name: "ROUTER",
+      file: "backend/routes/a.py",
+      line: 1,
+      end_line: 1,
+    },
+  ],
 };
 
 describe("atlas unified layout", () => {
   it("builds pyramid tree graph and reveals dependency wires on selection", () => {
     const unitGraph = buildUnifiedGraph(sample, {
       unit: null,
+      file: null,
       query: "",
     });
     const root = unitGraph.nodes.find((n) => n.id === "root:sosho");
     const fe = unitGraph.nodes.find((n) => n.id === "frontend");
     const feShell = unitGraph.nodes.find((n) => n.id === "frontend/shell");
     if (!root || !fe || !feShell) throw new Error("missing tree nodes");
+    expect(root.kind).toBe("folder");
     expect(root.rect.y < fe.rect.y).toBe(true);
     expect(fe.rect.y < feShell.rect.y).toBe(true);
 
@@ -188,13 +209,28 @@ describe("atlas unified layout", () => {
 
     const fileGraph = buildUnifiedGraph(sample, {
       unit: "backend/routes",
+      file: null,
       query: "",
     });
-    expect(fileGraph.nodes.map((n) => n.id).sort()).toEqual([
-      "backend/routes/a.py",
-      "frontend/shell/b.ts",
-    ]);
+    expect(
+      fileGraph.nodes
+        .filter((n) => n.kind === "file")
+        .map((n) => n.id)
+        .sort(),
+    ).toEqual(["backend/routes/a.py", "frontend/shell/b.ts"]);
     expect(fileGraph.depEdges.map((e) => e.kind).sort()).toEqual(["api", "import"]);
+
+    const symGraph = buildUnifiedGraph(sample, {
+      unit: "backend/routes",
+      file: "backend/routes/a.py",
+      query: "",
+    });
+    expect(symGraph.nodes.map((n) => n.kind).sort()).toEqual([
+      "class",
+      "file",
+      "function",
+      "variable",
+    ]);
   });
 
   it("parses nullable method and backend_model", () => {
@@ -227,6 +263,7 @@ describe("atlas unified layout", () => {
     });
     const fileGraph = buildUnifiedGraph(parsed, {
       unit: "backend/routes",
+      file: null,
       query: "",
     });
     expect(fileGraph.nodes.length).toBeGreaterThanOrEqual(2);

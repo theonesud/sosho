@@ -3,9 +3,11 @@ import { Icon, type IconName } from "../../../shell/ui/primitives";
 import type { AtlasGraphNode, AtlasNodeKind } from "../scene/types";
 
 const KIND_ICON: Readonly<Record<AtlasNodeKind, IconName>> = {
-  group: "nested",
-  unit: "nested",
-  module: "code",
+  folder: "nested",
+  file: "code",
+  class: "workflow",
+  function: "bolt",
+  variable: "dot",
 };
 
 export type BlastRole = "selected" | "upstream" | "downstream" | "dim" | null;
@@ -17,6 +19,7 @@ interface AtlasNodeProps {
   readonly blastRole: BlastRole;
   readonly onSelect: () => void;
   readonly onDrillUnit?: ((unit: string) => void) | undefined;
+  readonly onDrillFile?: ((file: string, unit?: string) => void) | undefined;
 }
 
 export function AtlasNode({
@@ -26,27 +29,30 @@ export function AtlasNode({
   blastRole,
   onSelect,
   onDrillUnit,
+  onDrillFile,
 }: AtlasNodeProps) {
+  const onDoubleClick =
+    node.kind === "folder" && node.unit && onDrillUnit
+      ? (event: React.MouseEvent) => {
+          event.stopPropagation();
+          onDrillUnit(node.unit ?? node.id);
+        }
+      : node.kind === "file" && node.filePath && onDrillFile
+        ? (event: React.MouseEvent) => {
+            event.stopPropagation();
+            onDrillFile(node.filePath ?? node.id, node.unit);
+          }
+        : undefined;
+
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: double-click drills into the unit
-    <div
-      className="atlas-node-wrap"
-      data-press="none"
-      onDoubleClick={
-        node.kind === "unit" && onDrillUnit
-          ? (event) => {
-              event.stopPropagation();
-              onDrillUnit(node.id);
-            }
-          : undefined
-      }
-    >
+    // biome-ignore lint/a11y/noStaticElementInteractions: double-click drills into folder or file
+    <div className="atlas-node-wrap" data-press="none" onDoubleClick={onDoubleClick}>
       <NodeShell
         path={node.id}
         kind={node.kind}
         label={node.title}
         rect={node.rect}
-        headerHeight={36}
+        headerHeight={38}
         selected={selected}
         framed={false}
         className="atlas-node"
@@ -55,7 +61,7 @@ export function AtlasNode({
           ...(dimmed ? { "data-dim": "" } : {}),
           ...(blastRole ? { "data-blast": blastRole } : {}),
         }}
-        chip={<Icon name={KIND_ICON[node.kind]} size={14} />}
+        chip={<Icon name={KIND_ICON[node.kind]} size={13} />}
         extras={null}
         onSelect={onSelect}
       >

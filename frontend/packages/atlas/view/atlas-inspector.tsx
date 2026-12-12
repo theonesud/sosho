@@ -15,6 +15,7 @@ interface AtlasInspectorProps {
   readonly nodeTitles: ReadonlyMap<string, string>;
   readonly onFocusNode: (id: string) => void;
   readonly onDrillUnit: (unit: string, focusNodeId?: string) => void;
+  readonly onDrillFile: (file: string, unit?: string) => void;
   readonly onClose: () => void;
 }
 
@@ -72,6 +73,7 @@ function NodeDetails({
   nodeTitles,
   onFocusNode,
   onDrillUnit,
+  onDrillFile,
 }: {
   readonly snapshot: AtlasSnapshot;
   readonly node: AtlasGraphNode;
@@ -81,17 +83,24 @@ function NodeDetails({
   readonly nodeTitles: ReadonlyMap<string, string>;
   readonly onFocusNode: (id: string) => void;
   readonly onDrillUnit: (unit: string, focusNodeId?: string) => void;
+  readonly onDrillFile: (file: string, unit?: string) => void;
 }) {
   const file = node.filePath;
-  const isUnit = node.kind === "unit";
-  const unitFiles = isUnit
-    ? new Set(snapshot.modules.filter((m) => m.unit === node.id).map((m) => m.path))
-    : null;
+  const isFolder = node.kind === "folder";
+  const isFile = node.kind === "file";
+  const isSymbol = node.kind === "class" || node.kind === "function" || node.kind === "variable";
+  const unitFiles =
+    isFolder && node.unit
+      ? new Set(snapshot.modules.filter((m) => m.unit === node.unit).map((m) => m.path))
+      : null;
   const matchesFile = (path: string) => (file ? path === file : (unitFiles?.has(path) ?? false));
 
   const mod = file ? snapshot.modules.find((m) => m.path === file) : undefined;
+  const fileSymbolCount =
+    isFile && file ? snapshot.symbols.filter((s) => s.file === file).length : 0;
   const spot = file ? snapshot.hotspots.find((h) => h.path === file) : undefined;
-  const unitHotspots = isUnit ? snapshot.hotspots.filter((h) => h.unit === node.id) : [];
+  const unitHotspots =
+    isFolder && node.unit ? snapshot.hotspots.filter((h) => h.unit === node.unit) : [];
 
   const typeDrift = snapshot.type_drift.filter(
     (t) => matchesFile(t.b_file) || matchesFile(t.f_file),
@@ -110,13 +119,20 @@ function NodeDetails({
     <div className="atlas-insp-body">
       <div className="atlas-insp-meta">
         <div>{node.subtitle}</div>
-        {file ? <div className="mono">{file}</div> : null}
-        {mod ? (
+        {file ? (
+          <div className="mono">
+            {file}
+            {isSymbol && node.line !== undefined
+              ? `:${node.line}-${node.endLine ?? node.line}`
+              : ""}
+          </div>
+        ) : null}
+        {mod && !isSymbol ? (
           <div>
             {mod.fan_in} callers · {mod.fan_out} dependencies · {mod.loc} lines
           </div>
         ) : null}
-        {spot ? (
+        {spot && !isSymbol ? (
           <div>
             Hotspot priority {Math.round(spot.score)} · {spot.commits} commits
           </div>
@@ -124,19 +140,26 @@ function NodeDetails({
       </div>
 
       <div className="atlas-hud-group">
-        {isUnit ? (
-          <Button type="button" onClick={() => onDrillUnit(node.id)}>
+        {isFolder && node.unit ? (
+          <Button type="button" onClick={() => onDrillUnit(node.unit ?? node.id)}>
             Open files
           </Button>
         ) : null}
-        <Button
-          type="button"
-          aria-pressed={blastEnabled}
-          data-active={blastEnabled ? "" : undefined}
-          onClick={() => onBlastEnabledChange(!blastEnabled)}
-        >
-          Highlight impact
-        </Button>
+        {isFile && file && fileSymbolCount > 0 ? (
+          <Button type="button" onClick={() => onDrillFile(file, node.unit)}>
+            Open symbols ({fileSymbolCount})
+          </Button>
+        ) : null}
+        {!isSymbol ? (
+          <Button
+            type="button"
+            aria-pressed={blastEnabled}
+            data-active={blastEnabled ? "" : undefined}
+            onClick={() => onBlastEnabledChange(!blastEnabled)}
+          >
+            Highlight impact
+          </Button>
+        ) : null}
       </div>
 
       {blast ? (
@@ -223,7 +246,7 @@ function NodeDetails({
                 key={h.path}
                 type="button"
                 className="atlas-insp-link"
-                onClick={() => onDrillUnit(node.id, h.path)}
+                onClick={() => onDrillUnit(node.unit ?? node.id, h.path)}
               >
                 {h.path} (priority {Math.round(h.score)})
               </button>
@@ -312,20 +335,13 @@ export function AtlasInspector({
   nodeTitles,
   onFocusNode,
   onDrillUnit,
+  onDrillFile,
   onClose,
 }: AtlasInspectorProps) {
   if (!node && !edge) return null;
   const title = node ? node.title : `${edge?.label ?? "Edge"}`;
   const badgeTone = node ? node.severity : (edge?.severity ?? "ok");
-  const badgeLabel = node
-    ? node.kind === "group"
-      ? "group"
-      : node.kind === "unit"
-        ? "area"
-        : "file"
-    : edge?.kind === "api"
-      ? "api"
-      : "import";
+  const badgeLabel = node ? node.kind : edge?.kind === "api" ? "api" : "import";
 
   return (
     <FloatingPanel
@@ -348,6 +364,7 @@ export function AtlasInspector({
           nodeTitles={nodeTitles}
           onFocusNode={onFocusNode}
           onDrillUnit={onDrillUnit}
+          onDrillFile={onDrillFile}
         />
       ) : edge ? (
         <div className="atlas-insp-body">

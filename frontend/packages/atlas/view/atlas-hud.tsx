@@ -24,7 +24,11 @@ export function AtlasHud({
   nodeCount,
   edgeCount,
 }: AtlasHudProps) {
-  const title = route.unit ? `Atlas · ${route.unit}` : "Atlas";
+  const title = route.file
+    ? (route.file.split("/").pop() ?? "Atlas")
+    : route.unit
+      ? `Atlas · ${route.unit}`
+      : "Atlas";
   return (
     <Hud
       label="Atlas"
@@ -34,10 +38,25 @@ export function AtlasHud({
       readOnlyName
       onRename={NOOP_RENAME}
       lead={
-        route.unit ? (
-          <Button type="button" onClick={() => navigate({ kind: "atlas", unit: null, node: null })}>
-            All areas
-          </Button>
+        route.unit || route.file ? (
+          <div className="atlas-hud-group">
+            <Button
+              type="button"
+              onClick={() => navigate({ kind: "atlas", unit: null, file: null, node: null })}
+            >
+              All areas
+            </Button>
+            {route.file && route.unit ? (
+              <Button
+                type="button"
+                onClick={() =>
+                  navigate({ kind: "atlas", unit: route.unit, file: null, node: null })
+                }
+              >
+                {route.unit}
+              </Button>
+            ) : null}
+          </div>
         ) : null
       }
       tools={

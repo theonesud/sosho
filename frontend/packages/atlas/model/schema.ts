@@ -154,6 +154,15 @@ export const atlasDocDriftSchema = z.object({
   target: z.string(),
 });
 
+export const atlasSymbolSchema = z.object({
+  lang: z.string(),
+  kind: z.string(),
+  name: z.string(),
+  file: z.string(),
+  line: z.number(),
+  end_line: z.number(),
+});
+
 export const atlasSnapshotSchema = z.object({
   meta: atlasMetaSchema,
   units: z.array(atlasUnitSchema),
@@ -172,6 +181,7 @@ export const atlasSnapshotSchema = z.object({
   dead_symbols: z.array(atlasDeadSymbolSchema),
   config_drift: z.array(atlasConfigDriftSchema),
   doc_drift: z.array(atlasDocDriftSchema),
+  symbols: z.array(atlasSymbolSchema).default([]),
 });
 
 export type AtlasSnapshot = z.infer<typeof atlasSnapshotSchema>;

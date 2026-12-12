@@ -1,10 +1,11 @@
 import { isRealTypeDrift } from "../model/labels";
 import type { AtlasSnapshot } from "../model/schema";
-import { layoutGraph, layoutTreeGraph, type RawNode } from "./dagre";
-import type { AtlasBadge, AtlasGraph, AtlasGraphEdge, AtlasSeverity } from "./types";
+import { layoutTreeGraph, type RawNode } from "./dagre";
+import type { AtlasBadge, AtlasGraph, AtlasGraphEdge, AtlasNodeKind, AtlasSeverity } from "./types";
 
 export interface LayoutOptions {
   readonly unit: string | null;
+  readonly file: string | null;
   readonly query: string;
 }
 
@@ -88,7 +89,7 @@ function buildUnitGraph(snapshot: AtlasSnapshot, options: LayoutOptions): AtlasG
   const totalLoc = snapshot.units.reduce((sum, u) => sum + u.loc, 0);
   nodeMap.set(ROOT_ID, {
     id: ROOT_ID,
-    kind: "group",
+    kind: "folder",
     title: "sosho",
     subtitle: `${totalFiles} files · ${totalLoc} lines`,
     severity: "ok",
@@ -124,7 +125,7 @@ function buildUnitGraph(snapshot: AtlasSnapshot, options: LayoutOptions): AtlasG
 
     nodeMap.set(unit.unit, {
       id: unit.unit,
-      kind: "unit",
+      kind: "folder",
       title: shortUnitTitle(unit.unit),
       subtitle: `${unit.file_count} files · ${unit.loc} lines`,
       severity,
@@ -138,7 +139,7 @@ function buildUnitGraph(snapshot: AtlasSnapshot, options: LayoutOptions): AtlasG
     if (id === TOOLS_ID) {
       nodeMap.set(TOOLS_ID, {
         id: TOOLS_ID,
-        kind: "group",
+        kind: "folder",
         title: "tools",
         subtitle: "scripts and containers",
         severity: "ok",
@@ -148,7 +149,7 @@ function buildUnitGraph(snapshot: AtlasSnapshot, options: LayoutOptions): AtlasG
     }
     nodeMap.set(id, {
       id,
-      kind: "group",
+      kind: "folder",
       title: shortUnitTitle(id),
       subtitle: id,
       severity: "ok",
@@ -296,9 +297,22 @@ function buildFileGraph(snapshot: AtlasSnapshot, unit: string, options: LayoutOp
   }
   for (const row of snapshot.diagnostics) addCount(diagByFile, row.file);
 
-  const rawNodes: RawNode[] = [];
-  for (const mod of snapshot.modules) {
-    if (!visible.has(mod.path)) continue;
+  const unitInfo = snapshot.units.find((u) => u.unit === unit);
+  const folderId = `folder:${unit}`;
+  const rawNodes: RawNode[] = [
+    {
+      id: folderId,
+      kind: "folder",
+      title: shortUnitTitle(unit),
+      subtitle: `${unitInfo?.file_count ?? inUnit.size} files · ${unitInfo?.loc ?? 0} lines`,
+      severity: "ok",
+      badges: [],
+      unit,
+    },
+  ];
+  const treeEdges: AtlasGraphEdge[] = [];
+  const fileModules = snapshot.modules.filter((mod) => visible.has(mod.path));
+  for (const mod of fileModules) {
     const mismatches = mismatchByFile.get(mod.path) ?? 0;
     const hints = hintByFile.get(mod.path) ?? 0;
     const unused = unusedByFile.get(mod.path) ?? 0;
@@ -326,13 +340,22 @@ function buildFileGraph(snapshot: AtlasSnapshot, unit: string, options: LayoutOp
 
     rawNodes.push({
       id: mod.path,
-      kind: "module",
+      kind: "file",
       title: shortPath(mod.path),
-      subtitle: `${mod.unit} · ${mod.loc} lines`,
+      subtitle: `${mod.loc} lines`,
       severity,
       badges,
       unit: mod.unit,
       filePath: mod.path,
+    });
+    treeEdges.push({
+      id: `tree:${folderId}->${mod.path}`,
+      kind: "tree",
+      from: folderId,
+      to: mod.path,
+      label: "",
+      severity: "ok",
+      detail: `${unit} / ${mod.path}`,
     });
   }
 
@@ -377,11 +400,82 @@ function buildFileGraph(snapshot: AtlasSnapshot, unit: string, options: LayoutOp
       detail: `${routeKey} (${c.frontend_schema} -> ${c.backend_model ?? "untyped"})`,
     });
   }
-  return layoutGraph(rawNodes, depEdges);
+  return layoutTreeGraph(rawNodes, treeEdges, depEdges);
+}
+
+function symbolKindOf(rawKind: string): AtlasNodeKind {
+  if (rawKind === "class" || rawKind === "interface") return "class";
+  if (rawKind === "variable") return "variable";
+  return "function";
+}
+
+function buildSymbolGraph(
+  snapshot: AtlasSnapshot,
+  file: string,
+  options: LayoutOptions,
+): AtlasGraph {
+  const mod = snapshot.modules.find((m) => m.path === file);
+  const fileSymbols = snapshot.symbols.filter(
+    (s) => s.file === file && matchesQuery(options.query, s.name, s.kind),
+  );
+  const compBySymbol = new Map<string, number>();
+  for (const c of snapshot.complexity) {
+    if (c.file === file) compBySymbol.set(`${c.name}:${c.line}`, c.value);
+  }
+  const deadKeys = new Set(
+    snapshot.dead_symbols.filter((d) => d.file === file).map((d) => `${d.name}:${d.line}`),
+  );
+
+  const rawNodes: RawNode[] = [
+    {
+      id: file,
+      kind: "file",
+      title: shortPath(file),
+      subtitle: `${mod?.loc ?? 0} lines · ${fileSymbols.length} symbols`,
+      severity: mod?.god ? "danger" : "ok",
+      badges: [],
+      ...(mod ? { unit: mod.unit } : {}),
+      filePath: file,
+    },
+  ];
+  const treeEdges: AtlasGraphEdge[] = [];
+  for (const sym of fileSymbols) {
+    const kind = symbolKindOf(sym.kind);
+    const id = `sym:${sym.file}:${sym.line}:${sym.name}`;
+    const compVal = compBySymbol.get(`${sym.name}:${sym.line}`);
+    const isDead = deadKeys.has(`${sym.name}:${sym.line}`);
+    const badges: AtlasBadge[] = [];
+    if (compVal !== undefined) badges.push({ label: `complex ${compVal}`, tone: "danger" });
+    if (isDead) badges.push({ label: "unused", tone: "warning" });
+    const severity: AtlasSeverity = compVal !== undefined ? "danger" : isDead ? "warning" : "ok";
+
+    rawNodes.push({
+      id,
+      kind,
+      title: sym.name,
+      subtitle: `${sym.kind} · lines ${sym.line}-${sym.end_line}`,
+      severity,
+      badges,
+      ...(mod ? { unit: mod.unit } : {}),
+      filePath: file,
+      line: sym.line,
+      endLine: sym.end_line,
+    });
+    treeEdges.push({
+      id: `tree:${file}->${id}`,
+      kind: "tree",
+      from: file,
+      to: id,
+      label: "",
+      severity: "ok",
+      detail: `${file}:${sym.line}`,
+    });
+  }
+  return layoutTreeGraph(rawNodes, treeEdges, []);
 }
 
 export function buildUnifiedGraph(snapshot: AtlasSnapshot, options: LayoutOptions): AtlasGraph {
-  return options.unit
-    ? buildFileGraph(snapshot, options.unit, options)
-    : buildUnitGraph(snapshot, options);
+  if (options.file) return buildSymbolGraph(snapshot, options.file, options);
+  if (options.unit) return buildFileGraph(snapshot, options.unit, options);
+  return buildUnitGraph(snapshot, options);
 }

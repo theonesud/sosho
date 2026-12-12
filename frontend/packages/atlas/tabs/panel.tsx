@@ -75,7 +75,7 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
 
   useEffect(() => {
     if (active && !atlasRoute) {
-      navigate({ kind: "atlas", unit: null, node: null });
+      navigate({ kind: "atlas", unit: null, file: null, node: null });
     }
   }, [active, atlasRoute]);
 
@@ -90,7 +90,7 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
     const target = list[index % list.length];
     if (!target) return;
     setCursor((prev) => ({ ...prev, [key]: (index + 1) % list.length }));
-    navigate({ kind: "atlas", unit: target.unit, node: target.node });
+    navigate({ kind: "atlas", unit: target.unit, file: null, node: target.node });
   };
 
   const unitOf = snapshot ? new Map(snapshot.modules.map((m) => [m.path, m.unit])) : new Map();
@@ -191,9 +191,9 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
                       data-active={isActive ? "" : undefined}
                       onClick={() => {
                         if (atlasRoute?.node === unit.unit) {
-                          navigate({ kind: "atlas", unit: unit.unit, node: null });
+                          navigate({ kind: "atlas", unit: unit.unit, file: null, node: null });
                         } else {
-                          navigate({ kind: "atlas", unit: null, node: unit.unit });
+                          navigate({ kind: "atlas", unit: null, file: null, node: unit.unit });
                         }
                       }}
                     >

@@ -19,16 +19,28 @@ function AtlasLegend() {
   return (
     <div className="atlas-legend float" data-no-pan="" role="note" aria-label="Canvas legend">
       <span className="atlas-legend-item">
+        <span className="atlas-dot" data-kind="folder" />
+        Folder
+      </span>
+      <span className="atlas-legend-item">
+        <span className="atlas-dot" data-kind="file" />
+        File
+      </span>
+      <span className="atlas-legend-item">
+        <span className="atlas-dot" data-kind="class" />
+        Class
+      </span>
+      <span className="atlas-legend-item">
+        <span className="atlas-dot" data-kind="function" />
+        Function
+      </span>
+      <span className="atlas-legend-item">
+        <span className="atlas-dot" data-kind="variable" />
+        Variable
+      </span>
+      <span className="atlas-legend-item">
         <span className="atlas-dot" data-tone="danger" />
         Error
-      </span>
-      <span className="atlas-legend-item">
-        <span className="atlas-dot" data-tone="warning" />
-        Warning or Uses
-      </span>
-      <span className="atlas-legend-item">
-        <span className="atlas-dot" data-tone="caller" />
-        Called by
       </span>
     </div>
   );
@@ -59,8 +71,8 @@ function AtlasReady({
   const probe = useRef<CanvasProbe | null>(null);
 
   const baseGraph = useMemo(
-    () => buildUnifiedGraph(snapshot, { unit: route.unit, query }),
-    [snapshot, route.unit, query],
+    () => buildUnifiedGraph(snapshot, { unit: route.unit, file: route.file, query }),
+    [snapshot, route.unit, route.file, query],
   );
   const graph = useMemo(() => applyNodeOffsets(baseGraph, offsets), [baseGraph, offsets]);
   const nodeById = useMemo(() => new Map(graph.nodes.map((n) => [n.id, n])), [graph.nodes]);
@@ -134,7 +146,13 @@ function AtlasReady({
   const drillUnit = (unit: string, focusNodeId?: string) => {
     setSelectedNodeId(focusNodeId ?? null);
     setSelectedEdgeId(null);
-    navigate({ kind: "atlas", unit, node: focusNodeId ?? null });
+    navigate({ kind: "atlas", unit, file: null, node: focusNodeId ?? null });
+  };
+
+  const drillFile = (file: string, unit?: string) => {
+    setSelectedNodeId(null);
+    setSelectedEdgeId(null);
+    navigate({ kind: "atlas", unit: unit ?? route.unit, file, node: null });
   };
 
   return (
@@ -157,7 +175,7 @@ function AtlasReady({
           probe={probe}
           scene={scene}
           fitScene={baseGraph.scene}
-          viewKey={route.unit ?? ""}
+          viewKey={`${route.unit ?? ""}:${route.file ?? ""}`}
           interactions={null}
           panelOpen={panelOpen}
           selectedEdge={selectedEdgeId}
@@ -187,7 +205,10 @@ function AtlasReady({
                   setSelectedNodeId(node.id);
                   setSelectedEdgeId(null);
                 }}
-                onDrillUnit={node.kind === "unit" ? drillUnit : undefined}
+                onDrillUnit={node.kind === "folder" && node.unit ? drillUnit : undefined}
+                onDrillFile={
+                  node.kind === "file" && node.filePath && !route.file ? drillFile : undefined
+                }
               />
             ))
           }
@@ -204,6 +225,7 @@ function AtlasReady({
           nodeTitles={nodeTitles}
           onFocusNode={focusNode}
           onDrillUnit={drillUnit}
+          onDrillFile={drillFile}
           onClose={() => {
             setSelectedNodeId(null);
             setSelectedEdgeId(null);
@@ -248,5 +270,11 @@ export function AtlasScreen({ route }: { readonly route: RouteBase }) {
       </div>
     );
   }
-  return <AtlasReady key={route.unit ?? ""} snapshot={state.snapshot} route={route} />;
+  return (
+    <AtlasReady
+      key={`${route.unit ?? ""}:${route.file ?? ""}`}
+      snapshot={state.snapshot}
+      route={route}
+    />
+  );
 }

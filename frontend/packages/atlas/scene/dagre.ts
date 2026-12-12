@@ -2,11 +2,14 @@ import dagre from "@dagrejs/dagre";
 import type { Point, Rect, Scene, SceneEdge, SceneNode } from "../../../shell/canvas/scene";
 import type { AtlasGraph, AtlasGraphEdge, AtlasGraphNode } from "./types";
 
-const NODE_WIDTH = 252;
-const NODE_HEIGHT = 108;
+const NODE_WIDTH = 176;
+const NODE_HEIGHT = 76;
 const MARGIN = 64;
-const TREE_H_GAP = 28;
-const TREE_V_GAP = 84;
+const TREE_H_GAP = 18;
+const TREE_V_GAP = 128;
+const GRID_H_GAP = 16;
+const GRID_V_GAP = 20;
+const LEAF_WRAP_MIN = 4;
 
 export type RawNode = Omit<AtlasGraphNode, "rect">;
 
@@ -156,20 +159,49 @@ export function layoutTreeGraph(
     hasParent.add(edge.to);
   }
 
+  const leafCols = (leafCount: number): number => (leafCount >= 9 ? 3 : 2);
+
+  const splitKids = (id: string) => {
+    const kids = children.get(id) ?? [];
+    const branches: string[] = [];
+    const leaves: string[] = [];
+    for (const kid of kids) {
+      if ((children.get(kid)?.length ?? 0) > 0) branches.push(kid);
+      else leaves.push(kid);
+    }
+    return { kids, branches, leaves };
+  };
+
   const widths = new Map<string, number>();
   const measure = (id: string): number => {
-    const kids = children.get(id) ?? [];
+    const { kids, branches, leaves } = splitKids(id);
     if (kids.length === 0) {
       widths.set(id, NODE_WIDTH);
       return NODE_WIDTH;
     }
-    let total = 0;
-    for (let i = 0; i < kids.length; i += 1) {
-      const kid = kids[i];
-      if (!kid) continue;
-      if (i > 0) total += TREE_H_GAP;
-      total += measure(kid);
+    if (leaves.length < LEAF_WRAP_MIN) {
+      let total = 0;
+      for (let i = 0; i < kids.length; i += 1) {
+        const kid = kids[i];
+        if (!kid) continue;
+        if (i > 0) total += TREE_H_GAP;
+        total += measure(kid);
+      }
+      const span = Math.max(NODE_WIDTH, total);
+      widths.set(id, span);
+      return span;
     }
+    let total = 0;
+    for (let i = 0; i < branches.length; i += 1) {
+      const branch = branches[i];
+      if (!branch) continue;
+      if (i > 0) total += TREE_H_GAP;
+      total += measure(branch);
+    }
+    const cols = leafCols(leaves.length);
+    const gridW = cols * NODE_WIDTH + (cols - 1) * GRID_H_GAP;
+    if (branches.length > 0) total += TREE_H_GAP;
+    total += gridW;
     const span = Math.max(NODE_WIDTH, total);
     widths.set(id, span);
     return span;
@@ -183,12 +215,35 @@ export function layoutTreeGraph(
     const x = Math.round(left + (span - NODE_WIDTH) / 2);
     const y = MARGIN + depth * (NODE_HEIGHT + TREE_V_GAP);
     rects.set(id, { x, y, width: NODE_WIDTH, height: NODE_HEIGHT });
-    const kids = children.get(id) ?? [];
+    const { kids, branches, leaves } = splitKids(id);
+    if (leaves.length < LEAF_WRAP_MIN) {
+      let cursor = left;
+      for (const kid of kids) {
+        const kidSpan = widths.get(kid) ?? NODE_WIDTH;
+        place(kid, cursor, depth + 1);
+        cursor += kidSpan + TREE_H_GAP;
+      }
+      return;
+    }
     let cursor = left;
-    for (const kid of kids) {
-      const kidSpan = widths.get(kid) ?? NODE_WIDTH;
-      place(kid, cursor, depth + 1);
-      cursor += kidSpan + TREE_H_GAP;
+    for (const branch of branches) {
+      const branchSpan = widths.get(branch) ?? NODE_WIDTH;
+      place(branch, cursor, depth + 1);
+      cursor += branchSpan + TREE_H_GAP;
+    }
+    const cols = leafCols(leaves.length);
+    const gridStartY = MARGIN + (depth + 1) * (NODE_HEIGHT + TREE_V_GAP);
+    for (let i = 0; i < leaves.length; i += 1) {
+      const leaf = leaves[i];
+      if (!leaf) continue;
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      rects.set(leaf, {
+        x: Math.round(cursor + col * (NODE_WIDTH + GRID_H_GAP)),
+        y: Math.round(gridStartY + row * (NODE_HEIGHT + GRID_V_GAP)),
+        width: NODE_WIDTH,
+        height: NODE_HEIGHT,
+      });
     }
   };
 
