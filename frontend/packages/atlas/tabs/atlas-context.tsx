@@ -2,6 +2,7 @@ import { createContext, type ReactNode, useCallback, useContext, useEffect, useS
 import { ApiError } from "../../../shell/api/http";
 import { fetchAtlasSnapshot } from "../api/client";
 import type { AtlasSnapshot } from "../model/schema";
+import type { AtlasIssueKey } from "../scene/types";
 
 export type AtlasLoadState =
   | { readonly kind: "loading" }
@@ -12,29 +13,44 @@ export type AtlasLoadState =
 interface AtlasContextValue {
   readonly state: AtlasLoadState;
   readonly refresh: () => void;
-  readonly issuesOnly: boolean;
-  readonly setIssuesOnly: (value: boolean) => void;
+  readonly activeIssues: ReadonlySet<AtlasIssueKey>;
+  readonly toggleIssue: (key: AtlasIssueKey) => void;
+  readonly clearIssues: () => void;
   readonly query: string;
   readonly setQuery: (value: string) => void;
   readonly blastEnabled: boolean;
   readonly setBlastEnabled: (value: boolean) => void;
-  readonly showAllWires: boolean;
-  readonly setShowAllWires: (value: boolean) => void;
 }
 
 const AtlasContext = createContext<AtlasContextValue | null>(null);
 
 export function AtlasProvider({ children }: { readonly children: ReactNode }) {
   const [state, setState] = useState<AtlasLoadState>({ kind: "loading" });
-  const [issuesOnly, setIssuesOnly] = useState(false);
+  const [activeIssues, setActiveIssues] = useState<ReadonlySet<AtlasIssueKey>>(() => new Set());
   const [query, setQuery] = useState("");
   const [blastEnabled, setBlastEnabled] = useState(false);
-  const [showAllWires, setShowAllWires] = useState(false);
   const [nonce, setNonce] = useState(0);
 
   const refresh = useCallback(() => {
     setState({ kind: "loading" });
     setNonce((n) => n + 1);
+  }, []);
+
+  const toggleIssue = useCallback((key: AtlasIssueKey) => {
+    setActiveIssues((prev) => {
+      if (key === "all_issues") {
+        return prev.has("all_issues") ? new Set() : new Set(["all_issues"]);
+      }
+      const next = new Set(prev);
+      next.delete("all_issues");
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }, []);
+
+  const clearIssues = useCallback(() => {
+    setActiveIssues(new Set());
   }, []);
 
   useEffect(() => {
@@ -63,14 +79,13 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
       value={{
         state,
         refresh,
-        issuesOnly,
-        setIssuesOnly,
+        activeIssues,
+        toggleIssue,
+        clearIssues,
         query,
         setQuery,
         blastEnabled,
         setBlastEnabled,
-        showAllWires,
-        setShowAllWires,
       }}
     >
       {children}

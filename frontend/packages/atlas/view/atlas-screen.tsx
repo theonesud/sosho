@@ -53,14 +53,7 @@ function AtlasReady({
   readonly snapshot: AtlasSnapshot;
   readonly route: AtlasRoute;
 }) {
-  const {
-    issuesOnly,
-    setIssuesOnly,
-    blastEnabled,
-    setBlastEnabled,
-    showAllWires,
-    setShowAllWires,
-  } = useAtlas();
+  const { activeIssues, blastEnabled, setBlastEnabled } = useAtlas();
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(route.node);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [offsets, setOffsets] = useState<ReadonlyMap<string, Point>>(() => new Map());
@@ -119,9 +112,9 @@ function AtlasReady({
       visibleEdgesFor(graph, {
         selectedNodeId: activeNode?.id ?? null,
         blastEdgeIds: blast?.edgeIds ?? null,
-        activeIssues: new Set(),
+        activeIssues,
       }),
-    [graph, activeNode, blast],
+    [graph, activeNode, blast, activeIssues],
   );
 
   const blastRoleFor = (id: string): BlastRole => {
@@ -139,29 +132,21 @@ function AtlasReady({
     if (target) probe.current?.centerOn(target.rect);
   };
 
-  const drillUnit = (unit: string, focusNodeId?: string) => {
+  const drillUnit = (_unit: string, focusNodeId?: string) => {
     setSelectedNodeId(focusNodeId ?? null);
     setSelectedEdgeId(null);
-    navigate({ kind: "atlas", unit, file: null, node: focusNodeId ?? null });
+    navigate({ kind: "atlas", node: focusNodeId ?? null });
   };
 
-  const drillFile = (file: string, unit?: string) => {
-    setSelectedNodeId(null);
+  const drillFile = (file: string) => {
+    setSelectedNodeId(file);
     setSelectedEdgeId(null);
-    navigate({ kind: "atlas", unit: unit ?? route.unit, file, node: null });
+    navigate({ kind: "atlas", node: file });
   };
 
   return (
     <div className="editor atlas-stage">
-      <AtlasHud
-        route={route}
-        issuesOnly={issuesOnly}
-        onIssuesOnlyChange={setIssuesOnly}
-        showAllWires={showAllWires}
-        onShowAllWiresChange={setShowAllWires}
-        nodeCount={graph.nodes.length}
-        edgeCount={scene.edges.length}
-      />
+      <AtlasHud route={route} nodeCount={graph.nodes.length} edgeCount={scene.edges.length} />
       {graph.nodes.length === 0 ? (
         <div className="atlas-state">
           <p>No nodes match the filter.</p>
@@ -171,7 +156,7 @@ function AtlasReady({
           probe={probe}
           scene={scene}
           fitScene={baseGraph.scene}
-          viewKey={`${route.unit ?? ""}:${route.file ?? ""}`}
+          viewKey="atlas"
           interactions={null}
           panelOpen={panelOpen}
           selectedEdge={selectedEdgeId}
@@ -195,16 +180,14 @@ function AtlasReady({
                 key={node.id}
                 node={node}
                 selected={activeNode?.id === node.id}
-                dimmed={issuesOnly && node.severity === "ok"}
+                dimmed={activeIssues.size > 0 && node.issues.size === 0}
                 blastRole={blastRoleFor(node.id)}
                 onSelect={() => {
                   setSelectedNodeId(node.id);
                   setSelectedEdgeId(null);
                 }}
                 onDrillUnit={node.kind === "folder" && node.unit ? drillUnit : undefined}
-                onDrillFile={
-                  node.kind === "file" && node.filePath && !route.file ? drillFile : undefined
-                }
+                onDrillFile={node.kind === "file" && node.filePath ? drillFile : undefined}
               />
             ))
           }
@@ -266,11 +249,5 @@ export function AtlasScreen({ route }: { readonly route: RouteBase }) {
       </div>
     );
   }
-  return (
-    <AtlasReady
-      key={`${route.unit ?? ""}:${route.file ?? ""}`}
-      snapshot={state.snapshot}
-      route={route}
-    />
-  );
+  return <AtlasReady key="atlas" snapshot={state.snapshot} route={route} />;
 }

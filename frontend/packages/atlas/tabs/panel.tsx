@@ -75,7 +75,7 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
 
   useEffect(() => {
     if (active && !atlasRoute) {
-      navigate({ kind: "atlas", unit: null, file: null, node: null });
+      navigate({ kind: "atlas", node: null });
     }
   }, [active, atlasRoute]);
 
@@ -90,7 +90,7 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
     const target = list[index % list.length];
     if (!target) return;
     setCursor((prev) => ({ ...prev, [key]: (index + 1) % list.length }));
-    navigate({ kind: "atlas", unit: target.unit, file: null, node: target.node });
+    navigate({ kind: "atlas", node: target.node });
   };
 
   const unitOf = snapshot ? new Map(snapshot.modules.map((m) => [m.path, m.unit])) : new Map();
@@ -182,7 +182,7 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
               <div className="atlas-view-list">
                 {group.items.map((unit) => {
                   const tone = unitTone(unit, mismatchUnits, unusedUnits);
-                  const isActive = atlasRoute?.unit === unit.unit || atlasRoute?.node === unit.unit;
+                  const isActive = atlasRoute?.node === unit.unit;
                   return (
                     <button
                       key={unit.unit}
@@ -190,11 +190,7 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
                       className="atlas-nav-row"
                       data-active={isActive ? "" : undefined}
                       onClick={() => {
-                        if (atlasRoute?.node === unit.unit) {
-                          navigate({ kind: "atlas", unit: unit.unit, file: null, node: null });
-                        } else {
-                          navigate({ kind: "atlas", unit: null, file: null, node: unit.unit });
-                        }
+                        navigate({ kind: "atlas", node: unit.unit });
                       }}
                     >
                       <span className="atlas-area-label">
