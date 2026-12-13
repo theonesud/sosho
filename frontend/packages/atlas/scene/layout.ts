@@ -21,6 +21,7 @@ interface MutableNodeMeta {
   readonly title: string;
   readonly subtitle: string;
   readonly parentId: string | null;
+  readonly lang?: string;
   readonly unit?: string;
   readonly filePath?: string;
   readonly line?: number;
@@ -164,6 +165,7 @@ function addFoldersAndFiles(snapshot: AtlasSnapshot, metaMap: Map<string, Mutabl
         title: shortPath(mod.path),
         subtitle: `${mod.loc} lines`,
         parentId: mod.unit,
+        lang: mod.lang,
         unit: mod.unit,
         filePath: mod.path,
       }),
@@ -183,6 +185,7 @@ function addFoldersAndFiles(snapshot: AtlasSnapshot, metaMap: Map<string, Mutabl
         title: shortPath(doc.doc),
         subtitle: "markdown doc",
         parentId,
+        lang: "md",
         filePath: doc.doc,
       }),
     );
@@ -239,6 +242,7 @@ function addFileSymbols(
         title: sym.name,
         subtitle: `${sym.kind} · lines ${sym.line}-${sym.end_line}`,
         parentId: file,
+        lang: sym.lang,
         ...(unit ? { unit } : {}),
         filePath: file,
         line: sym.line,
@@ -273,6 +277,7 @@ function addFileSymbols(
         title: sym.name,
         subtitle: `${sym.kind} · lines ${sym.line}-${sym.end_line}`,
         parentId,
+        lang: sym.lang,
         ...(unit ? { unit } : {}),
         filePath: file,
         line: sym.line,
@@ -566,6 +571,7 @@ function toRawNode(meta: MutableNodeMeta): RawNode {
     hotspotScore: meta.hotspotScore,
     isDead: meta.isDead,
     isGod: meta.isGod,
+    ...(meta.lang ? { lang: meta.lang } : {}),
     ...(meta.unit ? { unit: meta.unit } : {}),
     ...(meta.filePath ? { filePath: meta.filePath } : {}),
     ...(meta.line !== undefined ? { line: meta.line } : {}),

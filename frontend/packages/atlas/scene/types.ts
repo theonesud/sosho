@@ -6,6 +6,23 @@ export type AtlasNodeKind = "folder" | "file" | "class" | "function" | "variable
 
 export type AtlasNodeSubtype = "interface" | "method" | "doc" | null;
 
+export type AtlasGroupBy = "folders" | "feature" | "health" | "language";
+
+export type AtlasLocalOverrides = ReadonlyMap<
+  string,
+  Readonly<Partial<Record<AtlasNodeKind, boolean>>>
+>;
+
+export interface AtlasViewFilter {
+  readonly visibleKinds: ReadonlySet<AtlasNodeKind>;
+  readonly groupBy: AtlasGroupBy;
+  readonly hideTests: boolean;
+  readonly focusMode: boolean;
+  readonly localOverrides: AtlasLocalOverrides;
+  readonly activeIssues: ReadonlySet<AtlasIssueKey>;
+  readonly query: string;
+}
+
 export type AtlasWireKind = "tree" | "import" | "api" | "violation" | "cycle" | "duplicate";
 
 export type AtlasIssueKey =
@@ -45,6 +62,7 @@ export interface AtlasGraphNode {
   readonly hotspotScore: number;
   readonly isDead: boolean;
   readonly isGod: boolean;
+  readonly lang?: string;
   readonly unit?: string;
   readonly filePath?: string;
   readonly line?: number;
