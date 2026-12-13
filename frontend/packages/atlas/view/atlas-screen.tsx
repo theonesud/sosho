@@ -18,7 +18,20 @@ function AtlasReady({
   readonly snapshot: AtlasSnapshot;
   readonly route: AtlasRoute;
 }) {
-  const { activeIssues, query, blastEnabled, setBlastEnabled } = useAtlas();
+  const {
+    activeIssues,
+    query,
+    blastEnabled,
+    setBlastEnabled,
+    visibleKinds,
+    toggleKind,
+    groupBy,
+    setGroupBy,
+    hideTests,
+    setHideTests,
+    focusMode,
+    setFocusMode,
+  } = useAtlas();
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(route.node);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const probe = useRef<AtlasCanvasProbe | null>(null);
@@ -71,6 +84,15 @@ function AtlasReady({
   return (
     <div className="editor atlas-stage">
       <AtlasHud
+        visibleKinds={visibleKinds}
+        onToggleKind={toggleKind}
+        groupBy={groupBy}
+        onGroupByChange={setGroupBy}
+        hideTests={hideTests}
+        onHideTestsChange={setHideTests}
+        focusMode={focusMode}
+        onFocusModeChange={setFocusMode}
+        hasActiveFilter={activeIssues.size > 0 || query.trim().length > 0}
         totalNodes={graph.nodes.length}
         highlightedCount={highlightedNodes ? highlightedNodes.size : null}
       />
