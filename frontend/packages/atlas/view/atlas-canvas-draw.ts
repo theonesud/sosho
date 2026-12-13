@@ -1,7 +1,15 @@
 import type { View } from "../../../shell/canvas/camera";
 import type { Point, Rect } from "../../../shell/canvas/scene";
 import type { BlastResult } from "../scene/blast";
-import type { AtlasGraph, AtlasGraphEdge, AtlasGraphNode, AtlasNodeKind } from "../scene/types";
+import { pointInPolygon } from "../scene/hulls";
+import type {
+  AtlasGraph,
+  AtlasGraphEdge,
+  AtlasGraphNode,
+  AtlasHull,
+  AtlasNodeKind,
+  AtlasZoomScale,
+} from "../scene/types";
 
 export interface CanvasPalette {
   readonly canvasBg: string;
@@ -25,10 +33,18 @@ export interface DrawState {
   readonly palette: CanvasPalette;
   readonly highlightedNodes: ReadonlySet<string> | null;
   readonly selectedNodeId: string | null;
+  readonly hoveredNodeId: string | null;
+  readonly traceLensId: string | null;
   readonly selectedEdgeId: string | null;
   readonly hoveredEdgeId: string | null;
   readonly visibleEdgeIds: ReadonlySet<string>;
   readonly blast: BlastResult | null;
+}
+
+export function scaleForZoom(k: number): AtlasZoomScale {
+  if (k < 0.45) return "overview";
+  if (k < 1.0) return "files";
+  return "symbols";
 }
 
 const KIND_COLOR: Readonly<Record<AtlasNodeKind, string>> = {
@@ -42,9 +58,9 @@ const KIND_COLOR: Readonly<Record<AtlasNodeKind, string>> = {
 const KIND_FILL: Readonly<Record<AtlasNodeKind, string>> = {
   folder: "oklch(0.24 0.04 265)",
   file: "oklch(0.23 0.035 205)",
-  class: "oklch(0.23 0.04 305)",
-  function: "oklch(0.23 0.035 155)",
-  variable: "oklch(0.24 0.035 75)",
+  class: "oklch(0.24 0.05 305)",
+  function: "oklch(0.24 0.045 155)",
+  variable: "oklch(0.25 0.045 75)",
 };
 
 function cssVar(styles: CSSStyleDeclaration, name: string, fallback: string): string {
@@ -68,7 +84,6 @@ export function readCanvasPalette(element: HTMLElement): CanvasPalette {
     statusFailed: cssVar(styles, "--status-failed", "#f06a5a"),
   };
 }
-
 interface CurvePoints {
   readonly from: Point;
   readonly cp1: Point;
@@ -76,14 +91,23 @@ interface CurvePoints {
   readonly to: Point;
 }
 
+function centerOf(rect: Rect): Point {
+  return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+}
+
 function edgeCurve(fromRect: Rect, toRect: Rect): CurvePoints {
-  const from = { x: fromRect.x + fromRect.width / 2, y: fromRect.y + fromRect.height };
-  const to = { x: toRect.x + toRect.width / 2, y: toRect.y };
-  const dy = Math.max(48, Math.abs(to.y - from.y) * 0.45);
+  const from = centerOf(fromRect);
+  const to = centerOf(toRect);
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const dist = Math.hypot(dx, dy) || 1;
+  const bend = Math.min(90, dist * 0.22);
+  const nx = -dy / dist;
+  const ny = dx / dist;
   return {
     from,
-    cp1: { x: from.x, y: from.y + dy },
-    cp2: { x: to.x, y: to.y - dy },
+    cp1: { x: from.x + dx * 0.33 + nx * bend, y: from.y + dy * 0.33 + ny * bend },
+    cp2: { x: from.x + dx * 0.67 + nx * bend, y: from.y + dy * 0.67 + ny * bend },
     to,
   };
 }
@@ -126,38 +150,6 @@ function drawArrowhead(
   ctx.fill();
 }
 
-function drawTreeEdges(
-  ctx: CanvasRenderingContext2D,
-  state: DrawState,
-  nodeById: ReadonlyMap<string, AtlasGraphNode>,
-): void {
-  const { graph, palette, highlightedNodes } = state;
-  ctx.lineWidth = 1;
-  ctx.strokeStyle = palette.line2;
-  ctx.setLineDash([]);
-  for (const edge of graph.edges) {
-    const fromNode = nodeById.get(edge.from);
-    const toNode = nodeById.get(edge.to);
-    if (!fromNode || !toNode) continue;
-    const bright =
-      highlightedNodes === null ||
-      (highlightedNodes.has(edge.from) && highlightedNodes.has(edge.to));
-    ctx.globalAlpha = bright ? 1 : 0.15;
-    const fx = fromNode.rect.x + fromNode.rect.width / 2;
-    const fy = fromNode.rect.y + fromNode.rect.height;
-    const tx = toNode.rect.x + toNode.rect.width / 2;
-    const ty = toNode.rect.y;
-    const midY = (fy + ty) / 2;
-    ctx.beginPath();
-    ctx.moveTo(fx, fy);
-    ctx.lineTo(fx, midY);
-    ctx.lineTo(tx, midY);
-    ctx.lineTo(tx, ty);
-    ctx.stroke();
-  }
-  ctx.globalAlpha = 1;
-}
-
 function wireStroke(
   edge: AtlasGraphEdge,
   state: DrawState,
@@ -165,23 +157,24 @@ function wireStroke(
   readonly color: string;
   readonly width: number;
   readonly dash: readonly number[];
-  readonly endDots: boolean;
 } {
   const { palette, blast, selectedNodeId } = state;
   if (blast?.edgeIds.has(edge.id)) {
     const isUpstream = edge.to === selectedNodeId || blast.upstream.has(edge.from);
     return {
       color: isUpstream ? palette.statusRunning : palette.statusWaiting,
-      width: 2,
+      width: 2.2,
       dash: [],
-      endDots: false,
     };
   }
-  if (edge.kind === "violation" || edge.kind === "cycle") {
-    return { color: palette.statusFailed, width: 2.5, dash: [], endDots: false };
+  if (edge.kind === "violation") {
+    return { color: palette.statusFailed, width: 2, dash: [6, 4] };
+  }
+  if (edge.kind === "cycle") {
+    return { color: palette.statusWaiting, width: 2.2, dash: [] };
   }
   if (edge.kind === "duplicate") {
-    return { color: palette.statusWaiting, width: 1.5, dash: [2, 4], endDots: true };
+    return { color: "oklch(0.76 0.14 305)", width: 1.6, dash: [3, 4] };
   }
   if (edge.kind === "api") {
     const color =
@@ -190,52 +183,167 @@ function wireStroke(
         : edge.severity === "warning"
           ? palette.statusWaiting
           : palette.statusRunning;
-    return { color, width: 2, dash: [6, 4], endDots: false };
+    return { color, width: 2.2, dash: [] };
   }
-  return { color: palette.text2, width: 1.5, dash: [], endDots: false };
+  return { color: palette.text2, width: 1.35, dash: [] };
 }
 
-function drawWireLabel(
-  ctx: CanvasRenderingContext2D,
-  edge: AtlasGraphEdge,
-  curve: CurvePoints,
-  palette: CanvasPalette,
-): void {
-  if (!edge.label) return;
-  const mid = evalBezier(curve, 0.5);
-  ctx.font = "500 11px ui-monospace, monospace";
-  const textWidth = ctx.measureText(edge.label).width;
-  const padX = 6;
-  const boxW = textWidth + padX * 2;
-  const boxH = 20;
-  ctx.fillStyle = palette.surface2;
-  ctx.strokeStyle = palette.line2;
-  ctx.lineWidth = 1;
-  ctx.setLineDash([]);
+function fitText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
+  if (maxWidth <= 8) return "";
+  if (ctx.measureText(text).width <= maxWidth) return text;
+  let end = text.length;
+  while (end > 1 && ctx.measureText(`${text.slice(0, end)}...`).width > maxWidth) {
+    end -= 1;
+  }
+  return `${text.slice(0, end)}...`;
+}
+function traceSmoothHull(ctx: CanvasRenderingContext2D, points: readonly Point[]): void {
+  if (points.length < 3) return;
+  const first = points[0];
+  const last = points[points.length - 1];
+  if (!first || !last) return;
   ctx.beginPath();
-  ctx.roundRect(mid.x - boxW / 2, mid.y - boxH / 2, boxW, boxH, 4);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = palette.text1;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(edge.label, mid.x, mid.y);
+  ctx.moveTo((last.x + first.x) / 2, (last.y + first.y) / 2);
+  for (let i = 0; i < points.length; i += 1) {
+    const curr = points[i];
+    const next = points[(i + 1) % points.length];
+    if (!curr || !next) continue;
+    ctx.quadraticCurveTo(curr.x, curr.y, (curr.x + next.x) / 2, (curr.y + next.y) / 2);
+  }
+  ctx.closePath();
 }
 
+function computeSpotlightSet(state: DrawState): ReadonlySet<string> | null {
+  const { traceLensId, selectedNodeId, hoveredNodeId, highlightedNodes, graph, visibleEdgeIds } =
+    state;
+  const focusId = traceLensId ?? selectedNodeId ?? hoveredNodeId;
+  if (!focusId && highlightedNodes === null) return null;
+
+  const active = new Set<string>();
+  if (highlightedNodes) {
+    for (const id of highlightedNodes) active.add(id);
+  }
+  if (focusId) {
+    active.add(focusId);
+    const byId = new Map(graph.nodes.map((n) => [n.id, n]));
+    let cur = byId.get(focusId)?.parentId ?? null;
+    while (cur) {
+      active.add(cur);
+      cur = byId.get(cur)?.parentId ?? null;
+    }
+    for (const edge of graph.depEdges) {
+      if (!visibleEdgeIds.has(edge.id) && edge.from !== focusId && edge.to !== focusId) continue;
+      if (edge.from === focusId) active.add(edge.to);
+      if (edge.to === focusId) active.add(edge.from);
+    }
+    for (const hull of graph.hulls) {
+      if (hull.id === focusId) {
+        for (const m of hull.memberIds) active.add(m);
+      }
+    }
+  }
+  return active;
+}
+
+function drawHulls(
+  ctx: CanvasRenderingContext2D,
+  state: DrawState,
+  spotlight: ReadonlySet<string> | null,
+  scale: AtlasZoomScale,
+): void {
+  const { graph, palette, view, selectedNodeId, hoveredNodeId } = state;
+
+  for (const hull of graph.hulls) {
+    const isFolder = hull.kind === "folder";
+    const isActive =
+      spotlight === null || spotlight.has(hull.id) || hull.memberIds.some((m) => spotlight.has(m));
+    const isFocused = hull.id === selectedNodeId || hull.id === hoveredNodeId;
+
+    ctx.save();
+    ctx.globalAlpha = isActive ? 1 : 0.15;
+    traceSmoothHull(ctx, hull.points);
+
+    if (isFolder) {
+      ctx.fillStyle =
+        hull.severity === "danger"
+          ? "oklch(0.23 0.04 25 / 0.24)"
+          : hull.severity === "warning"
+            ? "oklch(0.23 0.035 80 / 0.22)"
+            : "oklch(0.21 0.025 265 / 0.26)";
+      ctx.fill();
+      ctx.strokeStyle = isFocused
+        ? palette.focusRing
+        : hull.severity === "danger"
+          ? "oklch(0.77 0.14 25 / 0.45)"
+          : "oklch(1 0 0 / 0.1)";
+      ctx.lineWidth = (isFocused ? 2 : 1) / Math.max(0.35, view.k);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle =
+        hull.severity === "danger"
+          ? "oklch(0.22 0.04 25 / 0.52)"
+          : hull.severity === "warning"
+            ? "oklch(0.22 0.035 80 / 0.48)"
+            : "oklch(0.18 0.012 220 / 0.6)";
+      ctx.fill();
+      ctx.strokeStyle = isFocused
+        ? palette.focusRing
+        : hull.severity === "danger"
+          ? palette.statusFailed
+          : hull.severity === "warning"
+            ? palette.statusWaiting
+            : "oklch(1 0 0 / 0.12)";
+      ctx.lineWidth = (isFocused ? 2 : 1) / Math.max(0.5, view.k);
+      ctx.stroke();
+    }
+
+    if (isFolder && scale === "overview") {
+      const fontSize = Math.max(12, Math.min(22, 13 / Math.max(0.2, view.k)));
+      ctx.font = `600 ${fontSize}px Inter, sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = palette.text1;
+      ctx.fillText(hull.title, hull.center.x, hull.bounds.y - fontSize * 0.4);
+    } else if (isFolder) {
+      ctx.font = "600 13px Inter, sans-serif";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "bottom";
+      ctx.fillStyle = palette.text2;
+      ctx.fillText(hull.title, hull.bounds.x + 8, hull.bounds.y - 6);
+    } else if (scale !== "overview" || isFocused) {
+      ctx.font = "500 11px Inter, sans-serif";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "bottom";
+      ctx.fillStyle = hull.severity === "ok" ? palette.text2 : palette.text1;
+      ctx.fillText(
+        fitText(ctx, hull.title, Math.max(80, hull.bounds.width)),
+        hull.bounds.x + 6,
+        hull.bounds.y - 4,
+      );
+    }
+    ctx.restore();
+  }
+}
 function drawDepEdges(
   ctx: CanvasRenderingContext2D,
   state: DrawState,
   nodeById: ReadonlyMap<string, AtlasGraphNode>,
 ): void {
   const { graph, visibleEdgeIds, selectedEdgeId, hoveredEdgeId, palette } = state;
+  if (visibleEdgeIds.size === 0) return;
+
   for (const edge of graph.depEdges) {
     if (!visibleEdgeIds.has(edge.id)) continue;
     const fromNode = nodeById.get(edge.from);
     const toNode = nodeById.get(edge.to);
     if (!fromNode || !toNode) continue;
+
     const curve = edgeCurve(fromNode.rect, toNode.rect);
     const style = wireStroke(edge, state);
-    const active = selectedEdgeId === edge.id || hoveredEdgeId === edge.id;
+    const active = edge.id === selectedEdgeId || edge.id === hoveredEdgeId;
+
+    ctx.save();
+    ctx.globalAlpha = active ? 1 : 0.78;
     ctx.strokeStyle = active ? palette.focusRing : style.color;
     ctx.fillStyle = active ? palette.focusRing : style.color;
     ctx.lineWidth = active ? style.width + 1 : style.width;
@@ -245,234 +353,109 @@ function drawDepEdges(
     ctx.bezierCurveTo(curve.cp1.x, curve.cp1.y, curve.cp2.x, curve.cp2.y, curve.to.x, curve.to.y);
     ctx.stroke();
     ctx.setLineDash([]);
-    if (style.endDots) {
+
+    const prev = evalBezier(curve, 0.88);
+    const tip = evalBezier(curve, 0.94);
+    const angle = Math.atan2(tip.y - prev.y, tip.x - prev.x);
+    drawArrowhead(ctx, tip, angle, 7);
+
+    if (active && edge.label) {
+      const mid = evalBezier(curve, 0.5);
+      ctx.font = "500 10px JetBrains Mono, monospace";
+      const tw = ctx.measureText(edge.label).width + 10;
+      ctx.fillStyle = palette.surface1;
       ctx.beginPath();
-      ctx.arc(curve.from.x, curve.from.y, 3.5, 0, Math.PI * 2);
-      ctx.arc(curve.to.x, curve.to.y, 3.5, 0, Math.PI * 2);
+      ctx.roundRect(mid.x - tw / 2, mid.y - 9, tw, 18, 4);
       ctx.fill();
-    } else {
-      const angle = Math.atan2(curve.to.y - curve.cp2.y, curve.to.x - curve.cp2.x);
-      drawArrowhead(ctx, curve.to, angle, style.width > 2 ? 9 : 7);
+      ctx.strokeStyle = palette.focusRing;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = palette.text1;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(edge.label, mid.x, mid.y);
     }
-    if (active) drawWireLabel(ctx, edge, curve, palette);
+    ctx.restore();
   }
 }
 
-function traceNodeShape(ctx: CanvasRenderingContext2D, node: AtlasGraphNode): void {
-  const { x, y, width: w, height: h } = node.rect;
-  ctx.beginPath();
-  if (node.kind === "folder") {
-    const tabW = 38;
-    const tabH = 7;
-    ctx.moveTo(x + 6, y - tabH);
-    ctx.lineTo(x + tabW, y - tabH);
-    ctx.lineTo(x + tabW + 6, y);
-    ctx.lineTo(x + w - 8, y);
-    ctx.quadraticCurveTo(x + w, y, x + w, y + 8);
-    ctx.lineTo(x + w, y + h - 8);
-    ctx.quadraticCurveTo(x + w, y + h, x + w - 8, y + h);
-    ctx.lineTo(x + 8, y + h);
-    ctx.quadraticCurveTo(x, y + h, x, y + h - 8);
-    ctx.lineTo(x, y);
-    ctx.quadraticCurveTo(x, y - tabH, x + 6, y - tabH);
-    ctx.closePath();
-    return;
-  }
-  if (node.kind === "file") {
-    const fold = 9;
-    ctx.moveTo(x + 5, y);
-    ctx.lineTo(x + w - fold, y);
-    ctx.lineTo(x + w, y + fold);
-    ctx.lineTo(x + w, y + h - 5);
-    ctx.quadraticCurveTo(x + w, y + h, x + w - 5, y + h);
-    ctx.lineTo(x + 5, y + h);
-    ctx.quadraticCurveTo(x, y + h, x, y + h - 5);
-    ctx.lineTo(x, y + 5);
-    ctx.quadraticCurveTo(x, y, x + 5, y);
-    ctx.closePath();
-    return;
-  }
-  const radius = node.kind === "function" ? h / 2 : node.kind === "variable" ? 10 : 6;
-  ctx.roundRect(x, y, w, h, radius);
-}
-
-function drawDeadHatch(ctx: CanvasRenderingContext2D, rect: Rect, color: string): void {
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(rect.x, rect.y, rect.width, rect.height);
-  ctx.clip();
-  ctx.strokeStyle = color;
-  ctx.globalAlpha *= 0.25;
-  ctx.lineWidth = 1;
-  for (let d = -rect.height; d < rect.width + rect.height; d += 8) {
-    ctx.beginPath();
-    ctx.moveTo(rect.x + d, rect.y);
-    ctx.lineTo(rect.x + d - rect.height, rect.y + rect.height);
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
-function nodeTag(node: AtlasGraphNode): string | null {
-  if (node.apiTone !== null) return "API";
-  if (node.subtype === "interface") return "I";
-  if (node.subtype === "method") return "M";
-  if (node.subtype === "doc") return "DOC";
-  return null;
-}
-
-function fitText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
-  if (ctx.measureText(text).width <= maxWidth) return text;
-  let end = text.length;
-  while (end > 1 && ctx.measureText(`${text.slice(0, end)}…`).width > maxWidth) end -= 1;
-  return `${text.slice(0, end)}…`;
-}
-
-function drawNodeDecorations(
+function drawSymbolShape(
   ctx: CanvasRenderingContext2D,
   node: AtlasGraphNode,
+  cx: number,
+  cy: number,
+  r: number,
+): void {
+  ctx.beginPath();
+  if (node.kind === "class") {
+    ctx.roundRect(cx - r, cy - r, r * 2, r * 2, 4);
+  } else if (node.kind === "variable") {
+    ctx.moveTo(cx, cy - r);
+    ctx.lineTo(cx + r, cy);
+    ctx.lineTo(cx, cy + r);
+    ctx.lineTo(cx - r, cy);
+    ctx.closePath();
+  } else {
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  }
+}
+
+function drawSymbols(
+  ctx: CanvasRenderingContext2D,
   state: DrawState,
-  accent: string,
+  spotlight: ReadonlySet<string> | null,
+  scale: AtlasZoomScale,
 ): void {
-  const { palette, selectedNodeId, blast } = state;
-  const { x, y, width: w, height: h } = node.rect;
-  if (node.kind === "class" && node.subtype !== "interface") {
-    ctx.fillStyle = accent;
-    ctx.fillRect(x, y + 3, 3, h - 6);
-  }
-  if (node.hotspotScore > 0) {
-    const ratio = Math.min(1, Math.max(0.15, node.hotspotScore / 200));
-    ctx.fillStyle = palette.statusWaiting;
-    ctx.fillRect(x + 4, y + h - 3, (w - 8) * ratio, 2);
-  }
-  if (node.isGod) {
-    ctx.strokeStyle = palette.statusFailed;
-    ctx.lineWidth = 1.5;
-    ctx.setLineDash([]);
-    ctx.strokeRect(x - 3, y - 3, w + 6, h + 6);
-  }
-  if (node.apiTone !== null) {
-    ctx.strokeStyle =
-      node.apiTone === "danger"
-        ? palette.statusFailed
-        : node.apiTone === "warning"
-          ? palette.statusWaiting
-          : palette.statusRunning;
-    ctx.lineWidth = 1.5;
-    ctx.setLineDash([]);
-    ctx.beginPath();
-    ctx.roundRect(x - 3, y - 3, w + 6, h + 6, node.kind === "function" ? h / 2 + 3 : 8);
-    ctx.stroke();
-  }
-  const isSelected = selectedNodeId === node.id;
-  const isUpstream = blast?.upstream.has(node.id) ?? false;
-  const isDownstream = blast?.downstream.has(node.id) ?? false;
-  if (isSelected || isUpstream || isDownstream) {
-    ctx.strokeStyle = isSelected
-      ? palette.focusRing
-      : isUpstream
-        ? palette.statusRunning
-        : palette.statusWaiting;
-    ctx.lineWidth = 2.5;
-    ctx.setLineDash([]);
-    ctx.beginPath();
-    ctx.roundRect(x - 4, y - 4, w + 8, h + 8, node.kind === "function" ? h / 2 + 4 : 9);
-    ctx.stroke();
-  }
-}
+  const { graph, palette, selectedNodeId, hoveredNodeId, traceLensId } = state;
 
-function drawNodeLabels(
-  ctx: CanvasRenderingContext2D,
-  node: AtlasGraphNode,
-  palette: CanvasPalette,
-  accent: string,
-  k: number,
-): void {
-  const { x, y, width: w, height: h } = node.rect;
-  if (k < 0.35) {
-    if (node.severity !== "ok") {
-      ctx.fillStyle = node.severity === "danger" ? palette.statusFailed : palette.statusWaiting;
+  for (const node of graph.nodes) {
+    if (node.kind === "folder" || node.kind === "file") continue;
+    const cx = node.rect.x + node.rect.width / 2;
+    const cy = node.rect.y + node.rect.height / 2;
+    const r = node.radius ?? 8;
+    const isFocused =
+      node.id === selectedNodeId || node.id === hoveredNodeId || node.id === traceLensId;
+    const isActive = spotlight === null || spotlight.has(node.id);
+
+    ctx.save();
+    ctx.globalAlpha = !isActive ? 0.15 : node.isDead ? 0.5 : 1;
+
+    if (node.hotspotScore > 0 && isActive) {
       ctx.beginPath();
-      ctx.arc(x + w - 8, y + 8, 4.5, 0, Math.PI * 2);
+      ctx.arc(cx, cy, r + 5, 0, Math.PI * 2);
+      ctx.fillStyle = "oklch(0.85 0.12 80 / 0.2)";
       ctx.fill();
     }
-    return;
-  }
-  const tag = nodeTag(node);
-  let tagReserve = 0;
-  if (tag) {
-    ctx.font = "600 9px ui-monospace, monospace";
-    const tw = ctx.measureText(tag).width + 8;
-    tagReserve = tw + 6;
-    ctx.fillStyle = palette.surface2;
-    ctx.beginPath();
-    ctx.roundRect(x + w - tw - 6, y + 6, tw, 15, 4);
+
+    drawSymbolShape(ctx, node, cx, cy, r);
+    ctx.fillStyle = KIND_FILL[node.kind];
     ctx.fill();
-    ctx.fillStyle = node.apiTone !== null ? accent : palette.text2;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(tag, x + w - tw / 2 - 6, y + 13.5);
+
+    ctx.strokeStyle = isFocused
+      ? palette.focusRing
+      : node.severity === "danger"
+        ? palette.statusFailed
+        : node.severity === "warning"
+          ? palette.statusWaiting
+          : KIND_COLOR[node.kind];
+    ctx.lineWidth = isFocused ? 2.4 : 1.4;
+    if (node.isDead) ctx.setLineDash([3, 3]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    if (
+      scale === "symbols" ||
+      isFocused ||
+      (spotlight !== null && isActive && state.view.k >= 0.5)
+    ) {
+      ctx.font = `${isFocused ? 600 : 500} 11px Inter, sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      ctx.fillStyle = isFocused ? palette.text1 : palette.text2;
+      ctx.fillText(node.title, cx, cy + r + 4);
+    }
+    ctx.restore();
   }
-  ctx.fillStyle = palette.text1;
-  ctx.font = node.kind === "folder" ? "600 12px Inter, sans-serif" : "500 11px Inter, sans-serif";
-  ctx.textAlign = "left";
-  ctx.textBaseline = "middle";
-  const showSub =
-    k >= 0.65 && (node.kind === "folder" || node.kind === "file" || node.kind === "class");
-  const titleY = showSub ? y + h * 0.36 : y + h / 2;
-  ctx.fillText(fitText(ctx, node.title, w - 16 - tagReserve), x + 9, titleY);
-  if (showSub) {
-    ctx.fillStyle = palette.text3;
-    ctx.font = "400 10px Inter, sans-serif";
-    ctx.fillText(fitText(ctx, node.subtitle, w - 18), x + 9, y + h * 0.72);
-  }
-}
-
-function isNodeDimmed(node: AtlasGraphNode, state: DrawState): boolean {
-  const { highlightedNodes, blast, selectedNodeId } = state;
-  if (highlightedNodes !== null && !highlightedNodes.has(node.id)) return true;
-  if (
-    blast &&
-    selectedNodeId !== node.id &&
-    !blast.upstream.has(node.id) &&
-    !blast.downstream.has(node.id)
-  ) {
-    return true;
-  }
-  return false;
-}
-
-function drawSingleNode(
-  ctx: CanvasRenderingContext2D,
-  node: AtlasGraphNode,
-  state: DrawState,
-): void {
-  const { palette, view } = state;
-  const accent = KIND_COLOR[node.kind];
-  const dimmed = isNodeDimmed(node, state);
-  ctx.save();
-  ctx.globalAlpha = dimmed ? 0.15 : node.isDead ? 0.55 : 1;
-
-  traceNodeShape(ctx, node);
-  ctx.fillStyle = node.subtype === "interface" ? palette.surface1 : KIND_FILL[node.kind];
-  ctx.fill();
-
-  if (node.isDead) drawDeadHatch(ctx, node.rect, accent);
-
-  ctx.strokeStyle =
-    node.severity === "danger"
-      ? palette.statusFailed
-      : node.severity === "warning"
-        ? palette.statusWaiting
-        : accent;
-  ctx.lineWidth = node.severity === "ok" ? 1.25 : 1.75;
-  ctx.setLineDash(node.subtype === "interface" || node.kind === "variable" ? [4, 3] : []);
-  ctx.stroke();
-  ctx.setLineDash([]);
-
-  drawNodeDecorations(ctx, node, state, accent);
-  drawNodeLabels(ctx, node, palette, accent, view.k);
-  ctx.restore();
 }
 
 export function drawAtlasScene(ctx: CanvasRenderingContext2D, state: DrawState): void {
@@ -484,31 +467,36 @@ export function drawAtlasScene(ctx: CanvasRenderingContext2D, state: DrawState):
   ctx.translate(view.x, view.y);
   ctx.scale(view.k, view.k);
 
+  const scale = scaleForZoom(view.k);
+  const spotlight = computeSpotlightSet(state);
   const nodeById = new Map(graph.nodes.map((n) => [n.id, n]));
-  drawTreeEdges(ctx, state, nodeById);
+
+  drawHulls(ctx, state, spotlight, scale);
   drawDepEdges(ctx, state, nodeById);
-
-  const minX = -view.x / view.k - 40;
-  const maxX = (width - view.x) / view.k + 40;
-  const minY = -view.y / view.k - 40;
-  const maxY = (height - view.y) / view.k + 40;
-
-  for (const node of graph.nodes) {
-    const r = node.rect;
-    if (r.x + r.width < minX || r.x > maxX || r.y + r.height < minY || r.y > maxY) continue;
-    drawSingleNode(ctx, node, state);
-  }
+  drawSymbols(ctx, state, spotlight, scale);
   ctx.restore();
 }
 
 export function hitTestNode(nodes: readonly AtlasGraphNode[], point: Point): AtlasGraphNode | null {
   for (let i = nodes.length - 1; i >= 0; i -= 1) {
     const node = nodes[i];
-    if (!node) continue;
-    const r = node.rect;
-    if (point.x >= r.x && point.x <= r.x + r.width && point.y >= r.y && point.y <= r.y + r.height) {
-      return node;
-    }
+    if (!node || node.kind === "folder" || node.kind === "file") continue;
+    const cx = node.rect.x + node.rect.width / 2;
+    const cy = node.rect.y + node.rect.height / 2;
+    const r = (node.radius ?? 8) + 5;
+    if (Math.hypot(point.x - cx, point.y - cy) <= r) return node;
+  }
+  return null;
+}
+
+export function hitTestHull(hulls: readonly AtlasHull[], point: Point): AtlasHull | null {
+  for (let i = hulls.length - 1; i >= 0; i -= 1) {
+    const hull = hulls[i];
+    if (hull && hull.kind === "file" && pointInPolygon(point, hull.points)) return hull;
+  }
+  for (let i = hulls.length - 1; i >= 0; i -= 1) {
+    const hull = hulls[i];
+    if (hull && hull.kind === "folder" && pointInPolygon(point, hull.points)) return hull;
   }
   return null;
 }

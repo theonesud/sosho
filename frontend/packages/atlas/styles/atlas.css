@@ -479,3 +479,114 @@
     background: oklch(0.82 0.12 75);
   }
 }
+
+@layer surfaces {
+  .atlas-shape {
+    display: inline-block;
+    width: 0.5625rem;
+    height: 0.5625rem;
+    flex: none;
+  }
+
+  .atlas-shape-class {
+    border-radius: 2px;
+    background: oklch(0.76 0.14 305);
+  }
+
+  .atlas-shape-fn {
+    border-radius: var(--radius-round);
+    background: oklch(0.8 0.13 155);
+  }
+
+  .atlas-shape-var {
+    width: 0.5rem;
+    height: 0.5rem;
+    transform: rotate(45deg);
+    background: oklch(0.82 0.12 75);
+  }
+
+  .atlas-tooltip {
+    position: absolute;
+    pointer-events: none;
+    z-index: 30;
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-2);
+    background: var(--float-glass);
+    border: 1px solid var(--line-2);
+    backdrop-filter: blur(20px) saturate(1.3);
+    max-width: 18rem;
+  }
+
+  .atlas-tooltip-title {
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+    color: var(--text-1);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .atlas-tooltip-meta {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: 0.6875rem;
+    color: var(--text-3);
+    margin-top: 1px;
+  }
+
+  .atlas-tooltip-issue {
+    color: var(--status-failed);
+  }
+
+  .atlas-tour {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-2);
+    background: var(--surface-2);
+    border: 1px solid var(--line-1);
+  }
+
+  .atlas-tour-count {
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    color: var(--text-2);
+  }
+
+  .atlas-tour-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+
+  .atlas-code-peek {
+    margin: 0;
+    padding: var(--space-2);
+    border-radius: var(--radius-1);
+    background: var(--recess);
+    border: 1px solid var(--line-1);
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    line-height: 1.5;
+    color: var(--text-2);
+    overflow-x: auto;
+    max-height: 16rem;
+    overflow-y: auto;
+  }
+
+  .atlas-code-line {
+    display: flex;
+    gap: var(--space-2);
+    white-space: pre;
+  }
+
+  .atlas-code-num {
+    color: var(--text-3);
+    user-select: none;
+    min-width: 2.25rem;
+    text-align: right;
+  }
+}

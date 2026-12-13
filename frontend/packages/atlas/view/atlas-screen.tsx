@@ -37,6 +37,8 @@ function AtlasReady({
     clearAllFilters,
   } = useAtlas();
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(route.node);
+  const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
+  const [traceLensId, setTraceLensId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [tidyNonce, setTidyNonce] = useState(0);
   const probe = useRef<AtlasCanvasProbe | null>(null);
@@ -79,11 +81,12 @@ function AtlasReady({
   const { scene } = useMemo(
     () =>
       visibleEdgesFor(graph, {
-        selectedNodeId: activeNode?.id ?? null,
+        selectedNodeId: traceLensId ?? activeNode?.id ?? null,
+        hoveredNodeId,
         blastEdgeIds: blast?.edgeIds ?? null,
         activeIssues,
       }),
-    [graph, activeNode, blast, activeIssues],
+    [graph, activeNode, traceLensId, hoveredNodeId, blast, activeIssues],
   );
   const visibleEdgeIds = useMemo(() => new Set(scene.edges.map((e) => e.id)), [scene.edges]);
 
@@ -117,6 +120,8 @@ function AtlasReady({
         layoutKey={layoutKey}
         highlightedNodes={highlightedNodes}
         selectedNodeId={activeNode?.id ?? null}
+        hoveredNodeId={hoveredNodeId}
+        traceLensId={traceLensId}
         selectedEdgeId={selectedEdgeId}
         visibleEdgeIds={visibleEdgeIds}
         blast={blast}
@@ -125,6 +130,9 @@ function AtlasReady({
         localOverrides={localOverrides}
         childKindCounts={childKindCounts}
         blastEnabled={blastEnabled}
+        onHoverNode={setHoveredNodeId}
+        onToggleTraceLens={(id) => setTraceLensId((cur) => (cur === id ? null : id))}
+        onScaleChange={() => undefined}
         onToggleBlast={() => setBlastEnabled(!blastEnabled)}
         onToggleLocalKind={toggleLocalKind}
         onClearLocalOverrides={clearLocalOverrides}
@@ -139,6 +147,7 @@ function AtlasReady({
           setSelectedNodeId(null);
         }}
         onClear={() => {
+          setTraceLensId(null);
           setSelectedNodeId(null);
           setSelectedEdgeId(null);
         }}
