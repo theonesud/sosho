@@ -257,7 +257,7 @@ function NodeDetails({
           <ul className="atlas-finding-list">
             {typeDrift.slice(0, 20).map((t) => (
               <li
-                key={`${t.issue}:${t.field}:${t.b_file}:${t.b_line}:${t.f_file}:${t.f_line}`}
+                key={`${t.issue}:${t.method ?? "ANY"}:${t.path_norm}:${t.field}:${t.b_file}:${t.b_line}:${t.f_file}:${t.f_line}`}
                 className="atlas-finding"
               >
                 <span

@@ -426,10 +426,8 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
         />
         <IconTip icon="fit" label="Fit graph" side="top" onClick={fitGraph} />
       </div>
-      <div className="atlas-bottom-left" data-no-pan="">
-        <HelpBox rows={ATLAS_HELP_ROWS} />
-        <AtlasLegend />
-      </div>
+      <HelpBox rows={ATLAS_HELP_ROWS} />
+      <AtlasLegend />
     </div>
   );
 }

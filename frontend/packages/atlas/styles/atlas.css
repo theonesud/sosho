@@ -303,22 +303,11 @@
     white-space: nowrap;
   }
 
-  .atlas-bottom-left {
+  .atlas-legend {
     position: absolute;
-    left: var(--canvas-bar-inset);
+    left: calc(var(--canvas-bar-inset) + 6rem);
     bottom: var(--canvas-bar-inset);
     z-index: var(--z-sticky);
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-  }
-
-  .atlas-bottom-left .cv-help,
-  .atlas-bottom-left .atlas-legend {
-    position: static;
-  }
-
-  .atlas-legend {
     display: flex;
     align-items: center;
     gap: var(--space-3);
