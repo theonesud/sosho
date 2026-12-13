@@ -1,11 +1,13 @@
 import { Button } from "@ui-sdk/react/button";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isTextTarget } from "../../../shell/canvas/camera-input";
 import type { RouteBase } from "../../../shell/package";
 import { type AtlasRoute, isAtlasRoute } from "../model/route";
 import type { AtlasSnapshot } from "../model/schema";
 import { blastRadius } from "../scene/blast";
+import { buildGraphRenderIndex } from "../scene/hit-index";
 import { buildRawAtlasData } from "../scene/layout";
+import type { AtlasGraph } from "../scene/types";
 import { buildViewGraphFromRaw, matchingRawNodeIds, visibleEdgesFor } from "../scene/view-graph";
 import { useAtlas } from "../tabs/atlas-context";
 import { AtlasCanvas, type AtlasCanvasProbe } from "./atlas-canvas";
@@ -33,30 +35,61 @@ function AtlasReady({
     stepTour,
   } = useAtlas();
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(route.node);
-  const [traceLensId, setTraceLensId] = useState<string | null>(null);
+  const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [tidyNonce, setTidyNonce] = useState(0);
   const probe = useRef<AtlasCanvasProbe | null>(null);
+  const layoutCacheRef = useRef<{
+    raw: ReturnType<typeof buildRawAtlasData>;
+    tidy: number;
+    byHideTests: Map<boolean, AtlasGraph>;
+  } | null>(null);
 
   const rawData = useMemo(() => buildRawAtlasData(snapshot), [snapshot]);
-  const highlightedNodes = useMemo(
-    () => matchingRawNodeIds(rawData.rawNodes, activeIssues, query)?.matched ?? null,
+  const matchResult = useMemo(
+    () => matchingRawNodeIds(rawData.rawNodes, activeIssues, query),
     [rawData.rawNodes, activeIssues, query],
   );
-  const graph = useMemo(() => buildViewGraphFromRaw(rawData, { hideTests }), [rawData, hideTests]);
-  const nodeById = useMemo(() => new Map(graph.nodes.map((n) => [n.id, n])), [graph.nodes]);
+  const highlightedNodes = matchResult?.matched ?? null;
+  const directMatchedNodes = matchResult?.direct ?? null;
+
+  const graph = useMemo(() => {
+    if (
+      !layoutCacheRef.current ||
+      layoutCacheRef.current.raw !== rawData ||
+      layoutCacheRef.current.tidy !== tidyNonce
+    ) {
+      layoutCacheRef.current = { raw: rawData, tidy: tidyNonce, byHideTests: new Map() };
+    }
+    const cached = layoutCacheRef.current.byHideTests.get(hideTests);
+    if (cached) return cached;
+    const built = buildViewGraphFromRaw(rawData, { hideTests });
+    layoutCacheRef.current.byHideTests.set(hideTests, built);
+    return built;
+  }, [rawData, hideTests, tidyNonce]);
+
+  const index = useMemo(() => buildGraphRenderIndex(graph), [graph]);
   const nodeTitles = useMemo(() => new Map(graph.nodes.map((n) => [n.id, n.title])), [graph.nodes]);
   const edgeById = useMemo(() => new Map(graph.depEdges.map((e) => [e.id, e])), [graph.depEdges]);
+
+  const focusRectFor = useCallback(
+    (id: string) => {
+      const target = index.nodeById.get(id);
+      if (!target) return;
+      if (index.hullById.has(id)) probe.current?.fitRect(target.rect);
+      else probe.current?.centerOn(target.rect, 1.15);
+    },
+    [index],
+  );
 
   useEffect(() => {
     setSelectedNodeId(route.node);
     setSelectedEdgeId(null);
     if (!route.node) return;
-    const target = nodeById.get(route.node);
-    if (target) probe.current?.centerOn(target.rect);
-  }, [route.node, nodeById]);
+    focusRectFor(route.node);
+  }, [route.node, focusRectFor]);
 
-  const activeNode = selectedNodeId ? (nodeById.get(selectedNodeId) ?? null) : null;
+  const activeNode = selectedNodeId ? (index.nodeById.get(selectedNodeId) ?? null) : null;
   const activeEdge = selectedEdgeId ? (edgeById.get(selectedEdgeId) ?? null) : null;
   const panelOpen = activeNode !== null || activeEdge !== null;
 
@@ -68,40 +101,46 @@ function AtlasReady({
   const { scene } = useMemo(
     () =>
       visibleEdgesFor(graph, {
-        selectedNodeId: traceLensId ?? activeNode?.id ?? null,
+        index,
+        selectedNodeId: activeNode?.id ?? null,
+        hoveredNodeId,
         blastEdgeIds: blast?.edgeIds ?? null,
         activeIssues,
         edgeLayer,
       }),
-    [graph, activeNode, traceLensId, blast, activeIssues, edgeLayer],
+    [graph, index, activeNode, hoveredNodeId, blast, activeIssues, edgeLayer],
   );
   const visibleEdgeIds = useMemo(() => new Set(scene.edges.map((e) => e.id)), [scene.edges]);
 
   const tourTargets = useMemo(() => {
-    if (!highlightedNodes) return [];
-    return graph.nodes.filter((n) => n.kind !== "folder" && highlightedNodes.has(n.id));
-  }, [graph.nodes, highlightedNodes]);
+    if (!directMatchedNodes) return [];
+    return graph.nodes.filter((n) => directMatchedNodes.has(n.id));
+  }, [graph.nodes, directMatchedNodes]);
 
   useEffect(() => {
     setTourTotal(tourTargets.length);
   }, [tourTargets.length, setTourTotal]);
 
-  const prevTourRef = useRef<{ index: number; len: number }>({ index: 0, len: 0 });
+  const prevTourRef = useRef<{ index: number; targets: readonly (typeof tourTargets)[number][] }>({
+    index: 0,
+    targets: [],
+  });
   useEffect(() => {
     if (tourTargets.length === 0) {
-      prevTourRef.current = { index: 0, len: 0 };
+      prevTourRef.current = { index: 0, targets: [] };
       return;
     }
     const prev = prevTourRef.current;
-    const indexChanged = prev.index !== tourIndex && prev.len === tourTargets.length;
-    prevTourRef.current = { index: tourIndex, len: tourTargets.length };
-    if (!indexChanged) return;
-    const target = tourTargets[tourIndex];
+    const targetsChanged = prev.targets !== tourTargets;
+    const indexChanged = prev.index !== tourIndex;
+    prevTourRef.current = { index: tourIndex, targets: tourTargets };
+    if (!targetsChanged && !indexChanged) return;
+    const target = tourTargets[targetsChanged ? 0 : tourIndex];
     if (!target) return;
     setSelectedNodeId(target.id);
     setSelectedEdgeId(null);
-    probe.current?.centerOn(target.rect, 1.15);
-  }, [tourIndex, tourTargets]);
+    focusRectFor(target.id);
+  }, [tourIndex, tourTargets, focusRectFor]);
 
   useEffect(() => {
     if (tourTargets.length === 0) return;
@@ -123,8 +162,7 @@ function AtlasReady({
   const focusNode = (id: string) => {
     setSelectedNodeId(id);
     setSelectedEdgeId(null);
-    const target = nodeById.get(id);
-    if (target) probe.current?.centerOn(target.rect);
+    focusRectFor(id);
   };
 
   const layoutKey = `${hideTests}:${tidyNonce}`;
@@ -137,18 +175,21 @@ function AtlasReady({
         hideTests={hideTests}
         onHideTestsChange={setHideTests}
         totalNodes={graph.nodes.length}
-        highlightedCount={highlightedNodes ? highlightedNodes.size : null}
+        highlightedCount={directMatchedNodes ? directMatchedNodes.size : null}
       />
       <AtlasCanvas
         probe={probe}
         graph={graph}
+        index={index}
         layoutKey={layoutKey}
         highlightedNodes={highlightedNodes}
+        directMatchedNodes={directMatchedNodes}
         selectedNodeId={activeNode?.id ?? null}
         selectedEdgeId={selectedEdgeId}
         visibleEdgeIds={visibleEdgeIds}
         blast={blast}
         panelOpen={panelOpen}
+        onHoverNodeChange={setHoveredNodeId}
         onTidy={() => setTidyNonce((n) => n + 1)}
         onSelectNode={(id) => {
           setSelectedNodeId(id);
@@ -159,7 +200,6 @@ function AtlasReady({
           setSelectedNodeId(null);
         }}
         onClear={() => {
-          setTraceLensId(null);
           setSelectedNodeId(null);
           setSelectedEdgeId(null);
         }}

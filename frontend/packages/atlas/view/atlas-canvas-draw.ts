@@ -28,7 +28,7 @@ export interface DrawState {
   readonly height: number;
   readonly palette: CanvasPalette;
   readonly highlightedNodes: ReadonlySet<string> | null;
-  readonly directMatchedNodes?: ReadonlySet<string> | null;
+  readonly directMatchedNodes: ReadonlySet<string> | null;
   readonly selectedNodeId: string | null;
   readonly hoveredNodeId: string | null;
   readonly selectedEdgeId: string | null;

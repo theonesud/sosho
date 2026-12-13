@@ -1,5 +1,5 @@
 import { Button } from "@ui-sdk/react/button";
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { navigate, useRoute } from "../../../shell/frame/router";
 import { formatTimestamp } from "../../../shell/lib/format-time";
 import { TextField } from "../../../shell/ui/controls";
@@ -53,10 +53,10 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
     }
   }, [active, atlasRoute]);
 
-  if (!active) return null;
-
   const snapshot = state.kind === "ready" ? state.snapshot : null;
-  const counts = snapshot ? collectIssueCounts(snapshot) : null;
+  const counts = useMemo(() => (snapshot ? collectIssueCounts(snapshot) : null), [snapshot]);
+
+  if (!active) return null;
 
   return (
     <div className="atlas-pane">
