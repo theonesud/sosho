@@ -13,7 +13,7 @@ from backend.routes.settings import ApiSettings
 UI_PATHS = ["/", "/workflow/w/{page:path}", "/atlas", "/atlas/{page:path}"]
 NOT_API = re.compile(
     r"/(api|assets|health)(?:/|$)"
-    r"|/atlas/snapshot(?:/|$)"
+    r"|/atlas/(snapshot|snippet)(?:/|$)"
     r"|/workflow/(catalog|check|hooks|human|library|runs|workflows)(?:/|$)"
 )
 

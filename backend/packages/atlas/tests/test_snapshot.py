@@ -20,6 +20,7 @@ def _client(folder: Path, atlas_dir: Path, web_dist: Path) -> TestClient:
             "web_dist": web_dist,
             "poll_seconds": 0.01,
             "atlas_data_dir": atlas_dir,
+            "repo_root": folder,
         }
     )
     return TestClient(create_app(build_context(settings)), headers=AUTH)
@@ -49,3 +50,39 @@ def test_atlas_snapshot_and_ui_route(tmp_path: Path) -> None:
         page = client.get("/atlas", headers={"Accept": "text/html"})
         assert page.status_code == 200
         assert "<html>" in page.text
+
+
+def test_atlas_snippet_reads_bounded_lines_and_blocks_secrets(tmp_path: Path) -> None:
+    atlas_dir = tmp_path / "atlas"
+    web_dist = tmp_path / "dist"
+    web_dist.mkdir()
+    (web_dist / "index.html").write_text("<html><body>ok</body></html>", encoding="utf-8")
+    src_dir = tmp_path / "backend"
+    src_dir.mkdir()
+    (src_dir / "demo.py").write_text("line1\nline2\nline3\nline4\n", encoding="utf-8")
+    (tmp_path / ".env").write_text("SECRET=1\n", encoding="utf-8")
+
+    with _client(tmp_path, atlas_dir, web_dist) as client:
+        ok = client.get(
+            "/api/atlas/snippet", params={"file": "backend/demo.py", "start": 2, "end": 3}
+        )
+        assert ok.status_code == 200
+        assert ok.json() == {
+            "file": "backend/demo.py",
+            "start_line": 2,
+            "end_line": 3,
+            "total_lines": 4,
+            "lines": ["line2", "line3"],
+        }
+
+        traversal = client.get("/api/atlas/snippet", params={"file": "../secret.txt"})
+        assert traversal.status_code == 403
+        assert traversal.json()["error"]["code"] == "atlas_snippet_forbidden"
+
+        env_res = client.get("/api/atlas/snippet", params={"file": ".env"})
+        assert env_res.status_code == 403
+        assert env_res.json()["error"]["code"] == "atlas_snippet_forbidden"
+
+        missing = client.get("/api/atlas/snippet", params={"file": "backend/missing.py"})
+        assert missing.status_code == 404
+        assert missing.json()["error"]["code"] == "atlas_snippet_missing"

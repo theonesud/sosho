@@ -49,6 +49,7 @@ class Settings(BaseSettings):
         default=REPO_ROOT / "atlas" / ".atlas",
         validation_alias=AliasChoices("SOSHO_ATLAS_DATA_DIR"),
     )
+    repo_root: Path = Field(default=REPO_ROOT)
     session_client_hosts: list[str] = [LOOPBACK_HOST, "::1", "localhost"]
 
     def origins(self) -> list[str]:
