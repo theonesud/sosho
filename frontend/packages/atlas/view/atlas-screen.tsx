@@ -145,12 +145,10 @@ function AtlasReady({
         layoutKey={layoutKey}
         highlightedNodes={highlightedNodes}
         selectedNodeId={activeNode?.id ?? null}
-        traceLensId={traceLensId}
         selectedEdgeId={selectedEdgeId}
         visibleEdgeIds={visibleEdgeIds}
         blast={blast}
         panelOpen={panelOpen}
-        onToggleTraceLens={(id) => setTraceLensId((cur) => (cur === id ? null : id))}
         onTidy={() => setTidyNonce((n) => n + 1)}
         onSelectNode={(id) => {
           setSelectedNodeId(id);

@@ -33,12 +33,10 @@ interface AtlasCanvasProps {
   readonly layoutKey: string;
   readonly highlightedNodes: ReadonlySet<string> | null;
   readonly selectedNodeId: string | null;
-  readonly traceLensId: string | null;
   readonly selectedEdgeId: string | null;
   readonly visibleEdgeIds: ReadonlySet<string>;
   readonly blast: BlastResult | null;
   readonly panelOpen: boolean;
-  readonly onToggleTraceLens: (id: string) => void;
   readonly onTidy: () => void;
   readonly onSelectNode: (id: string) => void;
   readonly onSelectEdge: (id: string) => void;
@@ -150,7 +148,6 @@ function useAtlasDraw(
     highlightedNodes,
     selectedNodeId,
     hoveredNodeId,
-    traceLensId,
     selectedEdgeId,
     hoveredEdgeId,
     visibleEdgeIds,
@@ -174,7 +171,6 @@ function useAtlasDraw(
       highlightedNodes,
       selectedNodeId,
       hoveredNodeId,
-      traceLensId,
       selectedEdgeId,
       hoveredEdgeId,
       visibleEdgeIds,
@@ -195,7 +191,6 @@ function useAtlasDraw(
     highlightedNodes,
     selectedNodeId,
     hoveredNodeId,
-    traceLensId,
     selectedEdgeId,
     hoveredEdgeId,
     visibleEdgeIds,
@@ -416,7 +411,6 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
     highlightedNodes: props.highlightedNodes,
     selectedNodeId: props.selectedNodeId,
     hoveredNodeId: pointer.hoveredNodeId,
-    traceLensId: props.traceLensId,
     selectedEdgeId: props.selectedEdgeId,
     hoveredEdgeId: pointer.hoveredEdgeId,
     visibleEdgeIds: props.visibleEdgeIds,
@@ -429,7 +423,7 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
     const pt = toWorld(view, rect, event.clientX, event.clientY);
     const hit = hitTestScene(graph, index, props.visibleEdgeIds, pt, view.k);
     if (hit?.kind !== "node") return;
-    props.onToggleTraceLens(hit.node.id);
+    props.onSelectNode(hit.node.id);
     camera.centerOn(
       hit.node.rect,
       hit.node.kind === "folder" || hit.node.kind === "file" ? 0.72 : CENTER_MIN_ZOOM,

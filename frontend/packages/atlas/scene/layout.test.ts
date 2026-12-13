@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type AtlasSnapshot, atlasSnapshotSchema } from "../model/schema";
+import { buildGraphRenderIndex } from "./hit-index";
 import { buildRawAtlasData, buildUnifiedGraph, collectIssueCounts } from "./layout";
 import type { AtlasIssueKey } from "./types";
 import { matchingRawNodeIds, visibleEdgesFor } from "./view-graph";
@@ -273,7 +274,9 @@ describe("atlas unified layout", () => {
     });
     expect(onApiFilter.scene.edges).toHaveLength(1);
 
+    const index = buildGraphRenderIndex(graph);
     const onSelect = visibleEdgesFor(graph, {
+      index,
       selectedNodeId: "frontend/shell/b.ts",
       blastEdgeIds: null,
       activeIssues: new Set(),

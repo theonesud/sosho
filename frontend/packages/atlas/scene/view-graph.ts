@@ -1,5 +1,6 @@
 import type { Scene, SceneEdge } from "../../../shell/canvas/scene";
 import { isTestUnit } from "../model/labels";
+import type { GraphRenderIndex } from "./hit-index";
 import { hasRealIssue, type RawAtlasData, ROOT_ID } from "./layout";
 import { layoutPhysicsGraph, type RawNode } from "./physics";
 import type { AtlasEdgeLayer, AtlasGraph, AtlasGraphEdge, AtlasIssueKey } from "./types";
@@ -195,6 +196,7 @@ function isIssueEdgeVisible(
 export function visibleEdgesFor(
   graph: AtlasGraph,
   options: {
+    readonly index?: GraphRenderIndex;
     readonly selectedNodeId: string | null;
     readonly hoveredNodeId?: string | null;
     readonly blastEdgeIds: ReadonlySet<string> | null;
@@ -203,6 +205,7 @@ export function visibleEdgesFor(
   },
 ): { readonly scene: Scene; readonly markedEdges: ReadonlySet<string> } {
   const {
+    index,
     selectedNodeId,
     hoveredNodeId = null,
     blastEdgeIds,
@@ -212,36 +215,46 @@ export function visibleEdgesFor(
   const visibleIds = new Set<string>();
   const focusId = selectedNodeId ?? hoveredNodeId;
 
-  for (const edge of graph.depEdges) {
-    if (edgeLayer === "all") {
-      visibleIds.add(edge.id);
-      continue;
+  if (edgeLayer !== "focus" || activeIssues.size > 0) {
+    for (const edge of graph.depEdges) {
+      if (edgeLayer === "all") {
+        visibleIds.add(edge.id);
+        continue;
+      }
+      if (edgeLayer === "api" && edge.kind === "api") {
+        visibleIds.add(edge.id);
+        continue;
+      }
+      if (
+        edgeLayer === "issues" &&
+        (edge.severity !== "ok" ||
+          edge.kind === "violation" ||
+          edge.kind === "cycle" ||
+          edge.kind === "duplicate")
+      ) {
+        visibleIds.add(edge.id);
+        continue;
+      }
+      if (activeIssues.size > 0 && isIssueEdgeVisible(edge, activeIssues)) {
+        visibleIds.add(edge.id);
+      }
     }
-    if (edgeLayer === "api" && edge.kind === "api") {
-      visibleIds.add(edge.id);
-      continue;
+  }
+
+  if (focusId) {
+    if (index) {
+      const incident =
+        index.edgesByContainerId.get(focusId) ?? index.edgesByNodeId.get(focusId) ?? [];
+      for (const edge of incident) visibleIds.add(edge.id);
+    } else {
+      for (const edge of graph.depEdges) {
+        if (edge.from === focusId || edge.to === focusId) visibleIds.add(edge.id);
+      }
     }
-    if (
-      edgeLayer === "issues" &&
-      (edge.severity !== "ok" ||
-        edge.kind === "violation" ||
-        edge.kind === "cycle" ||
-        edge.kind === "duplicate")
-    ) {
-      visibleIds.add(edge.id);
-      continue;
-    }
-    if (focusId && (edge.from === focusId || edge.to === focusId)) {
-      visibleIds.add(edge.id);
-      continue;
-    }
-    if (blastEdgeIds?.has(edge.id)) {
-      visibleIds.add(edge.id);
-      continue;
-    }
-    if (activeIssues.size > 0 && isIssueEdgeVisible(edge, activeIssues)) {
-      visibleIds.add(edge.id);
-    }
+  }
+
+  if (blastEdgeIds) {
+    for (const id of blastEdgeIds) visibleIds.add(id);
   }
 
   const sceneEdges: SceneEdge[] = graph.scene.edges.filter((e) => visibleIds.has(e.id));

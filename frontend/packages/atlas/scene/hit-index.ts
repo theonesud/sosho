@@ -23,8 +23,13 @@ export interface GraphRenderIndex {
   readonly hullById: ReadonlyMap<string, AtlasHull>;
   readonly folderHulls: readonly AtlasHull[];
   readonly fileHulls: readonly AtlasHull[];
+  readonly symbolContainerHulls: readonly AtlasHull[];
   readonly symbolNodes: readonly AtlasGraphNode[];
   readonly neighborsById: ReadonlyMap<string, readonly string[]>;
+  readonly edgesByNodeId: ReadonlyMap<string, readonly AtlasGraphEdge[]>;
+  readonly edgesByContainerId: ReadonlyMap<string, readonly AtlasGraphEdge[]>;
+  readonly memberSetByHullId: ReadonlyMap<string, ReadonlySet<string>>;
+  readonly curveByEdgeId: ReadonlyMap<string, CurvePoints>;
   readonly symbolGrid: ReadonlyMap<string, readonly AtlasGraphNode[]>;
   readonly fileHullGrid: ReadonlyMap<string, readonly AtlasHull[]>;
 }
@@ -120,28 +125,23 @@ function buildNeighborMap(depEdges: readonly AtlasGraphEdge[]): Map<string, read
 }
 
 export function buildGraphRenderIndex(graph: AtlasGraph): GraphRenderIndex {
-  const nodeById = new Map<string, AtlasGraphNode>();
-  const symbolNodes: AtlasGraphNode[] = [];
-  const symbolGrid = new Map<string, AtlasGraphNode[]>();
-  for (const node of graph.nodes) {
-    nodeById.set(node.id, node);
-    if (node.kind !== "folder" && node.kind !== "file") {
-      symbolNodes.push(node);
-      insertRectCells(symbolGrid, node.rect, SYMBOL_CELL, node);
-    }
-  }
-
   const hullById = new Map<string, AtlasHull>();
   const folderHulls: AtlasHull[] = [];
   const fileHulls: AtlasHull[] = [];
+  const symbolContainerHulls: AtlasHull[] = [];
   const fileHullGrid = new Map<string, AtlasHull[]>();
+  const memberSetByHullId = new Map<string, ReadonlySet<string>>();
+
   for (const hull of graph.hulls) {
     hullById.set(hull.id, hull);
+    memberSetByHullId.set(hull.id, new Set([hull.id, ...hull.memberIds]));
     if (hull.kind === "folder") {
       folderHulls.push(hull);
-    } else {
+    } else if (hull.kind === "file") {
       fileHulls.push(hull);
       insertRectCells(fileHullGrid, hull.bounds, HULL_CELL, hull);
+    } else {
+      symbolContainerHulls.push(hull);
     }
   }
   folderHulls.sort((a, b) => {
@@ -151,14 +151,72 @@ export function buildGraphRenderIndex(graph: AtlasGraph): GraphRenderIndex {
     return b.bounds.width * b.bounds.height - a.bounds.width * a.bounds.height;
   });
   fileHulls.sort((a, b) => b.bounds.width * b.bounds.height - a.bounds.width * a.bounds.height);
+  symbolContainerHulls.sort(
+    (a, b) => b.bounds.width * b.bounds.height - a.bounds.width * a.bounds.height,
+  );
+
+  const nodeById = new Map<string, AtlasGraphNode>();
+  const symbolNodes: AtlasGraphNode[] = [];
+  const symbolGrid = new Map<string, AtlasGraphNode[]>();
+  for (const node of graph.nodes) {
+    nodeById.set(node.id, node);
+    if (node.kind !== "folder" && node.kind !== "file" && !hullById.has(node.id)) {
+      symbolNodes.push(node);
+      insertRectCells(symbolGrid, node.rect, SYMBOL_CELL, node);
+    }
+  }
+
+  const edgesByNodeId = new Map<string, AtlasGraphEdge[]>();
+  const curveByEdgeId = new Map<string, CurvePoints>();
+  for (const edge of graph.depEdges) {
+    const fromList = edgesByNodeId.get(edge.from);
+    if (fromList) fromList.push(edge);
+    else edgesByNodeId.set(edge.from, [edge]);
+
+    const toList = edgesByNodeId.get(edge.to);
+    if (toList) toList.push(edge);
+    else edgesByNodeId.set(edge.to, [edge]);
+
+    const fn = nodeById.get(edge.from);
+    const tn = nodeById.get(edge.to);
+    if (fn && tn) {
+      curveByEdgeId.set(edge.id, edgeCurve(fn.rect, tn.rect));
+    }
+  }
+
+  const edgesByContainerId = new Map<string, AtlasGraphEdge[]>();
+  for (const hull of graph.hulls) {
+    const members = memberSetByHullId.get(hull.id);
+    if (!members) continue;
+    const seen = new Set<string>();
+    const list: AtlasGraphEdge[] = [];
+    for (const memberId of members) {
+      for (const edge of edgesByNodeId.get(memberId) ?? []) {
+        if (seen.has(edge.id)) continue;
+        if (hull.kind === "folder") {
+          const fromIn = members.has(edge.from);
+          const toIn = members.has(edge.to);
+          if (fromIn === toIn) continue;
+        }
+        seen.add(edge.id);
+        list.push(edge);
+      }
+    }
+    edgesByContainerId.set(hull.id, list);
+  }
 
   return {
     nodeById,
     hullById,
     folderHulls,
     fileHulls,
+    symbolContainerHulls,
     symbolNodes,
     neighborsById: buildNeighborMap(graph.depEdges),
+    edgesByNodeId,
+    edgesByContainerId,
+    memberSetByHullId,
+    curveByEdgeId,
     symbolGrid,
     fileHullGrid,
   };
@@ -196,6 +254,12 @@ export function hitTestSymbol(
 }
 
 export function hitTestHullIndexed(index: GraphRenderIndex, point: Point): AtlasHull | null {
+  for (let i = index.symbolContainerHulls.length - 1; i >= 0; i -= 1) {
+    const hull = index.symbolContainerHulls[i];
+    if (hull && pointInRect(point, hull.bounds) && pointInPolygon(point, hull.points)) {
+      return hull;
+    }
+  }
   const cx = Math.floor(point.x / HULL_CELL);
   const cy = Math.floor(point.y / HULL_CELL);
   for (let ox = -1; ox <= 1; ox += 1) {
@@ -242,7 +306,7 @@ export function hitTestEdgeIndexed(
     const maxY =
       Math.max(fromNode.rect.y + fromNode.rect.height, toNode.rect.y + toNode.rect.height) + pad;
     if (point.x < minX || point.x > maxX || point.y < minY || point.y > maxY) continue;
-    const curve = edgeCurve(fromNode.rect, toNode.rect);
+    const curve = index.curveByEdgeId.get(edge.id) ?? edgeCurve(fromNode.rect, toNode.rect);
     for (let step = 0; step <= 16; step += 1) {
       const sample = evalBezier(curve, step / 16);
       const dx = sample.x - point.x;

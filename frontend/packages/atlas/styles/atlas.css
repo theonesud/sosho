@@ -359,24 +359,12 @@
 }
 
 @layer surfaces {
-  .atlas-dot[data-kind="folder"] {
-    background: oklch(0.74 0.14 265);
-  }
-
-  .atlas-dot[data-kind="file"] {
-    background: oklch(0.78 0.12 205);
-  }
-
-  .atlas-dot[data-kind="class"] {
-    background: oklch(0.76 0.14 305);
-  }
-
-  .atlas-dot[data-kind="function"] {
-    background: oklch(0.80 0.13 155);
-  }
-
+  .atlas-dot[data-kind="folder"],
+  .atlas-dot[data-kind="file"],
+  .atlas-dot[data-kind="class"],
+  .atlas-dot[data-kind="function"],
   .atlas-dot[data-kind="variable"] {
-    background: oklch(0.82 0.12 75);
+    background: oklch(0.62 0.01 260);
   }
 }
 
@@ -390,19 +378,19 @@
 
   .atlas-shape-class {
     border-radius: 2px;
-    background: oklch(0.76 0.14 305);
+    background: oklch(0.62 0.01 260);
   }
 
   .atlas-shape-fn {
     border-radius: var(--radius-round);
-    background: oklch(0.8 0.13 155);
+    background: oklch(0.62 0.01 260);
   }
 
   .atlas-shape-var {
     width: 0.5rem;
     height: 0.5rem;
     transform: rotate(45deg);
-    background: oklch(0.82 0.12 75);
+    background: oklch(0.62 0.01 260);
   }
 
   .atlas-tooltip {
