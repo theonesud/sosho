@@ -41,6 +41,12 @@ describe("canvas camera", () => {
     });
     expect(fitView({ width: 10, height: 10 }, { width: 100, height: 100 }).k).toBe(1);
     expect(fitView({ width: 100000, height: 10 }, { width: 100, height: 100 }).k).toBe(0.2);
+    expect(
+      fitView({ width: 100000, height: 10 }, { width: 100, height: 100 }, undefined, {
+        min: 0.04,
+        max: 3,
+      }).k,
+    ).toBe(0.04);
     const insetView = fitView(
       { width: 200, height: 600 },
       { width: 800, height: 700 },
@@ -57,6 +63,8 @@ describe("canvas camera", () => {
     expect(zoomed).toEqual({ k: 1.25, x: -15, y: -5 });
     expect(zoomAt(view, 100, { x: 0, y: 0 }).k).toBe(2);
     expect(zoomAt(zoomAt(view, 0.01, { x: 0, y: 0 }), ZOOM_OUT, { x: 0, y: 0 }).k).toBe(0.2);
+    expect(zoomAt(view, 100, { x: 0, y: 0 }, { min: 0.04, max: 3 }).k).toBe(3);
+    expect(zoomAt(view, 0.01, { x: 0, y: 0 }, { min: 0.04, max: 3 }).k).toBe(0.04);
     expect(panStarted(1, 1)).toBe(false);
     expect(panStarted(3, 3)).toBe(true);
     expect(panView(view, 5, -5)).toEqual({ x: 15, y: 15, k: 1 });
@@ -128,5 +136,22 @@ describe("centerView", () => {
     expect(next.k).toBe(0.5);
     expect(next.x + (100 + 100) * 0.5).toBe(400);
     expect(next.y + (200 + 50) * 0.5).toBe(300);
+  });
+
+  it("raises the zoom to minZoom when specified", () => {
+    const rect = { x: 100, y: 200, width: 200, height: 100 };
+    const raised = centerView({ x: 0, y: 0, k: 0.2 }, rect, { width: 800, height: 600 }, 0.85, {
+      min: 0.04,
+      max: 3,
+    });
+    expect(raised.k).toBe(0.85);
+    expect(raised.x + (100 + 100) * 0.85).toBe(400);
+    expect(raised.y + (200 + 50) * 0.85).toBe(300);
+
+    const kept = centerView({ x: 0, y: 0, k: 1.5 }, rect, { width: 800, height: 600 }, 0.85, {
+      min: 0.04,
+      max: 3,
+    });
+    expect(kept.k).toBe(1.5);
   });
 });

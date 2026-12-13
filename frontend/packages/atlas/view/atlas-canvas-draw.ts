@@ -1,12 +1,7 @@
+import type { View } from "../../../shell/canvas/camera";
 import type { Point, Rect } from "../../../shell/canvas/scene";
 import type { BlastResult } from "../scene/blast";
 import type { AtlasGraph, AtlasGraphEdge, AtlasGraphNode, AtlasNodeKind } from "../scene/types";
-
-export interface CameraView {
-  readonly x: number;
-  readonly y: number;
-  readonly k: number;
-}
 
 export interface CanvasPalette {
   readonly canvasBg: string;
@@ -24,7 +19,7 @@ export interface CanvasPalette {
 
 export interface DrawState {
   readonly graph: AtlasGraph;
-  readonly view: CameraView;
+  readonly view: View;
   readonly width: number;
   readonly height: number;
   readonly palette: CanvasPalette;

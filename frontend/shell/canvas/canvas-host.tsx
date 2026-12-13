@@ -162,7 +162,7 @@ function useProbe(
   }, [probe, frame, camera, open, last]);
 }
 
-function ZoomBar({ camera }: { readonly camera: Camera }) {
+export function ZoomBar({ camera }: { readonly camera: Camera }) {
   return (
     <div className="cv-zoom" data-no-pan="" role="toolbar" aria-label="Zoom">
       <IconTip icon="plus" label="Zoom in" side="top" onClick={camera.zoomIn} />

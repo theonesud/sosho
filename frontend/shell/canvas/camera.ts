@@ -28,12 +28,19 @@ export interface View {
   readonly k: number;
 }
 
+export interface ZoomBounds {
+  readonly min: number;
+  readonly max: number;
+}
+
 const MIN_ZOOM = 0.2;
 const MAX_ZOOM = 2;
 const FIT_MAX_ZOOM = 1;
 const ZOOM_STEP = 1.25;
 const PAN_THRESHOLD = 4;
 const PANEL_INSET = 380;
+
+export const DEFAULT_ZOOM_BOUNDS: ZoomBounds = { min: MIN_ZOOM, max: MAX_ZOOM };
 
 export interface FitInset {
   readonly top: number;
@@ -45,8 +52,8 @@ export interface FitInset {
 export const CANVAS_FIT_INSET: FitInset = { top: 76, bottom: 56, left: 24, right: 24 };
 const ZERO_INSET: FitInset = { top: 0, bottom: 0, left: 0, right: 0 };
 
-function clamp(k: number): number {
-  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, k));
+function clamp(k: number, bounds: ZoomBounds = DEFAULT_ZOOM_BOUNDS): number {
+  return Math.min(bounds.max, Math.max(bounds.min, k));
 }
 
 export function fitView(
@@ -58,11 +65,12 @@ export function fitView(
   },
   frame: { readonly width: number; readonly height: number },
   inset: FitInset = ZERO_INSET,
+  bounds: ZoomBounds = DEFAULT_ZOOM_BOUNDS,
 ): View {
   if (content.width <= 0 || content.height <= 0) return { x: 0, y: 0, k: 1 };
   const availW = Math.max(frame.width - inset.left - inset.right, 100);
   const availH = Math.max(frame.height - inset.top - inset.bottom, 100);
-  const k = clamp(Math.min(availW / content.width, availH / content.height, FIT_MAX_ZOOM));
+  const k = clamp(Math.min(availW / content.width, availH / content.height, FIT_MAX_ZOOM), bounds);
   return {
     k,
     x: inset.left + (availW - content.width * k) / 2 - (content.x ?? 0) * k,
@@ -94,16 +102,24 @@ export function centerView(
   view: View,
   rect: Rect,
   frame: { readonly width: number; readonly height: number },
+  minZoom?: number,
+  bounds: ZoomBounds = DEFAULT_ZOOM_BOUNDS,
 ): View {
+  const k = minZoom === undefined ? view.k : clamp(Math.max(view.k, minZoom), bounds);
   return {
-    ...view,
-    x: frame.width / 2 - (rect.x + rect.width / 2) * view.k,
-    y: frame.height / 2 - (rect.y + rect.height / 2) * view.k,
+    k,
+    x: frame.width / 2 - (rect.x + rect.width / 2) * k,
+    y: frame.height / 2 - (rect.y + rect.height / 2) * k,
   };
 }
 
-export function zoomAt(view: View, factor: number, at: Point): View {
-  const k = clamp(view.k * factor);
+export function zoomAt(
+  view: View,
+  factor: number,
+  at: Point,
+  bounds: ZoomBounds = DEFAULT_ZOOM_BOUNDS,
+): View {
+  const k = clamp(view.k * factor, bounds);
   const ratio = k / view.k;
   return { k, x: at.x - (at.x - view.x) * ratio, y: at.y - (at.y - view.y) * ratio };
 }
@@ -205,7 +221,7 @@ export interface Camera {
   readonly onPointerDown: (event: ReactPointerEvent) => void;
   readonly fit: () => void;
   readonly reveal: (rect: Rect) => void;
-  readonly centerOn: (rect: Rect) => void;
+  readonly centerOn: (rect: Rect, minZoom?: number) => void;
   readonly pin: (path: string) => void;
   readonly hold: () => void;
   readonly zoomIn: () => void;
@@ -214,7 +230,7 @@ export interface Camera {
 
 function frameSize(frame: RefObject<HTMLDivElement | null>, panelOpen: boolean) {
   const element = frame.current;
-  if (!element) return null;
+  if (!element || element.clientWidth <= 0 || element.clientHeight <= 0) return null;
   return frameDims(element.clientWidth, element.clientHeight, panelOpen);
 }
 
@@ -294,6 +310,7 @@ function useWheel(
   motion: Motion,
   moved: RefObject<boolean>,
   hooks: RefObject<CameraHooks>,
+  bounds: ZoomBounds,
 ) {
   useEffect(() => {
     const element = frame.current;
@@ -307,12 +324,14 @@ function useWheel(
       moved.current = true;
       const base = motion.target();
       motion.glide(
-        move.kind === "zoom" ? zoomAt(base, move.factor, at) : panView(base, move.dx, move.dy),
+        move.kind === "zoom"
+          ? zoomAt(base, move.factor, at, bounds)
+          : panView(base, move.dx, move.dy),
       );
     };
     element.addEventListener("wheel", onWheel, { passive: false });
     return () => element.removeEventListener("wheel", onWheel);
-  }, [frame, motion, moved, hooks]);
+  }, [frame, motion, moved, hooks, bounds]);
 }
 
 function usePan(
@@ -467,6 +486,7 @@ export function useCamera(
   panelOpen: boolean,
   hooks: RefObject<CameraHooks>,
   viewKey: string,
+  bounds: ZoomBounds = DEFAULT_ZOOM_BOUNDS,
 ): Camera {
   const [view, setView] = useState<View>({ x: 0, y: 0, k: 1 });
   const [panning, setPanning] = useState(false);
@@ -489,11 +509,11 @@ export function useCamera(
     const size = frameSize(frame, latest.current.panelOpen);
     if (!size) return;
     moved.current = false;
-    const target = fitView(latest.current.scene.bounds, size, CANVAS_FIT_INSET);
+    const target = fitView(latest.current.scene.bounds, size, CANVAS_FIT_INSET, bounds);
     const timing = tweenTiming();
     if (timing) motion.tween(target, timing);
     else motion.jump(target);
-  }, [frame, motion]);
+  }, [frame, motion, bounds]);
 
   const reveal = useCallback(
     (rect: Rect) => {
@@ -511,13 +531,13 @@ export function useCamera(
   );
 
   const centerOn = useCallback(
-    (rect: Rect) => {
+    (rect: Rect, minZoom?: number) => {
       const size = frameSize(frame, latest.current.panelOpen);
       if (!size) return;
       moved.current = true;
-      motion.jump(centerView(motion.target(), rect, size));
+      motion.jump(centerView(motion.target(), rect, size, minZoom, bounds));
     },
-    [frame, motion],
+    [frame, motion, bounds],
   );
 
   const seenKey = useRef(viewKey);
@@ -543,11 +563,11 @@ export function useCamera(
       motion.jump(anchorView(motion.current.current, anchor.rect, after));
     } else if (move === "fit-first") {
       fitted.current = true;
-      motion.jump(fitView(scene.bounds, size, CANVAS_FIT_INSET));
+      motion.jump(fitView(scene.bounds, size, CANVAS_FIT_INSET, bounds));
     }
-  }, [frame, scene, panelOpen, motion, viewKey]);
+  }, [frame, scene, panelOpen, motion, viewKey, bounds]);
 
-  useWheel(frame, motion, moved, hooks);
+  useWheel(frame, motion, moved, hooks, bounds);
   const onPointerDown = usePan(motion, moved, setPanning, hooks);
   const edgeScroll = useEdgeScroll(frame, motion, moved);
 
@@ -556,12 +576,17 @@ export function useCamera(
       const size = frameSize(frame, false);
       if (!size) return;
       moved.current = true;
-      const target = zoomAt(motion.target(), factor, { x: size.width / 2, y: size.height / 2 });
+      const target = zoomAt(
+        motion.target(),
+        factor,
+        { x: size.width / 2, y: size.height / 2 },
+        bounds,
+      );
       const timing = tweenTiming();
       if (timing) motion.tween(target, timing);
       else motion.jump(target);
     },
-    [frame, motion],
+    [frame, motion, bounds],
   );
   const zoomIn = useCallback(() => zoomBy(ZOOM_IN), [zoomBy]);
   const zoomOut = useCallback(() => zoomBy(ZOOM_OUT), [zoomBy]);
