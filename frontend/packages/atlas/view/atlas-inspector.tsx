@@ -2,16 +2,25 @@ import { Button } from "@ui-sdk/react/button";
 import { useEffect, useMemo, useState } from "react";
 import { FloatingPanel } from "../../../shell/inspector/floating-panel";
 import { type AtlasSnippet, fetchAtlasSnippet } from "../api/client";
+import {
+  countBucketFindings,
+  type FindingsBucket,
+  type FindingsIndex,
+  findingsForNode,
+} from "../model/findings-index";
 import { isRealTypeDrift, issueLabel } from "../model/labels";
 import type { AtlasSnapshot } from "../model/schema";
 import type { BlastResult } from "../scene/blast";
-import type { AtlasGraphEdge, AtlasGraphNode } from "../scene/types";
+import type { GraphRenderIndex } from "../scene/hit-index";
+import type { AtlasGraphEdge, AtlasGraphNode, AtlasIssueKey } from "../scene/types";
 
 interface AtlasInspectorProps {
   readonly snapshot: AtlasSnapshot;
+  readonly index: GraphRenderIndex;
+  readonly findingsIndex: FindingsIndex;
+  readonly activeIssues: ReadonlySet<AtlasIssueKey>;
   readonly node: AtlasGraphNode | null;
   readonly edge: AtlasGraphEdge | null;
-  readonly depEdges: readonly AtlasGraphEdge[];
   readonly blast: BlastResult | null;
   readonly blastEnabled: boolean;
   readonly onBlastEnabledChange: (value: boolean) => void;
@@ -19,6 +28,8 @@ interface AtlasInspectorProps {
   readonly onFocusNode: (id: string) => void;
   readonly onClose: () => void;
 }
+
+const DEFAULT_CAP = 12;
 
 function Section({
   title,
@@ -37,6 +48,40 @@ function Section({
       </div>
       {children}
     </section>
+  );
+}
+
+function CappedSection<T>({
+  title,
+  items,
+  renderItem,
+}: {
+  readonly title: string;
+  readonly items: readonly T[];
+  readonly renderItem: (item: T, idx: number) => React.ReactNode;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  if (items.length === 0) return null;
+  const visible = expanded ? items : items.slice(0, DEFAULT_CAP);
+  const truncated = items.length > DEFAULT_CAP;
+  return (
+    <Section title={title} count={items.length}>
+      <ul className="atlas-finding-list">{visible.map(renderItem)}</ul>
+      {truncated ? (
+        <div className="atlas-insp-more">
+          <span className="atlas-insp-cap-note">
+            Showing {visible.length} of {items.length}
+          </span>
+          <button
+            type="button"
+            className="atlas-clear-btn"
+            onClick={() => setExpanded((prev) => !prev)}
+          >
+            {expanded ? "Show less" : "Show all"}
+          </button>
+        </div>
+      ) : null}
+    </Section>
   );
 }
 
@@ -100,7 +145,7 @@ function CodePeekSection({
   }, [filePath, start, end]);
 
   return (
-    <Section title="Code peek">
+    <Section title={line !== undefined ? `Code peek (line ${start})` : "Code peek"}>
       {state.kind === "loading" ? (
         <div className="atlas-insp-meta">Loading source...</div>
       ) : state.kind === "error" ? (
@@ -121,19 +166,418 @@ function CodePeekSection({
   );
 }
 
+interface SectionEntry {
+  readonly key: AtlasIssueKey;
+  readonly node: React.ReactNode;
+}
+
+function buildFindingSections(options: {
+  readonly bucket: FindingsBucket;
+  readonly file: string | undefined;
+  readonly isFolder: boolean;
+  readonly onPeekLine: (line: number) => void;
+  readonly onFocusNode: (id: string) => void;
+}): SectionEntry[] {
+  const { bucket, file, isFolder, onPeekLine, onFocusNode } = options;
+  const sections: SectionEntry[] = [];
+
+  if (bucket.typeDrift.length > 0) {
+    sections.push({
+      key: "type_drift",
+      node: (
+        <CappedSection
+          key="type_drift"
+          title="Contract mismatches"
+          items={bucket.typeDrift}
+          renderItem={(t) => {
+            const localLine = t.b_file === file ? t.b_line : t.f_line;
+            const otherFile = t.b_file === file ? t.f_file : t.b_file;
+            return (
+              <li
+                key={`${t.issue}:${t.method ?? "ANY"}:${t.path_norm}:${t.field}:${t.b_file}:${t.b_line}:${t.f_file}:${t.f_line}`}
+                className="atlas-finding"
+              >
+                <div className="atlas-finding-top">
+                  <span
+                    className="atlas-pill"
+                    data-tone={isRealTypeDrift(t.issue) ? "danger" : "warning"}
+                  >
+                    {issueLabel(t.issue)}
+                  </span>
+                  {file ? (
+                    <button
+                      type="button"
+                      className="atlas-clear-btn"
+                      onClick={() => onPeekLine(localLine)}
+                    >
+                      Line {localLine}
+                    </button>
+                  ) : null}
+                </div>
+                <span className="mono">
+                  {t.method ?? "ANY"} {t.path_norm} · {t.field}
+                </span>
+                <span className="mono">
+                  {t.b_file}:{t.b_line} / {t.f_file}:{t.f_line}
+                </span>
+                <span>{t.detail}</span>
+                {otherFile && otherFile !== file ? (
+                  <button
+                    type="button"
+                    className="atlas-clear-btn atlas-finding-focus"
+                    onClick={() => onFocusNode(otherFile)}
+                  >
+                    Focus {otherFile}
+                  </button>
+                ) : null}
+              </li>
+            );
+          }}
+        />
+      ),
+    });
+  }
+
+  if (bucket.brokenCalls.length > 0) {
+    sections.push({
+      key: "broken_call",
+      node: (
+        <CappedSection
+          key="broken_call"
+          title="Broken API calls"
+          items={bucket.brokenCalls}
+          renderItem={(b) => (
+            <li key={`${b.method}:${b.path_norm}:${b.file}:${b.line}`} className="atlas-finding">
+              <button
+                type="button"
+                className="atlas-finding-btn mono"
+                onClick={() => (file ? onPeekLine(b.line) : onFocusNode(b.file))}
+              >
+                {b.method ?? "ANY"} {b.path_norm} at {b.file}:{b.line}
+              </button>
+            </li>
+          )}
+        />
+      ),
+    });
+  }
+
+  if (bucket.orphanEndpoints.length > 0) {
+    sections.push({
+      key: "orphan_endpoint",
+      node: (
+        <CappedSection
+          key="orphan_endpoint"
+          title="Unused endpoints"
+          items={bucket.orphanEndpoints}
+          renderItem={(u) => (
+            <li key={`${u.method}:${u.path_norm}:${u.file}:${u.line}`} className="atlas-finding">
+              <button
+                type="button"
+                className="atlas-finding-btn mono"
+                onClick={() => (file ? onPeekLine(u.line) : onFocusNode(u.file))}
+              >
+                {u.method ?? "ANY"} {u.path_norm} at {u.file}:{u.line}
+              </button>
+            </li>
+          )}
+        />
+      ),
+    });
+  }
+
+  if (bucket.archViolations.length > 0) {
+    sections.push({
+      key: "arch_violations",
+      node: (
+        <CappedSection
+          key="arch_violations"
+          title="Architecture rules"
+          items={bucket.archViolations}
+          renderItem={(a) => {
+            const other = a.src === file ? a.dst : a.src;
+            return (
+              <li key={`${a.rule}:${a.src}:${a.line}:${a.dst}`} className="atlas-finding">
+                <div className="atlas-finding-top">
+                  <span className="atlas-pill" data-tone="danger">
+                    {issueLabel(a.rule)}
+                  </span>
+                  {a.src === file ? (
+                    <button
+                      type="button"
+                      className="atlas-clear-btn"
+                      onClick={() => onPeekLine(a.line)}
+                    >
+                      Line {a.line}
+                    </button>
+                  ) : null}
+                </div>
+                <span className="mono">
+                  {a.src}:{a.line} → {a.dst}
+                </span>
+                <span>{a.detail}</span>
+                {other && other !== file ? (
+                  <button
+                    type="button"
+                    className="atlas-clear-btn atlas-finding-focus"
+                    onClick={() => onFocusNode(other)}
+                  >
+                    Focus {other}
+                  </button>
+                ) : null}
+              </li>
+            );
+          }}
+        />
+      ),
+    });
+  }
+
+  if (bucket.cycles.length > 0) {
+    sections.push({
+      key: "cycles",
+      node: (
+        <CappedSection
+          key="cycles"
+          title="Import cycles"
+          items={bucket.cycles}
+          renderItem={(c) => (
+            <li key={c.cycle} className="atlas-finding">
+              <span className="atlas-pill" data-tone="danger">
+                Cycle ({c.length})
+              </span>
+              <span className="mono">{c.cycle}</span>
+            </li>
+          )}
+        />
+      ),
+    });
+  }
+
+  if (isFolder && bucket.hotspots.length > 0) {
+    sections.push({
+      key: "hotspots",
+      node: (
+        <CappedSection
+          key="hotspots"
+          title="Hotspot files"
+          items={bucket.hotspots}
+          renderItem={(h) => (
+            <li key={h.path} className="atlas-finding">
+              <button
+                type="button"
+                className="atlas-finding-btn"
+                onClick={() => onFocusNode(h.path)}
+              >
+                {h.path} (priority {Math.round(h.score)})
+              </button>
+            </li>
+          )}
+        />
+      ),
+    });
+  }
+
+  if (bucket.complexity.length > 0) {
+    sections.push({
+      key: "complexity",
+      node: (
+        <CappedSection
+          key="complexity"
+          title="Complexity"
+          items={bucket.complexity}
+          renderItem={(c) => (
+            <li key={`${c.issue}:${c.file}:${c.line}:${c.name}`} className="atlas-finding">
+              <button
+                type="button"
+                className="atlas-finding-btn"
+                onClick={() => (file ? onPeekLine(c.line) : onFocusNode(c.file))}
+              >
+                <span className="atlas-pill" data-tone="warning">
+                  {issueLabel(c.issue)} ({c.value})
+                </span>
+                <span className="mono">
+                  {c.name} at {c.file}:{c.line}
+                </span>
+              </button>
+            </li>
+          )}
+        />
+      ),
+    });
+  }
+
+  if (bucket.duplicates.length > 0) {
+    sections.push({
+      key: "duplicates",
+      node: (
+        <CappedSection
+          key="duplicates"
+          title="Duplicates"
+          items={bucket.duplicates}
+          renderItem={(d) => {
+            const localStart = d.file_a === file ? d.start_a : d.start_b;
+            const other = d.file_a === file ? d.file_b : d.file_a;
+            return (
+              <li key={d.clone_id} className="atlas-finding">
+                <button
+                  type="button"
+                  className="atlas-finding-btn mono"
+                  onClick={() => (file ? onPeekLine(localStart) : onFocusNode(d.file_a))}
+                >
+                  {d.file_a}:{d.start_a}-{d.end_a} ↔ {d.file_b}:{d.start_b}-{d.end_b} ({d.lines}{" "}
+                  lines)
+                </button>
+                {other && other !== file ? (
+                  <button
+                    type="button"
+                    className="atlas-clear-btn atlas-finding-focus"
+                    onClick={() => onFocusNode(other)}
+                  >
+                    Focus {other}
+                  </button>
+                ) : null}
+              </li>
+            );
+          }}
+        />
+      ),
+    });
+  }
+
+  if (bucket.diagnostics.length > 0) {
+    sections.push({
+      key: "diagnostics",
+      node: (
+        <CappedSection
+          key="diagnostics"
+          title="Diagnostics"
+          items={bucket.diagnostics}
+          renderItem={(d) => (
+            <li
+              key={`${d.tool}:${d.code}:${d.file}:${d.line}:${d.message}`}
+              className="atlas-finding"
+            >
+              <button
+                type="button"
+                className="atlas-finding-btn"
+                onClick={() => (file ? onPeekLine(d.line) : onFocusNode(d.file))}
+              >
+                <span className="atlas-pill" data-tone="warning">
+                  {d.tool} {d.code}
+                </span>
+                <span className="mono">
+                  {d.file}:{d.line}
+                </span>
+                <span>{d.message}</span>
+              </button>
+            </li>
+          )}
+        />
+      ),
+    });
+  }
+
+  if (bucket.deadSymbols.length > 0) {
+    sections.push({
+      key: "dead_symbols",
+      node: (
+        <CappedSection
+          key="dead_symbols"
+          title="Unused symbols"
+          items={bucket.deadSymbols}
+          renderItem={(s) => (
+            <li key={`${s.symbol}:${s.file}:${s.line}`} className="atlas-finding">
+              <button
+                type="button"
+                className="atlas-finding-btn mono"
+                onClick={() => (file ? onPeekLine(s.line) : onFocusNode(s.file))}
+              >
+                {s.kind} {s.name} at {s.file}:{s.line}
+              </button>
+            </li>
+          )}
+        />
+      ),
+    });
+  }
+
+  if (bucket.configDrift.length > 0) {
+    sections.push({
+      key: "config_drift",
+      node: (
+        <CappedSection
+          key="config_drift"
+          title="Config drift"
+          items={bucket.configDrift}
+          renderItem={(c) => (
+            <li key={`${c.source}:${c.line}:${c.target}`} className="atlas-finding">
+              <button
+                type="button"
+                className="atlas-finding-btn"
+                onClick={() => (file ? onPeekLine(c.line) : onFocusNode(c.source))}
+              >
+                <span className="atlas-pill" data-tone="warning">
+                  {c.kind}
+                </span>
+                <span className="mono">
+                  {c.source}:{c.line} → {c.target}
+                </span>
+              </button>
+            </li>
+          )}
+        />
+      ),
+    });
+  }
+
+  if (bucket.docDrift.length > 0) {
+    sections.push({
+      key: "doc_drift",
+      node: (
+        <CappedSection
+          key="doc_drift"
+          title="Doc drift"
+          items={bucket.docDrift}
+          renderItem={(d) => (
+            <li key={`${d.doc}:${d.line}:${d.target}`} className="atlas-finding">
+              <button
+                type="button"
+                className="atlas-finding-btn"
+                onClick={() => (file ? onPeekLine(d.line) : onFocusNode(d.doc))}
+              >
+                <span className="atlas-pill" data-tone="warning">
+                  {d.kind}
+                </span>
+                <span className="mono">
+                  {d.doc}:{d.line} → {d.target}
+                </span>
+              </button>
+            </li>
+          )}
+        />
+      ),
+    });
+  }
+
+  return sections;
+}
+
 function NodeDetails({
-  snapshot,
+  index,
+  findingsIndex,
+  activeIssues,
   node,
-  depEdges,
   blast,
   blastEnabled,
   onBlastEnabledChange,
   nodeTitles,
   onFocusNode,
 }: {
-  readonly snapshot: AtlasSnapshot;
+  readonly index: GraphRenderIndex;
+  readonly findingsIndex: FindingsIndex;
+  readonly activeIssues: ReadonlySet<AtlasIssueKey>;
   readonly node: AtlasGraphNode;
-  readonly depEdges: readonly AtlasGraphEdge[];
   readonly blast: BlastResult | null;
   readonly blastEnabled: boolean;
   readonly onBlastEnabledChange: (value: boolean) => void;
@@ -143,45 +587,74 @@ function NodeDetails({
   const file = node.filePath;
   const isFolder = node.kind === "folder";
   const isSymbol = node.kind === "class" || node.kind === "function" || node.kind === "variable";
-  const unitFiles =
-    isFolder && node.unit
-      ? new Set(snapshot.modules.filter((m) => m.unit === node.unit).map((m) => m.path))
-      : null;
-  const matchesFile = (path: string) => (file ? path === file : (unitFiles?.has(path) ?? false));
+  const mod = file ? findingsIndex.moduleByFile.get(file) : undefined;
+  const spot = file ? findingsIndex.byFile.get(file)?.hotspots[0] : undefined;
+  const [peekLine, setPeekLine] = useState<number | null>(null);
 
-  const mod = file ? snapshot.modules.find((m) => m.path === file) : undefined;
-  const spot = file ? snapshot.hotspots.find((h) => h.path === file) : undefined;
-  const unitHotspots =
-    isFolder && node.unit ? snapshot.hotspots.filter((h) => h.unit === node.unit) : [];
-
-  const typeDrift = snapshot.type_drift.filter(
-    (t) => matchesFile(t.b_file) || matchesFile(t.f_file),
+  const { primary, otherFile } = useMemo(
+    () => findingsForNode(findingsIndex, node),
+    [findingsIndex, node],
   );
 
-  const unused = snapshot.api_drift.filter(
-    (d) => d.issue === "orphan_endpoint" && matchesFile(d.file),
-  );
-  const arch = snapshot.arch_violations.filter((a) => matchesFile(a.src) || matchesFile(a.dst));
-  const comp = snapshot.complexity.filter((c) => matchesFile(c.file));
-  const dups = snapshot.duplicates.filter((d) => matchesFile(d.file_a) || matchesFile(d.file_b));
-  const diags = snapshot.diagnostics.filter((d) => matchesFile(d.file));
-  const dead = file ? snapshot.dead_symbols.filter((s) => s.file === file) : [];
-  const configDrift = snapshot.config_drift.filter((c) => matchesFile(c.source));
-  const docDrift = file ? snapshot.doc_drift.filter((d) => d.doc === file) : [];
+  const { callers, callees } = useMemo(() => {
+    const members = index.memberSetByHullId.get(node.id) ?? new Set([node.id]);
+    const incident =
+      index.edgesByContainerId.get(node.id) ?? index.edgesByNodeId.get(node.id) ?? [];
+    const inSet = new Set<string>();
+    const outSet = new Set<string>();
+    for (const edge of incident) {
+      const fromIn = members.has(edge.from);
+      const toIn = members.has(edge.to);
+      if (toIn && !fromIn) inSet.add(edge.from);
+      if (fromIn && !toIn) outSet.add(edge.to);
+    }
+    return { callers: inSet, callees: outSet };
+  }, [index, node.id]);
 
-  const callers = useMemo(
-    () => new Set(depEdges.filter((e) => e.to === node.id).map((e) => e.from)),
-    [depEdges, node.id],
-  );
-  const callees = useMemo(
-    () => new Set(depEdges.filter((e) => e.from === node.id).map((e) => e.to)),
-    [depEdges, node.id],
-  );
+  const primarySections = buildFindingSections({
+    bucket: primary,
+    file,
+    isFolder,
+    onPeekLine: setPeekLine,
+    onFocusNode,
+  });
+  const pinnedSections = primarySections.filter((s) => activeIssues.has(s.key));
+  const restSections = primarySections.filter((s) => !activeIssues.has(s.key));
+  const otherSections = otherFile
+    ? buildFindingSections({
+        bucket: otherFile,
+        file,
+        isFolder: false,
+        onPeekLine: setPeekLine,
+        onFocusNode,
+      })
+    : [];
+
+  const peekStart = peekLine ?? node.line;
+  const peekEnd = peekLine !== null ? peekLine + 39 : node.endLine;
 
   return (
     <div className="atlas-insp-body">
       <div className="atlas-insp-meta">
-        <div>{node.subtitle}</div>
+        {node.parentId ? (
+          <button
+            type="button"
+            className="atlas-clear-btn atlas-insp-parent"
+            onClick={() => {
+              if (node.parentId) onFocusNode(node.parentId);
+            }}
+          >
+            ↑ {nodeTitles.get(node.parentId) ?? node.parentId}
+          </button>
+        ) : null}
+        <div className="atlas-finding-top">
+          <span>{node.subtitle}</span>
+          {mod?.god ? (
+            <span className="atlas-pill" data-tone="danger">
+              God module
+            </span>
+          ) : null}
+        </div>
         {file ? (
           <div className="mono">
             {file}
@@ -202,18 +675,16 @@ function NodeDetails({
         ) : null}
       </div>
 
-      {!isSymbol ? (
-        <div className="atlas-hud-group">
-          <Button
-            type="button"
-            aria-pressed={blastEnabled}
-            data-active={blastEnabled ? "" : undefined}
-            onClick={() => onBlastEnabledChange(!blastEnabled)}
-          >
-            Highlight impact
-          </Button>
-        </div>
-      ) : null}
+      <div className="atlas-hud-group">
+        <Button
+          type="button"
+          aria-pressed={blastEnabled}
+          data-active={blastEnabled ? "" : undefined}
+          onClick={() => onBlastEnabledChange(!blastEnabled)}
+        >
+          Highlight impact
+        </Button>
+      </div>
 
       {blast ? (
         <>
@@ -247,189 +718,122 @@ function NodeDetails({
         </>
       )}
 
+      {pinnedSections.map((s) => s.node)}
+
       {file ? (
         <CodePeekSection
           filePath={file}
-          {...(node.line !== undefined ? { line: node.line } : {})}
-          {...(node.endLine !== undefined ? { endLine: node.endLine } : {})}
+          {...(peekStart !== undefined ? { line: peekStart } : {})}
+          {...(peekEnd !== undefined ? { endLine: peekEnd } : {})}
         />
       ) : null}
 
-      {typeDrift.length > 0 ? (
-        <Section title="Contract mismatches" count={typeDrift.length}>
-          <ul className="atlas-finding-list">
-            {typeDrift.slice(0, 20).map((t) => (
-              <li
-                key={`${t.issue}:${t.method ?? "ANY"}:${t.path_norm}:${t.field}:${t.b_file}:${t.b_line}:${t.f_file}:${t.f_line}`}
-                className="atlas-finding"
+      {restSections.map((s) => s.node)}
+
+      {otherSections.length > 0 && otherFile ? (
+        <details className="atlas-insp-details">
+          <summary>Other findings in file ({countBucketFindings(otherFile)})</summary>
+          <div className="atlas-insp-details-body">{otherSections.map((s) => s.node)}</div>
+        </details>
+      ) : null}
+    </div>
+  );
+}
+
+function EdgeDetails({
+  snapshot,
+  index,
+  edge,
+  nodeTitles,
+  onFocusNode,
+}: {
+  readonly snapshot: AtlasSnapshot;
+  readonly index: GraphRenderIndex;
+  readonly edge: AtlasGraphEdge;
+  readonly nodeTitles: ReadonlyMap<string, string>;
+  readonly onFocusNode: (id: string) => void;
+}) {
+  const fromFile = index.nodeById.get(edge.from)?.filePath ?? edge.from;
+  const toFile = index.nodeById.get(edge.to)?.filePath ?? edge.to;
+
+  const matchingTypeDrift = snapshot.type_drift.filter(
+    (t) =>
+      (t.f_file === fromFile && t.b_file === toFile) ||
+      (t.b_file === fromFile && t.f_file === toFile),
+  );
+  const matchingArch = snapshot.arch_violations.filter(
+    (a) => a.src === fromFile && a.dst === toFile,
+  );
+  const matchingDups = snapshot.duplicates.filter(
+    (d) =>
+      (d.file_a === fromFile && d.file_b === toFile) ||
+      (d.file_b === fromFile && d.file_a === toFile),
+  );
+
+  return (
+    <div className="atlas-insp-body">
+      <div className="atlas-insp-meta">
+        <button type="button" className="atlas-insp-link" onClick={() => onFocusNode(edge.from)}>
+          From: {nodeTitles.get(edge.from) ?? edge.from}
+        </button>
+        <button type="button" className="atlas-insp-link" onClick={() => onFocusNode(edge.to)}>
+          To: {nodeTitles.get(edge.to) ?? edge.to}
+        </button>
+        <div>{edge.detail}</div>
+      </div>
+
+      {matchingTypeDrift.length > 0 ? (
+        <CappedSection
+          title="Contract mismatches"
+          items={matchingTypeDrift}
+          renderItem={(t) => (
+            <li
+              key={`${t.issue}:${t.method ?? "ANY"}:${t.path_norm}:${t.field}:${t.b_line}:${t.f_line}`}
+              className="atlas-finding"
+            >
+              <span
+                className="atlas-pill"
+                data-tone={isRealTypeDrift(t.issue) ? "danger" : "warning"}
               >
-                <span
-                  className="atlas-pill"
-                  data-tone={isRealTypeDrift(t.issue) ? "danger" : "warning"}
-                >
-                  {issueLabel(t.issue)}
-                </span>
-                <span className="mono">
-                  {t.method ?? "ANY"} {t.path_norm} · {t.field}
-                </span>
-                <span className="mono">
-                  {t.b_file}:{t.b_line} / {t.f_file}:{t.f_line}
-                </span>
-                <span>{t.detail}</span>
-              </li>
-            ))}
-          </ul>
-        </Section>
+                {issueLabel(t.issue)}
+              </span>
+              <span className="mono">
+                {t.method ?? "ANY"} {t.path_norm} · {t.field}
+              </span>
+              <span>{t.detail}</span>
+            </li>
+          )}
+        />
       ) : null}
 
-      {unused.length > 0 ? (
-        <Section title="Unused endpoints" count={unused.length}>
-          <ul className="atlas-finding-list">
-            {unused.map((u) => (
-              <li key={`${u.method}:${u.path_norm}:${u.line}`} className="atlas-finding">
-                <span className="mono">
-                  {u.method ?? "ANY"} {u.path_norm} at {u.file}:{u.line}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </Section>
+      {matchingArch.length > 0 ? (
+        <CappedSection
+          title="Architecture rules"
+          items={matchingArch}
+          renderItem={(a) => (
+            <li key={`${a.rule}:${a.src}:${a.line}:${a.dst}`} className="atlas-finding">
+              <span className="atlas-pill" data-tone="danger">
+                {issueLabel(a.rule)}
+              </span>
+              <span>{a.detail}</span>
+            </li>
+          )}
+        />
       ) : null}
 
-      {arch.length > 0 ? (
-        <Section title="Architecture rules" count={arch.length}>
-          <ul className="atlas-finding-list">
-            {arch.map((a) => (
-              <li key={`${a.rule}:${a.src}:${a.line}:${a.dst}`} className="atlas-finding">
-                <span className="atlas-pill" data-tone="danger">
-                  {issueLabel(a.rule)}
-                </span>
-                <span className="mono">
-                  {a.src}:{a.line} → {a.dst}
-                </span>
-                <span>{a.detail}</span>
-              </li>
-            ))}
-          </ul>
-        </Section>
-      ) : null}
-
-      {unitHotspots.length > 0 ? (
-        <Section title="Hotspot files" count={unitHotspots.length}>
-          <div className="atlas-insp-list">
-            {unitHotspots.slice(0, 10).map((h) => (
-              <button
-                key={h.path}
-                type="button"
-                className="atlas-insp-link"
-                onClick={() => onFocusNode(h.path)}
-              >
-                {h.path} (priority {Math.round(h.score)})
-              </button>
-            ))}
-          </div>
-        </Section>
-      ) : null}
-
-      {comp.length > 0 ? (
-        <Section title="Complexity" count={comp.length}>
-          <ul className="atlas-finding-list">
-            {comp.map((c) => (
-              <li key={`${c.issue}:${c.file}:${c.line}:${c.name}`} className="atlas-finding">
-                <span className="atlas-pill" data-tone="warning">
-                  {issueLabel(c.issue)} ({c.value})
-                </span>
-                <span className="mono">
-                  {c.name} at {c.file}:{c.line}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </Section>
-      ) : null}
-
-      {dups.length > 0 ? (
-        <Section title="Duplicates" count={dups.length}>
-          <ul className="atlas-finding-list">
-            {dups.map((d) => (
-              <li key={d.clone_id} className="atlas-finding">
-                <span className="mono">
-                  {d.file_a}:{d.start_a}-{d.end_a} ↔ {d.file_b}:{d.start_b}-{d.end_b} ({d.lines}{" "}
-                  lines)
-                </span>
-              </li>
-            ))}
-          </ul>
-        </Section>
-      ) : null}
-
-      {diags.length > 0 ? (
-        <Section title="Diagnostics" count={diags.length}>
-          <ul className="atlas-finding-list">
-            {diags.slice(0, 20).map((d) => (
-              <li
-                key={`${d.tool}:${d.code}:${d.file}:${d.line}:${d.message}`}
-                className="atlas-finding"
-              >
-                <span className="atlas-pill" data-tone="warning">
-                  {d.tool} {d.code}
-                </span>
-                <span className="mono">
-                  {d.file}:{d.line}
-                </span>
-                <span>{d.message}</span>
-              </li>
-            ))}
-          </ul>
-        </Section>
-      ) : null}
-
-      {dead.length > 0 ? (
-        <Section title="Unused symbols" count={dead.length}>
-          <ul className="atlas-finding-list">
-            {dead.slice(0, 20).map((s) => (
-              <li key={`${s.symbol}:${s.file}:${s.line}`} className="atlas-finding">
-                <span className="mono">
-                  {s.kind} {s.name} at {s.file}:{s.line}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </Section>
-      ) : null}
-
-      {configDrift.length > 0 ? (
-        <Section title="Config drift" count={configDrift.length}>
-          <ul className="atlas-finding-list">
-            {configDrift.map((c) => (
-              <li key={`${c.source}:${c.line}:${c.target}`} className="atlas-finding">
-                <span className="atlas-pill" data-tone="warning">
-                  {c.kind}
-                </span>
-                <span className="mono">
-                  {c.source}:{c.line} → {c.target}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </Section>
-      ) : null}
-
-      {docDrift.length > 0 ? (
-        <Section title="Doc drift" count={docDrift.length}>
-          <ul className="atlas-finding-list">
-            {docDrift.slice(0, 20).map((d) => (
-              <li key={`${d.doc}:${d.line}:${d.target}`} className="atlas-finding">
-                <span className="atlas-pill" data-tone="warning">
-                  {d.kind}
-                </span>
-                <span className="mono">
-                  {d.doc}:{d.line} → {d.target}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </Section>
+      {matchingDups.length > 0 ? (
+        <CappedSection
+          title="Duplicates"
+          items={matchingDups}
+          renderItem={(d) => (
+            <li key={d.clone_id} className="atlas-finding">
+              <span className="mono">
+                {d.file_a}:{d.start_a}-{d.end_a} ↔ {d.file_b}:{d.start_b}-{d.end_b} ({d.lines}{" "}
+                lines)
+              </span>
+            </li>
+          )}
+        />
       ) : null}
     </div>
   );
@@ -437,9 +841,11 @@ function NodeDetails({
 
 export function AtlasInspector({
   snapshot,
+  index,
+  findingsIndex,
+  activeIssues,
   node,
   edge,
-  depEdges,
   blast,
   blastEnabled,
   onBlastEnabledChange,
@@ -465,9 +871,11 @@ export function AtlasInspector({
     >
       {node ? (
         <NodeDetails
-          snapshot={snapshot}
+          key={node.id}
+          index={index}
+          findingsIndex={findingsIndex}
+          activeIssues={activeIssues}
           node={node}
-          depEdges={depEdges}
           blast={blast}
           blastEnabled={blastEnabled}
           onBlastEnabledChange={onBlastEnabledChange}
@@ -475,14 +883,13 @@ export function AtlasInspector({
           onFocusNode={onFocusNode}
         />
       ) : edge ? (
-        <div className="atlas-insp-body">
-          <div className="atlas-insp-meta">
-            <div className="mono">{edge.from}</div>
-            <div>→</div>
-            <div className="mono">{edge.to}</div>
-            <div>{edge.detail}</div>
-          </div>
-        </div>
+        <EdgeDetails
+          snapshot={snapshot}
+          index={index}
+          edge={edge}
+          nodeTitles={nodeTitles}
+          onFocusNode={onFocusNode}
+        />
       ) : null}
     </FloatingPanel>
   );

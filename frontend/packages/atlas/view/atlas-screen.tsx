@@ -2,6 +2,7 @@ import { Button } from "@ui-sdk/react/button";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isTextTarget } from "../../../shell/canvas/camera-input";
 import type { RouteBase } from "../../../shell/package";
+import { buildFindingsIndex } from "../model/findings-index";
 import { type AtlasRoute, isAtlasRoute } from "../model/route";
 import type { AtlasSnapshot } from "../model/schema";
 import { blastRadius } from "../scene/blast";
@@ -46,6 +47,7 @@ function AtlasReady({
   } | null>(null);
 
   const rawData = useMemo(() => buildRawAtlasData(snapshot), [snapshot]);
+  const findingsIndex = useMemo(() => buildFindingsIndex(snapshot), [snapshot]);
   const matchResult = useMemo(
     () => matchingRawNodeIds(rawData.rawNodes, activeIssues, query),
     [rawData.rawNodes, activeIssues, query],
@@ -207,9 +209,11 @@ function AtlasReady({
       <div className="panel-slot" data-open={panelOpen ? "" : undefined} inert={!panelOpen}>
         <AtlasInspector
           snapshot={snapshot}
+          index={index}
+          findingsIndex={findingsIndex}
+          activeIssues={activeIssues}
           node={activeNode}
           edge={activeEdge}
-          depEdges={graph.depEdges}
           blast={blast}
           blastEnabled={blastEnabled}
           onBlastEnabledChange={setBlastEnabled}
