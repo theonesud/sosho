@@ -191,20 +191,26 @@ interface FileSymbolRef {
   readonly name: string;
 }
 
-function enclosingClassId(
-  classes: readonly FileSymbolRef[],
+function enclosingSymbolId(
+  containers: readonly FileSymbolRef[],
   line: number,
   endLine: number,
+  selfId: string,
   fallback: string,
 ): string {
   let parentId = fallback;
   let bestSpan = Number.POSITIVE_INFINITY;
-  for (const cls of classes) {
-    if (cls.line <= line && endLine <= cls.endLine) {
-      const span = cls.endLine - cls.line;
+  for (const c of containers) {
+    if (
+      c.id !== selfId &&
+      c.line <= line &&
+      endLine <= c.endLine &&
+      (c.line < line || endLine < c.endLine)
+    ) {
+      const span = c.endLine - c.line;
       if (span < bestSpan) {
         bestSpan = span;
-        parentId = cls.id;
+        parentId = c.id;
       }
     }
   }
@@ -217,51 +223,29 @@ function addFileSymbols(
   syms: readonly AtlasSnapshot["symbols"][number][],
   metaMap: Map<string, MutableNodeMeta>,
 ): FileSymbolRef[] {
-  const classes: FileSymbolRef[] = [];
+  const containers: FileSymbolRef[] = [];
   const refs: FileSymbolRef[] = [];
 
   for (const sym of syms) {
-    if (sym.kind !== "class" && sym.kind !== "interface") continue;
+    if (sym.kind !== "class" && sym.kind !== "interface" && sym.kind !== "function") continue;
     const id = `sym:${file}:${sym.line}:${sym.name}`;
-    if (metaMap.has(id)) continue;
-    metaMap.set(
-      id,
-      createMeta({
-        id,
-        kind: "class",
-        subtype: sym.kind === "interface" ? "interface" : null,
-        title: sym.name,
-        subtitle: `${sym.kind} · lines ${sym.line}-${sym.end_line}`,
-        parentId: file,
-        lang: sym.lang,
-        ...(unit ? { unit } : {}),
-        filePath: file,
-        line: sym.line,
-        endLine: sym.end_line,
-        fanIn: sym.fan_in ?? 0,
-        fanOut: sym.fan_out ?? 0,
-        ...(sym.symbol ? { symbolId: sym.symbol } : {}),
-      }),
-    );
-    const ref: FileSymbolRef = {
-      id,
-      kind: "class",
-      line: sym.line,
-      endLine: sym.end_line,
-      name: sym.name,
-    };
-    classes.push(ref);
-    refs.push(ref);
+    const kind: AtlasNodeKind =
+      sym.kind === "class" || sym.kind === "interface" ? "class" : "function";
+    containers.push({ id, kind, line: sym.line, endLine: sym.end_line, name: sym.name });
   }
 
   for (const sym of syms) {
-    if (sym.kind === "class" || sym.kind === "interface") continue;
     const id = `sym:${file}:${sym.line}:${sym.name}`;
     if (metaMap.has(id)) continue;
-    const kind: AtlasNodeKind = sym.kind === "variable" ? "variable" : "function";
-    const subtype: AtlasNodeSubtype = sym.kind === "method" ? "method" : null;
-    const parentId =
-      sym.kind === "method" ? enclosingClassId(classes, sym.line, sym.end_line, file) : file;
+    const kind: AtlasNodeKind =
+      sym.kind === "class" || sym.kind === "interface"
+        ? "class"
+        : sym.kind === "variable"
+          ? "variable"
+          : "function";
+    const subtype: AtlasNodeSubtype =
+      sym.kind === "interface" ? "interface" : sym.kind === "method" ? "method" : null;
+    const parentId = enclosingSymbolId(containers, sym.line, sym.end_line, id, file);
     metaMap.set(
       id,
       createMeta({
@@ -521,11 +505,20 @@ function buildSymbolCallEdges(
   for (const meta of metaMap.values()) {
     if (meta.symbolId) scipToId.set(meta.symbolId, meta.id);
   }
+  const resolveEndpoint = (ep: number | string): string | undefined => {
+    if (typeof ep === "number") {
+      const sym = snapshot.symbols[ep];
+      if (!sym) return undefined;
+      const id = `sym:${sym.file}:${sym.line}:${sym.name}`;
+      return metaMap.has(id) ? id : undefined;
+    }
+    return scipToId.get(ep);
+  };
   const result: AtlasGraphEdge[] = [];
   const seen = new Set<string>();
   for (const edge of snapshot.symbol_edges ?? []) {
-    const from = scipToId.get(edge.src);
-    const to = scipToId.get(edge.dst);
+    const from = resolveEndpoint(edge.src);
+    const to = resolveEndpoint(edge.dst);
     if (!from || !to || from === to) continue;
     const key = `${edge.role}:${from}->${to}`;
     if (seen.has(key)) continue;
@@ -682,43 +675,9 @@ export function collectIssueCounts(
   };
 }
 
-export function matchingNodeIds(
-  graph: AtlasGraph,
-  activeIssues: ReadonlySet<AtlasIssueKey>,
-  query: string,
-): ReadonlySet<string> | null {
-  const needle = query.trim().toLowerCase();
-  const hasFilter = activeIssues.size > 0;
-  if (!hasFilter && !needle) return null;
-
-  const byId = new Map(graph.nodes.map((n) => [n.id, n]));
-  const matched = new Set<string>();
-
-  for (const node of graph.nodes) {
-    const queryOk =
-      !needle ||
-      node.title.toLowerCase().includes(needle) ||
-      node.id.toLowerCase().includes(needle) ||
-      (node.filePath?.toLowerCase().includes(needle) ?? false);
-    if (!queryOk) continue;
-
-    let issueOk = !hasFilter;
-    if (hasFilter) {
-      if (activeIssues.has("all_issues") && node.issues.size > 0) issueOk = true;
-      for (const key of activeIssues) {
-        if (key !== "all_issues" && node.issues.has(key)) {
-          issueOk = true;
-          break;
-        }
-      }
-    }
-    if (!issueOk) continue;
-
-    let current: string | null = node.id;
-    while (current && !matched.has(current)) {
-      matched.add(current);
-      current = byId.get(current)?.parentId ?? null;
-    }
+export function hasRealIssue(issues: ReadonlySet<AtlasIssueKey>): boolean {
+  for (const key of issues) {
+    if (key !== "api_contracts") return true;
   }
-  return matched;
+  return false;
 }

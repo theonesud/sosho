@@ -28,10 +28,17 @@ describe("compound physics simulation", () => {
       makeNode({ id: "backend/a.py", kind: "file", title: "a.py", parentId: "backend", loc: 40 }),
       makeNode({ id: "frontend/b.ts", kind: "file", title: "b.ts", parentId: "frontend", loc: 50 }),
       makeNode({
+        id: "sym:cls",
+        kind: "class",
+        title: "Svc",
+        parentId: "backend/a.py",
+      }),
+      makeNode({
         id: "sym:a1",
         kind: "function",
+        subtype: "method",
         title: "fnA1",
-        parentId: "backend/a.py",
+        parentId: "sym:cls",
         fanIn: 3,
       }),
       makeNode({
@@ -82,22 +89,19 @@ describe("compound physics simulation", () => {
     );
     expect(dist).toBeGreaterThan(10);
 
+    const classHull = g1.hulls.find((h) => h.id === "sym:cls");
+    const flatFnHull = g1.hulls.find((h) => h.id === "sym:a2");
+    expect(classHull?.kind).toBe("class");
+    expect(flatFnHull).toBeUndefined();
+
     const fileHull = g1.hulls.find((h) => h.id === "backend/a.py");
     const folderHull = g1.hulls.find((h) => h.id === "backend");
     expect(fileHull).toBeDefined();
     expect(folderHull).toBeDefined();
-    if (!fileHull || !folderHull) return;
+    if (!fileHull || !folderHull || !classHull) return;
     const a1Center = { x: a1.rect.x + a1.rect.width / 2, y: a1.rect.y + a1.rect.height / 2 };
+    expect(pointInPolygon(a1Center, classHull.points)).toBe(true);
     expect(pointInPolygon(a1Center, fileHull.points)).toBe(true);
     expect(pointInPolygon(a1Center, folderHull.points)).toBe(true);
-
-    sim1.dragNode("sym:b1", 250, -180);
-    expect(sim1.settled).toBe(false);
-    sim1.step(0.3);
-    const moved = buildAtlasGraphFromSim(sim1);
-    const movedB1 = moved.nodes.find((n) => n.id === "sym:b1");
-    expect(movedB1).toBeDefined();
-    if (!movedB1) return;
-    expect(movedB1.rect.x + movedB1.rect.width / 2).toBeCloseTo(250, 0);
   });
 });

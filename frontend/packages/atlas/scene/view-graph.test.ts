@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { AtlasSnapshot } from "../model/schema";
-import { buildUnifiedGraph } from "./layout";
-import type { AtlasViewFilter } from "./types";
-import { buildViewGraph, DEFAULT_VISIBLE_KINDS, featureBucketOf } from "./view-graph";
+import { buildRawAtlasData } from "./layout";
+import type { AtlasIssueKey } from "./types";
+import { buildViewGraphFromRaw, matchingRawNodeIds } from "./view-graph";
 
 const sample: AtlasSnapshot = {
   meta: { generated_at: "2026-01-01T00:00:00Z", deep: true, counts: {} },
@@ -129,72 +129,44 @@ const sample: AtlasSnapshot = {
   ],
 };
 
-const baseFilter: AtlasViewFilter = {
-  visibleKinds: DEFAULT_VISIBLE_KINDS,
-  groupBy: "folders",
-  hideTests: false,
-  focusMode: false,
-  localOverrides: new Map(),
-  activeIssues: new Set(),
-  query: "",
-};
-
-describe("view graph filtering and grouping", () => {
-  it("includes all symbol kinds by default and connects api wires to symbols", () => {
-    const base = buildUnifiedGraph(sample);
-    const view = buildViewGraph(base, baseFilter);
-    const kinds = new Set(view.graph.nodes.map((n) => n.kind));
+describe("view graph filtering and matching", () => {
+  it("includes all symbol kinds and connects api wires to symbols", () => {
+    const raw = buildRawAtlasData(sample);
+    const graph = buildViewGraphFromRaw(raw, { hideTests: false });
+    const kinds = new Set(graph.nodes.map((n) => n.kind));
     expect([...kinds].sort()).toEqual(["class", "file", "folder", "function", "variable"]);
-    expect(view.graph.depEdges).toHaveLength(1);
-    expect(view.graph.depEdges[0]?.from).toBe("sym:frontend/packages/workflow/b.ts:8:fetchItems");
-    expect(view.graph.depEdges[0]?.to).toBe("sym:backend/routes/workflow/a.py:8:get_item");
+    expect(graph.depEdges).toHaveLength(1);
+    expect(graph.depEdges[0]?.from).toBe("sym:frontend/packages/workflow/b.ts:8:fetchItems");
+    expect(graph.depEdges[0]?.to).toBe("sym:backend/routes/workflow/a.py:8:get_item");
   });
 
-  it("applies per-node local overrides only to the targeted subtree", () => {
-    const base = buildUnifiedGraph(sample);
-    const view = buildViewGraph(base, {
-      ...baseFilter,
-      localOverrides: new Map([["backend/routes/workflow/a.py", { function: false }]]),
-    });
-    const ids = new Set(view.graph.nodes.map((n) => n.id));
-    expect(ids.has("sym:backend/routes/workflow/a.py:8:get_item")).toBe(false);
-    expect(ids.has("sym:frontend/packages/workflow/b.ts:8:fetchItems")).toBe(true);
-    expect(ids.has("sym:backend/routes/workflow/a.py:1:LIMIT")).toBe(true);
+  it("hides test nodes when hideTests is enabled", () => {
+    const raw = buildRawAtlasData(sample);
+    const noTests = buildViewGraphFromRaw(raw, { hideTests: true });
+    expect(noTests.nodes.some((n) => n.id.includes("test"))).toBe(false);
   });
 
-  it("hides test nodes and packs focus mode results", () => {
-    const base = buildUnifiedGraph(sample);
-    const noTests = buildViewGraph(base, { ...baseFilter, hideTests: true });
-    expect(noTests.graph.nodes.some((n) => n.id.includes("test"))).toBe(false);
-
-    const focused = buildViewGraph(base, {
-      ...baseFilter,
-      focusMode: true,
-      activeIssues: new Set(["api_contracts"]),
-    });
-    expect(focused.highlightedNodes).toBeNull();
-    expect(focused.graph.nodes.some((n) => n.id === "frontend/packages/workflow/b.test.ts")).toBe(
-      false,
-    );
-    expect(focused.graph.nodes.some((n) => n.id === "backend/routes/workflow/a.py")).toBe(true);
-  });
-
-  it("groups dynamically by feature, health, and language without hardcoded names", () => {
-    const base = buildUnifiedGraph(sample);
-    const workflowFile = base.nodes.find((n) => n.id === "frontend/packages/workflow/b.ts");
-    expect(workflowFile ? featureBucketOf(workflowFile) : "").toBe("workflow");
-
-    const byFeature = buildViewGraph(base, { ...baseFilter, groupBy: "feature" });
-    expect(byFeature.graph.nodes.some((n) => n.id === "group:feature:workflow")).toBe(true);
-
-    const byLang = buildViewGraph(base, { ...baseFilter, groupBy: "language" });
-    const langTitles = byLang.graph.nodes
-      .filter((n) => n.id.startsWith("group:lang:"))
-      .map((n) => n.title)
-      .sort();
-    expect(langTitles).toEqual(["PY", "TS"]);
-
-    const byHealth = buildViewGraph(base, { ...baseFilter, groupBy: "health" });
-    expect(byHealth.graph.nodes.some((n) => n.id === "group:health:ok")).toBe(true);
+  it("excludes api_contracts from all_issues and keeps child symbols lit for file issues", () => {
+    const withHotspot: AtlasSnapshot = {
+      ...sample,
+      hotspots: [
+        {
+          path: "backend/routes/workflow/a.py",
+          unit: "backend/routes/workflow",
+          commits: 5,
+          fan_in: 1,
+          fan_out: 0,
+          violations: 0,
+          cov_hits: 0,
+          score: 80,
+        },
+      ],
+    };
+    const raw = buildRawAtlasData(withHotspot);
+    const allIssues = matchingRawNodeIds(raw.rawNodes, new Set<AtlasIssueKey>(["all_issues"]), "");
+    expect(allIssues?.direct.has("frontend/packages/workflow/b.ts")).toBe(false);
+    expect(allIssues?.direct.has("backend/routes/workflow/a.py")).toBe(true);
+    expect(allIssues?.matched.has("sym:backend/routes/workflow/a.py:3:Item")).toBe(true);
+    expect(allIssues?.direct.has("sym:backend/routes/workflow/a.py:3:Item")).toBe(false);
   });
 });

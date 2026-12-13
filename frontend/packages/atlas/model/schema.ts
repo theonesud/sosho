@@ -169,8 +169,8 @@ export const atlasSymbolSchema = z.object({
 
 export const atlasSymbolEdgeSchema = z.object({
   lang: z.string(),
-  src: z.string(),
-  dst: z.string(),
+  src: z.union([z.number(), z.string()]),
+  dst: z.union([z.number(), z.string()]),
   role: z.string(),
   line: z.number(),
   count: z.number(),

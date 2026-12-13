@@ -6,19 +6,11 @@ import { type AtlasRoute, isAtlasRoute } from "../model/route";
 import type { AtlasSnapshot } from "../model/schema";
 import { blastRadius } from "../scene/blast";
 import { buildRawAtlasData } from "../scene/layout";
-import type { AtlasLocalOverrides } from "../scene/types";
-import {
-  buildViewGraphFromRaw,
-  DEFAULT_VISIBLE_KINDS,
-  matchingRawNodeIds,
-  visibleEdgesFor,
-} from "../scene/view-graph";
+import { buildViewGraphFromRaw, matchingRawNodeIds, visibleEdgesFor } from "../scene/view-graph";
 import { useAtlas } from "../tabs/atlas-context";
 import { AtlasCanvas, type AtlasCanvasProbe } from "./atlas-canvas";
 import { AtlasHud } from "./atlas-hud";
 import { AtlasInspector } from "./atlas-inspector";
-
-const EMPTY_LOCAL_OVERRIDES: AtlasLocalOverrides = new Map();
 
 function AtlasReady({
   snapshot,
@@ -48,21 +40,10 @@ function AtlasReady({
 
   const rawData = useMemo(() => buildRawAtlasData(snapshot), [snapshot]);
   const highlightedNodes = useMemo(
-    () => matchingRawNodeIds(rawData.rawNodes, activeIssues, query),
+    () => matchingRawNodeIds(rawData.rawNodes, activeIssues, query)?.matched ?? null,
     [rawData.rawNodes, activeIssues, query],
   );
-  const graph = useMemo(
-    () =>
-      buildViewGraphFromRaw(rawData, {
-        visibleKinds: DEFAULT_VISIBLE_KINDS,
-        groupBy: "folders",
-        hideTests,
-        focusMode: false,
-        localOverrides: EMPTY_LOCAL_OVERRIDES,
-        matched: null,
-      }),
-    [rawData, hideTests],
-  );
+  const graph = useMemo(() => buildViewGraphFromRaw(rawData, { hideTests }), [rawData, hideTests]);
   const nodeById = useMemo(() => new Map(graph.nodes.map((n) => [n.id, n])), [graph.nodes]);
   const nodeTitles = useMemo(() => new Map(graph.nodes.map((n) => [n.id, n.title])), [graph.nodes]);
   const edgeById = useMemo(() => new Map(graph.depEdges.map((e) => [e.id, e])), [graph.depEdges]);

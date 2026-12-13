@@ -1,4 +1,29 @@
 import type { Point, Rect } from "../../../shell/canvas/scene";
+import type { FolderTree } from "./hierarchy";
+import type { AtlasGraphNode, AtlasHull, AtlasSeverity } from "./types";
+
+export interface HullBuildContext {
+  readonly rawNodes: readonly Omit<AtlasGraphNode, "rect">[];
+  readonly bodies: readonly {
+    readonly id: string;
+    readonly kind: string;
+    readonly x: number;
+    readonly y: number;
+    readonly fileId: string | null;
+  }[];
+  readonly indexById: ReadonlyMap<string, number>;
+  readonly folderTree: FolderTree;
+  readonly fileIndices: ReadonlyMap<string, readonly number[]>;
+  readonly folderIndices: ReadonlyMap<string, readonly number[]>;
+  readonly symbolContainerOrder: readonly string[];
+  readonly symbolChildren: ReadonlyMap<string, readonly number[]>;
+}
+
+function worstSeverity(a: AtlasSeverity, b: AtlasSeverity): AtlasSeverity {
+  if (a === "danger" || b === "danger") return "danger";
+  if (a === "warning" || b === "warning") return "warning";
+  return "ok";
+}
 
 function cross(o: Point, a: Point, b: Point): number {
   return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
@@ -102,4 +127,164 @@ export function pointInPolygon(pt: Point, polygon: readonly Point[]): boolean {
     if (intersect) inside = !inside;
   }
   return inside;
+}
+
+export function buildSymbolContainerHulls(
+  ctx: HullBuildContext,
+  rawById: ReadonlyMap<string, Omit<AtlasGraphNode, "rect">>,
+): Map<string, AtlasHull> {
+  const hulls = new Map<string, AtlasHull>();
+  for (const cid of ctx.symbolContainerOrder) {
+    const cRaw = rawById.get(cid);
+    const childIdxs = ctx.symbolChildren.get(cid);
+    if (!cRaw || !childIdxs || childIdxs.length === 0) continue;
+    const pts: Point[] = [];
+    const memberIds: string[] = [cid];
+    let sev: AtlasSeverity = cRaw.severity;
+    let issueCount = cRaw.issues.size;
+    for (const idx of childIdxs) {
+      const b = ctx.bodies[idx];
+      const mRaw = ctx.rawNodes[idx];
+      if (!b || !mRaw) continue;
+      const childHull = hulls.get(b.id);
+      if (childHull) {
+        for (const hp of childHull.points) pts.push(hp);
+        memberIds.push(...childHull.memberIds);
+        sev = worstSeverity(sev, childHull.severity);
+        issueCount += childHull.issueCount;
+      } else {
+        pts.push({ x: b.x, y: b.y });
+        memberIds.push(b.id);
+        sev = worstSeverity(sev, mRaw.severity);
+        issueCount += mRaw.issues.size;
+      }
+    }
+    const hullPts = paddedHull(pts, 14, 18);
+    const bounds = boundsOfPoints(hullPts);
+    hulls.set(cid, {
+      id: cid,
+      kind: cRaw.kind === "class" ? "class" : "function",
+      parentId: cRaw.parentId,
+      title: cRaw.title,
+      subtitle: cRaw.subtitle,
+      severity: sev,
+      points: hullPts,
+      bounds,
+      center: centerOfBounds(bounds),
+      issueCount,
+      memberIds,
+    });
+  }
+  return hulls;
+}
+
+export function buildFileHulls(
+  ctx: HullBuildContext,
+  symbolHulls: ReadonlyMap<string, AtlasHull>,
+): Map<string, AtlasHull> {
+  const fileHulls = new Map<string, AtlasHull>();
+  for (const raw of ctx.rawNodes) {
+    if (raw.kind !== "file") continue;
+    const memberIdxs = ctx.fileIndices.get(raw.id) ?? [];
+    const pts: Point[] = [];
+    const memberIds: string[] = [raw.id];
+    let sev: AtlasSeverity = raw.severity;
+    let issueCount = raw.issues.size;
+    for (const idx of memberIdxs) {
+      const b = ctx.bodies[idx];
+      const mRaw = ctx.rawNodes[idx];
+      if (!b || !mRaw) continue;
+      const symHull = symbolHulls.get(b.id);
+      if (symHull) {
+        for (const hp of symHull.points) pts.push(hp);
+      } else {
+        pts.push({ x: b.x, y: b.y });
+      }
+      memberIds.push(b.id);
+      sev = worstSeverity(sev, mRaw.severity);
+      issueCount += mRaw.issues.size;
+    }
+    const fIdx = ctx.indexById.get(raw.id);
+    if (pts.length === 0 && fIdx !== undefined) {
+      const fb = ctx.bodies[fIdx];
+      if (fb) pts.push({ x: fb.x, y: fb.y });
+    }
+    const hullPts = paddedHull(pts, 26, 30);
+    const bounds = boundsOfPoints(hullPts);
+    fileHulls.set(raw.id, {
+      id: raw.id,
+      kind: "file",
+      parentId: raw.parentId,
+      title: raw.title,
+      subtitle: raw.subtitle,
+      severity: sev,
+      points: hullPts,
+      bounds,
+      center: centerOfBounds(bounds),
+      issueCount,
+      memberIds,
+    });
+  }
+  return fileHulls;
+}
+
+export function buildFolderHulls(
+  ctx: HullBuildContext,
+  rawById: ReadonlyMap<string, Omit<AtlasGraphNode, "rect">>,
+  fileHulls: ReadonlyMap<string, AtlasHull>,
+): AtlasHull[] {
+  const folderHullById = new Map<string, AtlasHull>();
+  for (const folderId of ctx.folderTree.bottomUp) {
+    const fRaw = rawById.get(folderId);
+    if (!fRaw) continue;
+    const pts: Point[] = [];
+    const memberIds: string[] = [];
+    let sev: AtlasSeverity = fRaw.severity;
+    let issueCount = fRaw.issues.size;
+    for (const cid of ctx.folderTree.childFolders.get(folderId) ?? []) {
+      const cHull = folderHullById.get(cid);
+      if (!cHull) continue;
+      memberIds.push(cid, ...cHull.memberIds);
+      sev = worstSeverity(sev, cHull.severity);
+      issueCount += cHull.issueCount;
+      for (const hp of cHull.points) pts.push(hp);
+    }
+    for (const fid of ctx.folderTree.directFilesOf.get(folderId) ?? []) {
+      const fHull = fileHulls.get(fid);
+      if (!fHull) continue;
+      memberIds.push(...fHull.memberIds);
+      sev = worstSeverity(sev, fHull.severity);
+      issueCount += fHull.issueCount;
+      for (const hp of fHull.points) pts.push(hp);
+    }
+    for (const idx of ctx.folderIndices.get(folderId) ?? []) {
+      const b = ctx.bodies[idx];
+      const mRaw = ctx.rawNodes[idx];
+      if (!b || !mRaw || b.kind === "file" || b.fileId) continue;
+      memberIds.push(b.id);
+      sev = worstSeverity(sev, mRaw.severity);
+      issueCount += mRaw.issues.size;
+      pts.push({ x: b.x, y: b.y });
+    }
+    if (pts.length === 0) continue;
+    const depth = ctx.folderTree.depthOf.get(folderId) ?? 0;
+    const pad = depth === 0 ? 44 : depth === 1 ? 36 : 28;
+    const hullPts = paddedHull(pts, pad, 54);
+    const bounds = boundsOfPoints(hullPts);
+    folderHullById.set(folderId, {
+      id: folderId,
+      kind: "folder",
+      parentId: fRaw.parentId,
+      depth,
+      title: fRaw.title,
+      subtitle: fRaw.subtitle,
+      severity: sev,
+      points: hullPts,
+      bounds,
+      center: centerOfBounds(bounds),
+      issueCount,
+      memberIds,
+    });
+  }
+  return [...folderHullById.values()].sort((a, b) => (a.depth ?? 0) - (b.depth ?? 0));
 }

@@ -7,8 +7,8 @@ import {
   hitTestSymbol,
 } from "./hit-index";
 import { buildRawAtlasData, buildUnifiedGraph, ROOT_ID } from "./layout";
-import type { AtlasGraph, AtlasGraphNode, AtlasHull, AtlasViewFilter } from "./types";
-import { buildViewGraph, buildViewGraphFromRaw, DEFAULT_VISIBLE_KINDS } from "./view-graph";
+import type { AtlasGraph, AtlasGraphNode, AtlasHull } from "./types";
+import { buildViewGraphFromRaw } from "./view-graph";
 
 function makeSymbolNode(id: string, cx: number, cy: number, radius = 8): AtlasGraphNode {
   return {
@@ -170,27 +170,11 @@ describe("hitTestScene and spatial index", () => {
     }
   });
 
-  it("buildViewGraphFromRaw matches buildViewGraph output without double layout", () => {
-    const filter: AtlasViewFilter = {
-      visibleKinds: DEFAULT_VISIBLE_KINDS,
-      groupBy: "folders",
-      hideTests: false,
-      focusMode: false,
-      localOverrides: new Map(),
-      activeIssues: new Set(),
-      query: "",
-    };
-    const fromBase = buildViewGraph(buildUnifiedGraph(sampleSnapshot), filter);
-    const fromRaw = buildViewGraphFromRaw(buildRawAtlasData(sampleSnapshot), {
-      visibleKinds: filter.visibleKinds,
-      groupBy: filter.groupBy,
-      hideTests: filter.hideTests,
-      focusMode: filter.focusMode,
-      localOverrides: filter.localOverrides,
-      matched: null,
-    });
-    expect(fromRaw.nodes.map((n) => n.id)).toEqual(fromBase.graph.nodes.map((n) => n.id));
-    expect(fromRaw.nodes.map((n) => n.rect)).toEqual(fromBase.graph.nodes.map((n) => n.rect));
+  it("buildViewGraphFromRaw matches buildUnifiedGraph output", () => {
+    const fromBase = buildUnifiedGraph(sampleSnapshot);
+    const fromRaw = buildViewGraphFromRaw(buildRawAtlasData(sampleSnapshot), { hideTests: false });
+    expect(fromRaw.nodes.map((n) => n.id)).toEqual(fromBase.nodes.map((n) => n.id));
+    expect(fromRaw.nodes.map((n) => n.rect)).toEqual(fromBase.nodes.map((n) => n.rect));
   });
 
   it("builds nested folder hulls, uses repo_name, and avoids synthetic tools folder", () => {

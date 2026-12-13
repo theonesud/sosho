@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { type AtlasSnapshot, atlasSnapshotSchema } from "../model/schema";
-import { buildUnifiedGraph, collectIssueCounts, matchingNodeIds } from "./layout";
+import { buildRawAtlasData, buildUnifiedGraph, collectIssueCounts } from "./layout";
 import type { AtlasIssueKey } from "./types";
-import { applyNodeOffsets, visibleEdgesFor } from "./view-graph";
+import { matchingRawNodeIds, visibleEdgesFor } from "./view-graph";
 
 const sample: AtlasSnapshot = {
   meta: { generated_at: "2026-01-01T00:00:00Z", deep: true, counts: {} },
@@ -280,24 +280,30 @@ describe("atlas unified layout", () => {
     });
     expect(onSelect.scene.edges).toHaveLength(2);
 
-    const matched = matchingNodeIds(graph, new Set<AtlasIssueKey>(["doc_drift"]), "");
-    expect(matched?.has("docs/guide.md")).toBe(true);
-    expect(matched?.has("docs")).toBe(true);
-    expect(matched?.has("root")).toBe(true);
-    expect(matched?.has("frontend/shell/b.ts")).toBe(false);
+    const rawData = buildRawAtlasData(sample);
+    const matched = matchingRawNodeIds(rawData.rawNodes, new Set<AtlasIssueKey>(["doc_drift"]), "");
+    expect(matched?.matched.has("docs/guide.md")).toBe(true);
+    expect(matched?.matched.has("docs")).toBe(true);
+    expect(matched?.matched.has("root")).toBe(true);
+    expect(matched?.direct.has("docs/guide.md")).toBe(true);
+    expect(matched?.direct.has("docs")).toBe(false);
+    expect(matched?.matched.has("frontend/shell/b.ts")).toBe(false);
+
+    const allIssues = matchingRawNodeIds(
+      rawData.rawNodes,
+      new Set<AtlasIssueKey>(["all_issues"]),
+      "",
+    );
+    expect(allIssues?.direct.has("sym:frontend/shell/b.ts:2:ItemDto")).toBe(false);
+    expect(allIssues?.matched.has("sym:backend/routes/a.py:3:Item")).toBe(true);
 
     const counts = collectIssueCounts(sample);
     expect(counts.api_contracts).toBe(1);
     expect(counts.doc_drift).toBe(1);
     expect(counts.dead_symbols).toBe(1);
-
-    const shifted = applyNodeOffsets(graph, new Map([["frontend/shell", { x: 40, y: 20 }]]));
-    const shiftedFe = shifted.nodes.find((n) => n.id === "frontend/shell");
-    expect(shiftedFe?.rect.x).toBe(feShell.rect.x + 40);
-    expect(shiftedFe?.rect.y).toBe(feShell.rect.y + 20);
   });
 
-  it("parses nullable method and backend_model", () => {
+  it("parses nullable method, backend_model, and integer symbol_edges", () => {
     const parsed = atlasSnapshotSchema.parse({
       ...sample,
       api_edges: [
@@ -324,8 +330,17 @@ describe("atlas unified layout", () => {
           strict: false,
         },
       ],
+      symbol_edges: [{ lang: "py", src: 3, dst: 1, role: "ref", line: 11, count: 1 }],
     });
     const graph = buildUnifiedGraph(parsed);
     expect(graph.depEdges.some((e) => e.kind === "api" && e.detail.includes("untyped"))).toBe(true);
+    expect(
+      graph.depEdges.some(
+        (e) =>
+          e.kind === "call" &&
+          e.from === "sym:backend/routes/a.py:10:get_item" &&
+          e.to === "sym:backend/routes/a.py:4:validate",
+      ),
+    ).toBe(true);
   });
 });
