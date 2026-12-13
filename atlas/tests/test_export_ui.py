@@ -54,11 +54,12 @@ def test_export_ui_snapshot_writes_atomic_json(tmp_path: Path) -> None:
     assert by_sym["s1"]["fan_in"] == 0
     assert by_sym["s2"]["fan_in"] == 1
     assert by_sym["s2"]["fan_out"] == 0
+    idx_by_sym = {s["symbol"]: idx for idx, s in enumerate(payload["symbols"])}
     assert payload["symbol_edges"] == [
         {
             "lang": "py",
-            "src": "s1",
-            "dst": "s2",
+            "src": idx_by_sym["s1"],
+            "dst": idx_by_sym["s2"],
             "role": "ref",
             "line": 9,
             "count": 1,

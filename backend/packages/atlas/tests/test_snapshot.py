@@ -46,6 +46,21 @@ def test_atlas_snapshot_and_ui_route(tmp_path: Path) -> None:
         found = client.get("/api/atlas/snapshot")
         assert found.status_code == 200
         assert found.json() == sample
+        etag = found.headers.get("etag")
+        assert etag
+
+        not_modified = client.get("/api/atlas/snapshot", headers={"If-None-Match": etag})
+        assert not_modified.status_code == 304
+        assert not_modified.headers.get("etag") == etag
+
+        updated: dict[str, object] = {
+            "meta": {"generated_at": "2026-01-02T00:00:00Z", "deep": True, "counts": {}}
+        }
+        (atlas_dir / "ui.json").write_text(json.dumps(updated), encoding="utf-8")
+        refreshed = client.get("/api/atlas/snapshot", headers={"If-None-Match": etag})
+        assert refreshed.status_code == 200
+        assert refreshed.json() == updated
+        assert refreshed.headers.get("etag") != etag
 
         page = client.get("/atlas", headers={"Accept": "text/html"})
         assert page.status_code == 200

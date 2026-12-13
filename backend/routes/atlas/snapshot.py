@@ -9,7 +9,7 @@ from backend.packages.atlas.service import (
     SnippetForbiddenError,
     SnippetInvalidError,
     SnippetNotFoundError,
-    load_snapshot,
+    load_snapshot_bytes,
     read_code_snippet,
 )
 from backend.routes.errors import envelope
@@ -21,12 +21,15 @@ router = APIRouter()
 async def get_snapshot(request: Request) -> Response:
     settings = request.app.state.settings
     try:
-        payload = await asyncio.to_thread(load_snapshot, settings.atlas_data_dir)
+        raw_bytes, etag = await asyncio.to_thread(load_snapshot_bytes, settings.atlas_data_dir)
     except SnapshotNotFoundError as error:
         return JSONResponse(envelope("atlas_snapshot_missing", str(error)), status_code=404)
     except SnapshotInvalidError as error:
         return JSONResponse(envelope("atlas_snapshot_invalid", str(error)), status_code=500)
-    return JSONResponse(payload)
+    headers = {"ETag": etag, "Cache-Control": "no-cache"}
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers=headers)
+    return Response(content=raw_bytes, media_type="application/json", headers=headers)
 
 
 @router.get("/snippet")

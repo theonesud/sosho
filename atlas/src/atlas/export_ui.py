@@ -99,6 +99,85 @@ def build_ui_snapshot(
     deep: bool,
     repo_name: str | None = None,
 ) -> dict[str, Any]:
+    if deep:
+        symbols = _rows(
+            con,
+            """
+            WITH
+            in_deg AS (
+                SELECT lang, symbol, count(DISTINCT caller)::INTEGER AS fan_in
+                FROM symbol_refs
+                WHERE role IN ('ref', 'import')
+                  AND caller IS NOT NULL
+                  AND caller <> symbol
+                GROUP BY lang, symbol
+            ),
+            out_deg AS (
+                SELECT lang, caller AS symbol, count(DISTINCT symbol)::INTEGER AS fan_out
+                FROM symbol_refs
+                WHERE role IN ('ref', 'import')
+                  AND caller IS NOT NULL
+                  AND caller <> symbol
+                GROUP BY lang, caller
+            )
+            SELECT
+                s.symbol,
+                s.lang,
+                s.kind,
+                s.name,
+                s.file,
+                s.line,
+                s.end_line,
+                coalesce(i.fan_in, 0)::INTEGER AS fan_in,
+                coalesce(o.fan_out, 0)::INTEGER AS fan_out
+            FROM symbols s
+            LEFT JOIN in_deg i ON i.lang = s.lang AND i.symbol = s.symbol
+            LEFT JOIN out_deg o ON o.lang = s.lang AND o.symbol = s.symbol
+            WHERE s.kind IN ('class', 'interface', 'function', 'method', 'variable')
+            ORDER BY s.file, s.line, s.name
+            """,
+            ("symbol", "lang", "kind", "name", "file", "line", "end_line", "fan_in", "fan_out"),
+        )
+        sym_idx = {(s["lang"], s["symbol"]): idx for idx, s in enumerate(symbols)}
+        raw_edges = con.execute(
+            """
+            SELECT
+                r.lang,
+                src.symbol AS src,
+                dst.symbol AS dst,
+                r.role,
+                min(r.line)::INTEGER AS line,
+                count(*)::INTEGER AS count
+            FROM symbol_refs r
+            JOIN symbols src ON src.lang = r.lang AND src.symbol = r.caller
+            JOIN symbols dst ON dst.lang = r.lang AND dst.symbol = r.symbol
+            WHERE r.role IN ('ref', 'import')
+              AND src.symbol <> dst.symbol
+              AND src.kind IN ('class', 'interface', 'function', 'method', 'variable')
+              AND dst.kind IN ('class', 'interface', 'function', 'method', 'variable')
+            GROUP BY r.lang, src.symbol, dst.symbol, r.role
+            ORDER BY src.symbol, dst.symbol, r.role
+            """
+        ).fetchall()
+        symbol_edges: list[dict[str, Any]] = []
+        for lang, src, dst, role, line, count in raw_edges:
+            src_i = sym_idx.get((lang, src))
+            dst_i = sym_idx.get((lang, dst))
+            if src_i is not None and dst_i is not None:
+                symbol_edges.append(
+                    {
+                        "lang": lang,
+                        "src": src_i,
+                        "dst": dst_i,
+                        "role": role,
+                        "line": line,
+                        "count": count,
+                    }
+                )
+    else:
+        symbols = []
+        symbol_edges = []
+
     meta: dict[str, Any] = {
         "generated_at": datetime.now(UTC).isoformat(),
         "deep": deep,
@@ -267,74 +346,8 @@ def build_ui_snapshot(
             if deep
             else []
         ),
-        "symbols": (
-            _rows(
-                con,
-                """
-                WITH
-                in_deg AS (
-                    SELECT lang, symbol, count(DISTINCT caller)::INTEGER AS fan_in
-                    FROM symbol_refs
-                    WHERE role IN ('ref', 'import')
-                      AND caller IS NOT NULL
-                      AND caller <> symbol
-                    GROUP BY lang, symbol
-                ),
-                out_deg AS (
-                    SELECT lang, caller AS symbol, count(DISTINCT symbol)::INTEGER AS fan_out
-                    FROM symbol_refs
-                    WHERE role IN ('ref', 'import')
-                      AND caller IS NOT NULL
-                      AND caller <> symbol
-                    GROUP BY lang, caller
-                )
-                SELECT
-                    s.symbol,
-                    s.lang,
-                    s.kind,
-                    s.name,
-                    s.file,
-                    s.line,
-                    s.end_line,
-                    coalesce(i.fan_in, 0)::INTEGER AS fan_in,
-                    coalesce(o.fan_out, 0)::INTEGER AS fan_out
-                FROM symbols s
-                LEFT JOIN in_deg i ON i.lang = s.lang AND i.symbol = s.symbol
-                LEFT JOIN out_deg o ON o.lang = s.lang AND o.symbol = s.symbol
-                WHERE s.kind IN ('class', 'interface', 'function', 'method', 'variable')
-                ORDER BY s.file, s.line, s.name
-                """,
-                ("symbol", "lang", "kind", "name", "file", "line", "end_line", "fan_in", "fan_out"),
-            )
-            if deep
-            else []
-        ),
-        "symbol_edges": (
-            _rows(
-                con,
-                """
-                SELECT
-                    r.lang,
-                    src.symbol AS src,
-                    dst.symbol AS dst,
-                    r.role,
-                    min(r.line)::INTEGER AS line,
-                    count(*)::INTEGER AS count
-                FROM symbol_refs r
-                JOIN symbols src ON src.lang = r.lang AND src.symbol = r.caller
-                JOIN symbols dst ON dst.lang = r.lang AND dst.symbol = r.symbol
-                WHERE r.role IN ('ref', 'import')
-                  AND src.symbol <> dst.symbol
-                  AND src.kind IN ('class', 'interface', 'function', 'method', 'variable')
-                  AND dst.kind IN ('class', 'interface', 'function', 'method', 'variable')
-                GROUP BY r.lang, src.symbol, dst.symbol, r.role
-                ORDER BY src.symbol, dst.symbol, r.role
-                """,
-                ("lang", "src", "dst", "role", "line", "count"),
-            )
-            if deep
-            else []
-        ),
+        "symbols": symbols,
+        "symbol_edges": symbol_edges,
         "config_drift": _rows(
             con,
             (
