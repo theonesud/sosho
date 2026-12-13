@@ -140,26 +140,26 @@ const baseFilter: AtlasViewFilter = {
 };
 
 describe("view graph filtering and grouping", () => {
-  it("shows folders and files by default and remaps api wires to visible files", () => {
+  it("includes all symbol kinds by default and connects api wires to symbols", () => {
     const base = buildUnifiedGraph(sample);
     const view = buildViewGraph(base, baseFilter);
     const kinds = new Set(view.graph.nodes.map((n) => n.kind));
-    expect([...kinds].sort()).toEqual(["file", "folder"]);
+    expect([...kinds].sort()).toEqual(["class", "file", "folder", "function", "variable"]);
     expect(view.graph.depEdges).toHaveLength(1);
-    expect(view.graph.depEdges[0]?.from).toBe("frontend/packages/workflow/b.ts");
-    expect(view.graph.depEdges[0]?.to).toBe("backend/routes/workflow/a.py");
+    expect(view.graph.depEdges[0]?.from).toBe("sym:frontend/packages/workflow/b.ts:8:fetchItems");
+    expect(view.graph.depEdges[0]?.to).toBe("sym:backend/routes/workflow/a.py:8:get_item");
   });
 
   it("applies per-node local overrides only to the targeted subtree", () => {
     const base = buildUnifiedGraph(sample);
     const view = buildViewGraph(base, {
       ...baseFilter,
-      localOverrides: new Map([["backend/routes/workflow/a.py", { function: true }]]),
+      localOverrides: new Map([["backend/routes/workflow/a.py", { function: false }]]),
     });
     const ids = new Set(view.graph.nodes.map((n) => n.id));
-    expect(ids.has("sym:backend/routes/workflow/a.py:8:get_item")).toBe(true);
-    expect(ids.has("sym:frontend/packages/workflow/b.ts:8:fetchItems")).toBe(false);
-    expect(ids.has("sym:backend/routes/workflow/a.py:1:LIMIT")).toBe(false);
+    expect(ids.has("sym:backend/routes/workflow/a.py:8:get_item")).toBe(false);
+    expect(ids.has("sym:frontend/packages/workflow/b.ts:8:fetchItems")).toBe(true);
+    expect(ids.has("sym:backend/routes/workflow/a.py:1:LIMIT")).toBe(true);
   });
 
   it("hides test nodes and packs focus mode results", () => {

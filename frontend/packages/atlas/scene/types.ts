@@ -1,4 +1,4 @@
-import type { Rect, Scene } from "../../../shell/canvas/scene";
+import type { Point, Rect, Scene } from "../../../shell/canvas/scene";
 
 export type AtlasSeverity = "ok" | "warning" | "danger";
 
@@ -7,6 +7,10 @@ export type AtlasNodeKind = "folder" | "file" | "class" | "function" | "variable
 export type AtlasNodeSubtype = "interface" | "method" | "doc" | null;
 
 export type AtlasGroupBy = "folders" | "feature" | "health" | "language";
+
+export type AtlasEdgeLayer = "focus" | "api" | "issues" | "all";
+
+export type AtlasZoomScale = "overview" | "files" | "symbols";
 
 export type AtlasLocalOverrides = ReadonlyMap<
   string,
@@ -23,7 +27,14 @@ export interface AtlasViewFilter {
   readonly query: string;
 }
 
-export type AtlasWireKind = "tree" | "import" | "api" | "violation" | "cycle" | "duplicate";
+export type AtlasWireKind =
+  | "tree"
+  | "import"
+  | "call"
+  | "api"
+  | "violation"
+  | "cycle"
+  | "duplicate";
 
 export type AtlasIssueKey =
   | "all_issues"
@@ -62,6 +73,11 @@ export interface AtlasGraphNode {
   readonly hotspotScore: number;
   readonly isDead: boolean;
   readonly isGod: boolean;
+  readonly fanIn?: number;
+  readonly fanOut?: number;
+  readonly loc?: number;
+  readonly symbolId?: string;
+  readonly radius?: number;
   readonly lang?: string;
   readonly unit?: string;
   readonly filePath?: string;
@@ -79,9 +95,24 @@ export interface AtlasGraphEdge {
   readonly detail: string;
 }
 
+export interface AtlasHull {
+  readonly id: string;
+  readonly kind: "folder" | "file";
+  readonly parentId: string | null;
+  readonly title: string;
+  readonly subtitle: string;
+  readonly severity: AtlasSeverity;
+  readonly points: readonly Point[];
+  readonly bounds: Rect;
+  readonly center: Point;
+  readonly issueCount: number;
+  readonly memberIds: readonly string[];
+}
+
 export interface AtlasGraph {
   readonly scene: Scene;
   readonly nodes: readonly AtlasGraphNode[];
+  readonly hulls: readonly AtlasHull[];
   readonly edges: readonly AtlasGraphEdge[];
   readonly depEdges: readonly AtlasGraphEdge[];
   readonly markedEdges: ReadonlySet<string>;

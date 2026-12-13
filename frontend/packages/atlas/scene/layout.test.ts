@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { type AtlasSnapshot, atlasSnapshotSchema } from "../model/schema";
-import { applyNodeOffsets, visibleEdgesFor } from "./dagre";
 import { buildUnifiedGraph, collectIssueCounts, matchingNodeIds } from "./layout";
 import type { AtlasIssueKey } from "./types";
+import { applyNodeOffsets, visibleEdgesFor } from "./view-graph";
 
 const sample: AtlasSnapshot = {
   meta: { generated_at: "2026-01-01T00:00:00Z", deep: true, counts: {} },
@@ -231,8 +231,9 @@ describe("atlas unified layout", () => {
     }
 
     expect(root.kind).toBe("folder");
-    expect(root.rect.y < fe.rect.y).toBe(true);
-    expect(fe.rect.y < feShell.rect.y).toBe(true);
+    expect(fe.kind).toBe("folder");
+    expect(feShell.kind).toBe("folder");
+    expect(graph.hulls.length).toBeGreaterThan(0);
     expect(fileA.kind).toBe("file");
     expect(docFile.kind).toBe("file");
     expect(docFile.subtype).toBe("doc");
@@ -255,7 +256,7 @@ describe("atlas unified layout", () => {
     expect(fnGetItem.apiTone).toBe("warning");
     expect(varRouter.kind).toBe("variable");
 
-    expect(graph.edges.every((e) => e.kind === "tree")).toBe(true);
+    expect(graph.edges).toHaveLength(0);
     expect(graph.depEdges.map((e) => e.kind).sort()).toEqual(["api", "import"]);
 
     const atRest = visibleEdgesFor(graph, {
@@ -263,21 +264,21 @@ describe("atlas unified layout", () => {
       blastEdgeIds: null,
       activeIssues: new Set(),
     });
-    expect(atRest.scene.edges).toHaveLength(graph.edges.length);
+    expect(atRest.scene.edges).toHaveLength(0);
 
     const onApiFilter = visibleEdgesFor(graph, {
       selectedNodeId: null,
       blastEdgeIds: null,
       activeIssues: new Set<AtlasIssueKey>(["api_contracts"]),
     });
-    expect(onApiFilter.scene.edges).toHaveLength(graph.edges.length + 1);
+    expect(onApiFilter.scene.edges).toHaveLength(1);
 
     const onSelect = visibleEdgesFor(graph, {
       selectedNodeId: "frontend/shell/b.ts",
       blastEdgeIds: null,
       activeIssues: new Set(),
     });
-    expect(onSelect.scene.edges).toHaveLength(graph.edges.length + 2);
+    expect(onSelect.scene.edges).toHaveLength(2);
 
     const matched = matchingNodeIds(graph, new Set<AtlasIssueKey>(["doc_drift"]), "");
     expect(matched?.has("docs/guide.md")).toBe(true);

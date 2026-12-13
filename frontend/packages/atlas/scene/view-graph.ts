@@ -1,7 +1,9 @@
+import type { Point, Rect, Scene, SceneEdge } from "../../../shell/canvas/scene";
 import { isTestUnit } from "../model/labels";
-import { layoutTreeGraph, type RawNode } from "./dagre";
 import { matchingNodeIds } from "./layout";
+import { layoutPhysicsGraph, type RawNode } from "./physics";
 import type {
+  AtlasEdgeLayer,
   AtlasGraph,
   AtlasGraphEdge,
   AtlasGraphNode,
@@ -14,7 +16,13 @@ import type {
 
 const ROOT_ID = "root:sosho";
 
-export const DEFAULT_VISIBLE_KINDS: ReadonlySet<AtlasNodeKind> = new Set(["folder", "file"]);
+export const DEFAULT_VISIBLE_KINDS: ReadonlySet<AtlasNodeKind> = new Set([
+  "folder",
+  "file",
+  "class",
+  "function",
+  "variable",
+]);
 
 export interface ViewGraphResult {
   readonly graph: AtlasGraph;
@@ -111,6 +119,10 @@ function toRawNode(node: AtlasGraphNode, parentId: string | null): RawNode {
     ...(node.filePath ? { filePath: node.filePath } : {}),
     ...(node.line !== undefined ? { line: node.line } : {}),
     ...(node.endLine !== undefined ? { endLine: node.endLine } : {}),
+    ...(node.fanIn !== undefined ? { fanIn: node.fanIn } : {}),
+    ...(node.fanOut !== undefined ? { fanOut: node.fanOut } : {}),
+    ...(node.loc !== undefined ? { loc: node.loc } : {}),
+    ...(node.symbolId ? { symbolId: node.symbolId } : {}),
   };
 }
 
@@ -147,26 +159,14 @@ function groupSpecFor(
 function buildFolderGrouped(
   visibleNodes: readonly AtlasGraphNode[],
   byId: ReadonlyMap<string, AtlasGraphNode>,
-): { readonly rawNodes: RawNode[]; readonly treeEdges: AtlasGraphEdge[] } {
+): RawNode[] {
   const visibleIds = new Set(visibleNodes.map((n) => n.id));
   const rawNodes: RawNode[] = [];
-  const treeEdges: AtlasGraphEdge[] = [];
   for (const node of visibleNodes) {
     const parentId = node.id === ROOT_ID ? null : nearestVisibleAncestor(node, byId, visibleIds);
     rawNodes.push(toRawNode(node, parentId));
-    if (parentId) {
-      treeEdges.push({
-        id: `tree:${parentId}->${node.id}`,
-        kind: "tree",
-        from: parentId,
-        to: node.id,
-        label: "",
-        severity: "ok",
-        detail: `${parentId} / ${node.id}`,
-      });
-    }
   }
-  return { rawNodes, treeEdges };
+  return rawNodes;
 }
 
 function worstSeverity(a: AtlasSeverity, b: AtlasSeverity): AtlasSeverity {
@@ -179,7 +179,7 @@ function buildDynamicGrouped(
   visibleNodes: readonly AtlasGraphNode[],
   byId: ReadonlyMap<string, AtlasGraphNode>,
   groupBy: Exclude<AtlasGroupBy, "folders">,
-): { readonly rawNodes: RawNode[]; readonly treeEdges: AtlasGraphEdge[] } {
+): RawNode[] {
   const rootNode = byId.get(ROOT_ID);
   const nonFolders = visibleNodes.filter((n) => n.kind !== "folder");
   const visibleNonFolderIds = new Set(nonFolders.map((n) => n.id));
@@ -188,7 +188,6 @@ function buildDynamicGrouped(
     { readonly title: string; count: number; severity: AtlasSeverity }
   >();
   const rawNodes: RawNode[] = rootNode ? [toRawNode(rootNode, null)] : [];
-  const treeEdges: AtlasGraphEdge[] = [];
 
   for (const node of nonFolders) {
     const ancestor = nearestVisibleAncestor(node, byId, visibleNonFolderIds);
@@ -202,15 +201,6 @@ function buildDynamicGrouped(
       groupStats.set(spec.id, stat);
     }
     rawNodes.push(toRawNode(node, parentId));
-    treeEdges.push({
-      id: `tree:${parentId}->${node.id}`,
-      kind: "tree",
-      from: parentId,
-      to: node.id,
-      label: "",
-      severity: "ok",
-      detail: `${parentId} / ${node.id}`,
-    });
   }
 
   for (const [id, stat] of [...groupStats.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
@@ -229,17 +219,8 @@ function buildDynamicGrouped(
       isDead: false,
       isGod: false,
     });
-    treeEdges.push({
-      id: `tree:${ROOT_ID}->${id}`,
-      kind: "tree",
-      from: ROOT_ID,
-      to: id,
-      label: "",
-      severity: "ok",
-      detail: `${ROOT_ID} / ${id}`,
-    });
   }
-  return { rawNodes, treeEdges };
+  return rawNodes;
 }
 
 function resolveVisibleEndpoint(
@@ -281,17 +262,135 @@ export function buildViewGraph(baseGraph: AtlasGraph, filter: AtlasViewFilter): 
   const matched = matchingNodeIds(baseGraph, filter.activeIssues, filter.query);
   const visibleNodes = baseGraph.nodes.filter((node) => isNodeVisible(node, byId, filter, matched));
 
-  const { rawNodes, treeEdges } =
+  const rawNodes =
     filter.groupBy === "folders"
       ? buildFolderGrouped(visibleNodes, byId)
       : buildDynamicGrouped(visibleNodes, byId, filter.groupBy);
 
   const rawIds = new Set(rawNodes.map((n) => n.id));
   const depEdges = remapDepEdges(baseGraph.depEdges, byId, rawIds);
-  const graph = layoutTreeGraph(rawNodes, treeEdges, depEdges);
+  const graph = layoutPhysicsGraph(rawNodes, depEdges);
   return {
     graph,
     highlightedNodes: filter.focusMode ? null : matched,
     childKindCounts,
+  };
+}
+
+function isIssueEdgeVisible(
+  edge: AtlasGraphEdge,
+  activeIssues: ReadonlySet<AtlasIssueKey>,
+): boolean {
+  if (activeIssues.has("all_issues")) return edge.severity !== "ok";
+  if (edge.kind === "api") {
+    return (
+      activeIssues.has("api_contracts") ||
+      (edge.severity !== "ok" && activeIssues.has("type_drift"))
+    );
+  }
+  if (edge.kind === "violation") return activeIssues.has("arch_violations");
+  if (edge.kind === "cycle") return activeIssues.has("cycles");
+  if (edge.kind === "duplicate") return activeIssues.has("duplicates");
+  return false;
+}
+
+export function visibleEdgesFor(
+  graph: AtlasGraph,
+  options: {
+    readonly selectedNodeId: string | null;
+    readonly hoveredNodeId?: string | null;
+    readonly blastEdgeIds: ReadonlySet<string> | null;
+    readonly activeIssues: ReadonlySet<AtlasIssueKey>;
+    readonly edgeLayer?: AtlasEdgeLayer;
+  },
+): { readonly scene: Scene; readonly markedEdges: ReadonlySet<string> } {
+  const {
+    selectedNodeId,
+    hoveredNodeId = null,
+    blastEdgeIds,
+    activeIssues,
+    edgeLayer = "focus",
+  } = options;
+  const visibleIds = new Set<string>();
+  const focusId = selectedNodeId ?? hoveredNodeId;
+
+  for (const edge of graph.depEdges) {
+    if (edgeLayer === "all") {
+      visibleIds.add(edge.id);
+      continue;
+    }
+    if (edgeLayer === "api" && edge.kind === "api") {
+      visibleIds.add(edge.id);
+      continue;
+    }
+    if (
+      edgeLayer === "issues" &&
+      (edge.severity !== "ok" ||
+        edge.kind === "violation" ||
+        edge.kind === "cycle" ||
+        edge.kind === "duplicate")
+    ) {
+      visibleIds.add(edge.id);
+      continue;
+    }
+    if (focusId && (edge.from === focusId || edge.to === focusId)) {
+      visibleIds.add(edge.id);
+      continue;
+    }
+    if (blastEdgeIds?.has(edge.id)) {
+      visibleIds.add(edge.id);
+      continue;
+    }
+    if (activeIssues.size > 0 && isIssueEdgeVisible(edge, activeIssues)) {
+      visibleIds.add(edge.id);
+    }
+  }
+
+  const sceneEdges: SceneEdge[] = graph.scene.edges.filter((e) => visibleIds.has(e.id));
+  const markedEdges = new Set<string>();
+  if (blastEdgeIds) {
+    for (const id of blastEdgeIds) {
+      if (visibleIds.has(id)) markedEdges.add(id);
+    }
+  }
+  return {
+    scene: { ...graph.scene, edges: sceneEdges },
+    markedEdges,
+  };
+}
+
+export function applyNodeOffsets(
+  graph: AtlasGraph,
+  offsets: ReadonlyMap<string, Point>,
+): AtlasGraph {
+  if (offsets.size === 0) return graph;
+  const rects = new Map<string, Rect>();
+  const nodes: AtlasGraphNode[] = [];
+  for (const node of graph.nodes) {
+    const delta = offsets.get(node.id);
+    const rect = delta
+      ? { ...node.rect, x: node.rect.x + delta.x, y: node.rect.y + delta.y }
+      : node.rect;
+    rects.set(node.id, rect);
+    nodes.push({ ...node, rect });
+  }
+  const allMeta = new Map(graph.depEdges.map((e) => [e.id, e]));
+  const edges = graph.scene.edges.map((edge) => {
+    const data = allMeta.get(edge.id);
+    if (!data) return edge;
+    const fb = rects.get(data.from) ?? edge.fromBox;
+    const tb = rects.get(data.to) ?? edge.toBox;
+    return {
+      ...edge,
+      from: { x: fb.x + fb.width / 2, y: fb.y + fb.height / 2 },
+      to: { x: tb.x + tb.width / 2, y: tb.y + tb.height / 2 },
+      fromBox: fb,
+      toBox: tb,
+    };
+  });
+  return {
+    ...graph,
+    nodes,
+    scene: { ...graph.scene, edges },
   };
 }

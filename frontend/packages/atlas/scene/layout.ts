@@ -1,6 +1,6 @@
 import { isRealTypeDrift } from "../model/labels";
 import type { AtlasSnapshot } from "../model/schema";
-import { layoutTreeGraph, type RawNode } from "./dagre";
+import { layoutPhysicsGraph, type RawNode } from "./physics";
 import type {
   AtlasBadge,
   AtlasGraph,
@@ -26,6 +26,10 @@ interface MutableNodeMeta {
   readonly filePath?: string;
   readonly line?: number;
   readonly endLine?: number;
+  readonly fanIn?: number;
+  readonly fanOut?: number;
+  readonly loc?: number;
+  readonly symbolId?: string;
   readonly issues: Set<AtlasIssueKey>;
   readonly badges: AtlasBadge[];
   apiTone: AtlasSeverity | null;
@@ -168,6 +172,9 @@ function addFoldersAndFiles(snapshot: AtlasSnapshot, metaMap: Map<string, Mutabl
         lang: mod.lang,
         unit: mod.unit,
         filePath: mod.path,
+        loc: mod.loc,
+        fanIn: mod.fan_in,
+        fanOut: mod.fan_out,
       }),
     );
   }
@@ -247,6 +254,9 @@ function addFileSymbols(
         filePath: file,
         line: sym.line,
         endLine: sym.end_line,
+        fanIn: sym.fan_in ?? 0,
+        fanOut: sym.fan_out ?? 0,
+        ...(sym.symbol ? { symbolId: sym.symbol } : {}),
       }),
     );
     const ref: FileSymbolRef = {
@@ -282,6 +292,9 @@ function addFileSymbols(
         filePath: file,
         line: sym.line,
         endLine: sym.end_line,
+        fanIn: sym.fan_in ?? 0,
+        fanOut: sym.fan_out ?? 0,
+        ...(sym.symbol ? { symbolId: sym.symbol } : {}),
       }),
     );
     refs.push({ id, kind, line: sym.line, endLine: sym.end_line, name: sym.name });
@@ -516,19 +529,55 @@ function buildApiEdges(
   });
 }
 
+function buildSymbolCallEdges(
+  snapshot: AtlasSnapshot,
+  metaMap: ReadonlyMap<string, MutableNodeMeta>,
+): AtlasGraphEdge[] {
+  const scipToId = new Map<string, string>();
+  for (const meta of metaMap.values()) {
+    if (meta.symbolId) scipToId.set(meta.symbolId, meta.id);
+  }
+  const result: AtlasGraphEdge[] = [];
+  const seen = new Set<string>();
+  for (const edge of snapshot.symbol_edges ?? []) {
+    const from = scipToId.get(edge.src);
+    const to = scipToId.get(edge.dst);
+    if (!from || !to || from === to) continue;
+    const key = `${edge.role}:${from}->${to}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push({
+      id: `sym:${key}`,
+      kind: edge.role === "import" ? "import" : "call",
+      from,
+      to,
+      label: edge.role,
+      severity: "ok",
+      detail: `${from} -> ${to} (${edge.count})`,
+    });
+  }
+  return result;
+}
+
 function buildDependencyEdges(
   snapshot: AtlasSnapshot,
   metaMap: ReadonlyMap<string, MutableNodeMeta>,
   refsByFile: ReadonlyMap<string, readonly FileSymbolRef[]>,
 ): AtlasGraphEdge[] {
-  const depEdges = [...buildImportEdges(snapshot), ...buildApiEdges(snapshot, refsByFile)];
+  const depEdges = [
+    ...buildImportEdges(snapshot),
+    ...buildApiEdges(snapshot, refsByFile),
+    ...buildSymbolCallEdges(snapshot, metaMap),
+  ];
 
   for (const d of snapshot.duplicates) {
+    const from = findSymbolAtLine(refsByFile, d.file_a, d.start_a) ?? d.file_a;
+    const to = findSymbolAtLine(refsByFile, d.file_b, d.start_b) ?? d.file_b;
     depEdges.push({
       id: `dup:${d.clone_id}`,
       kind: "duplicate",
-      from: d.file_a,
-      to: d.file_b,
+      from,
+      to,
       label: `${d.lines} lines`,
       severity: "warning",
       detail: `${d.file_a}:${d.start_a}-${d.end_a} <-> ${d.file_b}:${d.start_b}-${d.end_b}`,
@@ -576,6 +625,10 @@ function toRawNode(meta: MutableNodeMeta): RawNode {
     ...(meta.filePath ? { filePath: meta.filePath } : {}),
     ...(meta.line !== undefined ? { line: meta.line } : {}),
     ...(meta.endLine !== undefined ? { endLine: meta.endLine } : {}),
+    ...(meta.fanIn !== undefined ? { fanIn: meta.fanIn } : {}),
+    ...(meta.fanOut !== undefined ? { fanOut: meta.fanOut } : {}),
+    ...(meta.loc !== undefined ? { loc: meta.loc } : {}),
+    ...(meta.symbolId ? { symbolId: meta.symbolId } : {}),
   };
 }
 
@@ -587,24 +640,12 @@ export function buildUnifiedGraph(snapshot: AtlasSnapshot): AtlasGraph {
   annotateCodeHealthIssues(snapshot, metaMap);
 
   const rawNodes: RawNode[] = [];
-  const treeEdges: AtlasGraphEdge[] = [];
   for (const meta of metaMap.values()) {
     rawNodes.push(toRawNode(meta));
-    if (meta.parentId && metaMap.has(meta.parentId)) {
-      treeEdges.push({
-        id: `tree:${meta.parentId}->${meta.id}`,
-        kind: "tree",
-        from: meta.parentId,
-        to: meta.id,
-        label: "",
-        severity: "ok",
-        detail: `${meta.parentId} / ${meta.id}`,
-      });
-    }
   }
 
   const depEdges = buildDependencyEdges(snapshot, metaMap, refsByFile);
-  return layoutTreeGraph(rawNodes, treeEdges, depEdges);
+  return layoutPhysicsGraph(rawNodes, depEdges);
 }
 
 export function collectIssueCounts(
