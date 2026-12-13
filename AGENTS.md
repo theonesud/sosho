@@ -23,7 +23,7 @@
 - Use the active voice. Use simple tenses only.
 - Do not use "-ing" forms as verbs or nouns.
 - Use one term for one meaning. Do not use synonyms for variety.
-- Write an abbreviation in full at its first use.
+- Explain an abbreviation at its first use only if it is not commonly known.
 - Do not use idioms, slang, or contractions.
 - Use a vertical list for three or more items.
 - Do not put necessary information in parentheses.
