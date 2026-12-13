@@ -155,12 +155,24 @@ export const atlasDocDriftSchema = z.object({
 });
 
 export const atlasSymbolSchema = z.object({
+  symbol: z.string().optional(),
   lang: z.string(),
   kind: z.string(),
   name: z.string(),
   file: z.string(),
   line: z.number(),
   end_line: z.number(),
+  fan_in: z.number().optional(),
+  fan_out: z.number().optional(),
+});
+
+export const atlasSymbolEdgeSchema = z.object({
+  lang: z.string(),
+  src: z.string(),
+  dst: z.string(),
+  role: z.string(),
+  line: z.number(),
+  count: z.number(),
 });
 
 export const atlasSnapshotSchema = z.object({
@@ -182,6 +194,7 @@ export const atlasSnapshotSchema = z.object({
   config_drift: z.array(atlasConfigDriftSchema),
   doc_drift: z.array(atlasDocDriftSchema),
   symbols: z.array(atlasSymbolSchema).default([]),
+  symbol_edges: z.array(atlasSymbolEdgeSchema).optional(),
 });
 
 export type AtlasSnapshot = z.infer<typeof atlasSnapshotSchema>;
@@ -192,3 +205,4 @@ export type AtlasApiContract = z.infer<typeof atlasApiContractSchema>;
 export type AtlasApiDrift = z.infer<typeof atlasApiDriftSchema>;
 export type AtlasTypeDrift = z.infer<typeof atlasTypeDriftSchema>;
 export type AtlasHotspot = z.infer<typeof atlasHotspotSchema>;
+export type AtlasSymbolEdge = z.infer<typeof atlasSymbolEdgeSchema>;
