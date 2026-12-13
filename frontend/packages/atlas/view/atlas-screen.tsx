@@ -5,7 +5,8 @@ import { type AtlasRoute, isAtlasRoute } from "../model/route";
 import type { AtlasSnapshot } from "../model/schema";
 import { blastRadius } from "../scene/blast";
 import { visibleEdgesFor } from "../scene/dagre";
-import { buildUnifiedGraph, matchingNodeIds } from "../scene/layout";
+import { buildUnifiedGraph } from "../scene/layout";
+import { buildViewGraph } from "../scene/view-graph";
 import { useAtlas } from "../tabs/atlas-context";
 import { AtlasCanvas, type AtlasCanvasProbe } from "./atlas-canvas";
 import { AtlasHud } from "./atlas-hud";
@@ -31,20 +32,33 @@ function AtlasReady({
     setHideTests,
     focusMode,
     setFocusMode,
+    localOverrides,
+    toggleLocalKind,
+    clearLocalOverrides,
+    clearAllFilters,
   } = useAtlas();
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(route.node);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
+  const [tidyNonce, setTidyNonce] = useState(0);
   const probe = useRef<AtlasCanvasProbe | null>(null);
 
-  const graph = useMemo(() => buildUnifiedGraph(snapshot), [snapshot]);
+  const baseGraph = useMemo(() => buildUnifiedGraph(snapshot), [snapshot]);
+  const { graph, highlightedNodes, childKindCounts } = useMemo(
+    () =>
+      buildViewGraph(baseGraph, {
+        visibleKinds,
+        groupBy,
+        hideTests,
+        focusMode,
+        localOverrides,
+        activeIssues,
+        query,
+      }),
+    [baseGraph, visibleKinds, groupBy, hideTests, focusMode, localOverrides, activeIssues, query],
+  );
   const nodeById = useMemo(() => new Map(graph.nodes.map((n) => [n.id, n])), [graph.nodes]);
   const nodeTitles = useMemo(() => new Map(graph.nodes.map((n) => [n.id, n.title])), [graph.nodes]);
   const edgeById = useMemo(() => new Map(graph.depEdges.map((e) => [e.id, e])), [graph.depEdges]);
-
-  const highlightedNodes = useMemo(
-    () => matchingNodeIds(graph, activeIssues, query),
-    [graph, activeIssues, query],
-  );
 
   useEffect(() => {
     setSelectedNodeId(route.node);
@@ -81,6 +95,8 @@ function AtlasReady({
     if (target) probe.current?.centerOn(target.rect);
   };
 
+  const layoutKey = `${groupBy}:${focusMode}:${hideTests}:${tidyNonce}`;
+
   return (
     <div className="editor atlas-stage">
       <AtlasHud
@@ -99,12 +115,22 @@ function AtlasReady({
       <AtlasCanvas
         probe={probe}
         graph={graph}
+        layoutKey={layoutKey}
         highlightedNodes={highlightedNodes}
         selectedNodeId={activeNode?.id ?? null}
         selectedEdgeId={selectedEdgeId}
         visibleEdgeIds={visibleEdgeIds}
         blast={blast}
         panelOpen={panelOpen}
+        visibleKinds={visibleKinds}
+        localOverrides={localOverrides}
+        childKindCounts={childKindCounts}
+        blastEnabled={blastEnabled}
+        onToggleBlast={() => setBlastEnabled(!blastEnabled)}
+        onToggleLocalKind={toggleLocalKind}
+        onClearLocalOverrides={clearLocalOverrides}
+        onTidy={() => setTidyNonce((n) => n + 1)}
+        onClearFilters={clearAllFilters}
         onSelectNode={(id) => {
           setSelectedNodeId(id);
           setSelectedEdgeId(null);
@@ -126,6 +152,11 @@ function AtlasReady({
           blast={blast}
           blastEnabled={blastEnabled}
           onBlastEnabledChange={setBlastEnabled}
+          visibleKinds={visibleKinds}
+          localOverrides={localOverrides}
+          childCounts={activeNode ? childKindCounts.get(activeNode.id) : undefined}
+          onToggleLocalKind={toggleLocalKind}
+          onClearLocalOverrides={clearLocalOverrides}
           nodeTitles={nodeTitles}
           onFocusNode={focusNode}
           onClose={() => {

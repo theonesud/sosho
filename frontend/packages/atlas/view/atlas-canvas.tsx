@@ -1,8 +1,10 @@
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { isTextTarget, zoomKey } from "../../../shell/canvas/camera-input";
+import { HelpBox, type HelpRow } from "../../../shell/canvas/help-box";
 import type { Point, Rect } from "../../../shell/canvas/scene";
 import { IconTip } from "../../../shell/ui/primitives";
 import type { BlastResult } from "../scene/blast";
-import type { AtlasGraph } from "../scene/types";
+import type { AtlasGraph, AtlasLocalOverrides, AtlasNodeKind } from "../scene/types";
 import {
   type CameraView,
   type CanvasPalette,
@@ -11,6 +13,7 @@ import {
   hitTestNode,
   readCanvasPalette,
 } from "./atlas-canvas-draw";
+import { AtlasContextMenu, type AtlasMenuState } from "./atlas-context-menu";
 
 export interface AtlasCanvasProbe {
   readonly centerOn: (rect: Rect) => void;
@@ -19,16 +22,36 @@ export interface AtlasCanvasProbe {
 interface AtlasCanvasProps {
   readonly probe?: RefObject<AtlasCanvasProbe | null>;
   readonly graph: AtlasGraph;
+  readonly layoutKey: string;
   readonly highlightedNodes: ReadonlySet<string> | null;
   readonly selectedNodeId: string | null;
   readonly selectedEdgeId: string | null;
   readonly visibleEdgeIds: ReadonlySet<string>;
   readonly blast: BlastResult | null;
   readonly panelOpen: boolean;
+  readonly visibleKinds: ReadonlySet<AtlasNodeKind>;
+  readonly localOverrides: AtlasLocalOverrides;
+  readonly childKindCounts: ReadonlyMap<string, Readonly<Record<AtlasNodeKind, number>>>;
+  readonly blastEnabled: boolean;
+  readonly onToggleBlast: () => void;
+  readonly onToggleLocalKind: (nodeId: string, kind: AtlasNodeKind, fallback: boolean) => void;
+  readonly onClearLocalOverrides: (nodeId?: string) => void;
+  readonly onTidy: () => void;
+  readonly onClearFilters: () => void;
   readonly onSelectNode: (id: string) => void;
   readonly onSelectEdge: (id: string) => void;
   readonly onClear: () => void;
 }
+
+const ATLAS_HELP_ROWS: readonly HelpRow[] = [
+  { action: "Zoom in", keys: ["mod+="] },
+  { action: "Zoom out", keys: ["mod+-"] },
+  { action: "Reset zoom", keys: ["mod+0"] },
+  { action: "Fit all", keys: ["shift+1"] },
+  { action: "Tidy layout", keys: ["t"] },
+  { action: "Clear selection", keys: ["escape"] },
+  { action: "Pan canvas", keys: ["space"] },
+];
 
 const MIN_ZOOM = 0.04;
 const MAX_ZOOM = 3;
@@ -208,10 +231,52 @@ function useAtlasPointer(
   return { hoveredEdgeId, hoverCursor, onPointerDown, onPointerMove, onPointerUp };
 }
 
+function useAtlasShortcuts(options: {
+  readonly onZoomIn: () => void;
+  readonly onZoomOut: () => void;
+  readonly onResetZoom: () => void;
+  readonly onFit: () => void;
+  readonly onTidy: () => void;
+  readonly onEscape: () => void;
+  readonly onSpaceChange: (held: boolean) => void;
+}) {
+  const latest = useRef(options);
+  latest.current = options;
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (isTextTarget(event.target)) return;
+      if (event.code === "Space") return latest.current.onSpaceChange(true);
+      if (event.key === "Escape") return latest.current.onEscape();
+      const zoom = zoomKey(event);
+      if (zoom) {
+        event.preventDefault();
+        if (zoom === "in") return latest.current.onZoomIn();
+        if (zoom === "out") return latest.current.onZoomOut();
+        return zoom === "reset" ? latest.current.onResetZoom() : latest.current.onFit();
+      }
+      if (!event.metaKey && !event.ctrlKey && !event.altKey && event.key.toLowerCase() === "t") {
+        event.preventDefault();
+        latest.current.onTidy();
+      }
+    };
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.code === "Space") latest.current.onSpaceChange(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+    };
+  }, []);
+}
+
 export function AtlasCanvas(props: AtlasCanvasProps) {
   const {
     probe,
     graph,
+    layoutKey,
     highlightedNodes,
     selectedNodeId,
     selectedEdgeId,
@@ -224,36 +289,60 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
   const size = useCanvasSize(wrapRef);
   const palette = useCanvasPalette(wrapRef);
   const [view, setView] = useState<CameraView>({ x: 0, y: 0, k: 0.25 });
-  const fittedRef = useRef(false);
+  const [menu, setMenu] = useState<AtlasMenuState | null>(null);
+  const [spaceHeld, setSpaceHeld] = useState(false);
+  const lastLayoutKeyRef = useRef<string | null>(null);
 
   const fitGraph = useCallback(() => {
     setView(fitCamera(graph.scene.bounds, size.width, size.height));
   }, [graph.scene.bounds, size.width, size.height]);
 
   useEffect(() => {
-    if (!fittedRef.current && size.width > 0 && size.height > 0) {
-      fittedRef.current = true;
+    if (size.width <= 0 || size.height <= 0) return;
+    if (lastLayoutKeyRef.current !== layoutKey) {
+      lastLayoutKeyRef.current = layoutKey;
       fitGraph();
     }
-  }, [size.width, size.height, fitGraph]);
+  }, [size.width, size.height, layoutKey, fitGraph]);
+
+  const centerOnRect = useCallback(
+    (rect: Rect) => {
+      const panelOffset = panelOpen ? 180 : 0;
+      const targetK = Math.max(view.k, 0.85);
+      setView({
+        k: targetK,
+        x: Math.round((size.width - panelOffset) / 2 - (rect.x + rect.width / 2) * targetK),
+        y: Math.round(size.height / 2 - (rect.y + rect.height / 2) * targetK),
+      });
+    },
+    [panelOpen, size.width, size.height, view.k],
+  );
 
   useEffect(() => {
     if (!probe) return;
-    probe.current = {
-      centerOn: (rect: Rect) => {
-        const panelOffset = panelOpen ? 180 : 0;
-        const targetK = Math.max(view.k, 0.85);
-        setView({
-          k: targetK,
-          x: Math.round((size.width - panelOffset) / 2 - (rect.x + rect.width / 2) * targetK),
-          y: Math.round(size.height / 2 - (rect.y + rect.height / 2) * targetK),
-        });
-      },
-    };
+    probe.current = { centerOn: centerOnRect };
     return () => {
       probe.current = null;
     };
-  }, [probe, panelOpen, size.width, size.height, view.k]);
+  }, [probe, centerOnRect]);
+
+  const zoomAt = useCallback((factor: number, cx: number, cy: number) => {
+    setView((prev) => {
+      const nextK = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, prev.k * factor));
+      const ratio = nextK / prev.k;
+      return { k: nextK, x: cx - (cx - prev.x) * ratio, y: cy - (cy - prev.y) * ratio };
+    });
+  }, []);
+
+  useAtlasShortcuts({
+    onZoomIn: () => zoomAt(1.25, size.width / 2, size.height / 2),
+    onZoomOut: () => zoomAt(0.8, size.width / 2, size.height / 2),
+    onResetZoom: () => zoomAt(1 / view.k, size.width / 2, size.height / 2),
+    onFit: fitGraph,
+    onTidy: props.onTidy,
+    onEscape: () => (menu ? setMenu(null) : props.onClear()),
+    onSpaceChange: setSpaceHeld,
+  });
 
   const pointer = useAtlasPointer(
     view,
@@ -262,7 +351,10 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
     visibleEdgeIds,
     props.onSelectNode,
     props.onSelectEdge,
-    props.onClear,
+    () => {
+      setMenu(null);
+      props.onClear();
+    },
   );
   useAtlasDraw(canvasRef, palette, size, {
     graph,
@@ -275,28 +367,12 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
     blast,
   });
 
-  const zoomAt = (factor: number, cx: number, cy: number) => {
-    setView((prev) => {
-      const nextK = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, prev.k * factor));
-      const ratio = nextK / prev.k;
-      return { k: nextK, x: cx - (cx - prev.x) * ratio, y: cy - (cy - prev.y) * ratio };
-    });
-  };
-
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: canvas wrapper handles Escape to clear selection
-    <div
-      ref={wrapRef}
-      className="atlas-canvas-wrap"
-      data-press="none"
-      onKeyDown={(event) => {
-        if (event.key === "Escape") props.onClear();
-      }}
-    >
+    <div ref={wrapRef} className="atlas-canvas-wrap" data-press="none">
       <canvas
         ref={canvasRef}
         className="atlas-canvas"
-        style={{ cursor: pointer.hoverCursor ? "pointer" : "grab" }}
+        style={{ cursor: spaceHeld ? "grab" : pointer.hoverCursor ? "pointer" : "grab" }}
         onWheel={(event) => {
           event.preventDefault();
           const rect = event.currentTarget.getBoundingClientRect();
@@ -309,6 +385,31 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
         onPointerDown={pointer.onPointerDown}
         onPointerMove={pointer.onPointerMove}
         onPointerUp={pointer.onPointerUp}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          const rect = event.currentTarget.getBoundingClientRect();
+          const hitNode = hitTestNode(
+            graph.nodes,
+            toWorldPoint(view, rect, event.clientX, event.clientY),
+          );
+          if (hitNode) props.onSelectNode(hitNode.id);
+          setMenu({ x: event.clientX - rect.left, y: event.clientY - rect.top, node: hitNode });
+        }}
+      />
+      <AtlasContextMenu
+        menu={menu}
+        visibleKinds={props.visibleKinds}
+        localOverrides={props.localOverrides}
+        childKindCounts={props.childKindCounts}
+        blastEnabled={props.blastEnabled}
+        onToggleBlast={props.onToggleBlast}
+        onToggleLocalKind={props.onToggleLocalKind}
+        onClearLocalOverrides={props.onClearLocalOverrides}
+        onCenterNode={(node) => centerOnRect(node.rect)}
+        onTidy={props.onTidy}
+        onFit={fitGraph}
+        onClearFilters={props.onClearFilters}
+        onClose={() => setMenu(null)}
       />
       <div className="cv-zoom" data-no-pan="" role="toolbar" aria-label="Zoom">
         <IconTip
@@ -325,7 +426,10 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
         />
         <IconTip icon="fit" label="Fit graph" side="top" onClick={fitGraph} />
       </div>
-      <AtlasLegend />
+      <div className="atlas-bottom-left" data-no-pan="">
+        <HelpBox rows={ATLAS_HELP_ROWS} />
+        <AtlasLegend />
+      </div>
     </div>
   );
 }
