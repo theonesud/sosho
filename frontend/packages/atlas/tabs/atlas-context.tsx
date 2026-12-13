@@ -3,6 +3,7 @@ import { ApiError } from "../../../shell/api/http";
 import { fetchAtlasSnapshot } from "../api/client";
 import type { AtlasSnapshot } from "../model/schema";
 import type {
+  AtlasEdgeLayer,
   AtlasGroupBy,
   AtlasIssueKey,
   AtlasLocalOverrides,
@@ -34,6 +35,12 @@ interface AtlasContextValue {
   readonly setHideTests: (value: boolean) => void;
   readonly focusMode: boolean;
   readonly setFocusMode: (value: boolean) => void;
+  readonly edgeLayer: AtlasEdgeLayer;
+  readonly setEdgeLayer: (value: AtlasEdgeLayer) => void;
+  readonly tourIndex: number;
+  readonly tourTotal: number;
+  readonly setTourTotal: (total: number) => void;
+  readonly stepTour: (delta: 1 | -1) => void;
   readonly localOverrides: AtlasLocalOverrides;
   readonly toggleLocalKind: (nodeId: string, kind: AtlasNodeKind, fallback: boolean) => void;
   readonly clearLocalOverrides: (nodeId?: string) => void;
@@ -101,6 +108,9 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
   const [groupBy, setGroupBy] = useState<AtlasGroupBy>("folders");
   const [hideTests, setHideTests] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
+  const [edgeLayer, setEdgeLayer] = useState<AtlasEdgeLayer>("focus");
+  const [tourIndex, setTourIndex] = useState(0);
+  const [tourTotal, setTourTotal] = useState(0);
   const [nonce, setNonce] = useState(0);
   const { localOverrides, toggleLocalKind, clearLocalOverrides } = useLocalOverrideActions();
 
@@ -112,6 +122,7 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
   }, []);
 
   const toggleIssue = useCallback((key: AtlasIssueKey) => {
+    setTourIndex(0);
     setActiveIssues((prev) => {
       if (key === "all_issues") return prev.has("all_issues") ? new Set() : new Set(["all_issues"]);
       const next = new Set(prev);
@@ -122,7 +133,23 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
     });
   }, []);
 
-  const clearIssues = useCallback(() => setActiveIssues(new Set()), []);
+  const clearIssues = useCallback(() => {
+    setTourIndex(0);
+    setActiveIssues(new Set());
+  }, []);
+
+  const setQueryReset = useCallback((value: string) => {
+    setTourIndex(0);
+    setQuery(value);
+  }, []);
+
+  const stepTour = useCallback(
+    (delta: 1 | -1) => {
+      if (tourTotal <= 0) return;
+      setTourIndex((prev) => (prev + delta + tourTotal) % tourTotal);
+    },
+    [tourTotal],
+  );
 
   const toggleKind = useCallback((kind: AtlasNodeKind) => {
     setVisibleKinds((prev) => {
@@ -134,6 +161,7 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
   }, []);
 
   const clearAllFilters = useCallback(() => {
+    setTourIndex(0);
     setActiveIssues(new Set());
     setQuery("");
     setFocusMode(false);
@@ -148,7 +176,7 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
         toggleIssue,
         clearIssues,
         query,
-        setQuery,
+        setQuery: setQueryReset,
         blastEnabled,
         setBlastEnabled,
         visibleKinds,
@@ -159,6 +187,12 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
         setHideTests,
         focusMode,
         setFocusMode,
+        edgeLayer,
+        setEdgeLayer,
+        tourIndex,
+        tourTotal,
+        setTourTotal,
+        stepTour,
         localOverrides,
         toggleLocalKind,
         clearLocalOverrides,

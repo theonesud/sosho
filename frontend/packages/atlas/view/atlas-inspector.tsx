@@ -1,5 +1,7 @@
 import { Button } from "@ui-sdk/react/button";
+import { useEffect, useMemo, useState } from "react";
 import { FloatingPanel } from "../../../shell/inspector/floating-panel";
+import { type AtlasSnippet, fetchAtlasSnippet } from "../api/client";
 import { isRealTypeDrift, issueLabel } from "../model/labels";
 import type { AtlasSnapshot } from "../model/schema";
 import type { BlastResult } from "../scene/blast";
@@ -14,6 +16,7 @@ interface AtlasInspectorProps {
   readonly snapshot: AtlasSnapshot;
   readonly node: AtlasGraphNode | null;
   readonly edge: AtlasGraphEdge | null;
+  readonly depEdges: readonly AtlasGraphEdge[];
   readonly blast: BlastResult | null;
   readonly blastEnabled: boolean;
   readonly onBlastEnabledChange: (value: boolean) => void;
@@ -133,9 +136,66 @@ function LocalKindToggles({
   );
 }
 
+function CodePeekSection({
+  filePath,
+  line,
+  endLine,
+}: {
+  readonly filePath: string;
+  readonly line?: number;
+  readonly endLine?: number;
+}) {
+  const start = line !== undefined ? Math.max(1, line) : 1;
+  const end = endLine !== undefined ? Math.min(start + 79, Math.max(start, endLine)) : start + 39;
+  const [state, setState] = useState<
+    | { readonly kind: "loading" }
+    | { readonly kind: "error"; readonly message: string }
+    | { readonly kind: "ready"; readonly snippet: AtlasSnippet }
+  >({ kind: "loading" });
+
+  useEffect(() => {
+    let active = true;
+    setState({ kind: "loading" });
+    fetchAtlasSnippet(filePath, start, end)
+      .then((snippet) => {
+        if (active) setState({ kind: "ready", snippet });
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        const message = error instanceof Error ? error.message : "Failed to load code";
+        setState({ kind: "error", message });
+      });
+    return () => {
+      active = false;
+    };
+  }, [filePath, start, end]);
+
+  return (
+    <Section title="Code peek">
+      {state.kind === "loading" ? (
+        <div className="atlas-insp-meta">Loading source...</div>
+      ) : state.kind === "error" ? (
+        <div className="atlas-insp-meta">{state.message}</div>
+      ) : (
+        <pre className="atlas-code-peek">
+          {state.snippet.lines
+            .map((text, offset) => ({ lineNum: state.snippet.start_line + offset, text }))
+            .map((row) => (
+              <div key={row.lineNum} className="atlas-code-line">
+                <span className="atlas-code-num">{row.lineNum}</span>
+                <span>{row.text}</span>
+              </div>
+            ))}
+        </pre>
+      )}
+    </Section>
+  );
+}
+
 function NodeDetails({
   snapshot,
   node,
+  depEdges,
   blast,
   blastEnabled,
   onBlastEnabledChange,
@@ -149,6 +209,7 @@ function NodeDetails({
 }: {
   readonly snapshot: AtlasSnapshot;
   readonly node: AtlasGraphNode;
+  readonly depEdges: readonly AtlasGraphEdge[];
   readonly blast: BlastResult | null;
   readonly blastEnabled: boolean;
   readonly onBlastEnabledChange: (value: boolean) => void;
@@ -188,6 +249,15 @@ function NodeDetails({
   const dead = file ? snapshot.dead_symbols.filter((s) => s.file === file) : [];
   const configDrift = snapshot.config_drift.filter((c) => matchesFile(c.source));
   const docDrift = file ? snapshot.doc_drift.filter((d) => d.doc === file) : [];
+
+  const callers = useMemo(
+    () => new Set(depEdges.filter((e) => e.to === node.id).map((e) => e.from)),
+    [depEdges, node.id],
+  );
+  const callees = useMemo(
+    () => new Set(depEdges.filter((e) => e.from === node.id).map((e) => e.to)),
+    [depEdges, node.id],
+  );
 
   return (
     <div className="atlas-insp-body">
@@ -250,6 +320,29 @@ function NodeDetails({
             onFocus={onFocusNode}
           />
         </>
+      ) : (
+        <>
+          <NeighborList
+            title="Callers"
+            ids={callers}
+            nodeTitles={nodeTitles}
+            onFocus={onFocusNode}
+          />
+          <NeighborList
+            title="Callees"
+            ids={callees}
+            nodeTitles={nodeTitles}
+            onFocus={onFocusNode}
+          />
+        </>
+      )}
+
+      {file ? (
+        <CodePeekSection
+          filePath={file}
+          {...(node.line !== undefined ? { line: node.line } : {})}
+          {...(node.endLine !== undefined ? { endLine: node.endLine } : {})}
+        />
       ) : null}
 
       {typeDrift.length > 0 ? (
@@ -436,6 +529,7 @@ export function AtlasInspector({
   snapshot,
   node,
   edge,
+  depEdges,
   blast,
   blastEnabled,
   onBlastEnabledChange,
@@ -468,6 +562,7 @@ export function AtlasInspector({
         <NodeDetails
           snapshot={snapshot}
           node={node}
+          depEdges={depEdges}
           blast={blast}
           blastEnabled={blastEnabled}
           onBlastEnabledChange={onBlastEnabledChange}

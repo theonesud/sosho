@@ -1,3 +1,4 @@
+import { Button } from "@ui-sdk/react/button";
 import { useEffect } from "react";
 import { navigate, useRoute } from "../../../shell/frame/router";
 import { formatTimestamp } from "../../../shell/lib/format-time";
@@ -34,7 +35,17 @@ const ISSUE_FILTERS: readonly IssueFilterItem[] = [
 export function AtlasPane({ active }: { readonly active: boolean }) {
   const route = useRoute();
   const atlasRoute = isAtlasRoute(route) ? route : null;
-  const { state, query, setQuery, activeIssues, toggleIssue, clearIssues } = useAtlas();
+  const {
+    state,
+    query,
+    setQuery,
+    activeIssues,
+    toggleIssue,
+    clearIssues,
+    tourIndex,
+    tourTotal,
+    stepTour,
+  } = useAtlas();
 
   useEffect(() => {
     if (active && !atlasRoute) {
@@ -60,6 +71,22 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
         <div className="atlas-meta">
           {snapshot.meta.deep ? "Deep scan" : "Fast scan"} ·{" "}
           {formatTimestamp(snapshot.meta.generated_at)}
+        </div>
+      ) : null}
+
+      {(activeIssues.size > 0 || query.trim().length > 0) && tourTotal > 0 ? (
+        <div className="atlas-tour">
+          <span className="atlas-tour-count">
+            {tourIndex + 1} / {tourTotal}
+          </span>
+          <div className="atlas-tour-actions">
+            <Button type="button" className="atlas-hud-btn" onClick={() => stepTour(-1)}>
+              Prev
+            </Button>
+            <Button type="button" className="atlas-hud-btn" onClick={() => stepTour(1)}>
+              Next
+            </Button>
+          </div>
         </div>
       ) : null}
 
