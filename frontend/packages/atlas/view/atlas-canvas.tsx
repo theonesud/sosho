@@ -563,10 +563,12 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
         >
           <div className="atlas-tooltip-title">{pointer.tooltip.node.title}</div>
           <div className="atlas-tooltip-meta">
-            <span>{pointer.tooltip.node.kind}</span>
-            {pointer.tooltip.node.subtitle && <span>{pointer.tooltip.node.subtitle}</span>}
+            <span>{pointer.tooltip.node.subtitle || pointer.tooltip.node.kind}</span>
             {pointer.tooltip.node.issues.size > 0 && (
-              <span className="atlas-tooltip-issue">{pointer.tooltip.node.issues.size} issues</span>
+              <span className="atlas-tooltip-issue">
+                {pointer.tooltip.node.issues.size}{" "}
+                {pointer.tooltip.node.issues.size === 1 ? "issue" : "issues"}
+              </span>
             )}
           </div>
         </div>

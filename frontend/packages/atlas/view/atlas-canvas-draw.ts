@@ -266,60 +266,40 @@ function drawHulls(
     if (isFolder) {
       ctx.fillStyle =
         hull.severity === "danger"
-          ? "oklch(0.23 0.04 25 / 0.24)"
+          ? "oklch(0.23 0.04 25 / 0.22)"
           : hull.severity === "warning"
-            ? "oklch(0.23 0.035 80 / 0.22)"
-            : "oklch(0.21 0.025 265 / 0.26)";
+            ? "oklch(0.23 0.035 80 / 0.2)"
+            : "oklch(0.21 0.025 265 / 0.24)";
       ctx.fill();
       ctx.strokeStyle = isFocused
         ? palette.focusRing
         : hull.severity === "danger"
-          ? "oklch(0.77 0.14 25 / 0.45)"
-          : "oklch(1 0 0 / 0.1)";
+          ? "oklch(0.77 0.14 25 / 0.42)"
+          : "oklch(1 0 0 / 0.12)";
       ctx.lineWidth = (isFocused ? 2 : 1) / Math.max(0.35, view.k);
       ctx.stroke();
     } else {
+      const calm = scale === "overview" && !isFocused && hull.severity === "ok";
       ctx.fillStyle =
         hull.severity === "danger"
-          ? "oklch(0.22 0.04 25 / 0.52)"
+          ? "oklch(0.22 0.04 25 / 0.45)"
           : hull.severity === "warning"
-            ? "oklch(0.22 0.035 80 / 0.48)"
-            : "oklch(0.18 0.012 220 / 0.6)";
+            ? "oklch(0.22 0.035 80 / 0.4)"
+            : calm
+              ? "oklch(0.18 0.012 220 / 0.28)"
+              : "oklch(0.18 0.012 220 / 0.56)";
       ctx.fill();
-      ctx.strokeStyle = isFocused
-        ? palette.focusRing
-        : hull.severity === "danger"
-          ? palette.statusFailed
-          : hull.severity === "warning"
-            ? palette.statusWaiting
-            : "oklch(1 0 0 / 0.12)";
-      ctx.lineWidth = (isFocused ? 2 : 1) / Math.max(0.5, view.k);
-      ctx.stroke();
-    }
-
-    if (isFolder && scale === "overview") {
-      const fontSize = Math.max(12, Math.min(22, 13 / Math.max(0.2, view.k)));
-      ctx.font = `600 ${fontSize}px Inter, sans-serif`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillStyle = palette.text1;
-      ctx.fillText(hull.title, hull.center.x, hull.bounds.y - fontSize * 0.4);
-    } else if (isFolder) {
-      ctx.font = "600 13px Inter, sans-serif";
-      ctx.textAlign = "left";
-      ctx.textBaseline = "bottom";
-      ctx.fillStyle = palette.text2;
-      ctx.fillText(hull.title, hull.bounds.x + 8, hull.bounds.y - 6);
-    } else if (scale !== "overview" || isFocused) {
-      ctx.font = "500 11px Inter, sans-serif";
-      ctx.textAlign = "left";
-      ctx.textBaseline = "bottom";
-      ctx.fillStyle = hull.severity === "ok" ? palette.text2 : palette.text1;
-      ctx.fillText(
-        fitText(ctx, hull.title, Math.max(80, hull.bounds.width)),
-        hull.bounds.x + 6,
-        hull.bounds.y - 4,
-      );
+      if (!calm) {
+        ctx.strokeStyle = isFocused
+          ? palette.focusRing
+          : hull.severity === "danger"
+            ? palette.statusFailed
+            : hull.severity === "warning"
+              ? palette.statusWaiting
+              : "oklch(1 0 0 / 0.14)";
+        ctx.lineWidth = (isFocused ? 2 : 1) / Math.max(0.5, view.k);
+        ctx.stroke();
+      }
     }
     ctx.restore();
   }
@@ -416,11 +396,12 @@ function drawSymbols(
     const isFocused =
       node.id === selectedNodeId || node.id === hoveredNodeId || node.id === traceLensId;
     const isActive = spotlight === null || spotlight.has(node.id);
+    const calmDot = scale === "overview" && !isFocused && (spotlight === null || !isActive);
 
     ctx.save();
-    ctx.globalAlpha = !isActive ? 0.15 : node.isDead ? 0.5 : 1;
+    ctx.globalAlpha = !isActive ? 0.15 : calmDot ? 0.62 : node.isDead ? 0.5 : 1;
 
-    if (node.hotspotScore > 0 && isActive) {
+    if (node.hotspotScore > 0 && isActive && !calmDot) {
       ctx.beginPath();
       ctx.arc(cx, cy, r + 5, 0, Math.PI * 2);
       ctx.fillStyle = "oklch(0.85 0.12 80 / 0.2)";
@@ -428,38 +409,196 @@ function drawSymbols(
     }
 
     drawSymbolShape(ctx, node, cx, cy, r);
-    ctx.fillStyle = KIND_FILL[node.kind];
+    ctx.fillStyle = calmDot ? KIND_COLOR[node.kind] : KIND_FILL[node.kind];
     ctx.fill();
 
-    ctx.strokeStyle = isFocused
-      ? palette.focusRing
-      : node.severity === "danger"
-        ? palette.statusFailed
-        : node.severity === "warning"
-          ? palette.statusWaiting
-          : KIND_COLOR[node.kind];
-    ctx.lineWidth = isFocused ? 2.4 : 1.4;
-    if (node.isDead) ctx.setLineDash([3, 3]);
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    if (
-      scale === "symbols" ||
-      isFocused ||
-      (spotlight !== null && isActive && state.view.k >= 0.5)
-    ) {
-      ctx.font = `${isFocused ? 600 : 500} 11px Inter, sans-serif`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "top";
-      ctx.fillStyle = isFocused ? palette.text1 : palette.text2;
-      ctx.fillText(node.title, cx, cy + r + 4);
+    if (!calmDot) {
+      ctx.strokeStyle = isFocused
+        ? palette.focusRing
+        : node.severity === "danger"
+          ? palette.statusFailed
+          : node.severity === "warning"
+            ? palette.statusWaiting
+            : KIND_COLOR[node.kind];
+      ctx.lineWidth = isFocused ? 2.4 : 1.4;
+      if (node.isDead) ctx.setLineDash([3, 3]);
+      ctx.stroke();
+      ctx.setLineDash([]);
     }
     ctx.restore();
   }
 }
 
+interface LabelBox {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+class LabelPlacer {
+  private readonly placed: LabelBox[] = [];
+
+  tryPlace(x: number, y: number, w: number, h: number, pad = 4): boolean {
+    for (const box of this.placed) {
+      if (
+        x - pad < box.x + box.w &&
+        x + w + pad > box.x &&
+        y - pad < box.y + box.h &&
+        y + h + pad > box.y
+      ) {
+        return false;
+      }
+    }
+    this.placed.push({ x, y, w, h });
+    return true;
+  }
+}
+
+function drawLabelPill(
+  ctx: CanvasRenderingContext2D,
+  placer: LabelPlacer,
+  text: string,
+  sx: number,
+  sy: number,
+  font: string,
+  color: string,
+  align: "center" | "left",
+  widthLimit: number,
+): void {
+  ctx.font = font;
+  const display = fitText(ctx, text, widthLimit);
+  if (!display) return;
+  const tw = ctx.measureText(display).width;
+  const w = tw + 10;
+  const h = 18;
+  const rx = align === "center" ? sx - w / 2 : sx;
+  const ry = sy - h / 2;
+  if (!placer.tryPlace(rx, ry, w, h)) return;
+
+  ctx.fillStyle = "oklch(0.145 0.006 260 / 0.86)";
+  ctx.beginPath();
+  ctx.roundRect(rx, ry, w, h, 4);
+  ctx.fill();
+  ctx.fillStyle = color;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText(display, rx + 5, sy);
+}
+
+function drawScreenLabels(
+  ctx: CanvasRenderingContext2D,
+  state: DrawState,
+  spotlight: ReadonlySet<string> | null,
+  scale: AtlasZoomScale,
+): void {
+  const { graph, view, width, height, palette, selectedNodeId, hoveredNodeId, traceLensId } = state;
+  const placer = new LabelPlacer();
+  const toScreenX = (wx: number) => view.x + wx * view.k;
+  const toScreenY = (wy: number) => view.y + wy * view.k;
+  const inViewport = (sx: number, sy: number) =>
+    sx >= -80 && sx <= width + 80 && sy >= -40 && sy <= height + 40;
+
+  const folders = graph.hulls.filter((h) => h.kind === "folder");
+  folders.sort((a, b) => b.bounds.width * b.bounds.height - a.bounds.width * a.bounds.height);
+  for (const hull of folders) {
+    const isActive =
+      spotlight === null || spotlight.has(hull.id) || hull.memberIds.some((m) => spotlight.has(m));
+    if (!isActive) continue;
+    const sx = toScreenX(scale === "overview" ? hull.center.x : hull.bounds.x + 8);
+    const sy = toScreenY(hull.bounds.y) - 10;
+    if (!inViewport(sx, sy)) continue;
+    drawLabelPill(
+      ctx,
+      placer,
+      hull.title,
+      sx,
+      sy,
+      scale === "overview" ? "600 13px Inter, sans-serif" : "600 12px Inter, sans-serif",
+      palette.text1,
+      scale === "overview" ? "center" : "left",
+      220,
+    );
+  }
+
+  if (scale !== "overview") {
+    const files = graph.hulls.filter((h) => h.kind === "file");
+    files.sort((a, b) => {
+      const af = a.id === selectedNodeId || a.id === hoveredNodeId ? 1 : 0;
+      const bf = b.id === selectedNodeId || b.id === hoveredNodeId ? 1 : 0;
+      if (af !== bf) return bf - af;
+      const as = a.severity === "danger" ? 2 : a.severity === "warning" ? 1 : 0;
+      const bs = b.severity === "danger" ? 2 : b.severity === "warning" ? 1 : 0;
+      if (as !== bs) return bs - as;
+      return b.bounds.width * b.bounds.height - a.bounds.width * a.bounds.height;
+    });
+    for (const hull of files) {
+      const isFocused = hull.id === selectedNodeId || hull.id === hoveredNodeId;
+      const isActive =
+        spotlight === null ||
+        spotlight.has(hull.id) ||
+        hull.memberIds.some((m) => spotlight.has(m));
+      if (!isActive && !isFocused) continue;
+      const sx = toScreenX(hull.center.x);
+      const sy = toScreenY(hull.bounds.y) - 8;
+      if (!inViewport(sx, sy)) continue;
+      drawLabelPill(
+        ctx,
+        placer,
+        hull.title,
+        sx,
+        sy,
+        "500 11px Inter, sans-serif",
+        hull.severity === "ok" ? palette.text2 : palette.text1,
+        "center",
+        180,
+      );
+    }
+  }
+
+  const symbols = graph.nodes.filter((n) => n.kind !== "folder" && n.kind !== "file");
+  symbols.sort((a, b) => {
+    const af = a.id === selectedNodeId || a.id === hoveredNodeId || a.id === traceLensId ? 1 : 0;
+    const bf = b.id === selectedNodeId || b.id === hoveredNodeId || b.id === traceLensId ? 1 : 0;
+    if (af !== bf) return bf - af;
+    const aa = spotlight !== null && spotlight.has(a.id) ? 1 : 0;
+    const ba = spotlight !== null && spotlight.has(b.id) ? 1 : 0;
+    if (aa !== ba) return ba - aa;
+    return (b.fanIn ?? 0) - (a.fanIn ?? 0);
+  });
+
+  for (const node of symbols) {
+    const isFocused =
+      node.id === selectedNodeId || node.id === hoveredNodeId || node.id === traceLensId;
+    const isActive = spotlight === null || spotlight.has(node.id);
+    const shouldShow =
+      isFocused ||
+      (scale === "symbols" && isActive) ||
+      (spotlight !== null && isActive && view.k >= 0.5);
+    if (!shouldShow) continue;
+    const sx = toScreenX(node.rect.x + node.rect.width / 2);
+    const sy = toScreenY(node.rect.y + node.rect.height / 2 + (node.radius ?? 8)) + 11;
+    if (!inViewport(sx, sy)) continue;
+    drawLabelPill(
+      ctx,
+      placer,
+      node.title,
+      sx,
+      sy,
+      `${isFocused ? 600 : 500} 11px Inter, sans-serif`,
+      isFocused ? palette.text1 : palette.text2,
+      "center",
+      150,
+    );
+  }
+}
+
 export function drawAtlasScene(ctx: CanvasRenderingContext2D, state: DrawState): void {
   const { graph, view, width, height, palette } = state;
+  const scale = scaleForZoom(view.k);
+  const spotlight = computeSpotlightSet(state);
+  const nodeById = new Map(graph.nodes.map((n) => [n.id, n]));
+
   ctx.save();
   ctx.fillStyle = palette.canvasBg;
   ctx.fillRect(0, 0, width, height);
@@ -467,14 +606,12 @@ export function drawAtlasScene(ctx: CanvasRenderingContext2D, state: DrawState):
   ctx.translate(view.x, view.y);
   ctx.scale(view.k, view.k);
 
-  const scale = scaleForZoom(view.k);
-  const spotlight = computeSpotlightSet(state);
-  const nodeById = new Map(graph.nodes.map((n) => [n.id, n]));
-
   drawHulls(ctx, state, spotlight, scale);
   drawDepEdges(ctx, state, nodeById);
   drawSymbols(ctx, state, spotlight, scale);
   ctx.restore();
+
+  drawScreenLabels(ctx, state, spotlight, scale);
 }
 
 export function hitTestNode(nodes: readonly AtlasGraphNode[], point: Point): AtlasGraphNode | null {

@@ -46,7 +46,8 @@ function shortPath(path: string): string {
 }
 
 function shortUnitTitle(unit: string): string {
-  if (unit.endsWith(":tests")) return "tests";
+  if (unit.endsWith(":tests")) return `${shortUnitTitle(unit.slice(0, -":tests".length))} / tests`;
+  if (unit.endsWith("/tests")) return `${shortUnitTitle(unit.slice(0, -"/tests".length))} / tests`;
   const slash = unit.lastIndexOf("/");
   return slash >= 0 ? unit.slice(slash + 1) : unit;
 }

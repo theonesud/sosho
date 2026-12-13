@@ -188,9 +188,11 @@ export class PhysicsSimulation {
   readonly indexById: Map<string, number>;
   readonly springs: Spring[];
   readonly activeIndices: number[];
+  readonly fileBodies: Body[];
   readonly fileIndices: Map<string, number[]>;
   readonly folderIndices: Map<string, number[]>;
   readonly folderCenters: Map<string, Point>;
+  readonly folderRadius: Map<string, number>;
   readonly fileCenters: Map<string, Point>;
   energy = 1;
   settled = false;
@@ -202,12 +204,21 @@ export class PhysicsSimulation {
     this.indexById = new Map();
     this.springs = [];
     this.activeIndices = [];
+    this.fileBodies = [];
     this.fileIndices = new Map();
     this.folderIndices = new Map();
     this.folderCenters = new Map();
+    this.folderRadius = new Map();
     this.fileCenters = new Map();
 
     const { fileOf, folderOf } = resolveContainerIds(rawNodes);
+    const symbolCountByFile = new Map<string, number>();
+    for (const raw of rawNodes) {
+      if (raw.kind === "folder" || raw.kind === "file") continue;
+      const fid = fileOf.get(raw.id);
+      if (fid) symbolCountByFile.set(fid, (symbolCountByFile.get(fid) ?? 0) + 1);
+    }
+
     const topFolders = rawNodes.filter(
       (n) => n.kind === "folder" && n.id !== "root:sosho" && folderOf.get(n.id) === n.id,
     );
@@ -221,8 +232,8 @@ export class PhysicsSimulation {
       const row = Math.floor(idx / cols);
       const rng = mulberry32(hashSeed(fid));
       this.folderCenters.set(fid, {
-        x: (col - (cols - 1) / 2) * 420 + (rng() - 0.5) * 40,
-        y: (row - (Math.ceil(folderList.length / cols) - 1) / 2) * 380 + (rng() - 0.5) * 40,
+        x: (col - (cols - 1) / 2) * 900 + (rng() - 0.5) * 60,
+        y: (row - (Math.ceil(folderList.length / cols) - 1) / 2) * 820 + (rng() - 0.5) * 60,
       });
     });
 
@@ -232,12 +243,19 @@ export class PhysicsSimulation {
       const fCenter = (did ? this.folderCenters.get(did) : null) ?? { x: 0, y: 0 };
       const rng = mulberry32(hashSeed(raw.id));
       const angle = rng() * Math.PI * 2;
-      const spread = raw.kind === "file" ? 30 + rng() * 90 : 12 + rng() * 34;
+      const count = fid ? (symbolCountByFile.get(fid) ?? 0) : 0;
+      const radius =
+        raw.kind === "file"
+          ? count === 0
+            ? 34
+            : Math.max(38, Math.sqrt(count) * 26 + 22)
+          : nodeRadius(raw);
+      const spread = raw.kind === "file" ? 40 + rng() * 160 : 8 + rng() * 24;
       const body: Body = {
         id: raw.id,
         index: idx,
         kind: raw.kind,
-        radius: nodeRadius(raw),
+        radius,
         fileId: fid,
         folderId: did,
         x: fCenter.x + Math.cos(angle) * spread,
@@ -250,6 +268,9 @@ export class PhysicsSimulation {
       this.indexById.set(raw.id, idx);
       if (raw.kind !== "folder") {
         this.activeIndices.push(idx);
+      }
+      if (raw.kind === "file") {
+        this.fileBodies.push(body);
       }
       if (fid && raw.kind !== "file" && raw.kind !== "folder") {
         const list = this.fileIndices.get(fid) ?? [];
@@ -361,6 +382,20 @@ export class PhysicsSimulation {
         b.vx -= dx * delta;
         b.vy -= dy * delta;
       }
+      if (a.fileId && b.fileId && a.fileId !== b.fileId) {
+        const faIdx = this.indexById.get(a.fileId);
+        const fbIdx = this.indexById.get(b.fileId);
+        const fa = faIdx !== undefined ? this.bodies[faIdx] : undefined;
+        const fb = fbIdx !== undefined ? this.bodies[fbIdx] : undefined;
+        if (fa && !fa.pinned) {
+          fa.vx += dx * delta * 0.2;
+          fa.vy += dy * delta * 0.2;
+        }
+        if (fb && !fb.pinned) {
+          fb.vx -= dx * delta * 0.2;
+          fb.vy -= dy * delta * 0.2;
+        }
+      }
     }
 
     this.resolveCollisions();
@@ -441,8 +476,82 @@ export class PhysicsSimulation {
     }
   }
 
+  private shiftFileMembers(fileId: string, dx: number, dy: number): void {
+    const members = this.fileIndices.get(fileId);
+    if (!members) return;
+    for (const idx of members) {
+      const m = this.bodies[idx];
+      if (!m || m.pinned) continue;
+      m.x += dx;
+      m.y += dy;
+    }
+  }
+
   private resolveCollisions(): void {
-    for (const indices of this.fileIndices.values()) {
+    const folderIds = [...this.folderCenters.keys()];
+    for (const fid of folderIds) {
+      let area = 0;
+      for (const fb of this.fileBodies) {
+        if (fb.folderId === fid) area += (fb.radius + 14) * (fb.radius + 14);
+      }
+      this.folderRadius.set(fid, Math.max(100, Math.sqrt(area) * 1.25));
+    }
+    for (let i = 0; i < folderIds.length; i += 1) {
+      const idA = folderIds[i];
+      const cA = idA ? this.folderCenters.get(idA) : undefined;
+      if (!idA || !cA) continue;
+      const rA = this.folderRadius.get(idA) ?? 100;
+      for (let j = i + 1; j < folderIds.length; j += 1) {
+        const idB = folderIds[j];
+        const cB = idB ? this.folderCenters.get(idB) : undefined;
+        if (!idB || !cB) continue;
+        const rB = this.folderRadius.get(idB) ?? 100;
+        const minDist = rA + rB + 110;
+        const dx = cB.x - cA.x;
+        const dy = cB.y - cA.y;
+        const dist = Math.hypot(dx, dy) || 0.01;
+        if (dist < minDist) {
+          const push = (minDist - dist) * 0.22;
+          const px = (dx / dist) * push;
+          const py = (dy / dist) * push;
+          this.folderCenters.set(idA, { x: cA.x - px, y: cA.y - py });
+          this.folderCenters.set(idB, { x: cB.x + px, y: cB.y + py });
+        }
+      }
+    }
+
+    for (let i = 0; i < this.fileBodies.length; i += 1) {
+      const a = this.fileBodies[i];
+      if (!a) continue;
+      for (let j = i + 1; j < this.fileBodies.length; j += 1) {
+        const b = this.fileBodies[j];
+        if (!b) continue;
+        const pad = a.folderId === b.folderId ? 24 : 72;
+        const minDist = a.radius + b.radius + pad;
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const dist = Math.hypot(dx, dy) || 0.01;
+        if (dist < minDist) {
+          const push = (minDist - dist) * 0.45;
+          const px = (dx / dist) * push;
+          const py = (dy / dist) * push;
+          if (!a.pinned) {
+            a.x -= px;
+            a.y -= py;
+            this.shiftFileMembers(a.id, -px, -py);
+          }
+          if (!b.pinned) {
+            b.x += px;
+            b.y += py;
+            this.shiftFileMembers(b.id, px, py);
+          }
+        }
+      }
+    }
+
+    for (const [fid, indices] of this.fileIndices) {
+      const fIdx = this.indexById.get(fid);
+      const fBody = fIdx !== undefined ? this.bodies[fIdx] : undefined;
       for (let i = 0; i < indices.length; i += 1) {
         const iIdx = indices[i];
         const a = iIdx !== undefined ? this.bodies[iIdx] : undefined;
@@ -451,12 +560,12 @@ export class PhysicsSimulation {
           const jIdx = indices[j];
           const b = jIdx !== undefined ? this.bodies[jIdx] : undefined;
           if (!b) continue;
-          const minDist = a.radius + b.radius + 10;
+          const minDist = a.radius + b.radius + 14;
           const dx = b.x - a.x;
           const dy = b.y - a.y;
           const dist = Math.hypot(dx, dy) || 0.01;
           if (dist < minDist) {
-            const push = (minDist - dist) * 0.35;
+            const push = (minDist - dist) * 0.4;
             const px = (dx / dist) * push;
             const py = (dy / dist) * push;
             if (!a.pinned) {
@@ -467,6 +576,17 @@ export class PhysicsSimulation {
               b.x += px;
               b.y += py;
             }
+          }
+        }
+        if (fBody && !a.pinned) {
+          const maxR = Math.max(12, fBody.radius - a.radius - 10);
+          const dx = a.x - fBody.x;
+          const dy = a.y - fBody.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist > maxR && dist > 0) {
+            const pull = (dist - maxR) * 0.45;
+            a.x -= (dx / dist) * pull;
+            a.y -= (dy / dist) * pull;
           }
         }
       }
@@ -710,6 +830,6 @@ export function layoutPhysicsGraph(
   depEdges: readonly AtlasGraphEdge[],
 ): AtlasGraph {
   const sim = new PhysicsSimulation(rawNodes, depEdges);
-  sim.settle(90);
+  sim.settle(110);
   return buildAtlasGraphFromSim(sim);
 }
