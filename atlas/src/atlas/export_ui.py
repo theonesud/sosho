@@ -94,13 +94,20 @@ def _counts(con: duckdb.DuckDBPyConnection, deep: bool) -> dict[str, int]:
     }
 
 
-def build_ui_snapshot(con: duckdb.DuckDBPyConnection, deep: bool) -> dict[str, Any]:
+def build_ui_snapshot(
+    con: duckdb.DuckDBPyConnection,
+    deep: bool,
+    repo_name: str | None = None,
+) -> dict[str, Any]:
+    meta: dict[str, Any] = {
+        "generated_at": datetime.now(UTC).isoformat(),
+        "deep": deep,
+        "counts": _counts(con, deep),
+    }
+    if repo_name:
+        meta["repo_name"] = repo_name
     return {
-        "meta": {
-            "generated_at": datetime.now(UTC).isoformat(),
-            "deep": deep,
-            "counts": _counts(con, deep),
-        },
+        "meta": meta,
         "units": _units(con),
         "modules": _rows(
             con,
@@ -344,11 +351,16 @@ def build_ui_snapshot(con: duckdb.DuckDBPyConnection, deep: bool) -> dict[str, A
     }
 
 
-def export_ui_snapshot(con: duckdb.DuckDBPyConnection, data: Path, deep: bool) -> Path:
+def export_ui_snapshot(
+    con: duckdb.DuckDBPyConnection,
+    data: Path,
+    deep: bool,
+    repo_name: str | None = None,
+) -> Path:
     data.mkdir(parents=True, exist_ok=True)
     target = data / "ui.json"
     temp = data / "ui.json.tmp"
-    payload = build_ui_snapshot(con, deep)
+    payload = build_ui_snapshot(con, deep, repo_name=repo_name)
     with temp.open("w", encoding="utf-8") as handle:
         json.dump(payload, handle, separators=(",", ":"))
         handle.flush()

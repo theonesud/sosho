@@ -67,7 +67,7 @@ def sync_db(
     cochange_rows = cochange.ingest(con, root, config)
     coverage_rows = coverage.ingest(con, root, config)
     intent_rows = intent.ingest(con, root, data)
-    export_ui_snapshot(con, data, deep)
+    export_ui_snapshot(con, data, deep, repo_name=root.name)
     if echo:
         for table, count in con.execute(TABLE_COUNTS).fetchall():
             typer.echo(f"{table}: {count}")

@@ -5,13 +5,20 @@ import type { RouteBase } from "../../../shell/package";
 import { type AtlasRoute, isAtlasRoute } from "../model/route";
 import type { AtlasSnapshot } from "../model/schema";
 import { blastRadius } from "../scene/blast";
-import { buildUnifiedGraph } from "../scene/layout";
-import type { AtlasZoomScale } from "../scene/types";
-import { buildViewGraph, visibleEdgesFor } from "../scene/view-graph";
+import { buildRawAtlasData } from "../scene/layout";
+import type { AtlasLocalOverrides } from "../scene/types";
+import {
+  buildViewGraphFromRaw,
+  DEFAULT_VISIBLE_KINDS,
+  matchingRawNodeIds,
+  visibleEdgesFor,
+} from "../scene/view-graph";
 import { useAtlas } from "../tabs/atlas-context";
 import { AtlasCanvas, type AtlasCanvasProbe } from "./atlas-canvas";
 import { AtlasHud } from "./atlas-hud";
 import { AtlasInspector } from "./atlas-inspector";
+
+const EMPTY_LOCAL_OVERRIDES: AtlasLocalOverrides = new Map();
 
 function AtlasReady({
   snapshot,
@@ -25,44 +32,36 @@ function AtlasReady({
     query,
     blastEnabled,
     setBlastEnabled,
-    visibleKinds,
-    groupBy,
-    setGroupBy,
     hideTests,
     setHideTests,
-    focusMode,
-    setFocusMode,
     edgeLayer,
     setEdgeLayer,
     tourIndex,
     setTourTotal,
     stepTour,
-    localOverrides,
-    toggleLocalKind,
-    clearLocalOverrides,
-    clearAllFilters,
   } = useAtlas();
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(route.node);
-  const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const [traceLensId, setTraceLensId] = useState<string | null>(null);
-  const [zoomScale, setZoomScale] = useState<AtlasZoomScale>("overview");
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [tidyNonce, setTidyNonce] = useState(0);
   const probe = useRef<AtlasCanvasProbe | null>(null);
 
-  const baseGraph = useMemo(() => buildUnifiedGraph(snapshot), [snapshot]);
-  const { graph, highlightedNodes, childKindCounts } = useMemo(
+  const rawData = useMemo(() => buildRawAtlasData(snapshot), [snapshot]);
+  const highlightedNodes = useMemo(
+    () => matchingRawNodeIds(rawData.rawNodes, activeIssues, query),
+    [rawData.rawNodes, activeIssues, query],
+  );
+  const graph = useMemo(
     () =>
-      buildViewGraph(baseGraph, {
-        visibleKinds,
-        groupBy,
+      buildViewGraphFromRaw(rawData, {
+        visibleKinds: DEFAULT_VISIBLE_KINDS,
+        groupBy: "folders",
         hideTests,
-        focusMode,
-        localOverrides,
-        activeIssues,
-        query,
+        focusMode: false,
+        localOverrides: EMPTY_LOCAL_OVERRIDES,
+        matched: null,
       }),
-    [baseGraph, visibleKinds, groupBy, hideTests, focusMode, localOverrides, activeIssues, query],
+    [rawData, hideTests],
   );
   const nodeById = useMemo(() => new Map(graph.nodes.map((n) => [n.id, n])), [graph.nodes]);
   const nodeTitles = useMemo(() => new Map(graph.nodes.map((n) => [n.id, n.title])), [graph.nodes]);
@@ -89,12 +88,11 @@ function AtlasReady({
     () =>
       visibleEdgesFor(graph, {
         selectedNodeId: traceLensId ?? activeNode?.id ?? null,
-        hoveredNodeId,
         blastEdgeIds: blast?.edgeIds ?? null,
         activeIssues,
         edgeLayer,
       }),
-    [graph, activeNode, traceLensId, hoveredNodeId, blast, activeIssues, edgeLayer],
+    [graph, activeNode, traceLensId, blast, activeIssues, edgeLayer],
   );
   const visibleEdgeIds = useMemo(() => new Set(scene.edges.map((e) => e.id)), [scene.edges]);
 
@@ -148,22 +146,15 @@ function AtlasReady({
     if (target) probe.current?.centerOn(target.rect);
   };
 
-  const layoutKey = `${groupBy}:${focusMode}:${hideTests}:${tidyNonce}`;
+  const layoutKey = `${hideTests}:${tidyNonce}`;
 
   return (
     <div className="editor atlas-stage">
       <AtlasHud
-        zoomScale={zoomScale}
-        onJumpScale={(scale) => probe.current?.jumpToScale(scale, activeNode?.rect)}
         edgeLayer={edgeLayer}
         onEdgeLayerChange={setEdgeLayer}
-        groupBy={groupBy}
-        onGroupByChange={setGroupBy}
         hideTests={hideTests}
         onHideTestsChange={setHideTests}
-        focusMode={focusMode}
-        onFocusModeChange={setFocusMode}
-        hasActiveFilter={activeIssues.size > 0 || query.trim().length > 0}
         totalNodes={graph.nodes.length}
         highlightedCount={highlightedNodes ? highlightedNodes.size : null}
       />
@@ -173,24 +164,13 @@ function AtlasReady({
         layoutKey={layoutKey}
         highlightedNodes={highlightedNodes}
         selectedNodeId={activeNode?.id ?? null}
-        hoveredNodeId={hoveredNodeId}
         traceLensId={traceLensId}
         selectedEdgeId={selectedEdgeId}
         visibleEdgeIds={visibleEdgeIds}
         blast={blast}
         panelOpen={panelOpen}
-        visibleKinds={visibleKinds}
-        localOverrides={localOverrides}
-        childKindCounts={childKindCounts}
-        blastEnabled={blastEnabled}
-        onHoverNode={setHoveredNodeId}
         onToggleTraceLens={(id) => setTraceLensId((cur) => (cur === id ? null : id))}
-        onScaleChange={setZoomScale}
-        onToggleBlast={() => setBlastEnabled(!blastEnabled)}
-        onToggleLocalKind={toggleLocalKind}
-        onClearLocalOverrides={clearLocalOverrides}
         onTidy={() => setTidyNonce((n) => n + 1)}
-        onClearFilters={clearAllFilters}
         onSelectNode={(id) => {
           setSelectedNodeId(id);
           setSelectedEdgeId(null);
@@ -214,11 +194,6 @@ function AtlasReady({
           blast={blast}
           blastEnabled={blastEnabled}
           onBlastEnabledChange={setBlastEnabled}
-          visibleKinds={visibleKinds}
-          localOverrides={localOverrides}
-          childCounts={activeNode ? childKindCounts.get(activeNode.id) : undefined}
-          onToggleLocalKind={toggleLocalKind}
-          onClearLocalOverrides={clearLocalOverrides}
           nodeTitles={nodeTitles}
           onFocusNode={focusNode}
           onClose={() => {
@@ -247,7 +222,7 @@ export function AtlasScreen({ route }: { readonly route: RouteBase }) {
       <div className="atlas-state">
         <h2>Atlas snapshot not found</h2>
         <p>{state.message}</p>
-        <code className="atlas-cmd">cd atlas && uv run atlas sync --deep</code>
+        <code className="atlas-cmd">atlas sync --deep</code>
         <Button type="button" onClick={refresh}>
           Retry
         </Button>

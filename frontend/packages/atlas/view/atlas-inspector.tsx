@@ -5,12 +5,7 @@ import { type AtlasSnippet, fetchAtlasSnippet } from "../api/client";
 import { isRealTypeDrift, issueLabel } from "../model/labels";
 import type { AtlasSnapshot } from "../model/schema";
 import type { BlastResult } from "../scene/blast";
-import type {
-  AtlasGraphEdge,
-  AtlasGraphNode,
-  AtlasLocalOverrides,
-  AtlasNodeKind,
-} from "../scene/types";
+import type { AtlasGraphEdge, AtlasGraphNode } from "../scene/types";
 
 interface AtlasInspectorProps {
   readonly snapshot: AtlasSnapshot;
@@ -20,11 +15,6 @@ interface AtlasInspectorProps {
   readonly blast: BlastResult | null;
   readonly blastEnabled: boolean;
   readonly onBlastEnabledChange: (value: boolean) => void;
-  readonly visibleKinds: ReadonlySet<AtlasNodeKind>;
-  readonly localOverrides: AtlasLocalOverrides;
-  readonly childCounts: Readonly<Record<AtlasNodeKind, number>> | undefined;
-  readonly onToggleLocalKind: (nodeId: string, kind: AtlasNodeKind, fallback: boolean) => void;
-  readonly onClearLocalOverrides: (nodeId?: string) => void;
   readonly nodeTitles: ReadonlyMap<string, string>;
   readonly onFocusNode: (id: string) => void;
   readonly onClose: () => void;
@@ -70,67 +60,6 @@ function NeighborList({
             {nodeTitles.get(id) ?? id}
           </button>
         ))}
-      </div>
-    </Section>
-  );
-}
-
-const LOCAL_KINDS: readonly { readonly kind: AtlasNodeKind; readonly label: string }[] = [
-  { kind: "file", label: "Files" },
-  { kind: "class", label: "Classes" },
-  { kind: "function", label: "Functions" },
-  { kind: "variable", label: "Variables" },
-];
-
-function LocalKindToggles({
-  node,
-  visibleKinds,
-  localOverrides,
-  childCounts,
-  onToggleLocalKind,
-  onClearLocalOverrides,
-}: {
-  readonly node: AtlasGraphNode;
-  readonly visibleKinds: ReadonlySet<AtlasNodeKind>;
-  readonly localOverrides: AtlasLocalOverrides;
-  readonly childCounts: Readonly<Record<AtlasNodeKind, number>> | undefined;
-  readonly onToggleLocalKind: (nodeId: string, kind: AtlasNodeKind, fallback: boolean) => void;
-  readonly onClearLocalOverrides: (nodeId?: string) => void;
-}) {
-  if ((node.kind !== "folder" && node.kind !== "file") || !childCounts) return null;
-  const items = LOCAL_KINDS.filter(
-    (item) => !(node.kind === "file" && item.kind === "file") && childCounts[item.kind] > 0,
-  );
-  if (items.length === 0) return null;
-  const hasOverride = localOverrides.has(node.id);
-  return (
-    <Section title="Show inside">
-      <div className="atlas-local-toggles">
-        {items.map((item) => {
-          const active = localOverrides.get(node.id)?.[item.kind] ?? visibleKinds.has(item.kind);
-          return (
-            <button
-              key={item.kind}
-              type="button"
-              className="atlas-local-btn"
-              aria-pressed={active}
-              data-active={active ? "" : undefined}
-              onClick={() => onToggleLocalKind(node.id, item.kind, visibleKinds.has(item.kind))}
-            >
-              <span>{item.label}</span>
-              <span className="atlas-badge-count">{childCounts[item.kind]}</span>
-            </button>
-          );
-        })}
-        {hasOverride ? (
-          <button
-            type="button"
-            className="atlas-clear-btn"
-            onClick={() => onClearLocalOverrides(node.id)}
-          >
-            Reset
-          </button>
-        ) : null}
       </div>
     </Section>
   );
@@ -199,11 +128,6 @@ function NodeDetails({
   blast,
   blastEnabled,
   onBlastEnabledChange,
-  visibleKinds,
-  localOverrides,
-  childCounts,
-  onToggleLocalKind,
-  onClearLocalOverrides,
   nodeTitles,
   onFocusNode,
 }: {
@@ -213,11 +137,6 @@ function NodeDetails({
   readonly blast: BlastResult | null;
   readonly blastEnabled: boolean;
   readonly onBlastEnabledChange: (value: boolean) => void;
-  readonly visibleKinds: ReadonlySet<AtlasNodeKind>;
-  readonly localOverrides: AtlasLocalOverrides;
-  readonly childCounts: Readonly<Record<AtlasNodeKind, number>> | undefined;
-  readonly onToggleLocalKind: (nodeId: string, kind: AtlasNodeKind, fallback: boolean) => void;
-  readonly onClearLocalOverrides: (nodeId?: string) => void;
   readonly nodeTitles: ReadonlyMap<string, string>;
   readonly onFocusNode: (id: string) => void;
 }) {
@@ -295,15 +214,6 @@ function NodeDetails({
           </Button>
         </div>
       ) : null}
-
-      <LocalKindToggles
-        node={node}
-        visibleKinds={visibleKinds}
-        localOverrides={localOverrides}
-        childCounts={childCounts}
-        onToggleLocalKind={onToggleLocalKind}
-        onClearLocalOverrides={onClearLocalOverrides}
-      />
 
       {blast ? (
         <>
@@ -533,11 +443,6 @@ export function AtlasInspector({
   blast,
   blastEnabled,
   onBlastEnabledChange,
-  visibleKinds,
-  localOverrides,
-  childCounts,
-  onToggleLocalKind,
-  onClearLocalOverrides,
   nodeTitles,
   onFocusNode,
   onClose,
@@ -566,11 +471,6 @@ export function AtlasInspector({
           blast={blast}
           blastEnabled={blastEnabled}
           onBlastEnabledChange={onBlastEnabledChange}
-          visibleKinds={visibleKinds}
-          localOverrides={localOverrides}
-          childCounts={childCounts}
-          onToggleLocalKind={onToggleLocalKind}
-          onClearLocalOverrides={onClearLocalOverrides}
           nodeTitles={nodeTitles}
           onFocusNode={onFocusNode}
         />

@@ -11,8 +11,7 @@ import type {
   AtlasSeverity,
 } from "./types";
 
-const ROOT_ID = "root:sosho";
-const TOOLS_ID = "group:tools";
+export const ROOT_ID = "root";
 
 interface MutableNodeMeta {
   readonly id: string;
@@ -53,12 +52,10 @@ function shortUnitTitle(unit: string): string {
 }
 
 function parentUnitOf(unit: string): string {
-  if (unit === TOOLS_ID) return ROOT_ID;
   if (unit.endsWith(":tests")) return unit.slice(0, -":tests".length);
   const slash = unit.lastIndexOf("/");
   if (slash >= 0) return unit.slice(0, slash);
-  if (unit === "frontend" || unit === "backend") return ROOT_ID;
-  return TOOLS_ID;
+  return ROOT_ID;
 }
 
 function docFolderOf(docPath: string): string {
@@ -98,20 +95,6 @@ function ensureFolderChain(
   useDocParent: boolean,
 ): void {
   if (metaMap.has(folderId)) return;
-  if (folderId === TOOLS_ID) {
-    metaMap.set(
-      TOOLS_ID,
-      createMeta({
-        id: TOOLS_ID,
-        kind: "folder",
-        subtype: null,
-        title: "tools",
-        subtitle: "scripts and containers",
-        parentId: ROOT_ID,
-      }),
-    );
-    return;
-  }
   const parentId = useDocParent ? docFolderOf(folderId) : parentUnitOf(folderId);
   if (parentId !== folderId) ensureFolderChain(parentId, metaMap, useDocParent);
   metaMap.set(
@@ -136,7 +119,7 @@ function addFoldersAndFiles(snapshot: AtlasSnapshot, metaMap: Map<string, Mutabl
       id: ROOT_ID,
       kind: "folder",
       subtype: null,
-      title: "sosho",
+      title: snapshot.meta.repo_name?.trim() || "Repository",
       subtitle: `${totalFiles} files · ${totalLoc} lines`,
       parentId: null,
     }),
@@ -633,7 +616,12 @@ function toRawNode(meta: MutableNodeMeta): RawNode {
   };
 }
 
-export function buildUnifiedGraph(snapshot: AtlasSnapshot): AtlasGraph {
+export interface RawAtlasData {
+  readonly rawNodes: readonly RawNode[];
+  readonly depEdges: readonly AtlasGraphEdge[];
+}
+
+export function buildRawAtlasData(snapshot: AtlasSnapshot): RawAtlasData {
   const metaMap = new Map<string, MutableNodeMeta>();
   addFoldersAndFiles(snapshot, metaMap);
   const refsByFile = addSymbols(snapshot, metaMap);
@@ -646,6 +634,11 @@ export function buildUnifiedGraph(snapshot: AtlasSnapshot): AtlasGraph {
   }
 
   const depEdges = buildDependencyEdges(snapshot, metaMap, refsByFile);
+  return { rawNodes, depEdges };
+}
+
+export function buildUnifiedGraph(snapshot: AtlasSnapshot): AtlasGraph {
+  const { rawNodes, depEdges } = buildRawAtlasData(snapshot);
   return layoutPhysicsGraph(rawNodes, depEdges);
 }
 

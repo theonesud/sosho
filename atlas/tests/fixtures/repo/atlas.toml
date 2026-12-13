@@ -1,0 +1,30 @@
+api_prefix = "/api"
+fetch_wrappers = [
+  "fetch",
+  "apiUrl",
+  "request",
+  "requestEmpty",
+  "get",
+  "post",
+  "put",
+  "patch",
+  "delete",
+]
+exclude_dirs = [
+  "atlas",
+  ".agents",
+  "node_modules",
+  ".venv",
+  ".git",
+  "dist",
+  "build",
+]
+exclude_paths = ["packages/yue2"]
+ts_projects = ["frontend"]
+py_projects = ["backend"]
+domain_roots = [
+  "backend/routes/*",
+  "backend/packages/*",
+  "backend/database/*",
+  "frontend/packages/*",
+]

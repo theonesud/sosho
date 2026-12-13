@@ -1,6 +1,6 @@
 import type { Point, Rect, Scene, SceneEdge } from "../../../shell/canvas/scene";
 import { isTestUnit } from "../model/labels";
-import { matchingNodeIds } from "./layout";
+import { matchingNodeIds, type RawAtlasData, ROOT_ID } from "./layout";
 import { layoutPhysicsGraph, type RawNode } from "./physics";
 import type {
   AtlasEdgeLayer,
@@ -13,8 +13,6 @@ import type {
   AtlasSeverity,
   AtlasViewFilter,
 } from "./types";
-
-const ROOT_ID = "root:sosho";
 
 export const DEFAULT_VISIBLE_KINDS: ReadonlySet<AtlasNodeKind> = new Set([
   "folder",
@@ -30,23 +28,20 @@ export interface ViewGraphResult {
   readonly childKindCounts: ReadonlyMap<string, Readonly<Record<AtlasNodeKind, number>>>;
 }
 
-export function isTestNode(node: AtlasGraphNode): boolean {
+export function isTestNode(node: RawNode): boolean {
   if (node.unit && (isTestUnit(node.unit) || node.unit.endsWith(":tests"))) return true;
   const target = node.filePath ?? node.id;
   return /(\.test\.|\.spec\.|\/tests\/|:tests$|test_[^/]+\.py$)/.test(target);
 }
 
-export function featureBucketOf(node: AtlasGraphNode): string {
+export function featureBucketOf(node: RawNode): string {
   const raw = node.unit ?? node.filePath ?? node.id;
-  const pkgMatch = /^(?:frontend|backend)\/(?:packages|routes|database)\/([^/:]+)/.exec(raw);
-  if (pkgMatch?.[1]) return pkgMatch[1];
   const parts = raw
     .replace(/:tests$/, "")
     .split("/")
     .filter(Boolean);
-  if (parts.length >= 2 && (parts[0] === "frontend" || parts[0] === "backend")) {
-    return parts[1] ?? raw;
-  }
+  if (node.unit) return parts[parts.length - 1] ?? "root";
+  if (parts.length >= 2) return parts[parts.length - 2] ?? "root";
   return parts[0] ?? "root";
 }
 
@@ -55,11 +50,11 @@ function emptyCounts(): Record<AtlasNodeKind, number> {
 }
 
 function computeChildKindCounts(
-  baseGraph: AtlasGraph,
-  byId: ReadonlyMap<string, AtlasGraphNode>,
+  nodes: readonly RawNode[],
+  byId: ReadonlyMap<string, RawNode>,
 ): ReadonlyMap<string, Readonly<Record<AtlasNodeKind, number>>> {
   const counts = new Map<string, Record<AtlasNodeKind, number>>();
-  for (const node of baseGraph.nodes) {
+  for (const node of nodes) {
     let cur = node.parentId;
     while (cur) {
       const parent = byId.get(cur);
@@ -78,10 +73,58 @@ function computeChildKindCounts(
   return counts;
 }
 
+export function computeChildKindCountsFromRaw(
+  rawNodes: readonly RawNode[],
+): ReadonlyMap<string, Readonly<Record<AtlasNodeKind, number>>> {
+  const byId = new Map(rawNodes.map((n) => [n.id, n]));
+  return computeChildKindCounts(rawNodes, byId);
+}
+
+export function matchingRawNodeIds(
+  rawNodes: readonly RawNode[],
+  activeIssues: ReadonlySet<AtlasIssueKey>,
+  query: string,
+): ReadonlySet<string> | null {
+  const needle = query.trim().toLowerCase();
+  const hasFilter = activeIssues.size > 0;
+  if (!hasFilter && !needle) return null;
+
+  const byId = new Map(rawNodes.map((n) => [n.id, n]));
+  const matched = new Set<string>();
+
+  for (const node of rawNodes) {
+    const queryOk =
+      !needle ||
+      node.title.toLowerCase().includes(needle) ||
+      node.id.toLowerCase().includes(needle) ||
+      (node.filePath?.toLowerCase().includes(needle) ?? false);
+    if (!queryOk) continue;
+
+    let issueOk = !hasFilter;
+    if (hasFilter) {
+      if (activeIssues.has("all_issues") && node.issues.size > 0) issueOk = true;
+      for (const key of activeIssues) {
+        if (key !== "all_issues" && node.issues.has(key)) {
+          issueOk = true;
+          break;
+        }
+      }
+    }
+    if (!issueOk) continue;
+
+    let current: string | null = node.id;
+    while (current && !matched.has(current)) {
+      matched.add(current);
+      current = byId.get(current)?.parentId ?? null;
+    }
+  }
+  return matched;
+}
+
 function isNodeVisible(
-  node: AtlasGraphNode,
-  byId: ReadonlyMap<string, AtlasGraphNode>,
-  filter: AtlasViewFilter,
+  node: RawNode,
+  byId: ReadonlyMap<string, RawNode>,
+  filter: Pick<AtlasViewFilter, "hideTests" | "focusMode" | "localOverrides" | "visibleKinds">,
   matched: ReadonlySet<string> | null,
 ): boolean {
   if (node.id === ROOT_ID) return true;
@@ -99,7 +142,7 @@ function isNodeVisible(
   return filter.visibleKinds.has(node.kind);
 }
 
-function toRawNode(node: AtlasGraphNode, parentId: string | null): RawNode {
+function toRawNode(node: RawNode, parentId: string | null): RawNode {
   return {
     id: node.id,
     kind: node.kind,
@@ -127,8 +170,8 @@ function toRawNode(node: AtlasGraphNode, parentId: string | null): RawNode {
 }
 
 function nearestVisibleAncestor(
-  node: AtlasGraphNode,
-  byId: ReadonlyMap<string, AtlasGraphNode>,
+  node: RawNode,
+  byId: ReadonlyMap<string, RawNode>,
   visibleIds: ReadonlySet<string>,
 ): string | null {
   let cur = node.parentId;
@@ -140,7 +183,7 @@ function nearestVisibleAncestor(
 }
 
 function groupSpecFor(
-  node: AtlasGraphNode,
+  node: RawNode,
   groupBy: AtlasGroupBy,
 ): { readonly id: string; readonly title: string } {
   if (groupBy === "feature") {
@@ -157,8 +200,8 @@ function groupSpecFor(
 }
 
 function buildFolderGrouped(
-  visibleNodes: readonly AtlasGraphNode[],
-  byId: ReadonlyMap<string, AtlasGraphNode>,
+  visibleNodes: readonly RawNode[],
+  byId: ReadonlyMap<string, RawNode>,
 ): RawNode[] {
   const visibleIds = new Set(visibleNodes.map((n) => n.id));
   const rawNodes: RawNode[] = [];
@@ -176,8 +219,8 @@ function worstSeverity(a: AtlasSeverity, b: AtlasSeverity): AtlasSeverity {
 }
 
 function buildDynamicGrouped(
-  visibleNodes: readonly AtlasGraphNode[],
-  byId: ReadonlyMap<string, AtlasGraphNode>,
+  visibleNodes: readonly RawNode[],
+  byId: ReadonlyMap<string, RawNode>,
   groupBy: Exclude<AtlasGroupBy, "folders">,
 ): RawNode[] {
   const rootNode = byId.get(ROOT_ID);
@@ -225,7 +268,7 @@ function buildDynamicGrouped(
 
 function resolveVisibleEndpoint(
   id: string,
-  byId: ReadonlyMap<string, AtlasGraphNode>,
+  byId: ReadonlyMap<string, RawNode>,
   visibleIds: ReadonlySet<string>,
 ): string | null {
   if (visibleIds.has(id)) return id;
@@ -239,7 +282,7 @@ function resolveVisibleEndpoint(
 
 function remapDepEdges(
   depEdges: readonly AtlasGraphEdge[],
-  byId: ReadonlyMap<string, AtlasGraphNode>,
+  byId: ReadonlyMap<string, RawNode>,
   visibleIds: ReadonlySet<string>,
 ): AtlasGraphEdge[] {
   const result: AtlasGraphEdge[] = [];
@@ -256,20 +299,40 @@ function remapDepEdges(
   return result;
 }
 
-export function buildViewGraph(baseGraph: AtlasGraph, filter: AtlasViewFilter): ViewGraphResult {
-  const byId = new Map(baseGraph.nodes.map((n) => [n.id, n]));
-  const childKindCounts = computeChildKindCounts(baseGraph, byId);
-  const matched = matchingNodeIds(baseGraph, filter.activeIssues, filter.query);
-  const visibleNodes = baseGraph.nodes.filter((node) => isNodeVisible(node, byId, filter, matched));
-
+export function buildViewGraphFromRaw(
+  raw: RawAtlasData,
+  filter: Omit<AtlasViewFilter, "activeIssues" | "query"> & {
+    readonly matched: ReadonlySet<string> | null;
+  },
+): AtlasGraph {
+  const byId = new Map(raw.rawNodes.map((n) => [n.id, n]));
+  const visibleNodes = raw.rawNodes.filter((node) =>
+    isNodeVisible(node, byId, filter, filter.matched),
+  );
   const rawNodes =
     filter.groupBy === "folders"
       ? buildFolderGrouped(visibleNodes, byId)
       : buildDynamicGrouped(visibleNodes, byId, filter.groupBy);
-
   const rawIds = new Set(rawNodes.map((n) => n.id));
-  const depEdges = remapDepEdges(baseGraph.depEdges, byId, rawIds);
-  const graph = layoutPhysicsGraph(rawNodes, depEdges);
+  const depEdges = remapDepEdges(raw.depEdges, byId, rawIds);
+  return layoutPhysicsGraph(rawNodes, depEdges);
+}
+
+export function buildViewGraph(baseGraph: AtlasGraph, filter: AtlasViewFilter): ViewGraphResult {
+  const byId = new Map(baseGraph.nodes.map((n) => [n.id, n]));
+  const childKindCounts = computeChildKindCounts(baseGraph.nodes, byId);
+  const matched = matchingNodeIds(baseGraph, filter.activeIssues, filter.query);
+  const graph = buildViewGraphFromRaw(
+    { rawNodes: baseGraph.nodes, depEdges: baseGraph.depEdges },
+    {
+      visibleKinds: filter.visibleKinds,
+      groupBy: filter.groupBy,
+      hideTests: filter.hideTests,
+      focusMode: filter.focusMode,
+      localOverrides: filter.localOverrides,
+      matched,
+    },
+  );
   return {
     graph,
     highlightedNodes: filter.focusMode ? null : matched,

@@ -49,8 +49,10 @@ def test_quality_journey(tmp_path: Path) -> None:
     finally:
         con.close()
 
+    existing_toml = (repo / "atlas.toml").read_text(encoding="utf-8")
     (repo / "atlas.toml").write_text(
-        "long_function_loc = 12\nlarge_file_loc = 30\nmany_params_count = 4\n", encoding="utf-8"
+        f"{existing_toml}\nlong_function_loc = 12\nlarge_file_loc = 30\nmany_params_count = 4\n",
+        encoding="utf-8",
     )
     res = runner.invoke(app, ["sync", "--deep", *opts])
     assert res.exit_code == 0, res.output

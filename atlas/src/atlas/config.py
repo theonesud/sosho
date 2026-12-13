@@ -10,9 +10,7 @@ class Config:
     api_prefix: str = "/api"
     fetch_wrappers: tuple[str, ...] = (
         "fetch",
-        "apiUrl",
         "request",
-        "requestEmpty",
         "get",
         "post",
         "put",
@@ -20,33 +18,18 @@ class Config:
         "delete",
     )
     exclude_dirs: tuple[str, ...] = (
-        "atlas",
-        ".agents",
         "node_modules",
         ".venv",
         ".git",
         "dist",
         "build",
     )
-    exclude_paths: tuple[str, ...] = (
-        "packages/memory",
-        "packages/memory-graph",
-        "packages/yue2",
-        "docker/Dockerfile.yue2-gateway",
-        ".pi",
-        ".agents/skills",
-        "models",
-    )
+    exclude_paths: tuple[str, ...] = ()
     unit_depth: int = 3
     python_roots: tuple[str, ...] | None = None
-    ts_projects: tuple[str, ...] = ("frontend",)
-    py_projects: tuple[str, ...] = ("backend",)
-    domain_roots: tuple[str, ...] = (
-        "backend/routes/*",
-        "backend/packages/*",
-        "backend/database/*",
-        "frontend/packages/*",
-    )
+    ts_projects: tuple[str, ...] = ()
+    py_projects: tuple[str, ...] = ()
+    domain_roots: tuple[str, ...] = ()
     dup_min_tokens: int = 70
     long_function_loc: int = 60
     complex_function_branches: int = 10

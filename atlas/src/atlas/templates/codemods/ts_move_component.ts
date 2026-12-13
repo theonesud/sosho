@@ -1,7 +1,7 @@
 import { Project } from "ts-morph";
 
 const args = process.argv.slice(2);
-const tsconfig = args[0] ?? "frontend/tsconfig.json";
+const tsconfig = args[0] ?? "tsconfig.json";
 const srcPath = args[1];
 const dstPath = args[2];
 

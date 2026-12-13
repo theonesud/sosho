@@ -3,6 +3,7 @@ import { z } from "zod";
 export const atlasMetaSchema = z.object({
   generated_at: z.string(),
   deep: z.boolean(),
+  repo_name: z.string().optional(),
   counts: z.record(z.string(), z.number()),
 });
 

@@ -99,6 +99,7 @@ export interface AtlasHull {
   readonly id: string;
   readonly kind: "folder" | "file";
   readonly parentId: string | null;
+  readonly depth?: number;
   readonly title: string;
   readonly subtitle: string;
   readonly severity: AtlasSeverity;

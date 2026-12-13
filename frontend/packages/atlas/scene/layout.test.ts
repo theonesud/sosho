@@ -202,7 +202,7 @@ describe("atlas unified layout", () => {
     const graph = buildUnifiedGraph(sample);
     const byId = new Map(graph.nodes.map((n) => [n.id, n]));
 
-    const root = byId.get("root:sosho");
+    const root = byId.get("root");
     const fe = byId.get("frontend");
     const feShell = byId.get("frontend/shell");
     const fileA = byId.get("backend/routes/a.py");
@@ -283,7 +283,7 @@ describe("atlas unified layout", () => {
     const matched = matchingNodeIds(graph, new Set<AtlasIssueKey>(["doc_drift"]), "");
     expect(matched?.has("docs/guide.md")).toBe(true);
     expect(matched?.has("docs")).toBe(true);
-    expect(matched?.has("root:sosho")).toBe(true);
+    expect(matched?.has("root")).toBe(true);
     expect(matched?.has("frontend/shell/b.ts")).toBe(false);
 
     const counts = collectIssueCounts(sample);

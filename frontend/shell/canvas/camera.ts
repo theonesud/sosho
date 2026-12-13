@@ -220,6 +220,7 @@ export interface Camera {
   readonly panning: boolean;
   readonly onPointerDown: (event: ReactPointerEvent) => void;
   readonly fit: () => void;
+  readonly fitRect: (rect: Rect) => void;
   readonly reveal: (rect: Rect) => void;
   readonly centerOn: (rect: Rect, minZoom?: number) => void;
   readonly pin: (path: string) => void;
@@ -515,6 +516,19 @@ export function useCamera(
     else motion.jump(target);
   }, [frame, motion, bounds]);
 
+  const fitRect = useCallback(
+    (rect: Rect) => {
+      const size = frameSize(frame, latest.current.panelOpen);
+      if (!size) return;
+      moved.current = true;
+      const target = fitView(rect, size, CANVAS_FIT_INSET, bounds);
+      const timing = tweenTiming();
+      if (timing) motion.tween(target, timing);
+      else motion.jump(target);
+    },
+    [frame, motion, bounds],
+  );
+
   const reveal = useCallback(
     (rect: Rect) => {
       const size = frameSize(frame, latest.current.panelOpen);
@@ -598,6 +612,7 @@ export function useCamera(
     panning,
     onPointerDown,
     fit,
+    fitRect,
     reveal,
     centerOn,
     pin,

@@ -22,9 +22,9 @@ function makeNode(partial: Partial<RawNode> & Pick<RawNode, "id" | "kind" | "tit
 describe("compound physics simulation", () => {
   it("produces deterministic settled layouts and encloses symbols in file and folder hulls", () => {
     const rawNodes: RawNode[] = [
-      makeNode({ id: "root:sosho", kind: "folder", title: "sosho" }),
-      makeNode({ id: "backend", kind: "folder", title: "backend", parentId: "root:sosho" }),
-      makeNode({ id: "frontend", kind: "folder", title: "frontend", parentId: "root:sosho" }),
+      makeNode({ id: "root", kind: "folder", title: "Repository" }),
+      makeNode({ id: "backend", kind: "folder", title: "backend", parentId: "root" }),
+      makeNode({ id: "frontend", kind: "folder", title: "frontend", parentId: "root" }),
       makeNode({ id: "backend/a.py", kind: "file", title: "a.py", parentId: "backend", loc: 40 }),
       makeNode({ id: "frontend/b.ts", kind: "file", title: "b.ts", parentId: "frontend", loc: 50 }),
       makeNode({

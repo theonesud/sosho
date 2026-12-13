@@ -1,5 +1,6 @@
 import type { Point, Rect, Scene, SceneEdge, SceneNode } from "../../../shell/canvas/scene";
-import { boundsOfPoints, centerOfBounds, expandPointRing, paddedHull } from "./hulls";
+import { buildFolderTree, type FolderTree, packHierarchy } from "./hierarchy";
+import { boundsOfPoints, centerOfBounds, paddedHull } from "./hulls";
 import type {
   AtlasGraph,
   AtlasGraphEdge,
@@ -142,7 +143,7 @@ function applyRepulsion(node: QuadNode | null, body: Body, repelK: number, theta
   const distSq = dx * dx + dy * dy + 16;
   const dist = Math.sqrt(distSq);
   if (node.bodyIdx !== -1 || (node.half * 2) / dist < theta) {
-    const force = (repelK * node.mass) / distSq;
+    const force = Math.min((repelK * node.mass) / distSq, 8);
     body.vx += (dx / dist) * force;
     body.vy += (dy / dist) * force;
     return;
@@ -159,31 +160,29 @@ function worstSeverity(a: AtlasSeverity, b: AtlasSeverity): AtlasSeverity {
   return "ok";
 }
 
-function resolveContainerIds(rawNodes: readonly RawNode[]): {
-  readonly byId: Map<string, RawNode>;
-  readonly fileOf: Map<string, string | null>;
-  readonly folderOf: Map<string, string | null>;
-} {
-  const byId = new Map(rawNodes.map((n) => [n.id, n]));
-  const fileOf = new Map<string, string | null>();
-  const folderOf = new Map<string, string | null>();
-  for (const n of rawNodes) {
-    let fId: string | null = null;
-    let dId: string | null = null;
-    let cur: RawNode | undefined = n;
-    while (cur) {
-      if (cur.kind === "file" && !fId) fId = cur.id;
-      if (cur.kind === "folder" && cur.id !== "root:sosho" && !dId) dId = cur.id;
-      cur = cur.parentId ? byId.get(cur.parentId) : undefined;
-    }
-    fileOf.set(n.id, fId);
-    folderOf.set(n.id, dId);
+function computeFileRadii(
+  rawNodes: readonly RawNode[],
+  fileOf: ReadonlyMap<string, string | null>,
+): Map<string, number> {
+  const symbolCountByFile = new Map<string, number>();
+  for (const raw of rawNodes) {
+    if (raw.kind === "folder" || raw.kind === "file") continue;
+    const fid = fileOf.get(raw.id);
+    if (fid) symbolCountByFile.set(fid, (symbolCountByFile.get(fid) ?? 0) + 1);
   }
-  return { byId, fileOf, folderOf };
+  const fileRadii = new Map<string, number>();
+  for (const raw of rawNodes) {
+    if (raw.kind !== "file") continue;
+    const count = symbolCountByFile.get(raw.id) ?? 0;
+    fileRadii.set(raw.id, count === 0 ? 34 : Math.max(38, Math.sqrt(count) * 26 + 22));
+  }
+  return fileRadii;
 }
+
 export class PhysicsSimulation {
   readonly rawNodes: readonly RawNode[];
   readonly depEdges: readonly AtlasGraphEdge[];
+  readonly folderTree: FolderTree;
   readonly bodies: Body[];
   readonly indexById: Map<string, number>;
   readonly springs: Spring[];
@@ -200,6 +199,7 @@ export class PhysicsSimulation {
   constructor(rawNodes: readonly RawNode[], depEdges: readonly AtlasGraphEdge[]) {
     this.rawNodes = rawNodes;
     this.depEdges = depEdges;
+    this.folderTree = buildFolderTree(rawNodes);
     this.bodies = [];
     this.indexById = new Map();
     this.springs = [];
@@ -207,50 +207,32 @@ export class PhysicsSimulation {
     this.fileBodies = [];
     this.fileIndices = new Map();
     this.folderIndices = new Map();
-    this.folderCenters = new Map();
-    this.folderRadius = new Map();
-    this.fileCenters = new Map();
+    const fileRadii = computeFileRadii(rawNodes, this.folderTree.fileOf);
+    const packed = packHierarchy(this.folderTree, fileRadii);
+    this.folderCenters = packed.folderCenters;
+    this.folderRadius = packed.folderRadii;
+    this.fileCenters = packed.fileCenters;
 
-    const { fileOf, folderOf } = resolveContainerIds(rawNodes);
-    const symbolCountByFile = new Map<string, number>();
-    for (const raw of rawNodes) {
-      if (raw.kind === "folder" || raw.kind === "file") continue;
-      const fid = fileOf.get(raw.id);
-      if (fid) symbolCountByFile.set(fid, (symbolCountByFile.get(fid) ?? 0) + 1);
-    }
+    this.initBodies(rawNodes, fileRadii);
+    this.initSprings(depEdges);
+  }
 
-    const topFolders = rawNodes.filter(
-      (n) => n.kind === "folder" && n.id !== "root:sosho" && folderOf.get(n.id) === n.id,
-    );
-    const uniqueFolders = [
-      ...new Set(rawNodes.map((n) => folderOf.get(n.id)).filter(Boolean)),
-    ] as string[];
-    const folderList = topFolders.length > 0 ? topFolders.map((f) => f.id) : uniqueFolders;
-    const cols = Math.max(1, Math.ceil(Math.sqrt(folderList.length)));
-    folderList.forEach((fid, idx) => {
-      const col = idx % cols;
-      const row = Math.floor(idx / cols);
-      const rng = mulberry32(hashSeed(fid));
-      this.folderCenters.set(fid, {
-        x: (col - (cols - 1) / 2) * 900 + (rng() - 0.5) * 60,
-        y: (row - (Math.ceil(folderList.length / cols) - 1) / 2) * 820 + (rng() - 0.5) * 60,
-      });
-    });
-
+  private initBodies(rawNodes: readonly RawNode[], fileRadii: ReadonlyMap<string, number>): void {
+    const { fileOf, nearestFolderOf } = this.folderTree;
     rawNodes.forEach((raw, idx) => {
       const fid = fileOf.get(raw.id) ?? null;
-      const did = folderOf.get(raw.id) ?? null;
-      const fCenter = (did ? this.folderCenters.get(did) : null) ?? { x: 0, y: 0 };
+      const did = nearestFolderOf.get(raw.id) ?? null;
       const rng = mulberry32(hashSeed(raw.id));
       const angle = rng() * Math.PI * 2;
-      const count = fid ? (symbolCountByFile.get(fid) ?? 0) : 0;
-      const radius =
+      const radius = raw.kind === "file" ? (fileRadii.get(raw.id) ?? 34) : nodeRadius(raw);
+      const anchor =
         raw.kind === "file"
-          ? count === 0
-            ? 34
-            : Math.max(38, Math.sqrt(count) * 26 + 22)
-          : nodeRadius(raw);
-      const spread = raw.kind === "file" ? 40 + rng() * 160 : 8 + rng() * 24;
+          ? (this.fileCenters.get(raw.id) ?? this.folderCenters.get(did ?? "") ?? { x: 0, y: 0 })
+          : raw.kind === "folder"
+            ? (this.folderCenters.get(raw.id) ?? { x: 0, y: 0 })
+            : (this.fileCenters.get(fid ?? "") ??
+              this.folderCenters.get(did ?? "") ?? { x: 0, y: 0 });
+      const spread = raw.kind === "file" || raw.kind === "folder" ? 0 : 8 + rng() * 20;
       const body: Body = {
         id: raw.id,
         index: idx,
@@ -258,20 +240,16 @@ export class PhysicsSimulation {
         radius,
         fileId: fid,
         folderId: did,
-        x: fCenter.x + Math.cos(angle) * spread,
-        y: fCenter.y + Math.sin(angle) * spread,
+        x: anchor.x + Math.cos(angle) * spread,
+        y: anchor.y + Math.sin(angle) * spread,
         vx: 0,
         vy: 0,
         pinned: false,
       };
       this.bodies.push(body);
       this.indexById.set(raw.id, idx);
-      if (raw.kind !== "folder") {
-        this.activeIndices.push(idx);
-      }
-      if (raw.kind === "file") {
-        this.fileBodies.push(body);
-      }
+      if (raw.kind !== "folder") this.activeIndices.push(idx);
+      if (raw.kind === "file") this.fileBodies.push(body);
       if (fid && raw.kind !== "file" && raw.kind !== "folder") {
         const list = this.fileIndices.get(fid) ?? [];
         list.push(idx);
@@ -283,7 +261,9 @@ export class PhysicsSimulation {
         this.folderIndices.set(did, list);
       }
     });
+  }
 
+  private initSprings(depEdges: readonly AtlasGraphEdge[]): void {
     for (const edge of depEdges) {
       const fromIdx = this.indexById.get(edge.from);
       const toIdx = this.indexById.get(edge.to);
@@ -342,7 +322,7 @@ export class PhysicsSimulation {
     for (const idx of this.activeIndices) {
       const b = this.bodies[idx];
       if (!b || b.pinned) continue;
-      applyRepulsion(root, b, 240 * alpha, 0.75);
+      applyRepulsion(root, b, 55 * alpha, 0.75);
       if (b.kind === "file") {
         const fc = b.folderId ? this.folderCenters.get(b.folderId) : undefined;
         if (fc) {
@@ -451,25 +431,30 @@ export class PhysicsSimulation {
         this.fileCenters.set(b.id, { x: b.x, y: b.y });
       }
     }
-    for (const [did, indices] of this.folderIndices) {
-      if (indices.length === 0) continue;
+    for (const folderId of this.folderTree.bottomUp) {
       let sx = 0;
       let sy = 0;
       let count = 0;
-      for (const i of indices) {
-        const b = this.bodies[i];
-        if (b && b.kind === "file") {
-          sx += b.x;
-          sy += b.y;
-          count += 1;
-        }
+      for (const fid of this.folderTree.directFilesOf.get(folderId) ?? []) {
+        const fc = this.fileCenters.get(fid);
+        if (!fc) continue;
+        sx += fc.x;
+        sy += fc.y;
+        count += 1;
+      }
+      for (const cid of this.folderTree.childFolders.get(folderId) ?? []) {
+        const cc = this.folderCenters.get(cid);
+        if (!cc) continue;
+        sx += cc.x;
+        sy += cc.y;
+        count += 1;
       }
       if (count > 0) {
-        const prev = this.folderCenters.get(did);
+        const prev = this.folderCenters.get(folderId);
         const nx = sx / count;
         const ny = sy / count;
         this.folderCenters.set(
-          did,
+          folderId,
           prev ? { x: prev.x * 0.85 + nx * 0.15, y: prev.y * 0.85 + ny * 0.15 } : { x: nx, y: ny },
         );
       }
@@ -488,67 +473,167 @@ export class PhysicsSimulation {
   }
 
   private resolveCollisions(): void {
-    const folderIds = [...this.folderCenters.keys()];
-    for (const fid of folderIds) {
-      let area = 0;
-      for (const fb of this.fileBodies) {
-        if (fb.folderId === fid) area += (fb.radius + 14) * (fb.radius + 14);
-      }
-      this.folderRadius.set(fid, Math.max(100, Math.sqrt(area) * 1.25));
+    this.resolveFolderCollisions();
+    this.resolveFileCollisions();
+    this.resolveSymbolCollisions();
+  }
+
+  private shiftFolderSubtree(folderId: string, dx: number, dy: number): void {
+    const center = this.folderCenters.get(folderId);
+    if (center) this.folderCenters.set(folderId, { x: center.x + dx, y: center.y + dy });
+    for (const idx of this.folderIndices.get(folderId) ?? []) {
+      const b = this.bodies[idx];
+      if (!b || b.pinned) continue;
+      b.x += dx;
+      b.y += dy;
     }
-    for (let i = 0; i < folderIds.length; i += 1) {
-      const idA = folderIds[i];
+    for (const cid of this.folderTree.childFolders.get(folderId) ?? []) {
+      this.shiftFolderSubtree(cid, dx, dy);
+    }
+  }
+
+  private resolveSiblingGroup(siblings: readonly string[]): void {
+    for (let i = 0; i < siblings.length; i += 1) {
+      const idA = siblings[i];
       const cA = idA ? this.folderCenters.get(idA) : undefined;
       if (!idA || !cA) continue;
-      const rA = this.folderRadius.get(idA) ?? 100;
-      for (let j = i + 1; j < folderIds.length; j += 1) {
-        const idB = folderIds[j];
+      const rA = this.folderRadius.get(idA) ?? 80;
+      for (let j = i + 1; j < siblings.length; j += 1) {
+        const idB = siblings[j];
         const cB = idB ? this.folderCenters.get(idB) : undefined;
         if (!idB || !cB) continue;
-        const rB = this.folderRadius.get(idB) ?? 100;
-        const minDist = rA + rB + 110;
+        const rB = this.folderRadius.get(idB) ?? 80;
+        const minDist = rA + rB + 28;
         const dx = cB.x - cA.x;
         const dy = cB.y - cA.y;
         const dist = Math.hypot(dx, dy) || 0.01;
         if (dist < minDist) {
-          const push = (minDist - dist) * 0.22;
+          const push = (minDist - dist) * 0.25;
           const px = (dx / dist) * push;
           const py = (dy / dist) * push;
-          this.folderCenters.set(idA, { x: cA.x - px, y: cA.y - py });
-          this.folderCenters.set(idB, { x: cB.x + px, y: cB.y + py });
+          this.shiftFolderSubtree(idA, -px, -py);
+          this.shiftFolderSubtree(idB, px, py);
         }
       }
     }
+  }
 
+  private resolveFolderCollisions(): void {
+    for (const fid of this.folderTree.bottomUp) {
+      let area = 0;
+      for (const cid of this.folderTree.childFolders.get(fid) ?? []) {
+        const cr = (this.folderRadius.get(cid) ?? 64) + 14;
+        area += cr * cr;
+      }
+      for (const fileId of this.folderTree.directFilesOf.get(fid) ?? []) {
+        const fIdx = this.indexById.get(fileId);
+        const fb = fIdx !== undefined ? this.bodies[fIdx] : undefined;
+        const fr = (fb?.radius ?? 34) + 10;
+        area += fr * fr;
+      }
+      this.folderRadius.set(fid, Math.max(64, Math.sqrt(area) * 1.12));
+    }
+
+    for (const [parentId, children] of this.folderTree.childFolders) {
+      const parentCenter = this.folderCenters.get(parentId);
+      if (!parentCenter) continue;
+      for (const cid of children) {
+        const childCenter = this.folderCenters.get(cid);
+        if (!childCenter) continue;
+        this.shiftFolderSubtree(
+          cid,
+          (parentCenter.x - childCenter.x) * 0.06,
+          (parentCenter.y - childCenter.y) * 0.06,
+        );
+      }
+    }
+
+    const roots = this.folderTree.topDown.filter(
+      (id) => this.folderTree.parentFolder.get(id) === null,
+    );
+    if (roots.length > 1) this.resolveSiblingGroup(roots);
+    for (const children of this.folderTree.childFolders.values()) {
+      if (children.length > 1) this.resolveSiblingGroup(children);
+    }
+
+    for (const fb of this.fileBodies) {
+      if (fb.pinned || !fb.folderId) continue;
+      const fc = this.folderCenters.get(fb.folderId);
+      const fr = this.folderRadius.get(fb.folderId);
+      if (!fc || !fr) continue;
+      const maxR = Math.max(16, fr - fb.radius - 16);
+      const dx = fb.x - fc.x;
+      const dy = fb.y - fc.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxR && dist > 0) {
+        const pull = (dist - maxR) * 0.4;
+        const px = (dx / dist) * pull;
+        const py = (dy / dist) * pull;
+        fb.x -= px;
+        fb.y -= py;
+        this.shiftFileMembers(fb.id, -px, -py);
+      }
+    }
+  }
+
+  private resolveFilePair(a: Body, b: Body): void {
+    const pad = a.folderId === b.folderId ? 16 : 36;
+    const minDist = a.radius + b.radius + pad;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const distSq = dx * dx + dy * dy;
+    if (distSq >= minDist * minDist) return;
+    const dist = Math.sqrt(distSq) || 0.01;
+    const push = (minDist - dist) * 0.45;
+    const px = (dx / dist) * push;
+    const py = (dy / dist) * push;
+    if (!a.pinned) {
+      a.x -= px;
+      a.y -= py;
+      this.shiftFileMembers(a.id, -px, -py);
+    }
+    if (!b.pinned) {
+      b.x += px;
+      b.y += py;
+      this.shiftFileMembers(b.id, px, py);
+    }
+  }
+
+  private resolveFileCollisions(): void {
+    let maxR = 0;
+    for (const fb of this.fileBodies) {
+      if (fb.radius > maxR) maxR = fb.radius;
+    }
+    const cellSize = Math.max(120, maxR * 2 + 72);
+    const grid = new Map<string, number[]>();
+    for (let i = 0; i < this.fileBodies.length; i += 1) {
+      const b = this.fileBodies[i];
+      if (!b) continue;
+      const key = `${Math.floor(b.x / cellSize)},${Math.floor(b.y / cellSize)}`;
+      const bucket = grid.get(key);
+      if (bucket) bucket.push(i);
+      else grid.set(key, [i]);
+    }
     for (let i = 0; i < this.fileBodies.length; i += 1) {
       const a = this.fileBodies[i];
       if (!a) continue;
-      for (let j = i + 1; j < this.fileBodies.length; j += 1) {
-        const b = this.fileBodies[j];
-        if (!b) continue;
-        const pad = a.folderId === b.folderId ? 24 : 72;
-        const minDist = a.radius + b.radius + pad;
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
-        const dist = Math.hypot(dx, dy) || 0.01;
-        if (dist < minDist) {
-          const push = (minDist - dist) * 0.45;
-          const px = (dx / dist) * push;
-          const py = (dy / dist) * push;
-          if (!a.pinned) {
-            a.x -= px;
-            a.y -= py;
-            this.shiftFileMembers(a.id, -px, -py);
-          }
-          if (!b.pinned) {
-            b.x += px;
-            b.y += py;
-            this.shiftFileMembers(b.id, px, py);
+      const cx = Math.floor(a.x / cellSize);
+      const cy = Math.floor(a.y / cellSize);
+      for (let ox = -1; ox <= 1; ox += 1) {
+        for (let oy = -1; oy <= 1; oy += 1) {
+          const bucket = grid.get(`${cx + ox},${cy + oy}`);
+          if (!bucket) continue;
+          for (const j of bucket) {
+            if (j <= i) continue;
+            const b = this.fileBodies[j];
+            if (b) this.resolveFilePair(a, b);
           }
         }
       }
     }
+  }
 
+  private resolveSymbolCollisions(): void {
     for (const [fid, indices] of this.fileIndices) {
       const fIdx = this.indexById.get(fid);
       const fBody = fIdx !== undefined ? this.bodies[fIdx] : undefined;
@@ -669,14 +754,9 @@ export class PhysicsSimulation {
     }
   }
 }
-export function buildAtlasGraphFromSim(sim: PhysicsSimulation): AtlasGraph {
-  const bodies = sim.bodies;
-  const rawNodes = sim.rawNodes;
-  const hulls: AtlasHull[] = [];
+function buildFileHulls(sim: PhysicsSimulation): Map<string, AtlasHull> {
   const fileHulls = new Map<string, AtlasHull>();
-  const rawById = new Map(rawNodes.map((n) => [n.id, n]));
-
-  for (const raw of rawNodes) {
+  for (const raw of sim.rawNodes) {
     if (raw.kind !== "file") continue;
     const memberIdxs = sim.fileIndices.get(raw.id) ?? [];
     const pts: Point[] = [];
@@ -684,8 +764,8 @@ export function buildAtlasGraphFromSim(sim: PhysicsSimulation): AtlasGraph {
     let sev: AtlasSeverity = raw.severity;
     let issueCount = raw.issues.size;
     for (const idx of memberIdxs) {
-      const b = bodies[idx];
-      const mRaw = rawNodes[idx];
+      const b = sim.bodies[idx];
+      const mRaw = sim.rawNodes[idx];
       if (!b || !mRaw) continue;
       pts.push({ x: b.x, y: b.y });
       memberIds.push(b.id);
@@ -694,12 +774,12 @@ export function buildAtlasGraphFromSim(sim: PhysicsSimulation): AtlasGraph {
     }
     const fIdx = sim.indexById.get(raw.id);
     if (pts.length === 0 && fIdx !== undefined) {
-      const fb = bodies[fIdx];
+      const fb = sim.bodies[fIdx];
       if (fb) pts.push({ x: fb.x, y: fb.y });
     }
     const hullPts = paddedHull(pts, 26, 30);
     const bounds = boundsOfPoints(hullPts);
-    const hull: AtlasHull = {
+    fileHulls.set(raw.id, {
       id: raw.id,
       kind: "file",
       parentId: raw.parentId,
@@ -711,38 +791,59 @@ export function buildAtlasGraphFromSim(sim: PhysicsSimulation): AtlasGraph {
       center: centerOfBounds(bounds),
       issueCount,
       memberIds,
-    };
-    hulls.push(hull);
-    fileHulls.set(raw.id, hull);
+    });
   }
+  return fileHulls;
+}
 
-  for (const [folderId, memberIdxs] of sim.folderIndices) {
+function buildFolderHulls(
+  sim: PhysicsSimulation,
+  rawById: ReadonlyMap<string, RawNode>,
+  fileHulls: ReadonlyMap<string, AtlasHull>,
+): AtlasHull[] {
+  const folderHullById = new Map<string, AtlasHull>();
+  for (const folderId of sim.folderTree.bottomUp) {
     const fRaw = rawById.get(folderId);
-    if (!fRaw || folderId === "root:sosho") continue;
+    if (!fRaw) continue;
     const pts: Point[] = [];
     const memberIds: string[] = [];
     let sev: AtlasSeverity = fRaw.severity;
     let issueCount = fRaw.issues.size;
-    for (const idx of memberIdxs) {
-      const b = bodies[idx];
-      const mRaw = rawNodes[idx];
-      if (!b || !mRaw) continue;
+    for (const cid of sim.folderTree.childFolders.get(folderId) ?? []) {
+      const cHull = folderHullById.get(cid);
+      if (!cHull) continue;
+      memberIds.push(cid, ...cHull.memberIds);
+      sev = worstSeverity(sev, cHull.severity);
+      issueCount += cHull.issueCount;
+      for (const hp of cHull.points) pts.push(hp);
+    }
+    for (const fid of sim.folderTree.directFilesOf.get(folderId) ?? []) {
+      const fHull = fileHulls.get(fid);
+      if (!fHull) continue;
+      memberIds.push(...fHull.memberIds);
+      sev = worstSeverity(sev, fHull.severity);
+      issueCount += fHull.issueCount;
+      for (const hp of fHull.points) pts.push(hp);
+    }
+    for (const idx of sim.folderIndices.get(folderId) ?? []) {
+      const b = sim.bodies[idx];
+      const mRaw = sim.rawNodes[idx];
+      if (!b || !mRaw || b.kind === "file" || b.fileId) continue;
       memberIds.push(b.id);
       sev = worstSeverity(sev, mRaw.severity);
       issueCount += mRaw.issues.size;
-      const fHull = fileHulls.get(b.id);
-      if (fHull) {
-        for (const hp of fHull.points) pts.push(hp);
-      } else {
-        pts.push({ x: b.x, y: b.y });
-      }
+      pts.push({ x: b.x, y: b.y });
     }
-    const hullPts = pts.length > 0 ? paddedHull(pts, 32, 64) : expandPointRing(0, 0, 64, 54);
+    if (pts.length === 0) continue;
+    const depth = sim.folderTree.depthOf.get(folderId) ?? 0;
+    const pad = depth === 0 ? 44 : depth === 1 ? 36 : 28;
+    const hullPts = paddedHull(pts, pad, 54);
     const bounds = boundsOfPoints(hullPts);
-    hulls.unshift({
+    folderHullById.set(folderId, {
       id: folderId,
       kind: "folder",
       parentId: fRaw.parentId,
+      depth,
       title: fRaw.title,
       subtitle: fRaw.subtitle,
       severity: sev,
@@ -753,6 +854,16 @@ export function buildAtlasGraphFromSim(sim: PhysicsSimulation): AtlasGraph {
       memberIds,
     });
   }
+  return [...folderHullById.values()].sort((a, b) => (a.depth ?? 0) - (b.depth ?? 0));
+}
+
+export function buildAtlasGraphFromSim(sim: PhysicsSimulation): AtlasGraph {
+  const bodies = sim.bodies;
+  const rawNodes = sim.rawNodes;
+  const rawById = new Map(rawNodes.map((n) => [n.id, n]));
+  const fileHulls = buildFileHulls(sim);
+  const folderHulls = buildFolderHulls(sim, rawById, fileHulls);
+  const hulls: AtlasHull[] = [...folderHulls, ...fileHulls.values()];
 
   const hullById = new Map(hulls.map((h) => [h.id, h]));
   const nodes: AtlasGraphNode[] = [];
@@ -775,12 +886,10 @@ export function buildAtlasGraphFromSim(sim: PhysicsSimulation): AtlasGraph {
           width: b.radius * 2,
           height: b.radius * 2,
         };
-    if (raw.id !== "root:sosho") {
-      if (rect.x < minX) minX = rect.x;
-      if (rect.y < minY) minY = rect.y;
-      if (rect.x + rect.width > maxX) maxX = rect.x + rect.width;
-      if (rect.y + rect.height > maxY) maxY = rect.y + rect.height;
-    }
+    if (rect.x < minX) minX = rect.x;
+    if (rect.y < minY) minY = rect.y;
+    if (rect.x + rect.width > maxX) maxX = rect.x + rect.width;
+    if (rect.y + rect.height > maxY) maxY = rect.y + rect.height;
     nodes.push({ ...raw, rect, radius: b.radius });
     sceneNodes.set(raw.id, { id: raw.id, rect, boxable: raw.kind !== "folder" });
   }
