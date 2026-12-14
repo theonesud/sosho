@@ -51,6 +51,11 @@ def test_symbols_journey(tmp_path: Path) -> None:
             "SELECT file, line, role, caller FROM symbol_refs WHERE symbol = ? AND role = 'ref'",
             [f"{UTIL}used_helper()."],
         ).fetchall() == [("backend/core/util.py", 11, "ref", f"{UTIL}unused_helper().")]
+        local_count = con.execute(
+            "SELECT count(*) FROM symbols WHERE kind = 'local_variable'"
+        ).fetchone()
+        assert local_count is not None
+        assert local_count[0] > 0
     finally:
         con.close()
 

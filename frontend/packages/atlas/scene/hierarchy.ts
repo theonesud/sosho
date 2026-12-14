@@ -21,7 +21,7 @@ export interface PackedHierarchy {
   readonly fileCenters: Map<string, Point>;
 }
 
-interface PackItem {
+export interface PackItem {
   readonly id: string;
   readonly radius: number;
 }
@@ -142,11 +142,13 @@ export function packCircles(
 
   const placed: PlacedCircle[] = [{ id: first.id, x: 0, y: 0, r: first.radius }];
   const golden = Math.PI * (3 - Math.sqrt(5));
+  const stepMax = Math.max(1200, sorted.length * 40);
+  let maxExtent = first.radius;
   for (let i = 1; i < sorted.length; i += 1) {
     const item = sorted[i];
     if (!item) continue;
-    let chosen: Point = { x: 0, y: 0 };
-    for (let step = 0; step < 900; step += 1) {
+    let chosen: Point | null = null;
+    for (let step = 0; step < stepMax; step += 1) {
       const dist = first.radius + item.radius + gap + Math.sqrt(step) * Math.max(12, gap);
       const angle = step * golden;
       const x = Math.cos(angle) * dist;
@@ -156,7 +158,13 @@ export function packCircles(
         break;
       }
     }
+    if (!chosen) {
+      const angle = i * golden;
+      const dist = maxExtent + item.radius + gap;
+      chosen = { x: Math.cos(angle) * dist, y: Math.sin(angle) * dist };
+    }
     placed.push({ id: item.id, x: chosen.x, y: chosen.y, r: item.radius });
+    maxExtent = Math.max(maxExtent, Math.hypot(chosen.x, chosen.y) + item.radius);
   }
 
   let minX = Number.POSITIVE_INFINITY;

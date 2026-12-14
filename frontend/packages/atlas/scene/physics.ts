@@ -1,5 +1,5 @@
 import type { Point, Rect, Scene, SceneEdge, SceneNode } from "../../../shell/canvas/scene";
-import { buildFolderTree, type FolderTree, packHierarchy } from "./hierarchy";
+import { buildFolderTree, type FolderTree, type PackItem, packCircles } from "./hierarchy";
 import { buildFileHulls, buildFolderHulls, buildSymbolContainerHulls } from "./hulls";
 import type { AtlasGraph, AtlasGraphEdge, AtlasGraphNode, AtlasHull, AtlasNodeKind } from "./types";
 
@@ -15,136 +15,30 @@ interface Body {
   readonly parentSymbolId: string | null;
   x: number;
   y: number;
+}
+
+interface SiblingSpring {
+  readonly a: string;
+  readonly b: string;
+  readonly weight: number;
+}
+
+interface SiblingBody {
+  readonly id: string;
+  readonly r: number;
+  x: number;
+  y: number;
   vx: number;
   vy: number;
-}
-
-interface Spring {
-  readonly fromIdx: number;
-  readonly toIdx: number;
-  readonly strength: number;
-  readonly restLength: number;
-}
-
-interface QuadNode {
-  readonly cx: number;
-  readonly cy: number;
-  readonly half: number;
-  mass: number;
-  comX: number;
-  comY: number;
-  bodyIdx: number;
-  nw: QuadNode | null;
-  ne: QuadNode | null;
-  sw: QuadNode | null;
-  se: QuadNode | null;
-}
-
-function hashSeed(str: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < str.length; i += 1) {
-    h ^= str.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return h >>> 0;
-}
-
-function mulberry32(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
 }
 
 function nodeRadius(node: RawNode): number {
   if (node.kind === "folder") return 28;
   if (node.kind === "file") return Math.min(26, 12 + Math.sqrt(Math.max(1, node.loc ?? 20)) * 0.6);
   const fan = (node.fanIn ?? 0) + (node.fanOut ?? 0);
-  if (node.kind === "class") return Math.min(18, 9 + Math.sqrt(fan) * 1.4);
-  if (node.kind === "variable") return 6;
+  if (node.kind === "type") return Math.min(18, 9 + Math.sqrt(fan) * 1.4);
+  if (node.kind === "variable") return node.isLocal ? 4.5 : 6;
   return Math.min(16, 7 + Math.sqrt(fan) * 1.3);
-}
-
-function makeQuad(cx: number, cy: number, half: number): QuadNode {
-  return {
-    cx,
-    cy,
-    half,
-    mass: 0,
-    comX: 0,
-    comY: 0,
-    bodyIdx: -1,
-    nw: null,
-    ne: null,
-    sw: null,
-    se: null,
-  };
-}
-function insertQuad(node: QuadNode, idx: number, x: number, y: number, depth: number): void {
-  if (node.mass === 0) {
-    node.mass = 1;
-    node.comX = x;
-    node.comY = y;
-    node.bodyIdx = idx;
-    return;
-  }
-  const newMass = node.mass + 1;
-  node.comX = (node.comX * node.mass + x) / newMass;
-  node.comY = (node.comY * node.mass + y) / newMass;
-  node.mass = newMass;
-
-  if (depth >= 12) return;
-
-  if (node.bodyIdx !== -1) {
-    const existing = node.bodyIdx;
-    node.bodyIdx = -1;
-    const ex = node.comX * newMass - x;
-    const ey = node.comY * newMass - y;
-    insertIntoChild(node, existing, ex, ey, depth + 1);
-  }
-  insertIntoChild(node, idx, x, y, depth + 1);
-}
-
-function insertIntoChild(node: QuadNode, idx: number, x: number, y: number, depth: number): void {
-  const half = node.half * 0.5;
-  const east = x >= node.cx;
-  const south = y >= node.cy;
-  if (!east && !south) {
-    node.nw ??= makeQuad(node.cx - half, node.cy - half, half);
-    insertQuad(node.nw, idx, x, y, depth);
-  } else if (east && !south) {
-    node.ne ??= makeQuad(node.cx + half, node.cy - half, half);
-    insertQuad(node.ne, idx, x, y, depth);
-  } else if (!east && south) {
-    node.sw ??= makeQuad(node.cx - half, node.cy + half, half);
-    insertQuad(node.sw, idx, x, y, depth);
-  } else {
-    node.se ??= makeQuad(node.cx + half, node.cy + half, half);
-    insertQuad(node.se, idx, x, y, depth);
-  }
-}
-
-function applyRepulsion(node: QuadNode | null, body: Body, repelK: number, theta: number): void {
-  if (!node || node.mass === 0) return;
-  if (node.bodyIdx === body.index && node.mass === 1) return;
-  const dx = body.x - node.comX;
-  const dy = body.y - node.comY;
-  const distSq = dx * dx + dy * dy + 16;
-  const dist = Math.sqrt(distSq);
-  if (node.bodyIdx !== -1 || (node.half * 2) / dist < theta) {
-    const force = Math.min((repelK * node.mass) / distSq, 8);
-    body.vx += (dx / dist) * force;
-    body.vy += (dy / dist) * force;
-    return;
-  }
-  applyRepulsion(node.nw, body, repelK, theta);
-  applyRepulsion(node.ne, body, repelK, theta);
-  applyRepulsion(node.sw, body, repelK, theta);
-  applyRepulsion(node.se, body, repelK, theta);
 }
 
 function computeSymbolContainers(rawNodes: readonly RawNode[]): {
@@ -157,7 +51,7 @@ function computeSymbolContainers(rawNodes: readonly RawNode[]): {
   for (const raw of rawNodes) {
     if (raw.kind === "folder" || raw.kind === "file" || !raw.parentId) continue;
     const parent = byId.get(raw.parentId);
-    if (parent && (parent.kind === "class" || parent.kind === "function")) {
+    if (parent && (parent.kind === "type" || parent.kind === "function")) {
       childCountByContainer.set(parent.id, (childCountByContainer.get(parent.id) ?? 0) + 1);
     }
   }
@@ -178,26 +72,165 @@ function computeSymbolContainers(rawNodes: readonly RawNode[]): {
   return { containerIds, childCountByContainer, bottomUpOrder };
 }
 
-function computeFileRadii(
+function buildAncestorChains(rawNodes: readonly RawNode[]): Map<string, readonly string[]> {
+  const parentById = new Map(rawNodes.map((n) => [n.id, n.parentId]));
+  const chains = new Map<string, readonly string[]>();
+  const resolve = (id: string): readonly string[] => {
+    const cached = chains.get(id);
+    if (cached) return cached;
+    const pid = parentById.get(id);
+    const chain = pid && parentById.has(pid) ? [...resolve(pid), id] : [id];
+    chains.set(id, chain);
+    return chain;
+  };
+  for (const n of rawNodes) resolve(n.id);
+  return chains;
+}
+
+function buildLcaSprings(
   rawNodes: readonly RawNode[],
-  fileOf: ReadonlyMap<string, string | null>,
-  childCountByContainer: ReadonlyMap<string, number>,
-): Map<string, number> {
-  const weightByFile = new Map<string, number>();
-  for (const raw of rawNodes) {
-    if (raw.kind === "folder" || raw.kind === "file") continue;
-    const fid = fileOf.get(raw.id);
-    if (!fid) continue;
-    const extra = childCountByContainer.get(raw.id) ?? 0;
-    weightByFile.set(fid, (weightByFile.get(fid) ?? 0) + 1 + extra * 0.6);
+  depEdges: readonly AtlasGraphEdge[],
+): Map<string, SiblingSpring[]> {
+  const chains = buildAncestorChains(rawNodes);
+  const grouped = new Map<string, Map<string, SiblingSpring>>();
+
+  for (const edge of depEdges) {
+    const chainA = chains.get(edge.from);
+    const chainB = chains.get(edge.to);
+    if (!chainA || !chainB) continue;
+    let common = 0;
+    const limit = Math.min(chainA.length, chainB.length);
+    while (common < limit && chainA[common] === chainB[common]) common += 1;
+    if (common === 0 || common >= chainA.length || common >= chainB.length) continue;
+    const parentId = chainA[common - 1];
+    const childA = chainA[common];
+    const childB = chainB[common];
+    if (!parentId || !childA || !childB || childA === childB) continue;
+
+    const [a, b] = childA < childB ? [childA, childB] : [childB, childA];
+    const pairKey = `${a}\0${b}`;
+    const weight =
+      edge.kind === "api_drift"
+        ? 0.05
+        : edge.kind === "cycle" || edge.kind === "violation"
+          ? 0.04
+          : 0.025;
+    let map = grouped.get(parentId);
+    if (!map) {
+      map = new Map();
+      grouped.set(parentId, map);
+    }
+    const existing = map.get(pairKey);
+    if (existing) {
+      map.set(pairKey, { a, b, weight: Math.min(0.18, existing.weight + weight * 0.5) });
+    } else {
+      map.set(pairKey, { a, b, weight });
+    }
   }
-  const fileRadii = new Map<string, number>();
-  for (const raw of rawNodes) {
-    if (raw.kind !== "file") continue;
-    const weight = weightByFile.get(raw.id) ?? 0;
-    fileRadii.set(raw.id, weight === 0 ? 34 : Math.max(38, Math.sqrt(weight) * 26 + 22));
+
+  const result = new Map<string, SiblingSpring[]>();
+  for (const [parentId, map] of grouped) {
+    result.set(parentId, [...map.values()]);
   }
-  return fileRadii;
+  return result;
+}
+
+function separateSiblings(bodies: readonly SiblingBody[], gap: number, sweeps: number): void {
+  for (let sweep = 0; sweep < sweeps; sweep += 1) {
+    let maxOverlap = 0;
+    for (let i = 0; i < bodies.length; i += 1) {
+      const a = bodies[i];
+      if (!a) continue;
+      for (let j = i + 1; j < bodies.length; j += 1) {
+        const b = bodies[j];
+        if (!b) continue;
+        const minDist = a.r + b.r + gap;
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist >= minDist) continue;
+        const overlap = minDist - dist;
+        if (overlap > maxOverlap) maxOverlap = overlap;
+        const nx = dist > 1e-4 ? dx / dist : Math.cos((i + 1) * 2.39996);
+        const ny = dist > 1e-4 ? dy / dist : Math.sin((i + 1) * 2.39996);
+        const push = overlap * 0.505;
+        a.x -= nx * push;
+        a.y -= ny * push;
+        b.x += nx * push;
+        b.y += ny * push;
+      }
+    }
+    if (maxOverlap < 0.05) break;
+  }
+}
+
+function layoutSiblingGroup(
+  items: readonly PackItem[],
+  springs: readonly SiblingSpring[],
+  gap: number,
+  ticks = 24,
+): { readonly offsets: Map<string, Point>; readonly radius: number } {
+  const packed = packCircles(items, gap);
+  if (items.length <= 1) return packed;
+
+  const bodies: SiblingBody[] = items.map((item) => {
+    const pos = packed.offsets.get(item.id) ?? { x: 0, y: 0 };
+    return { id: item.id, r: item.radius, x: pos.x, y: pos.y, vx: 0, vy: 0 };
+  });
+  const byId = new Map(bodies.map((b) => [b.id, b]));
+
+  for (let t = 0; t < ticks; t += 1) {
+    const alpha = 0.45 * (1 - t / ticks);
+    for (const b of bodies) {
+      b.vx += -b.x * 0.04 * alpha;
+      b.vy += -b.y * 0.04 * alpha;
+    }
+    for (const s of springs) {
+      const a = byId.get(s.a);
+      const b = byId.get(s.b);
+      if (!a || !b) continue;
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      const rest = a.r + b.r + gap;
+      const delta = ((dist - rest) / dist) * s.weight * alpha;
+      a.vx += dx * delta;
+      a.vy += dy * delta;
+      b.vx -= dx * delta;
+      b.vy -= dy * delta;
+    }
+    for (const b of bodies) {
+      b.vx *= 0.72;
+      b.vy *= 0.72;
+      b.x += b.vx;
+      b.y += b.vy;
+    }
+    separateSiblings(bodies, gap, 2);
+  }
+  separateSiblings(bodies, gap, 16);
+
+  let minX = Number.POSITIVE_INFINITY;
+  let minY = Number.POSITIVE_INFINITY;
+  let maxX = Number.NEGATIVE_INFINITY;
+  let maxY = Number.NEGATIVE_INFINITY;
+  for (const b of bodies) {
+    if (b.x - b.r < minX) minX = b.x - b.r;
+    if (b.y - b.r < minY) minY = b.y - b.r;
+    if (b.x + b.r > maxX) maxX = b.x + b.r;
+    if (b.y + b.r > maxY) maxY = b.y + b.r;
+  }
+  const cx = (minX + maxX) * 0.5;
+  const cy = (minY + maxY) * 0.5;
+  const offsets = new Map<string, Point>();
+  let radius = 0;
+  for (const b of bodies) {
+    const ox = b.x - cx;
+    const oy = b.y - cy;
+    offsets.set(b.id, { x: ox, y: oy });
+    const extent = Math.hypot(ox, oy) + b.r;
+    if (extent > radius) radius = extent;
+  }
+  return { offsets, radius };
 }
 
 export class PhysicsSimulation {
@@ -206,9 +239,6 @@ export class PhysicsSimulation {
   readonly folderTree: FolderTree;
   readonly bodies: Body[];
   readonly indexById: Map<string, number>;
-  readonly springs: Spring[];
-  readonly activeIndices: number[];
-  readonly fileBodies: Body[];
   readonly fileIndices: Map<string, number[]>;
   readonly topFileSymbolIndices: Map<string, number[]>;
   readonly symbolContainerIds: Set<string>;
@@ -218,9 +248,8 @@ export class PhysicsSimulation {
   readonly folderCenters: Map<string, Point>;
   readonly folderRadius: Map<string, number>;
   readonly fileCenters: Map<string, Point>;
-  private readonly fileGrid = new Map<string, number[]>();
-  energy = 1;
-  settled = false;
+  energy = 0;
+  settled = true;
 
   constructor(rawNodes: readonly RawNode[], depEdges: readonly AtlasGraphEdge[]) {
     this.rawNodes = rawNodes;
@@ -228,75 +257,41 @@ export class PhysicsSimulation {
     this.folderTree = buildFolderTree(rawNodes);
     this.bodies = [];
     this.indexById = new Map();
-    this.springs = [];
-    this.activeIndices = [];
-    this.fileBodies = [];
     this.fileIndices = new Map();
     this.topFileSymbolIndices = new Map();
     this.symbolChildren = new Map();
     this.folderIndices = new Map();
+    this.folderCenters = new Map();
+    this.folderRadius = new Map();
+    this.fileCenters = new Map();
+
     const symContainers = computeSymbolContainers(rawNodes);
     this.symbolContainerIds = symContainers.containerIds;
     this.symbolContainerOrder = symContainers.bottomUpOrder;
-    const fileRadii = computeFileRadii(
-      rawNodes,
-      this.folderTree.fileOf,
-      symContainers.childCountByContainer,
-    );
-    const packed = packHierarchy(this.folderTree, fileRadii);
-    this.folderCenters = packed.folderCenters;
-    this.folderRadius = packed.folderRadii;
-    this.fileCenters = packed.fileCenters;
-
-    this.initBodies(rawNodes, fileRadii, symContainers.childCountByContainer);
-    this.initSprings(depEdges);
+    this.initBodies(rawNodes);
+    this.solveHierarchy(rawNodes, depEdges);
   }
 
-  private initBodies(
-    rawNodes: readonly RawNode[],
-    fileRadii: ReadonlyMap<string, number>,
-    childCountByContainer: ReadonlyMap<string, number>,
-  ): void {
+  private initBodies(rawNodes: readonly RawNode[]): void {
     const { fileOf, nearestFolderOf } = this.folderTree;
     rawNodes.forEach((raw, idx) => {
       const fid = fileOf.get(raw.id) ?? null;
       const did = nearestFolderOf.get(raw.id) ?? null;
       const parentSymbolId =
         raw.parentId && this.symbolContainerIds.has(raw.parentId) ? raw.parentId : null;
-      const rng = mulberry32(hashSeed(raw.id));
-      const angle = rng() * Math.PI * 2;
-      const childCount = childCountByContainer.get(raw.id) ?? 0;
-      const radius =
-        raw.kind === "file"
-          ? (fileRadii.get(raw.id) ?? 34)
-          : childCount > 0
-            ? Math.max(22, Math.sqrt(childCount) * 16 + 12)
-            : nodeRadius(raw);
-      const anchor =
-        raw.kind === "file"
-          ? (this.fileCenters.get(raw.id) ?? this.folderCenters.get(did ?? "") ?? { x: 0, y: 0 })
-          : raw.kind === "folder"
-            ? (this.folderCenters.get(raw.id) ?? { x: 0, y: 0 })
-            : (this.fileCenters.get(fid ?? "") ??
-              this.folderCenters.get(did ?? "") ?? { x: 0, y: 0 });
-      const spread = raw.kind === "file" || raw.kind === "folder" ? 0 : 8 + rng() * 20;
       const body: Body = {
         id: raw.id,
         index: idx,
         kind: raw.kind,
-        radius,
+        radius: nodeRadius(raw),
         fileId: fid,
         folderId: did,
         parentSymbolId,
-        x: anchor.x + Math.cos(angle) * spread,
-        y: anchor.y + Math.sin(angle) * spread,
-        vx: 0,
-        vy: 0,
+        x: 0,
+        y: 0,
       };
       this.bodies.push(body);
       this.indexById.set(raw.id, idx);
-      if (raw.kind !== "folder") this.activeIndices.push(idx);
-      if (raw.kind === "file") this.fileBodies.push(body);
       if (fid && raw.kind !== "file" && raw.kind !== "folder") {
         const list = this.fileIndices.get(fid) ?? [];
         list.push(idx);
@@ -320,427 +315,137 @@ export class PhysicsSimulation {
     });
   }
 
-  private initSprings(depEdges: readonly AtlasGraphEdge[]): void {
-    for (const edge of depEdges) {
-      const fromIdx = this.indexById.get(edge.from);
-      const toIdx = this.indexById.get(edge.to);
-      if (fromIdx === undefined || toIdx === undefined || fromIdx === toIdx) continue;
-      const fromBody = this.bodies[fromIdx];
-      const toBody = this.bodies[toIdx];
-      if (!fromBody || !toBody) continue;
-      const sameFile = fromBody.fileId === toBody.fileId;
-      const strength =
-        edge.kind === "api"
-          ? 0.045
-          : edge.kind === "cycle" || edge.kind === "violation"
-            ? 0.035
-            : 0.025;
-      this.springs.push({
-        fromIdx,
-        toIdx,
-        strength,
-        restLength: sameFile ? 36 : 110,
-      });
-    }
-  }
-  step(alpha = 0.32): boolean {
-    if (this.activeIndices.length === 0) {
-      this.settled = true;
-      return false;
-    }
+  private solveHierarchy(rawNodes: readonly RawNode[], depEdges: readonly AtlasGraphEdge[]): void {
+    const springsByParent = buildLcaSprings(rawNodes, depEdges);
+    const localOffsets = new Map<string, Map<string, Point>>();
+    const containerRadius = new Map<string, number>();
 
-    this.recomputeCentroids();
-
-    let minX = Number.POSITIVE_INFINITY;
-    let minY = Number.POSITIVE_INFINITY;
-    let maxX = Number.NEGATIVE_INFINITY;
-    let maxY = Number.NEGATIVE_INFINITY;
-    for (const idx of this.activeIndices) {
-      const b = this.bodies[idx];
-      if (!b) continue;
-      if (b.x < minX) minX = b.x;
-      if (b.y < minY) minY = b.y;
-      if (b.x > maxX) maxX = b.x;
-      if (b.y > maxY) maxY = b.y;
-    }
-    const half = Math.max(200, (maxX - minX) * 0.6, (maxY - minY) * 0.6);
-    const root = makeQuad((minX + maxX) * 0.5, (minY + maxY) * 0.5, half);
-    for (const idx of this.activeIndices) {
-      const b = this.bodies[idx];
-      if (!b) continue;
-      insertQuad(root, idx, b.x, b.y, 0);
-    }
-
-    for (const idx of this.activeIndices) {
-      const b = this.bodies[idx];
-      if (!b) continue;
-      applyRepulsion(root, b, 55 * alpha, 0.75);
-      if (b.kind === "file") {
-        const fc = b.folderId ? this.folderCenters.get(b.folderId) : undefined;
-        if (fc) {
-          b.vx += (fc.x - b.x) * 0.09 * alpha;
-          b.vy += (fc.y - b.y) * 0.09 * alpha;
-        }
-        b.vx += (0 - b.x) * 0.004 * alpha;
-        b.vy += (0 - b.y) * 0.004 * alpha;
-      } else if (b.parentSymbolId) {
-        const pIdx = this.indexById.get(b.parentSymbolId);
-        const pb = pIdx !== undefined ? this.bodies[pIdx] : undefined;
-        if (pb) {
-          b.vx += (pb.x - b.x) * 0.26 * alpha;
-          b.vy += (pb.y - b.y) * 0.26 * alpha;
-        }
-      } else if (b.fileId) {
-        const fc = this.fileCenters.get(b.fileId);
-        if (fc) {
-          b.vx += (fc.x - b.x) * 0.22 * alpha;
-          b.vy += (fc.y - b.y) * 0.22 * alpha;
-        }
-      } else if (b.folderId) {
-        const fc = this.folderCenters.get(b.folderId);
-        if (fc) {
-          b.vx += (fc.x - b.x) * 0.14 * alpha;
-          b.vy += (fc.y - b.y) * 0.14 * alpha;
-        }
+    for (const cid of this.symbolContainerOrder) {
+      const childIdxs = this.symbolChildren.get(cid) ?? [];
+      const items: PackItem[] = [];
+      for (const idx of childIdxs) {
+        const b = this.bodies[idx];
+        if (!b) continue;
+        items.push({ id: b.id, radius: containerRadius.get(b.id) ?? b.radius });
       }
+      const packed = layoutSiblingGroup(items, springsByParent.get(cid) ?? [], 8, 16);
+      localOffsets.set(cid, packed.offsets);
+      containerRadius.set(cid, Math.max(18, packed.radius + 14));
     }
 
-    for (const s of this.springs) {
-      const a = this.bodies[s.fromIdx];
-      const b = this.bodies[s.toIdx];
-      if (!a || !b) continue;
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
-      const dist = Math.sqrt(dx * dx + dy * dy) || 1;
-      const delta = ((dist - s.restLength) / dist) * s.strength * alpha;
-      a.vx += dx * delta;
-      a.vy += dy * delta;
-      b.vx -= dx * delta;
-      b.vy -= dy * delta;
-      if (a.fileId && b.fileId && a.fileId !== b.fileId) {
-        const faIdx = this.indexById.get(a.fileId);
-        const fbIdx = this.indexById.get(b.fileId);
-        const fa = faIdx !== undefined ? this.bodies[faIdx] : undefined;
-        const fb = fbIdx !== undefined ? this.bodies[fbIdx] : undefined;
-        if (fa) {
-          fa.vx += dx * delta * 0.2;
-          fa.vy += dy * delta * 0.2;
-        }
-        if (fb) {
-          fb.vx -= dx * delta * 0.2;
-          fb.vy -= dy * delta * 0.2;
-        }
+    const fileRadius = new Map<string, number>();
+    for (const raw of rawNodes) {
+      if (raw.kind !== "file") continue;
+      const topIdxs = this.topFileSymbolIndices.get(raw.id) ?? [];
+      const items: PackItem[] = [];
+      for (const idx of topIdxs) {
+        const b = this.bodies[idx];
+        if (!b) continue;
+        items.push({ id: b.id, radius: containerRadius.get(b.id) ?? b.radius });
       }
+      const packed = layoutSiblingGroup(items, springsByParent.get(raw.id) ?? [], 10, 20);
+      localOffsets.set(raw.id, packed.offsets);
+      fileRadius.set(raw.id, items.length === 0 ? 30 : Math.max(30, packed.radius + 26));
     }
 
-    this.resolveCollisions();
-
-    let totalSpeed = 0;
-    for (const idx of this.activeIndices) {
-      const b = this.bodies[idx];
-      if (!b) continue;
-      b.vx *= 0.78;
-      b.vy *= 0.78;
-      const speed = Math.hypot(b.vx, b.vy);
-      if (speed > 28) {
-        const scale = 28 / speed;
-        b.vx *= scale;
-        b.vy *= scale;
-      }
-      b.x += b.vx;
-      b.y += b.vy;
-      totalSpeed += Math.hypot(b.vx, b.vy);
-    }
-
-    this.energy = totalSpeed / Math.max(1, this.activeIndices.length);
-    this.settled = this.energy < 0.08;
-    return !this.settled;
-  }
-  private recomputeCentroids(): void {
-    for (const [fid, indices] of this.fileIndices) {
-      const fBodyIdx = this.indexById.get(fid);
-      if (fBodyIdx !== undefined) {
-        const fb = this.bodies[fBodyIdx];
-        if (fb) this.fileCenters.set(fid, { x: fb.x, y: fb.y });
-      } else if (indices.length > 0) {
-        let sx = 0;
-        let sy = 0;
-        let cnt = 0;
-        for (const i of indices) {
-          const b = this.bodies[i];
-          if (!b) continue;
-          sx += b.x;
-          sy += b.y;
-          cnt += 1;
-        }
-        if (cnt > 0) this.fileCenters.set(fid, { x: sx / cnt, y: sy / cnt });
-      }
-    }
-    for (const b of this.bodies) {
-      if (b.kind === "file" && !this.fileCenters.has(b.id)) {
-        this.fileCenters.set(b.id, { x: b.x, y: b.y });
-      }
-    }
-    for (const folderId of this.folderTree.bottomUp) {
-      let sx = 0;
-      let sy = 0;
-      let count = 0;
-      for (const fid of this.folderTree.directFilesOf.get(folderId) ?? []) {
-        const fc = this.fileCenters.get(fid);
-        if (!fc) continue;
-        sx += fc.x;
-        sy += fc.y;
-        count += 1;
-      }
-      for (const cid of this.folderTree.childFolders.get(folderId) ?? []) {
-        const cc = this.folderCenters.get(cid);
-        if (!cc) continue;
-        sx += cc.x;
-        sy += cc.y;
-        count += 1;
-      }
-      if (count > 0) {
-        const prev = this.folderCenters.get(folderId);
-        const nx = sx / count;
-        const ny = sy / count;
-        this.folderCenters.set(
-          folderId,
-          prev ? { x: prev.x * 0.85 + nx * 0.15, y: prev.y * 0.85 + ny * 0.15 } : { x: nx, y: ny },
-        );
-      }
-    }
-  }
-
-  private shiftFileMembers(fileId: string, dx: number, dy: number): void {
-    const members = this.fileIndices.get(fileId);
-    if (!members) return;
-    for (const idx of members) {
-      const m = this.bodies[idx];
-      if (!m) continue;
-      m.x += dx;
-      m.y += dy;
-    }
-  }
-
-  private resolveCollisions(): void {
-    this.resolveFolderCollisions();
-    this.resolveFileCollisions();
-    this.resolveSymbolCollisions();
-  }
-
-  private shiftFolderSubtree(folderId: string, dx: number, dy: number): void {
-    const center = this.folderCenters.get(folderId);
-    if (center) this.folderCenters.set(folderId, { x: center.x + dx, y: center.y + dy });
-    for (const idx of this.folderIndices.get(folderId) ?? []) {
-      const b = this.bodies[idx];
-      if (!b) continue;
-      b.x += dx;
-      b.y += dy;
-    }
-    for (const cid of this.folderTree.childFolders.get(folderId) ?? []) {
-      this.shiftFolderSubtree(cid, dx, dy);
-    }
-  }
-
-  private resolveSiblingGroup(siblings: readonly string[]): void {
-    for (let i = 0; i < siblings.length; i += 1) {
-      const idA = siblings[i];
-      const cA = idA ? this.folderCenters.get(idA) : undefined;
-      if (!idA || !cA) continue;
-      const rA = this.folderRadius.get(idA) ?? 80;
-      for (let j = i + 1; j < siblings.length; j += 1) {
-        const idB = siblings[j];
-        const cB = idB ? this.folderCenters.get(idB) : undefined;
-        if (!idB || !cB) continue;
-        const rB = this.folderRadius.get(idB) ?? 80;
-        const minDist = rA + rB + 28;
-        const dx = cB.x - cA.x;
-        const dy = cB.y - cA.y;
-        const dist = Math.hypot(dx, dy) || 0.01;
-        if (dist < minDist) {
-          const push = (minDist - dist) * 0.25;
-          const px = (dx / dist) * push;
-          const py = (dy / dist) * push;
-          this.shiftFolderSubtree(idA, -px, -py);
-          this.shiftFolderSubtree(idB, px, py);
-        }
-      }
-    }
-  }
-
-  private resolveFolderCollisions(): void {
     for (const fid of this.folderTree.bottomUp) {
-      let area = 0;
+      const items: PackItem[] = [];
       for (const cid of this.folderTree.childFolders.get(fid) ?? []) {
-        const cr = (this.folderRadius.get(cid) ?? 64) + 14;
-        area += cr * cr;
+        items.push({ id: cid, radius: this.folderRadius.get(cid) ?? 54 });
       }
       for (const fileId of this.folderTree.directFilesOf.get(fid) ?? []) {
-        const fIdx = this.indexById.get(fileId);
-        const fb = fIdx !== undefined ? this.bodies[fIdx] : undefined;
-        const fr = (fb?.radius ?? 34) + 10;
-        area += fr * fr;
+        items.push({ id: fileId, radius: fileRadius.get(fileId) ?? 30 });
       }
-      this.folderRadius.set(fid, Math.max(64, Math.sqrt(area) * 1.12));
-    }
-
-    for (const [parentId, children] of this.folderTree.childFolders) {
-      const parentCenter = this.folderCenters.get(parentId);
-      if (!parentCenter) continue;
-      for (const cid of children) {
-        const childCenter = this.folderCenters.get(cid);
-        if (!childCenter) continue;
-        this.shiftFolderSubtree(
-          cid,
-          (parentCenter.x - childCenter.x) * 0.06,
-          (parentCenter.y - childCenter.y) * 0.06,
-        );
-      }
+      const packed = layoutSiblingGroup(items, springsByParent.get(fid) ?? [], 14, 24);
+      localOffsets.set(fid, packed.offsets);
+      const depth = this.folderTree.depthOf.get(fid) ?? 0;
+      const pad = depth === 0 ? 44 : depth === 1 ? 36 : 28;
+      this.folderRadius.set(fid, items.length === 0 ? 54 : Math.max(54, packed.radius + pad));
     }
 
     const roots = this.folderTree.topDown.filter(
       (id) => this.folderTree.parentFolder.get(id) === null,
     );
-    if (roots.length > 1) this.resolveSiblingGroup(roots);
-    for (const children of this.folderTree.childFolders.values()) {
-      if (children.length > 1) this.resolveSiblingGroup(children);
-    }
-
-    for (const fb of this.fileBodies) {
-      if (!fb.folderId) continue;
-      const fc = this.folderCenters.get(fb.folderId);
-      const fr = this.folderRadius.get(fb.folderId);
-      if (!fc || !fr) continue;
-      const maxR = Math.max(16, fr - fb.radius - 16);
-      const dx = fb.x - fc.x;
-      const dy = fb.y - fc.y;
-      const dist = Math.hypot(dx, dy);
-      if (dist > maxR && dist > 0) {
-        const pull = (dist - maxR) * 0.4;
-        const px = (dx / dist) * pull;
-        const py = (dy / dist) * pull;
-        fb.x -= px;
-        fb.y -= py;
-        this.shiftFileMembers(fb.id, -px, -py);
+    if (roots.length === 1 && roots[0]) {
+      this.folderCenters.set(roots[0], { x: 0, y: 0 });
+    } else if (roots.length > 1) {
+      const rootItems = roots.map((id) => ({ id, radius: this.folderRadius.get(id) ?? 54 }));
+      const packedRoots = layoutSiblingGroup(rootItems, [], 24, 12);
+      for (const id of roots) {
+        this.folderCenters.set(id, packedRoots.offsets.get(id) ?? { x: 0, y: 0 });
       }
     }
-  }
 
-  private resolveFilePair(a: Body, b: Body): void {
-    const pad = a.folderId === b.folderId ? 16 : 36;
-    const minDist = a.radius + b.radius + pad;
-    const dx = b.x - a.x;
-    const dy = b.y - a.y;
-    const distSq = dx * dx + dy * dy;
-    if (distSq >= minDist * minDist) return;
-    const dist = Math.sqrt(distSq) || 0.01;
-    const push = (minDist - dist) * 0.45;
-    const px = (dx / dist) * push;
-    const py = (dy / dist) * push;
-    a.x -= px;
-    a.y -= py;
-    this.shiftFileMembers(a.id, -px, -py);
-    b.x += px;
-    b.y += py;
-    this.shiftFileMembers(b.id, px, py);
-  }
-
-  private resolveFileCollisions(): void {
-    let maxR = 0;
-    for (const fb of this.fileBodies) {
-      if (fb.radius > maxR) maxR = fb.radius;
-    }
-    const cellSize = Math.max(120, maxR * 2 + 72);
-    this.fileGrid.clear();
-    for (let i = 0; i < this.fileBodies.length; i += 1) {
-      const b = this.fileBodies[i];
-      if (!b) continue;
-      const key = `${Math.floor(b.x / cellSize)},${Math.floor(b.y / cellSize)}`;
-      const bucket = this.fileGrid.get(key);
-      if (bucket) bucket.push(i);
-      else this.fileGrid.set(key, [i]);
-    }
-    for (let i = 0; i < this.fileBodies.length; i += 1) {
-      const a = this.fileBodies[i];
-      if (!a) continue;
-      const cx = Math.floor(a.x / cellSize);
-      const cy = Math.floor(a.y / cellSize);
-      for (let ox = -1; ox <= 1; ox += 1) {
-        for (let oy = -1; oy <= 1; oy += 1) {
-          const bucket = this.fileGrid.get(`${cx + ox},${cy + oy}`);
-          if (!bucket) continue;
-          for (const j of bucket) {
-            if (j <= i) continue;
-            const b = this.fileBodies[j];
-            if (b) this.resolveFilePair(a, b);
-          }
-        }
-      }
-    }
-  }
-
-  private collideGroup(
-    indices: readonly number[],
-    centerBody: Body | undefined,
-    pad: number,
-    inset: number,
-  ): void {
-    for (let i = 0; i < indices.length; i += 1) {
-      const iIdx = indices[i];
-      const a = iIdx !== undefined ? this.bodies[iIdx] : undefined;
-      if (!a) continue;
-      for (let j = i + 1; j < indices.length; j += 1) {
-        const jIdx = indices[j];
-        const b = jIdx !== undefined ? this.bodies[jIdx] : undefined;
-        if (!b) continue;
-        const minDist = a.radius + b.radius + pad;
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
-        const dist = Math.hypot(dx, dy) || 0.01;
-        if (dist < minDist) {
-          const push = (minDist - dist) * 0.4;
-          const px = (dx / dist) * push;
-          const py = (dy / dist) * push;
-          a.x -= px;
-          a.y -= py;
-          b.x += px;
-          b.y += py;
-        }
-      }
-      if (centerBody) {
-        const maxR = Math.max(12, centerBody.radius - a.radius - inset);
-        const dx = a.x - centerBody.x;
-        const dy = a.y - centerBody.y;
-        const dist = Math.hypot(dx, dy);
-        if (dist > maxR && dist > 0) {
-          const pull = (dist - maxR) * 0.45;
-          a.x -= (dx / dist) * pull;
-          a.y -= (dy / dist) * pull;
-        }
-      }
-    }
-  }
-
-  private resolveSymbolCollisions(): void {
-    for (const [fid, indices] of this.topFileSymbolIndices) {
+    for (const fid of this.folderTree.topDown) {
+      const center = this.folderCenters.get(fid) ?? { x: 0, y: 0 };
       const fIdx = this.indexById.get(fid);
       const fBody = fIdx !== undefined ? this.bodies[fIdx] : undefined;
-      this.collideGroup(indices, fBody, 14, 10);
-    }
-    for (const cid of this.symbolContainerOrder) {
-      const indices = this.symbolChildren.get(cid);
-      if (!indices) continue;
-      const cIdx = this.indexById.get(cid);
-      const cBody = cIdx !== undefined ? this.bodies[cIdx] : undefined;
-      this.collideGroup(indices, cBody, 10, 6);
+      if (fBody) {
+        fBody.x = center.x;
+        fBody.y = center.y;
+      }
+      const offsets = localOffsets.get(fid);
+      if (!offsets) continue;
+      for (const cid of this.folderTree.childFolders.get(fid) ?? []) {
+        const off = offsets.get(cid) ?? { x: 0, y: 0 };
+        this.folderCenters.set(cid, { x: center.x + off.x, y: center.y + off.y });
+      }
+      for (const fileId of this.folderTree.directFilesOf.get(fid) ?? []) {
+        const off = offsets.get(fileId) ?? { x: 0, y: 0 };
+        const fileCenter = { x: center.x + off.x, y: center.y + off.y };
+        this.fileCenters.set(fileId, fileCenter);
+        const fileIdx = this.indexById.get(fileId);
+        const fileBody = fileIdx !== undefined ? this.bodies[fileIdx] : undefined;
+        if (fileBody) {
+          fileBody.x = fileCenter.x;
+          fileBody.y = fileCenter.y;
+        }
+        this.placeFileSymbols(fileId, fileCenter, localOffsets);
+      }
     }
   }
 
-  settle(ticks = 90): void {
-    for (let t = 0; t < ticks; t += 1) {
-      const alpha = Math.max(0.08, 0.45 * (1 - t / ticks));
-      if (!this.step(alpha) && t > 20) break;
+  private placeFileSymbols(
+    fileId: string,
+    fileCenter: Point,
+    localOffsets: ReadonlyMap<string, ReadonlyMap<string, Point>>,
+  ): void {
+    const fileOffsets = localOffsets.get(fileId);
+    for (const idx of this.topFileSymbolIndices.get(fileId) ?? []) {
+      const b = this.bodies[idx];
+      if (!b) continue;
+      const off = fileOffsets?.get(b.id) ?? { x: 0, y: 0 };
+      b.x = fileCenter.x + off.x;
+      b.y = fileCenter.y + off.y;
+      if (this.symbolContainerIds.has(b.id)) {
+        this.placeSymbolChildren(b.id, { x: b.x, y: b.y }, localOffsets);
+      }
     }
+  }
+
+  private placeSymbolChildren(
+    containerId: string,
+    center: Point,
+    localOffsets: ReadonlyMap<string, ReadonlyMap<string, Point>>,
+  ): void {
+    const offsets = localOffsets.get(containerId);
+    for (const idx of this.symbolChildren.get(containerId) ?? []) {
+      const b = this.bodies[idx];
+      if (!b) continue;
+      const off = offsets?.get(b.id) ?? { x: 0, y: 0 };
+      b.x = center.x + off.x;
+      b.y = center.y + off.y;
+      if (this.symbolContainerIds.has(b.id)) {
+        this.placeSymbolChildren(b.id, { x: b.x, y: b.y }, localOffsets);
+      }
+    }
+  }
+
+  step(): boolean {
+    return false;
+  }
+
+  settle(): void {
     this.settled = true;
   }
 }
@@ -832,6 +537,6 @@ export function layoutPhysicsGraph(
   depEdges: readonly AtlasGraphEdge[],
 ): AtlasGraph {
   const sim = new PhysicsSimulation(rawNodes, depEdges);
-  sim.settle(110);
+  sim.settle();
   return buildAtlasGraphFromSim(sim);
 }

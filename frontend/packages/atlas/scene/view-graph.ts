@@ -3,13 +3,7 @@ import { isTestUnit } from "../model/labels";
 import type { GraphRenderIndex } from "./hit-index";
 import { hasRealIssue, type RawAtlasData, ROOT_ID } from "./layout";
 import { layoutPhysicsGraph, type RawNode } from "./physics";
-import type {
-  AtlasEdgeLayer,
-  AtlasGraph,
-  AtlasGraphEdge,
-  AtlasIssueKey,
-  AtlasSeverity,
-} from "./types";
+import type { AtlasGraph, AtlasGraphEdge, AtlasIssueKey, AtlasSeverity } from "./types";
 
 export interface IssueMatchResult {
   readonly matched: ReadonlySet<string>;
@@ -97,7 +91,7 @@ function toRawNode(node: RawNode, parentId: string | null): RawNode {
   return {
     id: node.id,
     kind: node.kind,
-    subtype: node.subtype,
+    ...(node.isLocal ? { isLocal: true } : {}),
     title: node.title,
     subtitle: node.subtitle,
     severity: node.severity,
@@ -186,16 +180,12 @@ function isIssueEdgeVisible(
   edge: AtlasGraphEdge,
   activeIssues: ReadonlySet<AtlasIssueKey>,
 ): boolean {
-  if (activeIssues.has("all_issues")) return edge.severity !== "ok";
-  if (edge.kind === "api") {
-    return (
-      activeIssues.has("api_contracts") ||
-      (edge.severity !== "ok" && activeIssues.has("type_drift"))
-    );
-  }
+  if (activeIssues.has("all_issues")) return true;
+  if (edge.kind === "api_drift") return activeIssues.has("type_drift");
   if (edge.kind === "violation") return activeIssues.has("arch_violations");
   if (edge.kind === "cycle") return activeIssues.has("cycles");
   if (edge.kind === "duplicate") return activeIssues.has("duplicates");
+  if (edge.kind === "hidden_coupling") return activeIssues.has("hidden_coupling");
   return false;
 }
 
@@ -204,36 +194,17 @@ export function visibleEdgesFor(
   options: {
     readonly index?: GraphRenderIndex;
     readonly selectedNodeId: string | null;
-    readonly blastEdgeIds: ReadonlySet<string> | null;
     readonly activeIssues: ReadonlySet<AtlasIssueKey>;
-    readonly edgeLayer?: AtlasEdgeLayer;
+    readonly showAllProblemLinks?: boolean;
   },
 ): { readonly scene: Scene; readonly markedEdges: ReadonlySet<string> } {
-  const { index, selectedNodeId, blastEdgeIds, activeIssues, edgeLayer = "focus" } = options;
+  const { index, selectedNodeId, activeIssues, showAllProblemLinks = false } = options;
   const visibleIds = new Set<string>();
-  const showGlobal = edgeLayer !== "focus" || (activeIssues.size > 0 && !selectedNodeId);
+  const showGlobal = showAllProblemLinks || (activeIssues.size > 0 && !selectedNodeId);
 
   if (showGlobal) {
     for (const edge of graph.depEdges) {
-      if (edgeLayer === "all") {
-        visibleIds.add(edge.id);
-        continue;
-      }
-      if (edgeLayer === "api" && edge.kind === "api") {
-        visibleIds.add(edge.id);
-        continue;
-      }
-      if (
-        edgeLayer === "issues" &&
-        (edge.severity !== "ok" ||
-          edge.kind === "violation" ||
-          edge.kind === "cycle" ||
-          edge.kind === "duplicate")
-      ) {
-        visibleIds.add(edge.id);
-        continue;
-      }
-      if (activeIssues.size > 0 && isIssueEdgeVisible(edge, activeIssues)) {
+      if (showAllProblemLinks || isIssueEdgeVisible(edge, activeIssues)) {
         visibleIds.add(edge.id);
       }
     }
@@ -253,28 +224,19 @@ export function visibleEdgesFor(
     }
   }
 
-  if (blastEdgeIds) {
-    for (const id of blastEdgeIds) visibleIds.add(id);
-  }
-
   const sceneEdges: SceneEdge[] = graph.scene.edges.filter((e) => visibleIds.has(e.id));
-  const markedEdges = new Set<string>();
-  if (blastEdgeIds) {
-    for (const id of blastEdgeIds) {
-      if (visibleIds.has(id)) markedEdges.add(id);
-    }
-  }
   return {
     scene: { ...graph.scene, edges: sceneEdges },
-    markedEdges,
+    markedEdges: new Set<string>(),
   };
 }
 
 function edgePriority(edge: AtlasGraphEdge): number {
-  if (edge.kind === "violation") return 4;
-  if (edge.kind === "cycle") return 3;
-  if (edge.kind === "api" && edge.severity !== "ok") return 2;
-  if (edge.kind === "duplicate") return 1;
+  if (edge.kind === "violation") return 5;
+  if (edge.kind === "cycle") return 4;
+  if (edge.kind === "api_drift") return 3;
+  if (edge.kind === "duplicate") return 2;
+  if (edge.kind === "hidden_coupling") return 1;
   return 0;
 }
 
@@ -314,11 +276,11 @@ function createBundleEdge(
   if (!first) {
     return {
       id: `bundle:${from}->${to}`,
-      kind: "import",
+      kind: "violation",
       from,
       to,
-      label: "0 connections",
-      severity: "ok",
+      label: "0 issues",
+      severity: "warning",
       detail: `${from} -> ${to}`,
       count: 0,
     };
@@ -338,12 +300,7 @@ function createBundleEdge(
     }
   }
   const severity = worstEdgeSeverity(list);
-  const isIssueRep =
-    rep.severity !== "ok" ||
-    rep.kind === "violation" ||
-    rep.kind === "cycle" ||
-    rep.kind === "duplicate";
-  const label = isIssueRep ? `${rep.label} (+${list.length - 1})` : `${list.length} connections`;
+  const label = `${rep.label} (+${list.length - 1})`;
   return {
     id: `bundle:${from}->${to}`,
     kind: rep.kind,
@@ -351,7 +308,7 @@ function createBundleEdge(
     to,
     label,
     severity,
-    detail: `${from} -> ${to} (${list.length} connections)`,
+    detail: `${from} -> ${to} (${list.length} problems)`,
     count: list.length,
   };
 }

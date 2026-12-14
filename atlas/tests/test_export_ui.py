@@ -21,14 +21,16 @@ def test_export_ui_snapshot_writes_atomic_json(tmp_path: Path) -> None:
             "INSERT INTO api_edges VALUES "
             "('backend', 'GET', '/health', '/health', 'backend/health.py', 5)"
         )
+        con.execute("INSERT INTO env_vars VALUES ('API_KEY', 'read_py', 'backend/app.py', 3)")
         con.execute(
-            "INSERT INTO diagnostics VALUES "
-            "('ruff', 'I001', 'I', 'sort imports', 'backend/app.py', 1, 'backend')"
+            "INSERT INTO git_cochange VALUES ('backend/app.py', 'frontend/app.tsx', 4, 0.75)"
         )
         con.execute(
             "INSERT INTO symbols VALUES "
             "('py', 's1', 'function', 'create', 'backend/app.py', 8, 9), "
-            "('py', 's2', 'function', 'helper', 'backend/rt.py', 2, 5)"
+            "('py', 's2', 'function', 'helper', 'backend/rt.py', 2, 5), "
+            "('py', 's3', 'class', 'Svc', 'backend/app.py', 1, 7), "
+            "('py', 'local:backend/app.py:0', 'local_variable', 'tmp', 'backend/app.py', 8, 9)"
         )
         con.execute("INSERT INTO symbol_refs VALUES ('py', 's2', 'backend/app.py', 9, 'ref', 's1')")
         out = export_ui_snapshot(con, data, deep=True)
@@ -43,17 +45,27 @@ def test_export_ui_snapshot_writes_atomic_json(tmp_path: Path) -> None:
     assert payload["meta"]["deep"] is True
     assert payload["meta"]["counts"]["modules"] == 2
     assert payload["meta"]["counts"]["module_edges"] == 1
-    assert payload["meta"]["counts"]["diagnostics"] == 1
+    assert "diagnostics" not in payload
+    assert "diagnostics" not in payload["meta"]["counts"]
     assert payload["meta"]["counts"]["orphan_endpoints"] == 1
+    assert payload["meta"]["counts"]["env_drift"] == 1
+    assert payload["meta"]["counts"]["hidden_coupling"] == 1
+    assert len(payload["env_drift"]) == 1
+    assert len(payload["hidden_coupling"]) == 1
     assert len(payload["units"]) == 2
     assert len(payload["modules"]) == 2
-    assert len(payload["symbols"]) == 2
+    assert len(payload["symbols"]) == 4
     by_sym = {s["symbol"]: s for s in payload["symbols"]}
     assert by_sym["s1"]["name"] == "create"
+    assert by_sym["s1"]["kind"] == "function"
+    assert by_sym["s1"]["is_local"] is False
     assert by_sym["s1"]["fan_out"] == 1
     assert by_sym["s1"]["fan_in"] == 0
     assert by_sym["s2"]["fan_in"] == 1
     assert by_sym["s2"]["fan_out"] == 0
+    assert by_sym["s3"]["kind"] == "type"
+    assert by_sym["local:backend/app.py:0"]["kind"] == "variable"
+    assert by_sym["local:backend/app.py:0"]["is_local"] is True
     idx_by_sym = {s["symbol"]: idx for idx, s in enumerate(payload["symbols"])}
     assert payload["symbol_edges"] == [
         {

@@ -1,41 +1,30 @@
 import { Button } from "@ui-sdk/react/button";
 import { Hud } from "../../../shell/hud/hud";
-import type { AtlasEdgeLayer } from "../scene/types";
 
 interface AtlasHudProps {
-  readonly edgeLayer: AtlasEdgeLayer;
-  readonly onEdgeLayerChange: (value: AtlasEdgeLayer) => void;
+  readonly showAllProblemLinks: boolean;
+  readonly onShowAllProblemLinksChange: (value: boolean) => void;
   readonly hideTests: boolean;
   readonly onHideTestsChange: (value: boolean) => void;
-  readonly totalNodes: number;
+  readonly onRefresh: () => void;
+  readonly errorCount: number;
+  readonly warningCount: number;
   readonly highlightedCount: number | null;
 }
 
-const EDGE_OPTIONS: readonly { readonly value: AtlasEdgeLayer; readonly label: string }[] = [
-  { value: "focus", label: "On focus" },
-  { value: "api", label: "API" },
-  { value: "issues", label: "Issues" },
-  { value: "all", label: "All" },
-];
-
 const NOOP_RENAME = async () => null;
-
-function parseEdgeLayer(value: string): AtlasEdgeLayer {
-  if (value === "api" || value === "issues" || value === "all") return value;
-  return "focus";
-}
 
 export function AtlasHud(props: AtlasHudProps) {
   const {
-    edgeLayer,
-    onEdgeLayerChange,
+    showAllProblemLinks,
+    onShowAllProblemLinksChange,
     hideTests,
     onHideTestsChange,
-    totalNodes,
+    onRefresh,
+    errorCount,
+    warningCount,
     highlightedCount,
   } = props;
-  const statsText =
-    highlightedCount !== null ? `${highlightedCount} / ${totalNodes} nodes` : `${totalNodes} nodes`;
 
   return (
     <Hud
@@ -48,21 +37,15 @@ export function AtlasHud(props: AtlasHudProps) {
       lead={null}
       tools={
         <div className="atlas-hud-group">
-          <label className="atlas-hud-select-wrap">
-            <span className="atlas-hud-label">Edges</span>
-            <select
-              className="atlas-hud-select"
-              aria-label="Edge layer"
-              value={edgeLayer}
-              onChange={(event) => onEdgeLayerChange(parseEdgeLayer(event.target.value))}
-            >
-              {EDGE_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          <Button
+            type="button"
+            className="atlas-hud-btn"
+            aria-pressed={showAllProblemLinks}
+            data-active={showAllProblemLinks ? "" : undefined}
+            onClick={() => onShowAllProblemLinksChange(!showAllProblemLinks)}
+          >
+            Show all problem links
+          </Button>
           <Button
             type="button"
             className="atlas-hud-btn"
@@ -72,9 +55,27 @@ export function AtlasHud(props: AtlasHudProps) {
           >
             Hide tests
           </Button>
+          <Button type="button" className="atlas-hud-btn" onClick={onRefresh}>
+            Refresh
+          </Button>
         </div>
       }
-      actions={<span className="atlas-hud-stats">{statsText}</span>}
+      actions={
+        highlightedCount !== null ? (
+          <span className="atlas-hud-stats">
+            {highlightedCount} {highlightedCount === 1 ? "match" : "matches"}
+          </span>
+        ) : (
+          <div className="atlas-hud-counts">
+            <span className="atlas-badge-count" data-tone="danger">
+              {errorCount} {errorCount === 1 ? "error" : "errors"}
+            </span>
+            <span className="atlas-badge-count" data-tone="warning">
+              {warningCount} {warningCount === 1 ? "warning" : "warnings"}
+            </span>
+          </div>
+        )
+      }
     />
   );
 }

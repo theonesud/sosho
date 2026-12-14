@@ -14,7 +14,6 @@ function makeSymbolNode(id: string, cx: number, cy: number, radius = 8): AtlasGr
   return {
     id,
     kind: "function",
-    subtype: null,
     title: id,
     subtitle: "",
     severity: "ok",
@@ -51,7 +50,6 @@ function makeFileNodeAndHull(
     node: {
       id,
       kind: "file",
-      subtype: null,
       title: id,
       subtitle: "",
       severity: "ok",
@@ -115,8 +113,11 @@ const sampleSnapshot: AtlasSnapshot = {
   hotspots: [],
   complexity: [],
   duplicates: [],
-  diagnostics: [],
   dead_symbols: [],
+  env_drift: [],
+  untested: [],
+  test_only: [],
+  hidden_coupling: [],
   config_drift: [],
   doc_drift: [],
   symbols: [
@@ -163,11 +164,20 @@ describe("hitTestScene and spatial index", () => {
       expect(overviewHit.node.id).toBe("file:a");
     }
 
-    const symbolHit = hitTestScene(graph, index, [], { x: 41, y: 40 }, 1.2);
-    expect(symbolHit?.kind).toBe("node");
-    if (symbolHit?.kind === "node") {
-      expect(symbolHit.node.id).toBe("sym:a");
+    const midHit = hitTestScene(graph, index, [], { x: 41, y: 40 }, 0.7);
+    expect(midHit?.kind).toBe("node");
+    if (midHit?.kind === "node") {
+      expect(midHit.node.id).toBe("sym:a");
     }
+
+    const localSym: AtlasGraphNode = { ...makeSymbolNode("sym:local", 65, 40, 5), isLocal: true };
+    const localGraph: AtlasGraph = {
+      ...graph,
+      nodes: [...graph.nodes, localSym],
+    };
+    const localIndex = buildGraphRenderIndex(localGraph);
+    expect(hitTestSymbol(localIndex, { x: 65, y: 40 }, 1.0)).toBeNull();
+    expect(hitTestSymbol(localIndex, { x: 65, y: 40 }, 1.5)?.id).toBe("sym:local");
   });
 
   it("buildViewGraphFromRaw matches buildUnifiedGraph output", () => {

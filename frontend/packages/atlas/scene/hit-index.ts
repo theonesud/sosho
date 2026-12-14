@@ -41,8 +41,25 @@ export type HitTarget =
 
 export function scaleForZoom(k: number): AtlasZoomScale {
   if (k < 0.45) return "overview";
-  if (k < 1.0) return "files";
-  return "symbols";
+  if (k < 0.85) return "mid";
+  if (k < 1.35) return "close";
+  return "deep";
+}
+
+export function isSymbolVisibleAtScale(
+  node: AtlasGraphNode,
+  index: GraphRenderIndex,
+  scale: AtlasZoomScale,
+): boolean {
+  if (scale === "overview") return false;
+  if (scale === "mid") {
+    if (node.isLocal) return false;
+    if (node.kind !== "type" && node.kind !== "function") return false;
+    const parent = node.parentId ? index.nodeById.get(node.parentId) : undefined;
+    return parent?.kind === "file";
+  }
+  if (scale === "close") return !node.isLocal;
+  return true;
 }
 
 export function edgeCurve(fromRect: Rect, toRect: Rect): CurvePoints {
@@ -193,11 +210,9 @@ export function buildGraphRenderIndex(graph: AtlasGraph): GraphRenderIndex {
     for (const memberId of members) {
       for (const edge of edgesByNodeId.get(memberId) ?? []) {
         if (seen.has(edge.id)) continue;
-        if (hull.kind === "folder") {
-          const fromIn = members.has(edge.from);
-          const toIn = members.has(edge.to);
-          if (fromIn === toIn) continue;
-        }
+        const fromIn = members.has(edge.from);
+        const toIn = members.has(edge.to);
+        if (fromIn === toIn) continue;
         seen.add(edge.id);
         list.push(edge);
       }
@@ -227,6 +242,8 @@ export function hitTestSymbol(
   point: Point,
   zoom: number,
 ): AtlasGraphNode | null {
+  const scale = scaleForZoom(zoom);
+  if (scale === "overview") return null;
   const cx = Math.floor(point.x / SYMBOL_CELL);
   const cy = Math.floor(point.y / SYMBOL_CELL);
   const margin = Math.min(6, 4 / Math.max(0.2, zoom));
@@ -237,6 +254,7 @@ export function hitTestSymbol(
       const bucket = index.symbolGrid.get(`${cx + ox},${cy + oy}`);
       if (!bucket) continue;
       for (const node of bucket) {
+        if (!isSymbolVisibleAtScale(node, index, scale)) continue;
         const nx = node.rect.x + node.rect.width / 2;
         const ny = node.rect.y + node.rect.height / 2;
         const dx = point.x - nx;
@@ -253,11 +271,21 @@ export function hitTestSymbol(
   return best;
 }
 
-export function hitTestHullIndexed(index: GraphRenderIndex, point: Point): AtlasHull | null {
-  for (let i = index.symbolContainerHulls.length - 1; i >= 0; i -= 1) {
-    const hull = index.symbolContainerHulls[i];
-    if (hull && pointInRect(point, hull.bounds) && pointInPolygon(point, hull.points)) {
-      return hull;
+export function hitTestHullIndexed(
+  index: GraphRenderIndex,
+  point: Point,
+  zoom = 1,
+): AtlasHull | null {
+  const scale = scaleForZoom(zoom);
+  if (scale !== "overview") {
+    for (let i = index.symbolContainerHulls.length - 1; i >= 0; i -= 1) {
+      const hull = index.symbolContainerHulls[i];
+      if (!hull) continue;
+      const hullNode = index.nodeById.get(hull.id);
+      if (hullNode && !isSymbolVisibleAtScale(hullNode, index, scale)) continue;
+      if (pointInRect(point, hull.bounds) && pointInPolygon(point, hull.points)) {
+        return hull;
+      }
     }
   }
   const cx = Math.floor(point.x / HULL_CELL);
@@ -330,7 +358,7 @@ export function hitTestScene(
     const hitEdge = hitTestEdgeIndexed(index, visibleEdges, point, zoom);
     if (hitEdge) return { kind: "edge", edge: hitEdge };
   }
-  const hitHull = hitTestHullIndexed(index, point);
+  const hitHull = hitTestHullIndexed(index, point, zoom);
   if (hitHull) {
     const hullNode = index.nodeById.get(hitHull.id);
     if (hullNode) return { kind: "node", node: hullNode };

@@ -2,7 +2,7 @@ import { createContext, type ReactNode, useCallback, useContext, useEffect, useS
 import { ApiError } from "../../../shell/api/http";
 import { fetchAtlasSnapshot } from "../api/client";
 import type { AtlasSnapshot } from "../model/schema";
-import type { AtlasEdgeLayer, AtlasIssueKey } from "../scene/types";
+import type { AtlasIssueKey } from "../scene/types";
 
 export type AtlasLoadState =
   | { readonly kind: "loading" }
@@ -18,12 +18,10 @@ interface AtlasContextValue {
   readonly clearIssues: () => void;
   readonly query: string;
   readonly setQuery: (value: string) => void;
-  readonly blastEnabled: boolean;
-  readonly setBlastEnabled: (value: boolean) => void;
   readonly hideTests: boolean;
   readonly setHideTests: (value: boolean) => void;
-  readonly edgeLayer: AtlasEdgeLayer;
-  readonly setEdgeLayer: (value: AtlasEdgeLayer) => void;
+  readonly showAllProblemLinks: boolean;
+  readonly setShowAllProblemLinks: (value: boolean) => void;
   readonly tourIndex: number;
   readonly tourTotal: number;
   readonly setTourTotal: (total: number) => void;
@@ -59,9 +57,8 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
   const [state, setState] = useState<AtlasLoadState>({ kind: "loading" });
   const [activeIssues, setActiveIssues] = useState<ReadonlySet<AtlasIssueKey>>(() => new Set());
   const [query, setQuery] = useState("");
-  const [blastEnabled, setBlastEnabled] = useState(false);
   const [hideTests, setHideTests] = useState(false);
-  const [edgeLayer, setEdgeLayer] = useState<AtlasEdgeLayer>("focus");
+  const [showAllProblemLinks, setShowAllProblemLinks] = useState(false);
   const [tourIndex, setTourIndex] = useState(0);
   const [tourTotal, setTourTotal] = useState(0);
   const [nonce, setNonce] = useState(0);
@@ -113,12 +110,10 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
         clearIssues,
         query,
         setQuery: setQueryReset,
-        blastEnabled,
-        setBlastEnabled,
         hideTests,
         setHideTests,
-        edgeLayer,
-        setEdgeLayer,
+        showAllProblemLinks,
+        setShowAllProblemLinks,
         tourIndex,
         tourTotal,
         setTourTotal,

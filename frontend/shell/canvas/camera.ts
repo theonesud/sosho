@@ -549,7 +549,10 @@ export function useCamera(
       const size = frameSize(frame, latest.current.panelOpen);
       if (!size) return;
       moved.current = true;
-      motion.jump(centerView(motion.target(), rect, size, minZoom, bounds));
+      const target = centerView(motion.target(), rect, size, minZoom, bounds);
+      const timing = tweenTiming();
+      if (timing) motion.tween(target, timing);
+      else motion.jump(target);
     },
     [frame, motion, bounds],
   );

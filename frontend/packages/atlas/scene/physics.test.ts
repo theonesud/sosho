@@ -5,7 +5,6 @@ import type { AtlasGraphEdge, AtlasIssueKey } from "./types";
 
 function makeNode(partial: Partial<RawNode> & Pick<RawNode, "id" | "kind" | "title">): RawNode {
   return {
-    subtype: null,
     subtitle: "",
     severity: "ok",
     badges: [],
@@ -29,14 +28,13 @@ describe("compound physics simulation", () => {
       makeNode({ id: "frontend/b.ts", kind: "file", title: "b.ts", parentId: "frontend", loc: 50 }),
       makeNode({
         id: "sym:cls",
-        kind: "class",
+        kind: "type",
         title: "Svc",
         parentId: "backend/a.py",
       }),
       makeNode({
         id: "sym:a1",
         kind: "function",
-        subtype: "method",
         title: "fnA1",
         parentId: "sym:cls",
         fanIn: 3,
@@ -59,21 +57,21 @@ describe("compound physics simulation", () => {
     const depEdges: AtlasGraphEdge[] = [
       {
         id: "api:1",
-        kind: "api",
+        kind: "api_drift",
         from: "sym:b1",
         to: "sym:a1",
         label: "GET /items",
-        severity: "ok",
+        severity: "danger",
         detail: "GET /items",
       },
     ];
 
     const sim1 = new PhysicsSimulation(rawNodes, depEdges);
-    sim1.settle(90);
+    sim1.settle();
     const g1 = buildAtlasGraphFromSim(sim1);
 
     const sim2 = new PhysicsSimulation(rawNodes, depEdges);
-    sim2.settle(90);
+    sim2.settle();
     const g2 = buildAtlasGraphFromSim(sim2);
 
     expect(g1.nodes.map((n) => n.rect)).toEqual(g2.nodes.map((n) => n.rect));
@@ -91,7 +89,7 @@ describe("compound physics simulation", () => {
 
     const classHull = g1.hulls.find((h) => h.id === "sym:cls");
     const flatFnHull = g1.hulls.find((h) => h.id === "sym:a2");
-    expect(classHull?.kind).toBe("class");
+    expect(classHull?.kind).toBe("type");
     expect(flatFnHull).toBeUndefined();
 
     const fileHull = g1.hulls.find((h) => h.id === "backend/a.py");
@@ -103,5 +101,108 @@ describe("compound physics simulation", () => {
     expect(pointInPolygon(a1Center, classHull.points)).toBe(true);
     expect(pointInPolygon(a1Center, fileHull.points)).toBe(true);
     expect(pointInPolygon(a1Center, folderHull.points)).toBe(true);
+  });
+
+  it("never overlaps non-nested folders or files even with strong cross-folder problem edges", () => {
+    const rawNodes: RawNode[] = [
+      makeNode({ id: "root", kind: "folder", title: "Repository" }),
+      makeNode({ id: "backend", kind: "folder", title: "backend", parentId: "root" }),
+      makeNode({ id: "backend/routes", kind: "folder", title: "routes", parentId: "backend" }),
+      makeNode({ id: "backend/core", kind: "folder", title: "core", parentId: "backend" }),
+      makeNode({ id: "frontend", kind: "folder", title: "frontend", parentId: "root" }),
+      makeNode({ id: "frontend/shell", kind: "folder", title: "shell", parentId: "frontend" }),
+      makeNode({ id: "docker", kind: "folder", title: "docker", parentId: "root" }),
+      makeNode({
+        id: "backend/main.py",
+        kind: "file",
+        title: "main.py",
+        parentId: "backend",
+        loc: 80,
+      }),
+      makeNode({
+        id: "backend/routes/r.py",
+        kind: "file",
+        title: "r.py",
+        parentId: "backend/routes",
+        loc: 120,
+      }),
+      makeNode({
+        id: "backend/core/c.py",
+        kind: "file",
+        title: "c.py",
+        parentId: "backend/core",
+        loc: 90,
+      }),
+      makeNode({
+        id: "frontend/shell/s.ts",
+        kind: "file",
+        title: "s.ts",
+        parentId: "frontend/shell",
+        loc: 100,
+      }),
+      makeNode({
+        id: "docker/compose.yaml",
+        kind: "file",
+        title: "compose.yaml",
+        parentId: "docker",
+        loc: 40,
+      }),
+      makeNode({ id: "sym:r1", kind: "function", title: "r1", parentId: "backend/routes/r.py" }),
+      makeNode({ id: "sym:s1", kind: "function", title: "s1", parentId: "frontend/shell/s.ts" }),
+    ];
+    const depEdges: AtlasGraphEdge[] = [
+      {
+        id: "api:1",
+        kind: "api_drift",
+        from: "sym:s1",
+        to: "sym:r1",
+        label: "GET /items",
+        severity: "danger",
+        detail: "mismatch",
+      },
+      {
+        id: "vio:1",
+        kind: "violation",
+        from: "backend/routes/r.py",
+        to: "docker/compose.yaml",
+        label: "violation",
+        severity: "danger",
+        detail: "violation",
+      },
+    ];
+
+    const sim = new PhysicsSimulation(rawNodes, depEdges);
+    const graph = buildAtlasGraphFromSim(sim);
+    const hullById = new Map(graph.hulls.map((h) => [h.id, h]));
+
+    const isAncestor = (ancestorId: string, nodeId: string): boolean => {
+      let cur = hullById.get(nodeId)?.parentId ?? null;
+      while (cur) {
+        if (cur === ancestorId) return true;
+        cur = hullById.get(cur)?.parentId ?? null;
+      }
+      return false;
+    };
+
+    for (const hull of graph.hulls) {
+      if (!hull.parentId) continue;
+      const parent = hullById.get(hull.parentId);
+      if (!parent) continue;
+      expect(pointInPolygon(hull.center, parent.points)).toBe(true);
+    }
+
+    for (let i = 0; i < graph.hulls.length; i += 1) {
+      const a = graph.hulls[i];
+      if (!a) continue;
+      for (let j = i + 1; j < graph.hulls.length; j += 1) {
+        const b = graph.hulls[j];
+        if (!b) continue;
+        if (isAncestor(a.id, b.id) || isAncestor(b.id, a.id)) continue;
+        expect(pointInPolygon(a.center, b.points)).toBe(false);
+        expect(pointInPolygon(b.center, a.points)).toBe(false);
+        for (const pt of a.points) expect(pointInPolygon(pt, b.points)).toBe(false);
+        for (const pt of b.points) expect(pointInPolygon(pt, a.points)).toBe(false);
+      }
+    }
   });
 });

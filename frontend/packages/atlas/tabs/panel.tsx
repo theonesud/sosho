@@ -14,23 +14,76 @@ interface IssueFilterItem {
   readonly tone: AtlasSeverity;
 }
 
-const ISSUE_FILTERS: readonly IssueFilterItem[] = [
-  { key: "all_issues", label: "All issues", tone: "danger" },
-  { key: "api_contracts", label: "API contracts", tone: "ok" },
-  { key: "type_drift", label: "Type drift", tone: "danger" },
-  { key: "broken_call", label: "Broken API calls", tone: "danger" },
-  { key: "orphan_endpoint", label: "Unused endpoints", tone: "warning" },
-  { key: "arch_violations", label: "Architecture rules", tone: "danger" },
-  { key: "cycles", label: "Import cycles", tone: "danger" },
-  { key: "god_modules", label: "God modules", tone: "danger" },
-  { key: "hotspots", label: "Hotspots", tone: "warning" },
-  { key: "complexity", label: "Complex or long code", tone: "danger" },
-  { key: "duplicates", label: "Duplicate code", tone: "warning" },
-  { key: "diagnostics", label: "Lint diagnostics", tone: "warning" },
-  { key: "dead_symbols", label: "Dead symbols", tone: "warning" },
-  { key: "config_drift", label: "Config drift", tone: "warning" },
-  { key: "doc_drift", label: "Doc drift", tone: "warning" },
+const ERROR_FILTERS: readonly IssueFilterItem[] = [
+  { key: "type_drift", label: "API data mismatch", tone: "danger" },
+  { key: "broken_call", label: "Broken API call", tone: "danger" },
+  { key: "arch_violations", label: "Architecture violation", tone: "danger" },
+  { key: "cycles", label: "Dependency cycle", tone: "danger" },
+  { key: "god_modules", label: "Oversized file", tone: "danger" },
+  { key: "complexity", label: "High complexity", tone: "danger" },
 ];
+
+const WARNING_FILTERS: readonly IssueFilterItem[] = [
+  { key: "orphan_endpoint", label: "Unused endpoint", tone: "warning" },
+  { key: "hotspots", label: "Hotspot", tone: "warning" },
+  { key: "duplicates", label: "Duplicate code", tone: "warning" },
+  { key: "unused_code", label: "Unused code", tone: "warning" },
+  { key: "config_drift", label: "Configuration drift", tone: "warning" },
+  { key: "doc_drift", label: "Documentation drift", tone: "warning" },
+  { key: "env_drift", label: "Environment variable drift", tone: "warning" },
+  { key: "untested", label: "Untested code", tone: "warning" },
+  { key: "hidden_coupling", label: "Hidden co-change", tone: "warning" },
+];
+
+function FilterGroup({
+  title,
+  tone,
+  items,
+  counts,
+  activeIssues,
+  onToggle,
+  action,
+}: {
+  readonly title: string;
+  readonly tone: "danger" | "warning";
+  readonly items: readonly IssueFilterItem[];
+  readonly counts: Readonly<Record<AtlasIssueKey, number>>;
+  readonly activeIssues: ReadonlySet<AtlasIssueKey>;
+  readonly onToggle: (key: AtlasIssueKey) => void;
+  readonly action?: React.ReactNode;
+}) {
+  const visible = items.filter((item) => counts[item.key] > 0 || activeIssues.has(item.key));
+  if (visible.length === 0 && !action) return null;
+  return (
+    <div className="atlas-issue-group">
+      <div className="atlas-section-label" data-tone={tone}>
+        <span>{title}</span>
+        {action}
+      </div>
+      <div className="atlas-view-list">
+        {visible.map((item) => {
+          const count = counts[item.key];
+          const isActive = activeIssues.has(item.key);
+          return (
+            <button
+              key={item.key}
+              type="button"
+              className="atlas-nav-row"
+              aria-pressed={isActive}
+              data-active={isActive ? "" : undefined}
+              onClick={() => onToggle(item.key)}
+            >
+              <span className="atlas-unit-name">{item.label}</span>
+              <span className="atlas-badge-count" data-tone={count > 0 ? item.tone : undefined}>
+                {count}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 export function AtlasPane({ active }: { readonly active: boolean }) {
   const route = useRoute();
@@ -54,16 +107,23 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
   }, [active, atlasRoute]);
 
   const snapshot = state.kind === "ready" ? state.snapshot : null;
-  const counts = useMemo(() => (snapshot ? collectIssueCounts(snapshot) : null), [snapshot]);
+  const summary = useMemo(() => (snapshot ? collectIssueCounts(snapshot) : null), [snapshot]);
 
   if (!active) return null;
+
+  const clearButton =
+    activeIssues.size > 0 ? (
+      <button type="button" className="atlas-clear-btn" onClick={clearIssues}>
+        Clear
+      </button>
+    ) : null;
 
   return (
     <div className="atlas-pane">
       <TextField
         label="Search graph"
         value={query}
-        placeholder="Search folder, file, or symbol"
+        placeholder="Search folder, file, type, function, or variable"
         onChange={setQuery}
       />
 
@@ -90,44 +150,25 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
         </div>
       ) : null}
 
-      {counts ? (
+      {summary ? (
         <div className="atlas-unit-list">
-          <div className="atlas-issue-group">
-            <div className="atlas-section-label">
-              <span>Issues</span>
-              {activeIssues.size > 0 ? (
-                <button type="button" className="atlas-clear-btn" onClick={clearIssues}>
-                  Clear
-                </button>
-              ) : null}
-            </div>
-            <div className="atlas-view-list">
-              {ISSUE_FILTERS.filter(
-                (item) => counts[item.key] > 0 || activeIssues.has(item.key),
-              ).map((item) => {
-                const count = counts[item.key];
-                const isActive = activeIssues.has(item.key);
-                return (
-                  <button
-                    key={item.key}
-                    type="button"
-                    className="atlas-nav-row"
-                    aria-pressed={isActive}
-                    data-active={isActive ? "" : undefined}
-                    onClick={() => toggleIssue(item.key)}
-                  >
-                    <span className="atlas-unit-name">{item.label}</span>
-                    <span
-                      className="atlas-badge-count"
-                      data-tone={count > 0 ? item.tone : undefined}
-                    >
-                      {count}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          <FilterGroup
+            title="Errors"
+            tone="danger"
+            items={ERROR_FILTERS}
+            counts={summary.counts}
+            activeIssues={activeIssues}
+            onToggle={toggleIssue}
+            action={clearButton}
+          />
+          <FilterGroup
+            title="Warnings"
+            tone="warning"
+            items={WARNING_FILTERS}
+            counts={summary.counts}
+            activeIssues={activeIssues}
+            onToggle={toggleIssue}
+          />
         </div>
       ) : null}
     </div>

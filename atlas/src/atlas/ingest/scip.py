@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict
 from atlas.config import Config
 from atlas.ingest import exclusions, scip_proto, scip_spans
 from atlas.ingest.files import copy_rows, is_excluded, tracked_files, walk_files
-from atlas.ingest.scip_symbol import describe
+from atlas.ingest.scip_symbol import IDENT, describe
 from atlas.ingest.shell import run_result
 
 PYREFLY = Path(sys.executable).parent / "pyrefly"
@@ -42,6 +42,7 @@ class Scope:
     config: Config
     marks: dict[str, dict[int, str]]
     root: Path | None = None
+    source_root: Path | None = None
 
 
 def role_of(roles: int) -> str:
@@ -87,6 +88,56 @@ def innermost(extents: list[Extent], occ: scip_proto.Occurrence) -> str | None:
     return min(inner, key=lambda e: (-e[0][0], -e[0][1], e[1]))[2]
 
 
+def _local_name(
+    info: scip_proto.Info | None,
+    lines_cache: list[str] | None,
+    source_path: Path | None,
+    line: int,
+    col: int,
+) -> tuple[str | None, list[str] | None]:
+    if info and info.name:
+        return info.name, lines_cache
+    if lines_cache is None and source_path and source_path.is_file():
+        lines_cache = source_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    if lines_cache is None or line < 0 or line >= len(lines_cache):
+        return None, lines_cache
+    found = IDENT.match(lines_cache[line], col)
+    return (found.group(0) if found else None), lines_cache
+
+
+@dataclass
+class DocContext:
+    file: str
+    infos: dict[str, scip_proto.Info]
+    extents: list[Extent]
+    seen: set[tuple[str, int]]
+    source_path: Path | None
+    lines_cache: list[str] | None = None
+
+
+def _add_local_symbol(
+    occ: scip_proto.Occurrence,
+    scope: Scope,
+    ctx: DocContext,
+    rows: Rows,
+) -> None:
+    if role_of(occ.roles) != "def" or not ctx.extents or innermost(ctx.extents, occ) is None:
+        return
+    info = ctx.infos.get(occ.symbol)
+    if info and info.kind not in (0, 61):
+        return
+    name, ctx.lines_cache = _local_name(info, ctx.lines_cache, ctx.source_path, occ.line, occ.col)
+    if not name:
+        return
+    line = occ.line + 1
+    local_id = f"local:{ctx.file}:{occ.symbol.split(' ', 1)[1]}"
+    if (local_id, line) in ctx.seen:
+        return
+    ctx.seen.add((local_id, line))
+    end = occ.enclosing[1] + 1 if occ.enclosing else line
+    rows.symbols.append((scope.lang, local_id, "local_variable", name, ctx.file, line, end))
+
+
 def document_rows(doc: scip_proto.Document, scope: Scope, rows: Rows) -> None:
     file = scope.prefix + doc.path
     if is_excluded(file, scope.config):
@@ -95,8 +146,18 @@ def document_rows(doc: scip_proto.Document, scope: Scope, rows: Rows) -> None:
     decorated = scope.marks.get(file, {})
     extents, named = definition_spans(doc, scope, rows)
     seen: set[tuple[str, int]] = set()
+    ctx = DocContext(
+        file=file,
+        infos=infos,
+        extents=extents,
+        seen=seen,
+        source_path=(scope.source_root / file) if scope.source_root else None,
+    )
     for occ in doc.occurrences:
-        if not occ.symbol or occ.symbol.startswith("local "):
+        if not occ.symbol:
+            continue
+        if occ.symbol.startswith("local "):
+            _add_local_symbol(occ, scope, ctx, rows)
             continue
         role = role_of(occ.roles)
         line = occ.line + 1
@@ -252,7 +313,7 @@ def ingest(
     files = [d.path for d in py_docs if not is_excluded(d.path, config)]
     marks = exclusions.python_marks(root, files, routes)
     for doc in py_docs:
-        document_rows(doc, Scope("py", "", config, marks), rows)
+        document_rows(doc, Scope("py", "", config, marks, source_root=root), rows)
     for project in config.ts_projects:
         out = work / f"ts-{project.replace('/', '_')}.scip"
         digest = project_hash(root, config, project)
@@ -267,7 +328,9 @@ def ingest(
         for doc in load(out, "ts"):
             if f"{project}/{doc.path}" not in known:
                 continue
-            document_rows(doc, Scope("ts", f"{project}/", config, {}, root / project), rows)
+            document_rows(
+                doc, Scope("ts", f"{project}/", config, {}, root / project, source_root=root), rows
+            )
     copy_rows(con, "symbols", rows.symbols)
     copy_rows(con, "symbol_refs", rows.refs)
     copy_rows(con, "symbol_exclusions", rows.marks)

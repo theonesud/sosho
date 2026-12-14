@@ -130,17 +130,6 @@ const sample: AtlasSnapshot = {
   ],
   complexity: [],
   duplicates: [],
-  diagnostics: [
-    {
-      tool: "ruff",
-      code: "I001",
-      category: "I",
-      message: "sort",
-      file: "backend/routes/a.py",
-      line: 1,
-      top_dir: "backend",
-    },
-  ],
   dead_symbols: [
     {
       lang: "py",
@@ -151,13 +140,17 @@ const sample: AtlasSnapshot = {
       symbol: "get_item",
     },
   ],
+  env_drift: [],
+  untested: [],
+  test_only: [],
+  hidden_coupling: [],
   config_drift: [],
   doc_drift: [{ doc: "docs/guide.md", line: 4, kind: "path", target: "missing.ts" }],
   symbols: [
-    { lang: "py", kind: "class", name: "Item", file: "backend/routes/a.py", line: 3, end_line: 8 },
+    { lang: "py", kind: "type", name: "Item", file: "backend/routes/a.py", line: 3, end_line: 8 },
     {
       lang: "py",
-      kind: "method",
+      kind: "function",
       name: "validate",
       file: "backend/routes/a.py",
       line: 4,
@@ -165,7 +158,7 @@ const sample: AtlasSnapshot = {
     },
     {
       lang: "py",
-      kind: "method",
+      kind: "function",
       name: "standalone_method",
       file: "backend/routes/a.py",
       line: 16,
@@ -188,8 +181,17 @@ const sample: AtlasSnapshot = {
       end_line: 1,
     },
     {
+      lang: "py",
+      kind: "variable",
+      name: "local_tmp",
+      file: "backend/routes/a.py",
+      line: 11,
+      end_line: 12,
+      is_local: true,
+    },
+    {
       lang: "ts",
-      kind: "interface",
+      kind: "type",
       name: "ItemDto",
       file: "frontend/shell/b.ts",
       line: 2,
@@ -199,7 +201,7 @@ const sample: AtlasSnapshot = {
 };
 
 describe("atlas unified layout", () => {
-  it("builds one unified tree with all five node kinds, subtypes, and scenario wires", () => {
+  it("builds one unified tree with canonical kinds, nested local vars, and problem-only wires", () => {
     const graph = buildUnifiedGraph(sample);
     const byId = new Map(graph.nodes.map((n) => [n.id, n]));
 
@@ -212,6 +214,7 @@ describe("atlas unified layout", () => {
     const methodInside = byId.get("sym:backend/routes/a.py:4:validate");
     const methodOutside = byId.get("sym:backend/routes/a.py:16:standalone_method");
     const fnGetItem = byId.get("sym:backend/routes/a.py:10:get_item");
+    const localTmp = byId.get("sym:backend/routes/a.py:11:local_tmp");
     const ifaceDto = byId.get("sym:frontend/shell/b.ts:2:ItemDto");
     const varRouter = byId.get("sym:backend/routes/a.py:1:ROUTER");
 
@@ -225,6 +228,7 @@ describe("atlas unified layout", () => {
       !methodInside ||
       !methodOutside ||
       !fnGetItem ||
+      !localTmp ||
       !ifaceDto ||
       !varRouter
     ) {
@@ -237,51 +241,46 @@ describe("atlas unified layout", () => {
     expect(graph.hulls.length).toBeGreaterThan(0);
     expect(fileA.kind).toBe("file");
     expect(docFile.kind).toBe("file");
-    expect(docFile.subtype).toBe("doc");
     expect(docFile.issues.has("doc_drift")).toBe(true);
 
-    expect(clsItem.kind).toBe("class");
-    expect(clsItem.subtype).toBeNull();
-    expect(ifaceDto.kind).toBe("class");
-    expect(ifaceDto.subtype).toBe("interface");
+    expect(clsItem.kind).toBe("type");
+    expect(ifaceDto.kind).toBe("type");
 
     expect(methodInside.kind).toBe("function");
-    expect(methodInside.subtype).toBe("method");
     expect(methodInside.parentId).toBe(clsItem.id);
     expect(methodOutside.kind).toBe("function");
-    expect(methodOutside.subtype).toBe("method");
     expect(methodOutside.parentId).toBe(fileA.id);
 
     expect(fnGetItem.kind).toBe("function");
     expect(fnGetItem.isDead).toBe(true);
     expect(fnGetItem.apiTone).toBe("warning");
+    expect(localTmp.kind).toBe("variable");
+    expect(localTmp.isLocal).toBe(true);
+    expect(localTmp.parentId).toBe(fnGetItem.id);
     expect(varRouter.kind).toBe("variable");
 
     expect(graph.edges).toHaveLength(0);
-    expect(graph.depEdges.map((e) => e.kind).sort()).toEqual(["api", "import"]);
+    expect(graph.depEdges.map((e) => e.kind)).toEqual(["api_drift"]);
 
     const atRest = visibleEdgesFor(graph, {
       selectedNodeId: null,
-      blastEdgeIds: null,
       activeIssues: new Set(),
     });
     expect(atRest.scene.edges).toHaveLength(0);
 
-    const onApiFilter = visibleEdgesFor(graph, {
+    const onTypeDriftFilter = visibleEdgesFor(graph, {
       selectedNodeId: null,
-      blastEdgeIds: null,
-      activeIssues: new Set<AtlasIssueKey>(["api_contracts"]),
+      activeIssues: new Set<AtlasIssueKey>(["type_drift"]),
     });
-    expect(onApiFilter.scene.edges).toHaveLength(1);
+    expect(onTypeDriftFilter.scene.edges).toHaveLength(1);
 
     const index = buildGraphRenderIndex(graph);
     const onSelect = visibleEdgesFor(graph, {
       index,
       selectedNodeId: "frontend/shell/b.ts",
-      blastEdgeIds: null,
       activeIssues: new Set(),
     });
-    expect(onSelect.scene.edges).toHaveLength(2);
+    expect(onSelect.scene.edges).toHaveLength(1);
 
     const rawData = buildRawAtlasData(sample);
     const matched = matchingRawNodeIds(rawData.rawNodes, new Set<AtlasIssueKey>(["doc_drift"]), "");
@@ -300,10 +299,11 @@ describe("atlas unified layout", () => {
     expect(allIssues?.direct.has("sym:frontend/shell/b.ts:2:ItemDto")).toBe(false);
     expect(allIssues?.matched.has("sym:backend/routes/a.py:3:Item")).toBe(true);
 
-    const counts = collectIssueCounts(sample);
-    expect(counts.api_contracts).toBe(1);
-    expect(counts.doc_drift).toBe(1);
-    expect(counts.dead_symbols).toBe(1);
+    const summary = collectIssueCounts(sample);
+    expect(summary.counts.doc_drift).toBe(1);
+    expect(summary.counts.unused_code).toBe(1);
+    expect(summary.errors).toBe(0);
+    expect(summary.warnings).toBe(5);
   });
 
   it("parses nullable method, backend_model, and integer symbol_edges", () => {
@@ -336,14 +336,6 @@ describe("atlas unified layout", () => {
       symbol_edges: [{ lang: "py", src: 3, dst: 1, role: "ref", line: 11, count: 1 }],
     });
     const graph = buildUnifiedGraph(parsed);
-    expect(graph.depEdges.some((e) => e.kind === "api" && e.detail.includes("untyped"))).toBe(true);
-    expect(
-      graph.depEdges.some(
-        (e) =>
-          e.kind === "call" &&
-          e.from === "sym:backend/routes/a.py:10:get_item" &&
-          e.to === "sym:backend/routes/a.py:4:validate",
-      ),
-    ).toBe(true);
+    expect(graph.depEdges.some((e) => e.kind === "api_drift")).toBe(true);
   });
 });

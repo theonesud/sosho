@@ -82,13 +82,16 @@ def _counts(con: duckdb.DuckDBPyConnection, deep: bool) -> dict[str, int]:
         "cycles": scalar(con, "SELECT count(*) FROM v_cycles"),
         "god_modules": scalar(con, "SELECT count(*) FROM v_module_metrics WHERE god"),
         "arch_violations": scalar(con, "SELECT count(*) FROM v_arch_violations"),
-        "diagnostics": scalar(con, "SELECT count(*) FROM diagnostics"),
         "duplicates": scalar(con, "SELECT count(*) FROM v_duplicates WHERE NOT is_test"),
         "complex_functions": scalar(
             con, "SELECT count(*) FROM v_complexity WHERE issue = 'complex_function'"
         ),
         "large_files": scalar(con, "SELECT count(*) FROM v_complexity WHERE issue = 'large_file'"),
         "dead_symbols": scalar(con, "SELECT count(*) FROM v_dead_symbols") if deep else 0,
+        "env_drift": scalar(con, "SELECT count(*) FROM v_env_drift"),
+        "untested": scalar(con, "SELECT count(*) FROM v_untested") if deep else 0,
+        "test_only": scalar(con, "SELECT count(*) FROM v_test_only") if deep else 0,
+        "hidden_coupling": scalar(con, "SELECT count(*) FROM v_hidden_coupling"),
         "doc_drift": scalar(con, "SELECT count(*) FROM v_doc_drift"),
         "config_drift": scalar(con, "SELECT count(*) FROM v_config_drift"),
     }
@@ -123,20 +126,44 @@ def build_ui_snapshot(
             SELECT
                 s.symbol,
                 s.lang,
-                s.kind,
+                CASE
+                    WHEN s.kind IN ('class', 'interface', 'enum', 'type') THEN 'type'
+                    WHEN s.kind IN ('function', 'method') THEN 'function'
+                    WHEN s.kind = 'property' AND EXISTS (
+                        SELECT 1 FROM functions f
+                        WHERE f.lang = s.lang AND f.file = s.file AND f.line = s.line
+                    ) THEN 'function'
+                    ELSE 'variable'
+                END AS kind,
                 s.name,
                 s.file,
                 s.line,
                 s.end_line,
                 coalesce(i.fan_in, 0)::INTEGER AS fan_in,
-                coalesce(o.fan_out, 0)::INTEGER AS fan_out
+                coalesce(o.fan_out, 0)::INTEGER AS fan_out,
+                (s.kind = 'local_variable') AS is_local
             FROM symbols s
             LEFT JOIN in_deg i ON i.lang = s.lang AND i.symbol = s.symbol
             LEFT JOIN out_deg o ON o.lang = s.lang AND o.symbol = s.symbol
-            WHERE s.kind IN ('class', 'interface', 'function', 'method', 'variable')
+            WHERE s.kind IN (
+                'class', 'interface', 'enum', 'type',
+                'function', 'method', 'property',
+                'variable', 'attribute', 'local_variable'
+            )
             ORDER BY s.file, s.line, s.name
             """,
-            ("symbol", "lang", "kind", "name", "file", "line", "end_line", "fan_in", "fan_out"),
+            (
+                "symbol",
+                "lang",
+                "kind",
+                "name",
+                "file",
+                "line",
+                "end_line",
+                "fan_in",
+                "fan_out",
+                "is_local",
+            ),
         )
         sym_idx = {(s["lang"], s["symbol"]): idx for idx, s in enumerate(symbols)}
         raw_edges = con.execute(
@@ -153,8 +180,16 @@ def build_ui_snapshot(
             JOIN symbols dst ON dst.lang = r.lang AND dst.symbol = r.symbol
             WHERE r.role IN ('ref', 'import')
               AND src.symbol <> dst.symbol
-              AND src.kind IN ('class', 'interface', 'function', 'method', 'variable')
-              AND dst.kind IN ('class', 'interface', 'function', 'method', 'variable')
+              AND src.kind IN (
+                  'class', 'interface', 'enum', 'type',
+                  'function', 'method', 'property',
+                  'variable', 'attribute'
+              )
+              AND dst.kind IN (
+                  'class', 'interface', 'enum', 'type',
+                  'function', 'method', 'property',
+                  'variable', 'attribute'
+              )
             GROUP BY r.lang, src.symbol, dst.symbol, r.role
             ORDER BY src.symbol, dst.symbol, r.role
             """
@@ -326,14 +361,6 @@ def build_ui_snapshot(
                 "end_b",
             ),
         ),
-        "diagnostics": _rows(
-            con,
-            (
-                "SELECT tool, code, category, message, file, line, top_dir FROM diagnostics "
-                "ORDER BY file, line, code"
-            ),
-            ("tool", "code", "category", "message", "file", "line", "top_dir"),
-        ),
         "dead_symbols": (
             _rows(
                 con,
@@ -345,6 +372,37 @@ def build_ui_snapshot(
             )
             if deep
             else []
+        ),
+        "env_drift": _rows(
+            con,
+            "SELECT issue, name, file, line FROM v_env_drift ORDER BY issue, file, line, name",
+            ("issue", "name", "file", "line"),
+        ),
+        "untested": (
+            _rows(
+                con,
+                "SELECT lang, kind, name, file, line FROM v_untested ORDER BY file, line, name",
+                ("lang", "kind", "name", "file", "line"),
+            )
+            if deep
+            else []
+        ),
+        "test_only": (
+            _rows(
+                con,
+                "SELECT lang, kind, name, file, line FROM v_test_only ORDER BY file, line, name",
+                ("lang", "kind", "name", "file", "line"),
+            )
+            if deep
+            else []
+        ),
+        "hidden_coupling": _rows(
+            con,
+            (
+                "SELECT file_a, file_b, shared_commits, coupling_score "
+                "FROM v_hidden_coupling ORDER BY coupling_score DESC, file_a, file_b"
+            ),
+            ("file_a", "file_b", "shared_commits", "coupling_score"),
         ),
         "symbols": symbols,
         "symbol_edges": symbol_edges,

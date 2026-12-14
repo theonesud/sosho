@@ -7,7 +7,6 @@ import type {
   AtlasGraphEdge,
   AtlasIssueKey,
   AtlasNodeKind,
-  AtlasNodeSubtype,
   AtlasSeverity,
 } from "./types";
 
@@ -16,7 +15,7 @@ export const ROOT_ID = "root";
 interface MutableNodeMeta {
   readonly id: string;
   readonly kind: AtlasNodeKind;
-  readonly subtype: AtlasNodeSubtype;
+  readonly isLocal?: boolean;
   readonly title: string;
   readonly subtitle: string;
   readonly parentId: string | null;
@@ -102,7 +101,6 @@ function ensureFolderChain(
     createMeta({
       id: folderId,
       kind: "folder",
-      subtype: null,
       title: shortUnitTitle(folderId),
       subtitle: folderId,
       parentId: parentId === folderId ? ROOT_ID : parentId,
@@ -118,7 +116,6 @@ function addFoldersAndFiles(snapshot: AtlasSnapshot, metaMap: Map<string, Mutabl
     createMeta({
       id: ROOT_ID,
       kind: "folder",
-      subtype: null,
       title: snapshot.meta.repo_name?.trim() || "Repository",
       subtitle: `${totalFiles} files · ${totalLoc} lines`,
       parentId: null,
@@ -133,7 +130,6 @@ function addFoldersAndFiles(snapshot: AtlasSnapshot, metaMap: Map<string, Mutabl
       createMeta({
         id: unit.unit,
         kind: "folder",
-        subtype: null,
         title: shortUnitTitle(unit.unit),
         subtitle: `${unit.file_count} files · ${unit.loc} lines`,
         parentId: parentId === unit.unit ? ROOT_ID : parentId,
@@ -149,7 +145,6 @@ function addFoldersAndFiles(snapshot: AtlasSnapshot, metaMap: Map<string, Mutabl
       createMeta({
         id: mod.path,
         kind: "file",
-        subtype: null,
         title: shortPath(mod.path),
         subtitle: `${mod.loc} lines`,
         parentId: mod.unit,
@@ -172,7 +167,6 @@ function addFoldersAndFiles(snapshot: AtlasSnapshot, metaMap: Map<string, Mutabl
       createMeta({
         id: doc.doc,
         kind: "file",
-        subtype: "doc",
         title: shortPath(doc.doc),
         subtitle: "markdown doc",
         parentId,
@@ -217,6 +211,14 @@ function enclosingSymbolId(
   return parentId;
 }
 
+function canonicalSymbolKind(rawKind: string): AtlasNodeKind {
+  if (rawKind === "type" || rawKind === "class" || rawKind === "interface" || rawKind === "enum") {
+    return "type";
+  }
+  if (rawKind === "function" || rawKind === "method") return "function";
+  return "variable";
+}
+
 function addFileSymbols(
   file: string,
   unit: string | undefined,
@@ -227,33 +229,34 @@ function addFileSymbols(
   const refs: FileSymbolRef[] = [];
 
   for (const sym of syms) {
-    if (sym.kind !== "class" && sym.kind !== "interface" && sym.kind !== "function") continue;
+    if (sym.is_local) continue;
+    const kind = canonicalSymbolKind(sym.kind);
+    if (kind !== "type" && kind !== "function") continue;
     const id = `sym:${file}:${sym.line}:${sym.name}`;
-    const kind: AtlasNodeKind =
-      sym.kind === "class" || sym.kind === "interface" ? "class" : "function";
     containers.push({ id, kind, line: sym.line, endLine: sym.end_line, name: sym.name });
   }
 
   for (const sym of syms) {
     const id = `sym:${file}:${sym.line}:${sym.name}`;
     if (metaMap.has(id)) continue;
-    const kind: AtlasNodeKind =
-      sym.kind === "class" || sym.kind === "interface"
-        ? "class"
-        : sym.kind === "variable"
-          ? "variable"
-          : "function";
-    const subtype: AtlasNodeSubtype =
-      sym.kind === "interface" ? "interface" : sym.kind === "method" ? "method" : null;
-    const parentId = enclosingSymbolId(containers, sym.line, sym.end_line, id, file);
+    const kind = canonicalSymbolKind(sym.kind);
+    const parentId = sym.is_local
+      ? enclosingSymbolId(
+          containers.filter((c) => c.kind === "function"),
+          sym.line,
+          sym.end_line,
+          id,
+          file,
+        )
+      : enclosingSymbolId(containers, sym.line, sym.end_line, id, file);
     metaMap.set(
       id,
       createMeta({
         id,
         kind,
-        subtype,
+        ...(sym.is_local ? { isLocal: true } : {}),
         title: sym.name,
-        subtitle: `${sym.kind} · lines ${sym.line}-${sym.end_line}`,
+        subtitle: `${sym.is_local ? "local variable" : kind} · lines ${sym.line}-${sym.end_line}`,
         parentId,
         lang: sym.lang,
         ...(unit ? { unit } : {}),
@@ -341,24 +344,6 @@ function annotateApiAndDriftIssues(
   metaMap: Map<string, MutableNodeMeta>,
   refsByFile: ReadonlyMap<string, readonly FileSymbolRef[]>,
 ): void {
-  for (const c of snapshot.api_contracts) {
-    markNodeIssue(metaMap, c.b_file, "api_contracts", "ok", "ok");
-    markNodeIssue(metaMap, c.f_file, "api_contracts", "ok", "ok");
-    markNodeIssue(
-      metaMap,
-      findSymbolAtLine(refsByFile, c.b_file, c.b_line),
-      "api_contracts",
-      "ok",
-      "ok",
-    );
-    markNodeIssue(
-      metaMap,
-      findSymbolAtLine(refsByFile, c.f_file, c.f_line),
-      "api_contracts",
-      "ok",
-      "ok",
-    );
-  }
   for (const t of snapshot.type_drift) {
     const tone: AtlasSeverity = isRealTypeDrift(t.issue) ? "danger" : "warning";
     markNodeIssue(metaMap, t.b_file, "type_drift", tone, tone);
@@ -429,111 +414,31 @@ function annotateCodeHealthIssues(
     markNodeIssue(metaMap, d.file_a, "duplicates", "warning");
     markNodeIssue(metaMap, d.file_b, "duplicates", "warning");
   }
-  for (const d of snapshot.diagnostics) markNodeIssue(metaMap, d.file, "diagnostics", "warning");
   for (const s of snapshot.dead_symbols) {
-    markNodeIssue(metaMap, s.file, "dead_symbols", "warning");
+    markNodeIssue(metaMap, s.file, "unused_code", "warning");
     const symId = `sym:${s.file}:${s.line}:${s.name}`;
-    markNodeIssue(metaMap, symId, "dead_symbols", "warning");
+    markNodeIssue(metaMap, symId, "unused_code", "warning");
     const symMeta = metaMap.get(symId);
     if (symMeta) symMeta.isDead = true;
+  }
+  for (const t of snapshot.test_only) {
+    markNodeIssue(metaMap, t.file, "unused_code", "warning");
+    markNodeIssue(metaMap, `sym:${t.file}:${t.line}:${t.name}`, "unused_code", "warning");
+  }
+  for (const e of snapshot.env_drift) {
+    markNodeIssue(metaMap, e.file, "env_drift", "warning");
+  }
+  for (const u of snapshot.untested) {
+    markNodeIssue(metaMap, u.file, "untested", "warning");
+    markNodeIssue(metaMap, `sym:${u.file}:${u.line}:${u.name}`, "untested", "warning");
+  }
+  for (const h of snapshot.hidden_coupling) {
+    markNodeIssue(metaMap, h.file_a, "hidden_coupling", "warning");
+    markNodeIssue(metaMap, h.file_b, "hidden_coupling", "warning");
   }
   for (const c of snapshot.config_drift)
     markNodeIssue(metaMap, c.source, "config_drift", "warning");
   for (const d of snapshot.doc_drift) markNodeIssue(metaMap, d.doc, "doc_drift", "warning");
-}
-
-function buildImportEdges(snapshot: AtlasSnapshot): AtlasGraphEdge[] {
-  const depEdges: AtlasGraphEdge[] = [];
-  const badPairs = new Set(snapshot.arch_violations.map((v) => `${v.src}->${v.dst}`));
-  const seenImports = new Set<string>();
-
-  for (const edge of snapshot.module_edges) {
-    const key = `${edge.src}->${edge.dst}`;
-    if (seenImports.has(key)) continue;
-    seenImports.add(key);
-    const isViolation = badPairs.has(key);
-    depEdges.push({
-      id: `${isViolation ? "vio" : "imp"}:${key}`,
-      kind: isViolation ? "violation" : "import",
-      from: edge.src,
-      to: edge.dst,
-      label: isViolation ? "rule violation" : edge.lang,
-      severity: isViolation ? "danger" : "ok",
-      detail: `${edge.src}:${edge.line} -> ${edge.dst}`,
-    });
-  }
-  return depEdges;
-}
-
-function buildApiEdges(
-  snapshot: AtlasSnapshot,
-  refsByFile: ReadonlyMap<string, readonly FileSymbolRef[]>,
-): AtlasGraphEdge[] {
-  const driftByRoute = new Map<string, { real: number; hint: number }>();
-  for (const row of snapshot.type_drift) {
-    const routeKey = `${row.method ?? "ANY"} ${row.path_norm}`;
-    const entry = driftByRoute.get(routeKey) ?? { real: 0, hint: 0 };
-    if (isRealTypeDrift(row.issue)) entry.real += 1;
-    else entry.hint += 1;
-    driftByRoute.set(routeKey, entry);
-  }
-
-  return snapshot.api_contracts.map((c) => {
-    const routeKey = `${c.method} ${c.path_norm}`;
-    const drift = driftByRoute.get(routeKey);
-    const severity: AtlasSeverity =
-      drift && drift.real > 0 ? "danger" : drift && drift.hint > 0 ? "warning" : "ok";
-    const from = findSymbolAtLine(refsByFile, c.f_file, c.f_line) ?? c.f_file;
-    const to = findSymbolAtLine(refsByFile, c.b_file, c.b_line) ?? c.b_file;
-    return {
-      id: `api:${c.f_file}:${c.f_line}->${c.b_file}:${c.b_line}:${routeKey}`,
-      kind: "api",
-      from,
-      to,
-      label: routeKey,
-      severity,
-      detail: `${routeKey} (${c.frontend_schema} -> ${c.backend_model ?? "untyped"})`,
-    };
-  });
-}
-
-function buildSymbolCallEdges(
-  snapshot: AtlasSnapshot,
-  metaMap: ReadonlyMap<string, MutableNodeMeta>,
-): AtlasGraphEdge[] {
-  const scipToId = new Map<string, string>();
-  for (const meta of metaMap.values()) {
-    if (meta.symbolId) scipToId.set(meta.symbolId, meta.id);
-  }
-  const resolveEndpoint = (ep: number | string): string | undefined => {
-    if (typeof ep === "number") {
-      const sym = snapshot.symbols[ep];
-      if (!sym) return undefined;
-      const id = `sym:${sym.file}:${sym.line}:${sym.name}`;
-      return metaMap.has(id) ? id : undefined;
-    }
-    return scipToId.get(ep);
-  };
-  const result: AtlasGraphEdge[] = [];
-  const seen = new Set<string>();
-  for (const edge of snapshot.symbol_edges ?? []) {
-    const from = resolveEndpoint(edge.src);
-    const to = resolveEndpoint(edge.dst);
-    if (!from || !to || from === to) continue;
-    const key = `${edge.role}:${from}->${to}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    result.push({
-      id: `sym:${key}`,
-      kind: edge.role === "import" ? "import" : "call",
-      from,
-      to,
-      label: edge.role,
-      severity: "ok",
-      detail: `${from} -> ${to} (${edge.count})`,
-    });
-  }
-  return result;
 }
 
 function buildDependencyEdges(
@@ -541,11 +446,60 @@ function buildDependencyEdges(
   metaMap: ReadonlyMap<string, MutableNodeMeta>,
   refsByFile: ReadonlyMap<string, readonly FileSymbolRef[]>,
 ): AtlasGraphEdge[] {
-  const depEdges = [
-    ...buildImportEdges(snapshot),
-    ...buildApiEdges(snapshot, refsByFile),
-    ...buildSymbolCallEdges(snapshot, metaMap),
-  ];
+  const depEdges: AtlasGraphEdge[] = [];
+  const seenViolations = new Set<string>();
+  for (const v of snapshot.arch_violations) {
+    const key = `${v.src}->${v.dst}:${v.rule}`;
+    if (seenViolations.has(key)) continue;
+    seenViolations.add(key);
+    depEdges.push({
+      id: `vio:${key}`,
+      kind: "violation",
+      from: v.src,
+      to: v.dst,
+      label: "Architecture violation",
+      severity: "danger",
+      detail: `${v.src}:${v.line} -> ${v.dst}`,
+    });
+  }
+
+  for (let i = 0; i < snapshot.cycles.length; i += 1) {
+    const parts = parseCycleTargets(snapshot.cycles[i]?.cycle ?? "");
+    for (let j = 0; j + 1 < parts.length; j += 1) {
+      const from = parts[j];
+      const to = parts[j + 1];
+      if (!from || !to || !metaMap.has(from) || !metaMap.has(to)) continue;
+      depEdges.push({
+        id: `cyc:${i}:${j}:${from}->${to}`,
+        kind: "cycle",
+        from,
+        to,
+        label: "Dependency cycle",
+        severity: "danger",
+        detail: `${from} -> ${to}`,
+      });
+    }
+  }
+
+  const seenApiDrift = new Set<string>();
+  for (const row of snapshot.type_drift) {
+    const routeKey = `${row.method ?? "ANY"} ${row.path_norm}`;
+    const from = findSymbolAtLine(refsByFile, row.f_file, row.f_line) ?? row.f_file;
+    const to = findSymbolAtLine(refsByFile, row.b_file, row.b_line) ?? row.b_file;
+    const key = `${from}->${to}:${routeKey}`;
+    if (seenApiDrift.has(key)) continue;
+    seenApiDrift.add(key);
+    const danger = isRealTypeDrift(row.issue);
+    depEdges.push({
+      id: `api_drift:${key}`,
+      kind: "api_drift",
+      from,
+      to,
+      label: routeKey,
+      severity: danger ? "danger" : "warning",
+      detail: `${routeKey} (${row.field}: ${row.detail})`,
+    });
+  }
 
   for (const d of snapshot.duplicates) {
     const from = findSymbolAtLine(refsByFile, d.file_a, d.start_a) ?? d.file_a;
@@ -561,23 +515,19 @@ function buildDependencyEdges(
     });
   }
 
-  for (let i = 0; i < snapshot.cycles.length; i += 1) {
-    const parts = parseCycleTargets(snapshot.cycles[i]?.cycle ?? "");
-    for (let j = 0; j + 1 < parts.length; j += 1) {
-      const from = parts[j];
-      const to = parts[j + 1];
-      if (!from || !to || !metaMap.has(from) || !metaMap.has(to)) continue;
-      depEdges.push({
-        id: `cyc:${i}:${j}:${from}->${to}`,
-        kind: "cycle",
-        from,
-        to,
-        label: "cycle",
-        severity: "danger",
-        detail: `${from} -> ${to}`,
-      });
-    }
+  for (const h of snapshot.hidden_coupling) {
+    if (!metaMap.has(h.file_a) || !metaMap.has(h.file_b)) continue;
+    depEdges.push({
+      id: `hc:${h.file_a}->${h.file_b}`,
+      kind: "hidden_coupling",
+      from: h.file_a,
+      to: h.file_b,
+      label: `${h.shared_commits} co-changes`,
+      severity: "warning",
+      detail: `${h.file_a} <-> ${h.file_b} (${h.shared_commits} shared commits)`,
+    });
   }
+
   return depEdges;
 }
 
@@ -586,7 +536,7 @@ function toRawNode(meta: MutableNodeMeta): RawNode {
   return {
     id: meta.id,
     kind: meta.kind,
-    subtype: meta.subtype,
+    ...(meta.isLocal ? { isLocal: true } : {}),
     title: meta.title,
     subtitle: meta.subtitle,
     severity,
@@ -635,49 +585,64 @@ export function buildUnifiedGraph(snapshot: AtlasSnapshot): AtlasGraph {
   return layoutPhysicsGraph(rawNodes, depEdges);
 }
 
-export function collectIssueCounts(
-  snapshot: AtlasSnapshot,
-): Readonly<Record<AtlasIssueKey, number>> {
+export interface IssueCountsSummary {
+  readonly counts: Readonly<Record<AtlasIssueKey, number>>;
+  readonly errors: number;
+  readonly warnings: number;
+}
+
+export function collectIssueCounts(snapshot: AtlasSnapshot): IssueCountsSummary {
   const brokenCall = snapshot.api_drift.filter((d) => d.issue === "broken_call").length;
   const orphanEndpoint = snapshot.api_drift.filter((d) => d.issue === "orphan_endpoint").length;
   const godModules = snapshot.modules.filter((m) => m.god).length;
-  const allIssues =
-    snapshot.type_drift.length +
+  const unusedCode = snapshot.dead_symbols.length + snapshot.test_only.length;
+  const realTypeDrift = snapshot.type_drift.filter((t) => isRealTypeDrift(t.issue)).length;
+  const hintTypeDrift = snapshot.type_drift.length - realTypeDrift;
+
+  const errors =
+    realTypeDrift +
     brokenCall +
-    orphanEndpoint +
     snapshot.arch_violations.length +
     snapshot.cycles.length +
     godModules +
+    snapshot.complexity.length;
+
+  const warnings =
+    hintTypeDrift +
+    orphanEndpoint +
     snapshot.hotspots.length +
-    snapshot.complexity.length +
     snapshot.duplicates.length +
-    snapshot.diagnostics.length +
-    snapshot.dead_symbols.length +
+    unusedCode +
     snapshot.config_drift.length +
-    snapshot.doc_drift.length;
+    snapshot.doc_drift.length +
+    snapshot.env_drift.length +
+    snapshot.untested.length +
+    snapshot.hidden_coupling.length;
 
   return {
-    all_issues: allIssues,
-    api_contracts: snapshot.api_contracts.length,
-    type_drift: snapshot.type_drift.length,
-    broken_call: brokenCall,
-    orphan_endpoint: orphanEndpoint,
-    arch_violations: snapshot.arch_violations.length,
-    cycles: snapshot.cycles.length,
-    god_modules: godModules,
-    hotspots: snapshot.hotspots.length,
-    complexity: snapshot.complexity.length,
-    duplicates: snapshot.duplicates.length,
-    diagnostics: snapshot.diagnostics.length,
-    dead_symbols: snapshot.dead_symbols.length,
-    config_drift: snapshot.config_drift.length,
-    doc_drift: snapshot.doc_drift.length,
+    counts: {
+      all_issues: errors + warnings,
+      type_drift: snapshot.type_drift.length,
+      broken_call: brokenCall,
+      orphan_endpoint: orphanEndpoint,
+      arch_violations: snapshot.arch_violations.length,
+      cycles: snapshot.cycles.length,
+      god_modules: godModules,
+      hotspots: snapshot.hotspots.length,
+      complexity: snapshot.complexity.length,
+      duplicates: snapshot.duplicates.length,
+      unused_code: unusedCode,
+      config_drift: snapshot.config_drift.length,
+      doc_drift: snapshot.doc_drift.length,
+      env_drift: snapshot.env_drift.length,
+      untested: snapshot.untested.length,
+      hidden_coupling: snapshot.hidden_coupling.length,
+    },
+    errors,
+    warnings,
   };
 }
 
 export function hasRealIssue(issues: ReadonlySet<AtlasIssueKey>): boolean {
-  for (const key of issues) {
-    if (key !== "api_contracts") return true;
-  }
-  return false;
+  return issues.size > 0;
 }

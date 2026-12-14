@@ -163,7 +163,7 @@ export function buildSymbolContainerHulls(
     const bounds = boundsOfPoints(hullPts);
     hulls.set(cid, {
       id: cid,
-      kind: cRaw.kind === "class" ? "class" : "function",
+      kind: cRaw.kind === "type" ? "type" : "function",
       parentId: cRaw.parentId,
       title: cRaw.title,
       subtitle: cRaw.subtitle,

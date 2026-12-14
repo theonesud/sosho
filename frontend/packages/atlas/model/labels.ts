@@ -1,19 +1,48 @@
+import type { AtlasNodeKind } from "../scene/types";
+
 const ISSUE_LABELS: Readonly<Record<string, string>> = {
-  unknown_in_backend: "Missing in backend",
-  broken_call: "Broken call",
-  kind_mismatch: "Type mismatch",
-  missing_in_frontend: "Missing in frontend",
-  ignored_by_frontend: "Ignored by frontend",
-  optional_mismatch: "Optionality hint",
+  unknown_in_backend: "API data mismatch",
+  broken_call: "Broken API call",
+  kind_mismatch: "API data mismatch",
+  missing_in_frontend: "API data mismatch",
+  ignored_by_frontend: "Minor API data hint",
+  optional_mismatch: "Minor API data hint",
   orphan_endpoint: "Unused endpoint",
-  mutual: "Mutual import",
-  against_flow: "Layer violation",
-  unit_cycle: "Import cycle",
-  complex_function: "Complex function",
-  long_function: "Long function",
-  large_file: "Large file",
-  many_params: "Too many parameters",
+  mutual: "Dependency cycle",
+  against_flow: "Architecture violation",
+  unit_cycle: "Dependency cycle",
+  complex_function: "High complexity",
+  long_function: "High complexity",
+  deep_nesting: "High complexity",
+  large_file: "High complexity",
+  many_params: "High complexity",
+  god_modules: "Oversized file",
+  dead_symbols: "Unused code",
+  test_only: "Unused code",
+  unused_code: "Unused code",
+  hotspots: "Hotspot",
+  duplicates: "Duplicate code",
+  config_drift: "Configuration drift",
+  doc_drift: "Documentation drift",
+  env_drift: "Environment variable drift",
+  missing_in_infra: "Missing env definition",
+  dead_in_infra: "Unused env definition",
+  public_secret: "Leaked secret env",
+  untested: "Untested code",
+  hidden_coupling: "Hidden co-change",
 };
+
+const KIND_LABELS: Readonly<Record<AtlasNodeKind, string>> = {
+  folder: "Folder",
+  file: "File",
+  type: "Type",
+  function: "Function",
+  variable: "Variable",
+};
+
+export function canonicalKindLabel(kind: AtlasNodeKind): string {
+  return KIND_LABELS[kind];
+}
 
 export function issueLabel(code: string): string {
   return ISSUE_LABELS[code] ?? code.replace(/_/g, " ");

@@ -8,8 +8,11 @@ type CycleRow = AtlasSnapshot["cycles"][number];
 type HotspotRow = AtlasSnapshot["hotspots"][number];
 type ComplexityRow = AtlasSnapshot["complexity"][number];
 type DuplicateRow = AtlasSnapshot["duplicates"][number];
-type DiagnosticRow = AtlasSnapshot["diagnostics"][number];
 type DeadSymbolRow = AtlasSnapshot["dead_symbols"][number];
+type EnvDriftRow = AtlasSnapshot["env_drift"][number];
+type UntestedRow = AtlasSnapshot["untested"][number];
+type TestOnlyRow = AtlasSnapshot["test_only"][number];
+type HiddenCouplingRow = AtlasSnapshot["hidden_coupling"][number];
 type ConfigDriftRow = AtlasSnapshot["config_drift"][number];
 type DocDriftRow = AtlasSnapshot["doc_drift"][number];
 type ModuleRow = AtlasSnapshot["modules"][number];
@@ -23,8 +26,11 @@ export interface FindingsBucket {
   readonly hotspots: readonly HotspotRow[];
   readonly complexity: readonly ComplexityRow[];
   readonly duplicates: readonly DuplicateRow[];
-  readonly diagnostics: readonly DiagnosticRow[];
   readonly deadSymbols: readonly DeadSymbolRow[];
+  readonly envDrift: readonly EnvDriftRow[];
+  readonly untested: readonly UntestedRow[];
+  readonly testOnly: readonly TestOnlyRow[];
+  readonly hiddenCoupling: readonly HiddenCouplingRow[];
   readonly configDrift: readonly ConfigDriftRow[];
   readonly docDrift: readonly DocDriftRow[];
 }
@@ -38,8 +44,11 @@ interface MutableBucket {
   hotspots: HotspotRow[];
   complexity: ComplexityRow[];
   duplicates: DuplicateRow[];
-  diagnostics: DiagnosticRow[];
   deadSymbols: DeadSymbolRow[];
+  envDrift: EnvDriftRow[];
+  untested: UntestedRow[];
+  testOnly: TestOnlyRow[];
+  hiddenCoupling: HiddenCouplingRow[];
   configDrift: ConfigDriftRow[];
   docDrift: DocDriftRow[];
 }
@@ -53,8 +62,11 @@ export const EMPTY_FINDINGS_BUCKET: FindingsBucket = {
   hotspots: [],
   complexity: [],
   duplicates: [],
-  diagnostics: [],
   deadSymbols: [],
+  envDrift: [],
+  untested: [],
+  testOnly: [],
+  hiddenCoupling: [],
   configDrift: [],
   docDrift: [],
 };
@@ -77,8 +89,11 @@ function getOrCreate(map: Map<string, MutableBucket>, key: string): MutableBucke
       hotspots: [],
       complexity: [],
       duplicates: [],
-      diagnostics: [],
       deadSymbols: [],
+      envDrift: [],
+      untested: [],
+      testOnly: [],
+      hiddenCoupling: [],
       configDrift: [],
       docDrift: [],
     };
@@ -159,11 +174,24 @@ export function buildFindingsIndex(snapshot: AtlasSnapshot): FindingsIndex {
       addToFileAndUnit(byFile, byUnit, unitByFile, d.file_b, (b) => b.duplicates.push(d), seen);
     }
   }
-  for (const d of snapshot.diagnostics) {
-    addToFileAndUnit(byFile, byUnit, unitByFile, d.file, (b) => b.diagnostics.push(d));
-  }
   for (const s of snapshot.dead_symbols) {
     addToFileAndUnit(byFile, byUnit, unitByFile, s.file, (b) => b.deadSymbols.push(s));
+  }
+  for (const e of snapshot.env_drift) {
+    addToFileAndUnit(byFile, byUnit, unitByFile, e.file, (b) => b.envDrift.push(e));
+  }
+  for (const u of snapshot.untested) {
+    addToFileAndUnit(byFile, byUnit, unitByFile, u.file, (b) => b.untested.push(u));
+  }
+  for (const t of snapshot.test_only) {
+    addToFileAndUnit(byFile, byUnit, unitByFile, t.file, (b) => b.testOnly.push(t));
+  }
+  for (const h of snapshot.hidden_coupling) {
+    const seen = new Set<string>();
+    addToFileAndUnit(byFile, byUnit, unitByFile, h.file_a, (b) => b.hiddenCoupling.push(h), seen);
+    if (h.file_b !== h.file_a) {
+      addToFileAndUnit(byFile, byUnit, unitByFile, h.file_b, (b) => b.hiddenCoupling.push(h), seen);
+    }
   }
   for (const c of snapshot.config_drift) {
     addToFileAndUnit(byFile, byUnit, unitByFile, c.source, (b) => b.configDrift.push(c));
@@ -202,8 +230,11 @@ export function countBucketFindings(b: FindingsBucket): number {
     b.hotspots.length +
     b.complexity.length +
     b.duplicates.length +
-    b.diagnostics.length +
     b.deadSymbols.length +
+    b.envDrift.length +
+    b.untested.length +
+    b.testOnly.length +
+    b.hiddenCoupling.length +
     b.configDrift.length +
     b.docDrift.length
   );
@@ -218,8 +249,10 @@ export function bucketHasIssueKey(b: FindingsBucket, key: AtlasIssueKey): boolea
   if (key === "hotspots") return b.hotspots.length > 0;
   if (key === "complexity") return b.complexity.length > 0;
   if (key === "duplicates") return b.duplicates.length > 0;
-  if (key === "diagnostics") return b.diagnostics.length > 0;
-  if (key === "dead_symbols") return b.deadSymbols.length > 0;
+  if (key === "unused_code") return b.deadSymbols.length > 0 || b.testOnly.length > 0;
+  if (key === "env_drift") return b.envDrift.length > 0;
+  if (key === "untested") return b.untested.length > 0;
+  if (key === "hidden_coupling") return b.hiddenCoupling.length > 0;
   if (key === "config_drift") return b.configDrift.length > 0;
   if (key === "doc_drift") return b.docDrift.length > 0;
   return false;
@@ -257,11 +290,13 @@ export function findingsForNode(
       (d.file_a === file && d.start_a <= end && d.end_a >= start) ||
       (d.file_b === file && d.start_b <= end && d.end_b >= start),
   );
-  const diag = splitBy(bucket.diagnostics, (d) => inSpan(d.line, start, end));
   const dead = splitBy(
     bucket.deadSymbols,
     (s) => s.line === start || (node.symbolId !== undefined && s.symbol === node.symbolId),
   );
+  const env = splitBy(bucket.envDrift, (e) => inSpan(e.line, start, end));
+  const unt = splitBy(bucket.untested, (u) => u.line === start);
+  const to = splitBy(bucket.testOnly, (t) => t.line === start);
 
   const primary: FindingsBucket = {
     typeDrift: td.match,
@@ -272,8 +307,11 @@ export function findingsForNode(
     hotspots: [],
     complexity: cx.match,
     duplicates: dup.match,
-    diagnostics: diag.match,
     deadSymbols: dead.match,
+    envDrift: env.match,
+    untested: unt.match,
+    testOnly: to.match,
+    hiddenCoupling: [],
     configDrift: [],
     docDrift: [],
   };
@@ -286,8 +324,11 @@ export function findingsForNode(
     hotspots: bucket.hotspots,
     complexity: cx.rest,
     duplicates: dup.rest,
-    diagnostics: diag.rest,
     deadSymbols: dead.rest,
+    envDrift: env.rest,
+    untested: unt.rest,
+    testOnly: to.rest,
+    hiddenCoupling: bucket.hiddenCoupling,
     configDrift: bucket.configDrift,
     docDrift: bucket.docDrift,
   };
@@ -295,4 +336,38 @@ export function findingsForNode(
     primary,
     otherFile: countBucketFindings(otherFile) > 0 ? otherFile : null,
   };
+}
+
+export function matchingCyclesForEdge(
+  snapshot: AtlasSnapshot,
+  fromFile: string,
+  toFile: string,
+): readonly CycleRow[] {
+  return snapshot.cycles.filter((c) => {
+    const parts = c.cycle
+      .split(/\s*(?:->|→|,)\s*/)
+      .map((p) => p.trim())
+      .filter(Boolean);
+    for (let i = 0; i + 1 < parts.length; i += 1) {
+      if (
+        (parts[i] === fromFile && parts[i + 1] === toFile) ||
+        (parts[i] === toFile && parts[i + 1] === fromFile)
+      ) {
+        return true;
+      }
+    }
+    return false;
+  });
+}
+
+export function matchingHiddenCouplingForEdge(
+  snapshot: AtlasSnapshot,
+  fromFile: string,
+  toFile: string,
+): readonly HiddenCouplingRow[] {
+  return snapshot.hidden_coupling.filter(
+    (h) =>
+      (h.file_a === fromFile && h.file_b === toFile) ||
+      (h.file_b === fromFile && h.file_a === toFile),
+  );
 }

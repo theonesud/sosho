@@ -5,9 +5,8 @@ import type { RouteBase } from "../../../shell/package";
 import { buildFindingsIndex } from "../model/findings-index";
 import { type AtlasRoute, isAtlasRoute } from "../model/route";
 import type { AtlasSnapshot } from "../model/schema";
-import { blastRadius } from "../scene/blast";
 import { buildGraphRenderIndex } from "../scene/hit-index";
-import { buildRawAtlasData } from "../scene/layout";
+import { buildRawAtlasData, collectIssueCounts } from "../scene/layout";
 import type { AtlasGraph } from "../scene/types";
 import {
   buildViewGraphFromRaw,
@@ -28,14 +27,13 @@ function AtlasReady({
   readonly route: AtlasRoute;
 }) {
   const {
+    refresh,
     activeIssues,
     query,
-    blastEnabled,
-    setBlastEnabled,
     hideTests,
     setHideTests,
-    edgeLayer,
-    setEdgeLayer,
+    showAllProblemLinks,
+    setShowAllProblemLinks,
     tourIndex,
     setTourTotal,
     stepTour,
@@ -52,6 +50,7 @@ function AtlasReady({
 
   const rawData = useMemo(() => buildRawAtlasData(snapshot), [snapshot]);
   const findingsIndex = useMemo(() => buildFindingsIndex(snapshot), [snapshot]);
+  const issueSummary = useMemo(() => collectIssueCounts(snapshot), [snapshot]);
   const matchResult = useMemo(
     () => matchingRawNodeIds(rawData.rawNodes, activeIssues, query),
     [rawData.rawNodes, activeIssues, query],
@@ -96,21 +95,15 @@ function AtlasReady({
 
   const activeNode = selectedNodeId ? (index.nodeById.get(selectedNodeId) ?? null) : null;
 
-  const blast = useMemo(() => {
-    if (!blastEnabled || !activeNode) return null;
-    return blastRadius(graph.depEdges, activeNode.id, 3);
-  }, [blastEnabled, activeNode, graph.depEdges]);
-
   const { scene } = useMemo(
     () =>
       visibleEdgesFor(graph, {
         index,
         selectedNodeId: activeNode?.id ?? null,
-        blastEdgeIds: blast?.edgeIds ?? null,
         activeIssues,
-        edgeLayer,
+        showAllProblemLinks,
       }),
-    [graph, index, activeNode, blast, activeIssues, edgeLayer],
+    [graph, index, activeNode, activeIssues, showAllProblemLinks],
   );
   const visibleEdgeIds = useMemo(() => new Set(scene.edges.map((e) => e.id)), [scene.edges]);
   const visibleEdges = useMemo(
@@ -183,11 +176,13 @@ function AtlasReady({
   return (
     <div className="editor atlas-stage">
       <AtlasHud
-        edgeLayer={edgeLayer}
-        onEdgeLayerChange={setEdgeLayer}
+        showAllProblemLinks={showAllProblemLinks}
+        onShowAllProblemLinksChange={setShowAllProblemLinks}
         hideTests={hideTests}
         onHideTestsChange={setHideTests}
-        totalNodes={graph.nodes.length}
+        onRefresh={refresh}
+        errorCount={issueSummary.errors}
+        warningCount={issueSummary.warnings}
         highlightedCount={directMatchedNodes ? directMatchedNodes.size : null}
       />
       <AtlasCanvas
@@ -200,7 +195,6 @@ function AtlasReady({
         selectedNodeId={activeNode?.id ?? null}
         selectedEdgeId={selectedEdgeId}
         visibleEdges={visibleEdges}
-        blast={blast}
         panelOpen={panelOpen}
         onTidy={() => setTidyNonce((n) => n + 1)}
         onSelectNode={(id) => {
@@ -219,16 +213,13 @@ function AtlasReady({
       <div className="panel-slot" data-open={panelOpen ? "" : undefined} inert={!panelOpen}>
         <AtlasInspector
           snapshot={snapshot}
-          index={index}
           findingsIndex={findingsIndex}
           activeIssues={activeIssues}
           node={activeNode}
           edge={activeEdge}
-          blast={blast}
-          blastEnabled={blastEnabled}
-          onBlastEnabledChange={setBlastEnabled}
           nodeTitles={nodeTitles}
           onFocusNode={focusNode}
+          onFrameNode={focusRectFor}
           onClose={() => {
             setSelectedNodeId(null);
             setSelectedEdgeId(null);

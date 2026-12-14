@@ -122,16 +122,6 @@ export const atlasDuplicateSchema = z.object({
   end_b: z.number(),
 });
 
-export const atlasDiagnosticSchema = z.object({
-  tool: z.string(),
-  code: z.string(),
-  category: z.string(),
-  message: z.string(),
-  file: z.string(),
-  line: z.number(),
-  top_dir: z.string(),
-});
-
 export const atlasDeadSymbolSchema = z.object({
   lang: z.string(),
   kind: z.string(),
@@ -139,6 +129,36 @@ export const atlasDeadSymbolSchema = z.object({
   file: z.string(),
   line: z.number(),
   symbol: z.string(),
+});
+
+export const atlasEnvDriftSchema = z.object({
+  issue: z.string(),
+  name: z.string(),
+  file: z.string(),
+  line: z.number(),
+});
+
+export const atlasUntestedSchema = z.object({
+  lang: z.string(),
+  kind: z.string(),
+  name: z.string(),
+  file: z.string(),
+  line: z.number(),
+});
+
+export const atlasTestOnlySchema = z.object({
+  lang: z.string(),
+  kind: z.string(),
+  name: z.string(),
+  file: z.string(),
+  line: z.number(),
+});
+
+export const atlasHiddenCouplingSchema = z.object({
+  file_a: z.string(),
+  file_b: z.string(),
+  shared_commits: z.number(),
+  coupling_score: z.number(),
 });
 
 export const atlasConfigDriftSchema = z.object({
@@ -165,6 +185,7 @@ export const atlasSymbolSchema = z.object({
   end_line: z.number(),
   fan_in: z.number().optional(),
   fan_out: z.number().optional(),
+  is_local: z.boolean().optional(),
 });
 
 export const atlasSymbolEdgeSchema = z.object({
@@ -190,8 +211,11 @@ export const atlasSnapshotSchema = z.object({
   hotspots: z.array(atlasHotspotSchema),
   complexity: z.array(atlasComplexitySchema),
   duplicates: z.array(atlasDuplicateSchema),
-  diagnostics: z.array(atlasDiagnosticSchema),
   dead_symbols: z.array(atlasDeadSymbolSchema),
+  env_drift: z.array(atlasEnvDriftSchema).default([]),
+  untested: z.array(atlasUntestedSchema).default([]),
+  test_only: z.array(atlasTestOnlySchema).default([]),
+  hidden_coupling: z.array(atlasHiddenCouplingSchema).default([]),
   config_drift: z.array(atlasConfigDriftSchema),
   doc_drift: z.array(atlasDocDriftSchema),
   symbols: z.array(atlasSymbolSchema).default([]),

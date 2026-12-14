@@ -95,14 +95,17 @@ const sample: AtlasSnapshot = {
   hotspots: [],
   complexity: [],
   duplicates: [],
-  diagnostics: [],
   dead_symbols: [],
+  env_drift: [],
+  untested: [],
+  test_only: [],
+  hidden_coupling: [],
   config_drift: [],
   doc_drift: [],
   symbols: [
     {
       lang: "py",
-      kind: "class",
+      kind: "type",
       name: "Item",
       file: "backend/routes/workflow/a.py",
       line: 3,
@@ -136,14 +139,12 @@ const sample: AtlasSnapshot = {
 };
 
 describe("view graph filtering and matching", () => {
-  it("includes all symbol kinds and connects api wires to symbols", () => {
+  it("includes all canonical kinds and emits problem links only", () => {
     const raw = buildRawAtlasData(sample);
     const graph = buildViewGraphFromRaw(raw, { hideTests: false });
     const kinds = new Set(graph.nodes.map((n) => n.kind));
-    expect([...kinds].sort()).toEqual(["class", "file", "folder", "function", "variable"]);
-    expect(graph.depEdges).toHaveLength(1);
-    expect(graph.depEdges[0]?.from).toBe("sym:frontend/packages/workflow/b.ts:8:fetchItems");
-    expect(graph.depEdges[0]?.to).toBe("sym:backend/routes/workflow/a.py:8:get_item");
+    expect([...kinds].sort()).toEqual(["file", "folder", "function", "type", "variable"]);
+    expect(graph.depEdges).toHaveLength(0);
   });
 
   it("hides test nodes when hideTests is enabled", () => {
@@ -152,7 +153,7 @@ describe("view graph filtering and matching", () => {
     expect(noTests.nodes.some((n) => n.id.includes("test"))).toBe(false);
   });
 
-  it("excludes api_contracts from all_issues and keeps child symbols lit for file issues", () => {
+  it("keeps child symbols lit for file issues", () => {
     const withHotspot: AtlasSnapshot = {
       ...sample,
       hotspots: [
@@ -176,7 +177,7 @@ describe("view graph filtering and matching", () => {
     expect(allIssues?.direct.has("sym:backend/routes/workflow/a.py:3:Item")).toBe(false);
   });
 
-  it("suppresses global activeIssues edges when a node is selected in focus mode", () => {
+  it("suppresses global activeIssues edges when a node is selected unless showAllProblemLinks is set", () => {
     const withDrift: AtlasSnapshot = {
       ...sample,
       type_drift: [
@@ -212,23 +213,29 @@ describe("view graph filtering and matching", () => {
     const noSelection = visibleEdgesFor(graph, {
       index,
       selectedNodeId: null,
-      blastEdgeIds: null,
       activeIssues: new Set<AtlasIssueKey>(["all_issues"]),
-      edgeLayer: "focus",
+      showAllProblemLinks: false,
     });
     expect(noSelection.scene.edges).toHaveLength(1);
 
     const unrelatedSelection = visibleEdgesFor(graph, {
       index,
       selectedNodeId: "backend/routes/workflow/c.py",
-      blastEdgeIds: null,
       activeIssues: new Set<AtlasIssueKey>(["all_issues"]),
-      edgeLayer: "focus",
+      showAllProblemLinks: false,
     });
     expect(unrelatedSelection.scene.edges).toHaveLength(0);
+
+    const showAll = visibleEdgesFor(graph, {
+      index,
+      selectedNodeId: "backend/routes/workflow/c.py",
+      activeIssues: new Set(),
+      showAllProblemLinks: true,
+    });
+    expect(showAll.scene.edges).toHaveLength(1);
   });
 
-  it("bundles parallel edges between the same endpoints, drops self-loops, and keeps worst severity", () => {
+  it("bundles parallel problem edges between the same endpoints and keeps worst severity", () => {
     const multiEdgeSnapshot: AtlasSnapshot = {
       ...sample,
       type_drift: [
@@ -244,21 +251,13 @@ describe("view graph filtering and matching", () => {
           f_line: 10,
         },
       ],
-      symbols: [
-        ...sample.symbols,
+      hidden_coupling: [
         {
-          lang: "ts",
-          kind: "function",
-          name: "callerOne",
-          file: "frontend/packages/workflow/b.ts",
-          line: 14,
-          end_line: 18,
+          file_a: "frontend/packages/workflow/b.ts",
+          file_b: "backend/routes/workflow/a.py",
+          shared_commits: 4,
+          coupling_score: 0.7,
         },
-      ],
-      symbol_edges: [
-        { lang: "ts", src: 3, dst: 1, role: "call", line: 10, count: 1 },
-        { lang: "ts", src: 4, dst: 1, role: "call", line: 15, count: 1 },
-        { lang: "ts", src: 3, dst: 4, role: "call", line: 11, count: 1 },
       ],
     };
     const graph = buildViewGraphFromRaw(buildRawAtlasData(multiEdgeSnapshot), { hideTests: false });
@@ -266,16 +265,15 @@ describe("view graph filtering and matching", () => {
     const { scene } = visibleEdgesFor(graph, {
       index,
       selectedNodeId: "frontend/packages/workflow/b.ts",
-      blastEdgeIds: null,
       activeIssues: new Set(),
-      edgeLayer: "focus",
+      showAllProblemLinks: false,
     });
     const visibleIds = new Set(scene.edges.map((e) => e.id));
     const bundled = bundleVisibleEdges(graph, index, visibleIds, "frontend/packages/workflow/b.ts");
     expect(bundled).toHaveLength(1);
     expect(bundled[0]?.from).toBe("frontend/packages/workflow/b.ts");
     expect(bundled[0]?.to).toBe("backend/routes/workflow/a.py");
-    expect(bundled[0]?.count).toBe(3);
+    expect(bundled[0]?.count).toBe(2);
     expect(bundled[0]?.severity).toBe("danger");
   });
 });

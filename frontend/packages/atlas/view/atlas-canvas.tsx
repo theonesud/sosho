@@ -12,7 +12,7 @@ import { isTextTarget } from "../../../shell/canvas/camera-input";
 import { ZoomBar } from "../../../shell/canvas/canvas-host";
 import { HelpBox, type HelpRow } from "../../../shell/canvas/help-box";
 import type { Point, Rect } from "../../../shell/canvas/scene";
-import type { BlastResult } from "../scene/blast";
+import { canonicalKindLabel } from "../model/labels";
 import { type GraphRenderIndex, hitTestScene } from "../scene/hit-index";
 import type { AtlasGraph, AtlasGraphEdge, AtlasGraphNode } from "../scene/types";
 import {
@@ -38,7 +38,6 @@ interface AtlasCanvasProps {
   readonly selectedNodeId: string | null;
   readonly selectedEdgeId: string | null;
   readonly visibleEdges: readonly AtlasGraphEdge[];
-  readonly blast: BlastResult | null;
   readonly panelOpen: boolean;
   readonly onTidy: () => void;
   readonly onSelectNode: (id: string) => void;
@@ -125,7 +124,6 @@ function useAtlasDraw(
     selectedEdgeId,
     hoveredEdgeId,
     visibleEdges,
-    blast,
   } = state;
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -149,7 +147,6 @@ function useAtlasDraw(
       selectedEdgeId,
       hoveredEdgeId,
       visibleEdges,
-      blast,
       width: size.width,
       height: size.height,
       palette,
@@ -170,7 +167,6 @@ function useAtlasDraw(
     selectedEdgeId,
     hoveredEdgeId,
     visibleEdges,
-    blast,
   ]);
 }
 
@@ -182,7 +178,7 @@ function useAtlasPointer(options: {
   readonly graph: AtlasGraph;
   readonly index: GraphRenderIndex;
   readonly visibleEdges: readonly AtlasGraphEdge[];
-  readonly onActivateNode: (id: string, rect: Rect) => void;
+  readonly onSelectNode: (id: string) => void;
   readonly onSelectEdge: (id: string) => void;
   readonly onClear: () => void;
 }) {
@@ -286,14 +282,14 @@ function useAtlasPointer(options: {
       event.clientY - rect.top,
     );
     if (labelHit) {
-      options.onActivateNode(labelHit.id, labelHit.bounds);
+      options.onSelectNode(labelHit.id);
       return;
     }
     const view = liveView.current;
     const pt = toWorld(view, rect, event.clientX, event.clientY);
     const hit = hitTestScene(graph, index, visibleEdges, pt, view.k);
     if (hit?.kind === "node") {
-      options.onActivateNode(hit.node.id, hit.node.rect);
+      options.onSelectNode(hit.node.id);
       return;
     }
     if (hit?.kind === "edge") return options.onSelectEdge(hit.edge.id);
@@ -387,7 +383,7 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
     graph,
     index,
     visibleEdges: props.visibleEdges,
-    onActivateNode: activateNode,
+    onSelectNode: props.onSelectNode,
     onSelectEdge: props.onSelectEdge,
     onClear: props.onClear,
   });
@@ -403,7 +399,6 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
     selectedEdgeId: props.selectedEdgeId,
     hoveredEdgeId: pointer.hoveredEdgeId,
     visibleEdges: props.visibleEdges,
-    blast: props.blast,
   });
 
   const handleDoubleClick = (event: React.MouseEvent<HTMLCanvasElement>) => {
@@ -471,7 +466,7 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
         >
           <div className="atlas-tooltip-title">{pointer.tooltipNode.title}</div>
           <div className="atlas-tooltip-meta">
-            <span>{pointer.tooltipNode.subtitle || pointer.tooltipNode.kind}</span>
+            <span>{canonicalKindLabel(pointer.tooltipNode.kind)}</span>
             {pointer.tooltipNode.issues.size > 0 && (
               <span className="atlas-tooltip-issue">
                 {pointer.tooltipNode.issues.size}{" "}
@@ -489,9 +484,7 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
           }}
           role="status"
         >
-          <div className="atlas-tooltip-title">
-            {pointer.tooltipEdge.kind}: {pointer.tooltipEdge.label}
-          </div>
+          <div className="atlas-tooltip-title">{pointer.tooltipEdge.label}</div>
           <div className="atlas-tooltip-meta">
             <span>
               {index.nodeById.get(pointer.tooltipEdge.from)?.title ?? pointer.tooltipEdge.from} →{" "}

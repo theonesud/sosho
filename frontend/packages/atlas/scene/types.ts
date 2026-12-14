@@ -2,26 +2,14 @@ import type { Point, Rect, Scene } from "../../../shell/canvas/scene";
 
 export type AtlasSeverity = "ok" | "warning" | "danger";
 
-export type AtlasNodeKind = "folder" | "file" | "class" | "function" | "variable";
+export type AtlasNodeKind = "folder" | "file" | "type" | "function" | "variable";
 
-export type AtlasNodeSubtype = "interface" | "method" | "doc" | null;
+export type AtlasZoomScale = "overview" | "mid" | "close" | "deep";
 
-export type AtlasEdgeLayer = "focus" | "api" | "issues" | "all";
-
-export type AtlasZoomScale = "overview" | "files" | "symbols";
-
-export type AtlasWireKind =
-  | "tree"
-  | "import"
-  | "call"
-  | "api"
-  | "violation"
-  | "cycle"
-  | "duplicate";
+export type AtlasWireKind = "violation" | "cycle" | "api_drift" | "duplicate" | "hidden_coupling";
 
 export type AtlasIssueKey =
   | "all_issues"
-  | "api_contracts"
   | "type_drift"
   | "broken_call"
   | "orphan_endpoint"
@@ -31,10 +19,12 @@ export type AtlasIssueKey =
   | "hotspots"
   | "complexity"
   | "duplicates"
-  | "diagnostics"
-  | "dead_symbols"
+  | "unused_code"
   | "config_drift"
-  | "doc_drift";
+  | "doc_drift"
+  | "env_drift"
+  | "untested"
+  | "hidden_coupling";
 
 export interface AtlasBadge {
   readonly label: string;
@@ -44,7 +34,7 @@ export interface AtlasBadge {
 export interface AtlasGraphNode {
   readonly id: string;
   readonly kind: AtlasNodeKind;
-  readonly subtype: AtlasNodeSubtype;
+  readonly isLocal?: boolean;
   readonly title: string;
   readonly subtitle: string;
   readonly severity: AtlasSeverity;
@@ -81,7 +71,7 @@ export interface AtlasGraphEdge {
 
 export interface AtlasHull {
   readonly id: string;
-  readonly kind: "folder" | "file" | "class" | "function";
+  readonly kind: "folder" | "file" | "type" | "function";
   readonly parentId: string | null;
   readonly depth?: number;
   readonly title: string;
