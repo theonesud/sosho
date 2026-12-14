@@ -76,6 +76,7 @@ export interface AtlasGraphEdge {
   readonly label: string;
   readonly severity: AtlasSeverity;
   readonly detail: string;
+  readonly count?: number;
 }
 
 export interface AtlasHull {

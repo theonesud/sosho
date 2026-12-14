@@ -37,10 +37,9 @@ interface AtlasCanvasProps {
   readonly directMatchedNodes: ReadonlySet<string> | null;
   readonly selectedNodeId: string | null;
   readonly selectedEdgeId: string | null;
-  readonly visibleEdgeIds: ReadonlySet<string>;
+  readonly visibleEdges: readonly AtlasGraphEdge[];
   readonly blast: BlastResult | null;
   readonly panelOpen: boolean;
-  readonly onHoverNodeChange: (id: string | null) => void;
   readonly onTidy: () => void;
   readonly onSelectNode: (id: string) => void;
   readonly onSelectEdge: (id: string) => void;
@@ -62,40 +61,6 @@ const ATLAS_HELP_ROWS: readonly HelpRow[] = [
 const ATLAS_ZOOM: ZoomBounds = { min: 0.03, max: 3 };
 const CENTER_MIN_ZOOM = 1.15;
 
-function AtlasLegend() {
-  return (
-    <div className="atlas-legend float" data-no-pan="" role="note" aria-label="Canvas legend">
-      <span className="atlas-legend-item">
-        <span className="atlas-dot" data-kind="folder" />
-        Folder
-      </span>
-      <span className="atlas-legend-item">
-        <span className="atlas-dot" data-kind="file" />
-        File
-      </span>
-      <span className="atlas-legend-item">
-        <span className="atlas-shape atlas-shape-class" />
-        Class
-      </span>
-      <span className="atlas-legend-item">
-        <span className="atlas-shape atlas-shape-fn" />
-        Function
-      </span>
-      <span className="atlas-legend-item">
-        <span className="atlas-shape atlas-shape-var" />
-        Variable
-      </span>
-      <span className="atlas-legend-item">
-        <span className="atlas-dot" data-tone="warning" />
-        Warning
-      </span>
-      <span className="atlas-legend-item">
-        <span className="atlas-dot" data-tone="danger" />
-        Error
-      </span>
-    </div>
-  );
-}
 function useCanvasSize(wrapRef: RefObject<HTMLDivElement | null>): {
   readonly width: number;
   readonly height: number;
@@ -159,7 +124,7 @@ function useAtlasDraw(
     hoveredNodeId,
     selectedEdgeId,
     hoveredEdgeId,
-    visibleEdgeIds,
+    visibleEdges,
     blast,
   } = state;
   useEffect(() => {
@@ -183,7 +148,7 @@ function useAtlasDraw(
       hoveredNodeId,
       selectedEdgeId,
       hoveredEdgeId,
-      visibleEdgeIds,
+      visibleEdges,
       blast,
       width: size.width,
       height: size.height,
@@ -204,7 +169,7 @@ function useAtlasDraw(
     hoveredNodeId,
     selectedEdgeId,
     hoveredEdgeId,
-    visibleEdgeIds,
+    visibleEdges,
     blast,
   ]);
 }
@@ -216,12 +181,12 @@ function useAtlasPointer(options: {
   readonly panning: boolean;
   readonly graph: AtlasGraph;
   readonly index: GraphRenderIndex;
-  readonly visibleEdgeIds: ReadonlySet<string>;
+  readonly visibleEdges: readonly AtlasGraphEdge[];
   readonly onActivateNode: (id: string, rect: Rect) => void;
   readonly onSelectEdge: (id: string) => void;
   readonly onClear: () => void;
 }) {
-  const { canvasRef, folderLabelsRef, liveView, panning, graph, index, visibleEdgeIds } = options;
+  const { canvasRef, folderLabelsRef, liveView, panning, graph, index, visibleEdges } = options;
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const [hoveredEdgeId, setHoveredEdgeId] = useState<string | null>(null);
   const [tooltipNode, setTooltipNode] = useState<AtlasGraphNode | null>(null);
@@ -268,7 +233,7 @@ function useAtlasPointer(options: {
     }
     const view = liveView.current;
     const pt = toWorld(view, rect, screenPt.x, screenPt.y);
-    const hit = hitTestScene(graph, index, visibleEdgeIds, pt, view.k);
+    const hit = hitTestScene(graph, index, visibleEdges, pt, view.k);
     if (hit?.kind === "node") {
       setHoveredNodeId((prev) => (prev === hit.node.id ? prev : hit.node.id));
       setHoveredEdgeId((prev) => (prev === null ? prev : null));
@@ -326,7 +291,7 @@ function useAtlasPointer(options: {
     }
     const view = liveView.current;
     const pt = toWorld(view, rect, event.clientX, event.clientY);
-    const hit = hitTestScene(graph, index, visibleEdgeIds, pt, view.k);
+    const hit = hitTestScene(graph, index, visibleEdges, pt, view.k);
     if (hit?.kind === "node") {
       options.onActivateNode(hit.node.id, hit.node.rect);
       return;
@@ -377,7 +342,7 @@ function useAtlasShortcuts(options: {
 }
 
 export function AtlasCanvas(props: AtlasCanvasProps) {
-  const { probe, graph, index, layoutKey, panelOpen, onHoverNodeChange } = props;
+  const { probe, graph, index, layoutKey, panelOpen } = props;
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const folderLabelsRef = useRef<readonly PlacedFolderLabel[]>([]);
@@ -421,15 +386,11 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
     panning: camera.panning,
     graph,
     index,
-    visibleEdgeIds: props.visibleEdgeIds,
+    visibleEdges: props.visibleEdges,
     onActivateNode: activateNode,
     onSelectEdge: props.onSelectEdge,
     onClear: props.onClear,
   });
-
-  useEffect(() => {
-    onHoverNodeChange(pointer.hoveredNodeId);
-  }, [pointer.hoveredNodeId, onHoverNodeChange]);
 
   useAtlasDraw(canvasRef, folderLabelsRef, palette, size, {
     graph,
@@ -441,7 +402,7 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
     hoveredNodeId: pointer.hoveredNodeId,
     selectedEdgeId: props.selectedEdgeId,
     hoveredEdgeId: pointer.hoveredEdgeId,
-    visibleEdgeIds: props.visibleEdgeIds,
+    visibleEdges: props.visibleEdges,
     blast: props.blast,
   });
 
@@ -458,7 +419,7 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
     }
     const view = camera.live.current;
     const pt = toWorld(view, rect, event.clientX, event.clientY);
-    const hit = hitTestScene(graph, index, props.visibleEdgeIds, pt, view.k);
+    const hit = hitTestScene(graph, index, props.visibleEdges, pt, view.k);
     if (hit?.kind !== "node") return;
     activateNode(hit.node.id, hit.node.rect);
   };
@@ -541,7 +502,6 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
       ) : null}
       <ZoomBar camera={camera} />
       <HelpBox rows={ATLAS_HELP_ROWS} />
-      <AtlasLegend />
     </div>
   );
 }

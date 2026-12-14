@@ -284,18 +284,16 @@ export function hitTestHullIndexed(index: GraphRenderIndex, point: Point): Atlas
 }
 
 export function hitTestEdgeIndexed(
-  graph: AtlasGraph,
   index: GraphRenderIndex,
-  visibleEdgeIds: ReadonlySet<string>,
+  visibleEdges: readonly AtlasGraphEdge[],
   point: Point,
   zoom: number,
 ): AtlasGraphEdge | null {
-  if (visibleEdgeIds.size === 0) return null;
+  if (visibleEdges.length === 0) return null;
   const tolerance = Math.min(12, 6 / Math.max(0.2, zoom));
   const tolSq = tolerance * tolerance;
   const pad = 90 + tolerance;
-  for (const edge of graph.depEdges) {
-    if (!visibleEdgeIds.has(edge.id)) continue;
+  for (const edge of visibleEdges) {
     const fromNode = index.nodeById.get(edge.from);
     const toNode = index.nodeById.get(edge.to);
     if (!fromNode || !toNode) continue;
@@ -318,9 +316,9 @@ export function hitTestEdgeIndexed(
 }
 
 export function hitTestScene(
-  graph: AtlasGraph,
+  _graph: AtlasGraph,
   index: GraphRenderIndex,
-  visibleEdgeIds: ReadonlySet<string>,
+  visibleEdges: readonly AtlasGraphEdge[],
   point: Point,
   zoom: number,
 ): HitTarget {
@@ -328,8 +326,8 @@ export function hitTestScene(
     const hitSym = hitTestSymbol(index, point, zoom);
     if (hitSym) return { kind: "node", node: hitSym };
   }
-  if (visibleEdgeIds.size > 0) {
-    const hitEdge = hitTestEdgeIndexed(graph, index, visibleEdgeIds, point, zoom);
+  if (visibleEdges.length > 0) {
+    const hitEdge = hitTestEdgeIndexed(index, visibleEdges, point, zoom);
     if (hitEdge) return { kind: "edge", edge: hitEdge };
   }
   const hitHull = hitTestHullIndexed(index, point);

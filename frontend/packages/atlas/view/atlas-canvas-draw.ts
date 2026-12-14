@@ -33,13 +33,12 @@ export interface DrawState {
   readonly hoveredNodeId: string | null;
   readonly selectedEdgeId: string | null;
   readonly hoveredEdgeId: string | null;
-  readonly visibleEdgeIds: ReadonlySet<string>;
+  readonly visibleEdges: readonly AtlasGraphEdge[];
   readonly blast: BlastResult | null;
 }
 
-const NEUTRAL_STROKE = "oklch(0.62 0.01 260)";
-const NEUTRAL_FILL = "oklch(0.22 0.008 260)";
-const NEUTRAL_CALM = "oklch(0.55 0.01 260)";
+const NEUTRAL_STROKE = "oklch(0.72 0.01 260)";
+const NEUTRAL_FILL = "oklch(0.30 0.01 260)";
 
 function cssVar(styles: CSSStyleDeclaration, name: string, fallback: string): string {
   const val = styles.getPropertyValue(name).trim();
@@ -110,51 +109,34 @@ function drawArrowhead(
 function wireStroke(
   edge: AtlasGraphEdge,
   state: DrawState,
-  focusMembers: ReadonlySet<string> | null,
 ): {
   readonly color: string;
   readonly width: number;
   readonly dash: readonly number[];
+  readonly alpha: number;
 } {
-  const { palette, blast, selectedNodeId } = state;
-  if (blast?.edgeIds.has(edge.id)) {
-    const isUpstream = edge.to === selectedNodeId || blast.upstream.has(edge.from);
-    return {
-      color: isUpstream ? palette.statusRunning : palette.statusWaiting,
-      width: 2.2,
-      dash: [],
-    };
-  }
+  const { palette } = state;
+  const width = 1.2 + Math.min(1.2, Math.log2(edge.count ?? 1) * 0.4);
   if (edge.kind === "violation" || edge.kind === "cycle") {
     return {
       color: palette.statusFailed,
-      width: 2,
+      width,
       dash: edge.kind === "violation" ? [6, 4] : [],
+      alpha: 0.9,
     };
   }
   if (edge.kind === "duplicate") {
-    return { color: palette.statusWaiting, width: 1.6, dash: [3, 4] };
+    return { color: palette.statusWaiting, width, dash: [3, 4], alpha: 0.88 };
   }
   if (edge.kind === "api") {
-    const color =
-      edge.severity === "danger"
-        ? palette.statusFailed
-        : edge.severity === "warning"
-          ? palette.statusWaiting
-          : palette.statusRunning;
-    return { color, width: 2.2, dash: [] };
-  }
-  if (focusMembers) {
-    const fromIn = focusMembers.has(edge.from);
-    const toIn = focusMembers.has(edge.to);
-    if (toIn && !fromIn) {
-      return { color: palette.statusRunning, width: 1.8, dash: [] };
+    if (edge.severity === "danger") {
+      return { color: palette.statusFailed, width, dash: [], alpha: 0.9 };
     }
-    if (fromIn && !toIn) {
-      return { color: palette.statusWaiting, width: 1.8, dash: [] };
+    if (edge.severity === "warning") {
+      return { color: palette.statusWaiting, width, dash: [], alpha: 0.88 };
     }
   }
-  return { color: palette.text2, width: 1.35, dash: [] };
+  return { color: palette.text2, width, dash: [], alpha: 0.68 };
 }
 
 function fitText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
@@ -191,7 +173,7 @@ function addAncestors(id: string, index: GraphRenderIndex, active: Set<string>):
 }
 
 function computeSpotlightSet(state: DrawState): ReadonlySet<string> | null {
-  const { selectedNodeId, selectedEdgeId, highlightedNodes, visibleEdgeIds, blast, graph, index } =
+  const { selectedNodeId, selectedEdgeId, highlightedNodes, visibleEdges, blast, graph, index } =
     state;
   if (!selectedNodeId && !selectedEdgeId && highlightedNodes === null) return null;
 
@@ -210,7 +192,9 @@ function computeSpotlightSet(state: DrawState): ReadonlySet<string> | null {
     }
   }
   if (selectedEdgeId) {
-    const edge = graph.depEdges.find((e) => e.id === selectedEdgeId);
+    const edge =
+      visibleEdges.find((e) => e.id === selectedEdgeId) ??
+      graph.depEdges.find((e) => e.id === selectedEdgeId);
     if (edge) {
       active.add(edge.from);
       active.add(edge.to);
@@ -229,10 +213,7 @@ function computeSpotlightSet(state: DrawState): ReadonlySet<string> | null {
     if (hull) {
       for (const m of hull.memberIds) active.add(m);
     }
-    const incident =
-      index.edgesByContainerId.get(selectedNodeId) ?? index.edgesByNodeId.get(selectedNodeId) ?? [];
-    for (const edge of incident) {
-      if (!visibleEdgeIds.has(edge.id)) continue;
+    for (const edge of visibleEdges) {
       active.add(edge.from);
       active.add(edge.to);
       addAncestors(edge.from, index, active);
@@ -242,6 +223,85 @@ function computeSpotlightSet(state: DrawState): ReadonlySet<string> | null {
   return active;
 }
 
+function drawFolderHull(
+  ctx: CanvasRenderingContext2D,
+  hull: AtlasGraph["hulls"][number],
+  isFocused: boolean,
+  state: DrawState,
+): void {
+  const depth = hull.depth ?? 1;
+  const invK = 1 / Math.max(0.15, state.view.k);
+  const baseAlpha = depth === 0 ? 0.24 : depth === 1 ? 0.32 : depth === 2 ? 0.4 : 0.48;
+  ctx.fillStyle = `oklch(0.24 0.008 260 / ${baseAlpha})`;
+  ctx.fill();
+  ctx.strokeStyle = isFocused
+    ? state.palette.focusRing
+    : depth === 0
+      ? "oklch(1 0 0 / 0.30)"
+      : depth === 1
+        ? "oklch(1 0 0 / 0.24)"
+        : "oklch(1 0 0 / 0.18)";
+  ctx.lineWidth = (isFocused ? 2.2 : depth === 0 ? 1.4 : depth === 1 ? 1.2 : 1.0) * invK;
+  ctx.stroke();
+}
+
+function drawSymbolContainerHull(
+  ctx: CanvasRenderingContext2D,
+  hull: AtlasGraph["hulls"][number],
+  isFocused: boolean,
+  state: DrawState,
+): void {
+  const invK = 1 / Math.max(0.25, state.view.k);
+  const sev = state.index.nodeById.get(hull.id)?.severity ?? "ok";
+  ctx.fillStyle = "oklch(0.32 0.01 260 / 0.65)";
+  ctx.fill();
+  ctx.strokeStyle = isFocused
+    ? state.palette.focusRing
+    : sev === "danger"
+      ? state.palette.statusFailed
+      : sev === "warning"
+        ? state.palette.statusWaiting
+        : "oklch(1 0 0 / 0.28)";
+  ctx.lineWidth = (isFocused ? 2.2 : 1.1) * invK;
+  ctx.stroke();
+}
+
+function drawFileHull(
+  ctx: CanvasRenderingContext2D,
+  hull: AtlasGraph["hulls"][number],
+  isFocused: boolean,
+  isDirectMatch: boolean,
+  scale: AtlasZoomScale,
+  state: DrawState,
+): void {
+  const invK = 1 / Math.max(0.15, state.view.k);
+  const fileSev = state.index.nodeById.get(hull.id)?.severity ?? "ok";
+  const calm = scale === "overview" && !isFocused && fileSev === "ok" && !isDirectMatch;
+  ctx.fillStyle = calm ? "oklch(0.28 0.009 260 / 0.55)" : "oklch(0.30 0.009 260 / 0.72)";
+  ctx.fill();
+  ctx.strokeStyle = isFocused
+    ? state.palette.focusRing
+    : fileSev === "danger"
+      ? state.palette.statusFailed
+      : fileSev === "warning"
+        ? state.palette.statusWaiting
+        : isDirectMatch
+          ? state.palette.focusRing
+          : calm
+            ? "oklch(1 0 0 / 0.22)"
+            : "oklch(1 0 0 / 0.30)";
+  const weight =
+    isFocused || isDirectMatch
+      ? 2.2
+      : fileSev === "danger"
+        ? 1.35
+        : fileSev === "warning"
+          ? 1.25
+          : 1.0;
+  ctx.lineWidth = weight * invK;
+  ctx.stroke();
+}
+
 function drawHulls(
   ctx: CanvasRenderingContext2D,
   state: DrawState,
@@ -249,101 +309,34 @@ function drawHulls(
   scale: AtlasZoomScale,
   vp: WorldViewport,
 ): void {
-  const { graph, palette, view, selectedNodeId, hoveredNodeId, directMatchedNodes } = state;
+  const { graph, selectedNodeId, hoveredNodeId, directMatchedNodes } = state;
 
   for (const hull of graph.hulls) {
     if (!rectInViewport(hull.bounds, vp)) continue;
     const isFolder = hull.kind === "folder";
     const isSymbolContainer = hull.kind === "class" || hull.kind === "function";
+    if (isSymbolContainer && scale === "overview") continue;
+
     const isActive =
       spotlight === null || spotlight.has(hull.id) || hull.memberIds.some((m) => spotlight.has(m));
     const isFocused = hull.id === selectedNodeId || hull.id === hoveredNodeId;
     const isDirectMatch = directMatchedNodes?.has(hull.id) ?? false;
 
-    if (isSymbolContainer && scale === "overview" && !isFocused && !isActive) continue;
-
-    ctx.globalAlpha = isActive ? 1 : 0.15;
+    ctx.globalAlpha = isActive ? 1 : 0.28;
     traceSmoothHull(ctx, hull.points);
 
-    if (isFolder) {
-      const depth = hull.depth ?? 1;
-      const baseAlpha = depth === 0 ? 0.14 : depth === 1 ? 0.2 : depth === 2 ? 0.26 : 0.32;
-      ctx.fillStyle =
-        hull.severity === "danger"
-          ? `oklch(0.23 0.04 25 / ${baseAlpha})`
-          : hull.severity === "warning"
-            ? `oklch(0.23 0.035 80 / ${baseAlpha})`
-            : `oklch(0.20 0.008 260 / ${baseAlpha})`;
-      ctx.fill();
-      ctx.strokeStyle = isFocused
-        ? palette.focusRing
-        : hull.severity === "danger"
-          ? palette.statusFailed
-          : hull.severity === "warning"
-            ? palette.statusWaiting
-            : depth === 0
-              ? "oklch(1 0 0 / 0.22)"
-              : depth === 1
-                ? "oklch(1 0 0 / 0.16)"
-                : "oklch(1 0 0 / 0.11)";
-      ctx.lineWidth = (isFocused ? 2 : depth <= 1 ? 1.4 : 1) / Math.max(0.35, view.k);
-      ctx.stroke();
-    } else if (isSymbolContainer) {
-      ctx.fillStyle =
-        hull.severity === "danger"
-          ? "oklch(0.23 0.04 25 / 0.42)"
-          : hull.severity === "warning"
-            ? "oklch(0.23 0.035 80 / 0.38)"
-            : "oklch(0.20 0.008 260 / 0.42)";
-      ctx.fill();
-      ctx.strokeStyle = isFocused
-        ? palette.focusRing
-        : hull.severity === "danger"
-          ? palette.statusFailed
-          : hull.severity === "warning"
-            ? palette.statusWaiting
-            : "oklch(1 0 0 / 0.16)";
-      ctx.lineWidth = (isFocused ? 2 : 1) / Math.max(0.5, view.k);
-      ctx.stroke();
-    } else {
-      const calm = scale === "overview" && !isFocused && hull.severity === "ok" && !isDirectMatch;
-      ctx.fillStyle =
-        hull.severity === "danger"
-          ? "oklch(0.22 0.04 25 / 0.45)"
-          : hull.severity === "warning"
-            ? "oklch(0.22 0.035 80 / 0.4)"
-            : calm
-              ? "oklch(0.18 0.007 260 / 0.28)"
-              : "oklch(0.18 0.007 260 / 0.56)";
-      ctx.fill();
-      if (!calm) {
-        ctx.strokeStyle = isFocused
-          ? palette.focusRing
-          : hull.severity === "danger"
-            ? palette.statusFailed
-            : hull.severity === "warning"
-              ? palette.statusWaiting
-              : isDirectMatch
-                ? palette.focusRing
-                : "oklch(1 0 0 / 0.14)";
-        ctx.lineWidth = (isFocused || isDirectMatch ? 2 : 1) / Math.max(0.5, view.k);
-        ctx.stroke();
-      }
-    }
+    if (isFolder) drawFolderHull(ctx, hull, isFocused, state);
+    else if (isSymbolContainer) drawSymbolContainerHull(ctx, hull, isFocused, state);
+    else drawFileHull(ctx, hull, isFocused, isDirectMatch, scale, state);
   }
   ctx.globalAlpha = 1;
 }
 function drawDepEdges(ctx: CanvasRenderingContext2D, state: DrawState, vp: WorldViewport): void {
-  const { graph, index, visibleEdgeIds, selectedNodeId, selectedEdgeId, hoveredEdgeId, palette } =
-    state;
-  if (visibleEdgeIds.size === 0) return;
+  const { index, visibleEdges, selectedEdgeId, hoveredEdgeId, palette, view } = state;
+  if (visibleEdges.length === 0) return;
+  const edgeInvK = 1 / Math.max(0.25, view.k);
 
-  const focusMembers = selectedNodeId
-    ? (index.memberSetByHullId.get(selectedNodeId) ?? new Set([selectedNodeId]))
-    : null;
-
-  for (const edge of graph.depEdges) {
-    if (!visibleEdgeIds.has(edge.id)) continue;
+  for (const edge of visibleEdges) {
     const fromNode = index.nodeById.get(edge.from);
     const toNode = index.nodeById.get(edge.to);
     if (!fromNode || !toNode) continue;
@@ -356,14 +349,14 @@ function drawDepEdges(ctx: CanvasRenderingContext2D, state: DrawState, vp: World
     if (maxX < vp.minX || minX > vp.maxX || maxY < vp.minY || minY > vp.maxY) continue;
 
     const curve = index.curveByEdgeId.get(edge.id) ?? edgeCurve(fromNode.rect, toNode.rect);
-    const style = wireStroke(edge, state, focusMembers);
+    const style = wireStroke(edge, state);
     const active = edge.id === selectedEdgeId || edge.id === hoveredEdgeId;
 
-    ctx.globalAlpha = active ? 1 : 0.78;
+    ctx.globalAlpha = active ? 1 : style.alpha;
     ctx.strokeStyle = active ? palette.focusRing : style.color;
     ctx.fillStyle = active ? palette.focusRing : style.color;
-    ctx.lineWidth = active ? style.width + 1 : style.width;
-    if (style.dash.length > 0) ctx.setLineDash([...style.dash]);
+    ctx.lineWidth = (active ? style.width + 1 : style.width) * edgeInvK;
+    if (style.dash.length > 0) ctx.setLineDash(style.dash.map((d) => d * edgeInvK));
     ctx.beginPath();
     ctx.moveTo(curve.from.x, curve.from.y);
     ctx.bezierCurveTo(curve.cp1.x, curve.cp1.y, curve.cp2.x, curve.cp2.y, curve.to.x, curve.to.y);
@@ -373,7 +366,7 @@ function drawDepEdges(ctx: CanvasRenderingContext2D, state: DrawState, vp: World
     const prev = evalBezier(curve, 0.88);
     const tip = evalBezier(curve, 0.94);
     const angle = Math.atan2(tip.y - prev.y, tip.x - prev.x);
-    drawArrowhead(ctx, tip, angle, 7);
+    drawArrowhead(ctx, tip, angle, 7.5 * edgeInvK);
 
     if (active && edge.label) {
       const mid = evalBezier(curve, 0.5);
@@ -423,6 +416,7 @@ function drawSymbols(
   scale: AtlasZoomScale,
   vp: WorldViewport,
 ): void {
+  if (scale === "overview") return;
   const { index, palette, selectedNodeId, hoveredNodeId, directMatchedNodes } = state;
 
   for (const node of index.symbolNodes) {
@@ -433,17 +427,8 @@ function drawSymbols(
     const isFocused = node.id === selectedNodeId || node.id === hoveredNodeId;
     const isActive = spotlight === null || spotlight.has(node.id);
     const isDirectMatch = directMatchedNodes?.has(node.id) ?? false;
-    const calmDot =
-      scale === "overview" && !isFocused && !isDirectMatch && (spotlight === null || !isActive);
 
-    ctx.globalAlpha = !isActive ? 0.15 : calmDot ? 0.62 : node.isDead ? 0.5 : 1;
-
-    if (node.hotspotScore > 0 && isActive && !calmDot) {
-      ctx.beginPath();
-      ctx.arc(cx, cy, r + 5, 0, Math.PI * 2);
-      ctx.fillStyle = "oklch(0.85 0.12 80 / 0.2)";
-      ctx.fill();
-    }
+    ctx.globalAlpha = !isActive ? 0.28 : node.isDead ? 0.5 : 1;
 
     if (isDirectMatch && isActive) {
       ctx.beginPath();
@@ -459,22 +444,20 @@ function drawSymbols(
     }
 
     drawSymbolShape(ctx, node, cx, cy, r);
-    ctx.fillStyle = calmDot ? NEUTRAL_CALM : NEUTRAL_FILL;
+    ctx.fillStyle = NEUTRAL_FILL;
     ctx.fill();
 
-    if (!calmDot) {
-      ctx.strokeStyle = isFocused
-        ? palette.focusRing
-        : node.severity === "danger"
-          ? palette.statusFailed
-          : node.severity === "warning"
-            ? palette.statusWaiting
-            : NEUTRAL_STROKE;
-      ctx.lineWidth = isFocused ? 2.4 : 1.4;
-      if (node.isDead) ctx.setLineDash([3, 3]);
-      ctx.stroke();
-      if (node.isDead) ctx.setLineDash([]);
-    }
+    ctx.strokeStyle = isFocused
+      ? palette.focusRing
+      : node.severity === "danger"
+        ? palette.statusFailed
+        : node.severity === "warning"
+          ? palette.statusWaiting
+          : NEUTRAL_STROKE;
+    ctx.lineWidth = isFocused ? 2.4 : 1.4;
+    if (node.isDead) ctx.setLineDash([3, 3]);
+    ctx.stroke();
+    if (node.isDead) ctx.setLineDash([]);
   }
   ctx.globalAlpha = 1;
 }
@@ -639,19 +622,14 @@ function drawSymbolLabels(
   placer: LabelPlacer,
   state: DrawState,
   spotlight: ReadonlySet<string> | null,
-  scale: AtlasZoomScale,
 ): void {
-  const { index, view, width, height, palette, selectedNodeId, hoveredNodeId } = state;
+  const { index, view, width, height, palette, selectedNodeId, hoveredNodeId, directMatchedNodes } =
+    state;
   const visibleSymbols: { node: AtlasGraphNode; sx: number; sy: number; isFocused: boolean }[] = [];
   for (const hull of index.symbolContainerHulls) {
     const isFocused = hull.id === selectedNodeId || hull.id === hoveredNodeId;
-    const isActive =
-      spotlight === null || spotlight.has(hull.id) || hull.memberIds.some((m) => spotlight.has(m));
-    const shouldShow =
-      isFocused ||
-      (scale === "symbols" && isActive) ||
-      (spotlight !== null && isActive && view.k >= 0.5);
-    if (!shouldShow) continue;
+    const isDirect = directMatchedNodes?.has(hull.id) ?? false;
+    if (!isFocused && !isDirect) continue;
     const sx = view.x + hull.center.x * view.k;
     const sy = view.y + hull.bounds.y * view.k - 8;
     if (!inScreenViewport(sx, sy, width, height)) continue;
@@ -669,12 +647,8 @@ function drawSymbolLabels(
   }
   for (const node of index.symbolNodes) {
     const isFocused = node.id === selectedNodeId || node.id === hoveredNodeId;
-    const isActive = spotlight === null || spotlight.has(node.id);
-    const shouldShow =
-      isFocused ||
-      (scale === "symbols" && isActive) ||
-      (spotlight !== null && isActive && view.k >= 0.5);
-    if (!shouldShow) continue;
+    const isDirect = directMatchedNodes?.has(node.id) ?? false;
+    if (!isFocused && !isDirect) continue;
     const sx = view.x + (node.rect.x + node.rect.width / 2) * view.k;
     const sy = view.y + (node.rect.y + node.rect.height / 2 + (node.radius ?? 8)) * view.k + 11;
     if (!inScreenViewport(sx, sy, width, height)) continue;
@@ -713,7 +687,7 @@ function drawScreenLabels(
   if (scale !== "overview") {
     drawFileLabels(ctx, placer, state, spotlight);
   }
-  drawSymbolLabels(ctx, placer, state, spotlight, scale);
+  drawSymbolLabels(ctx, placer, state, spotlight);
   return folderLabels;
 }
 

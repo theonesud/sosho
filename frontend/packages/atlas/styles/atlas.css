@@ -308,44 +308,6 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-
-  .atlas-legend {
-    position: absolute;
-    left: calc(var(--canvas-bar-inset) + 5.25rem);
-    bottom: var(--canvas-bar-inset);
-    z-index: var(--z-sticky);
-    display: flex;
-    align-items: center;
-    gap: 0.375rem;
-    padding: 3px var(--space-2);
-    font-size: 0.6875rem;
-    color: var(--text-2);
-  }
-
-  .atlas-legend-item {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
-  }
-
-  .atlas-dot {
-    width: 0.5rem;
-    height: 0.5rem;
-    border-radius: var(--radius-round);
-    background: var(--text-3);
-  }
-
-  .atlas-dot[data-tone="danger"] {
-    background: var(--status-failed);
-  }
-
-  .atlas-dot[data-tone="warning"] {
-    background: var(--status-waiting);
-  }
-
-  .atlas-dot[data-tone="caller"] {
-    background: var(--status-running);
-  }
 }
 
 @layer surfaces {
@@ -359,40 +321,6 @@
 }
 
 @layer surfaces {
-  .atlas-dot[data-kind="folder"],
-  .atlas-dot[data-kind="file"],
-  .atlas-dot[data-kind="class"],
-  .atlas-dot[data-kind="function"],
-  .atlas-dot[data-kind="variable"] {
-    background: oklch(0.62 0.01 260);
-  }
-}
-
-@layer surfaces {
-  .atlas-shape {
-    display: inline-block;
-    width: 0.5625rem;
-    height: 0.5625rem;
-    flex: none;
-  }
-
-  .atlas-shape-class {
-    border-radius: 2px;
-    background: oklch(0.62 0.01 260);
-  }
-
-  .atlas-shape-fn {
-    border-radius: var(--radius-round);
-    background: oklch(0.62 0.01 260);
-  }
-
-  .atlas-shape-var {
-    width: 0.5rem;
-    height: 0.5rem;
-    transform: rotate(45deg);
-    background: oklch(0.62 0.01 260);
-  }
-
   .atlas-tooltip {
     position: absolute;
     left: 0;

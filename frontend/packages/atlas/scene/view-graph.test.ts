@@ -1,8 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { AtlasSnapshot } from "../model/schema";
+import { buildGraphRenderIndex } from "./hit-index";
 import { buildRawAtlasData } from "./layout";
 import type { AtlasIssueKey } from "./types";
-import { buildViewGraphFromRaw, matchingRawNodeIds } from "./view-graph";
+import {
+  buildViewGraphFromRaw,
+  bundleVisibleEdges,
+  matchingRawNodeIds,
+  visibleEdgesFor,
+} from "./view-graph";
 
 const sample: AtlasSnapshot = {
   meta: { generated_at: "2026-01-01T00:00:00Z", deep: true, counts: {} },
@@ -168,5 +174,108 @@ describe("view graph filtering and matching", () => {
     expect(allIssues?.direct.has("backend/routes/workflow/a.py")).toBe(true);
     expect(allIssues?.matched.has("sym:backend/routes/workflow/a.py:3:Item")).toBe(true);
     expect(allIssues?.direct.has("sym:backend/routes/workflow/a.py:3:Item")).toBe(false);
+  });
+
+  it("suppresses global activeIssues edges when a node is selected in focus mode", () => {
+    const withDrift: AtlasSnapshot = {
+      ...sample,
+      type_drift: [
+        {
+          issue: "kind_mismatch",
+          method: "GET",
+          path_norm: "/items",
+          field: "id",
+          detail: "mismatch",
+          b_file: "backend/routes/workflow/a.py",
+          b_line: 10,
+          f_file: "frontend/packages/workflow/b.ts",
+          f_line: 10,
+        },
+      ],
+      modules: [
+        ...sample.modules,
+        {
+          path: "backend/routes/workflow/c.py",
+          unit: "backend/routes/workflow",
+          lang: "py",
+          loc: 20,
+          fan_in: 0,
+          fan_out: 0,
+          instability: 0,
+          god: false,
+        },
+      ],
+    };
+    const graph = buildViewGraphFromRaw(buildRawAtlasData(withDrift), { hideTests: false });
+    const index = buildGraphRenderIndex(graph);
+
+    const noSelection = visibleEdgesFor(graph, {
+      index,
+      selectedNodeId: null,
+      blastEdgeIds: null,
+      activeIssues: new Set<AtlasIssueKey>(["all_issues"]),
+      edgeLayer: "focus",
+    });
+    expect(noSelection.scene.edges).toHaveLength(1);
+
+    const unrelatedSelection = visibleEdgesFor(graph, {
+      index,
+      selectedNodeId: "backend/routes/workflow/c.py",
+      blastEdgeIds: null,
+      activeIssues: new Set<AtlasIssueKey>(["all_issues"]),
+      edgeLayer: "focus",
+    });
+    expect(unrelatedSelection.scene.edges).toHaveLength(0);
+  });
+
+  it("bundles parallel edges between the same endpoints, drops self-loops, and keeps worst severity", () => {
+    const multiEdgeSnapshot: AtlasSnapshot = {
+      ...sample,
+      type_drift: [
+        {
+          issue: "kind_mismatch",
+          method: "GET",
+          path_norm: "/items",
+          field: "id",
+          detail: "mismatch",
+          b_file: "backend/routes/workflow/a.py",
+          b_line: 10,
+          f_file: "frontend/packages/workflow/b.ts",
+          f_line: 10,
+        },
+      ],
+      symbols: [
+        ...sample.symbols,
+        {
+          lang: "ts",
+          kind: "function",
+          name: "callerOne",
+          file: "frontend/packages/workflow/b.ts",
+          line: 14,
+          end_line: 18,
+        },
+      ],
+      symbol_edges: [
+        { lang: "ts", src: 3, dst: 1, role: "call", line: 10, count: 1 },
+        { lang: "ts", src: 4, dst: 1, role: "call", line: 15, count: 1 },
+        { lang: "ts", src: 3, dst: 4, role: "call", line: 11, count: 1 },
+      ],
+    };
+    const graph = buildViewGraphFromRaw(buildRawAtlasData(multiEdgeSnapshot), { hideTests: false });
+    const index = buildGraphRenderIndex(graph);
+    const { scene } = visibleEdgesFor(graph, {
+      index,
+      selectedNodeId: "frontend/packages/workflow/b.ts",
+      blastEdgeIds: null,
+      activeIssues: new Set(),
+      edgeLayer: "focus",
+    });
+    const visibleIds = new Set(scene.edges.map((e) => e.id));
+    const bundled = bundleVisibleEdges(graph, index, visibleIds, "frontend/packages/workflow/b.ts");
+    expect(bundled).toHaveLength(1);
+    expect(bundled[0]?.from).toBe("frontend/packages/workflow/b.ts");
+    expect(bundled[0]?.to).toBe("backend/routes/workflow/a.py");
+    expect(bundled[0]?.count).toBe(3);
+    expect(bundled[0]?.severity).toBe("danger");
   });
 });

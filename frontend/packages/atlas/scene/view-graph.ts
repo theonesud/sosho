@@ -3,7 +3,13 @@ import { isTestUnit } from "../model/labels";
 import type { GraphRenderIndex } from "./hit-index";
 import { hasRealIssue, type RawAtlasData, ROOT_ID } from "./layout";
 import { layoutPhysicsGraph, type RawNode } from "./physics";
-import type { AtlasEdgeLayer, AtlasGraph, AtlasGraphEdge, AtlasIssueKey } from "./types";
+import type {
+  AtlasEdgeLayer,
+  AtlasGraph,
+  AtlasGraphEdge,
+  AtlasIssueKey,
+  AtlasSeverity,
+} from "./types";
 
 export interface IssueMatchResult {
   readonly matched: ReadonlySet<string>;
@@ -198,24 +204,16 @@ export function visibleEdgesFor(
   options: {
     readonly index?: GraphRenderIndex;
     readonly selectedNodeId: string | null;
-    readonly hoveredNodeId?: string | null;
     readonly blastEdgeIds: ReadonlySet<string> | null;
     readonly activeIssues: ReadonlySet<AtlasIssueKey>;
     readonly edgeLayer?: AtlasEdgeLayer;
   },
 ): { readonly scene: Scene; readonly markedEdges: ReadonlySet<string> } {
-  const {
-    index,
-    selectedNodeId,
-    hoveredNodeId = null,
-    blastEdgeIds,
-    activeIssues,
-    edgeLayer = "focus",
-  } = options;
+  const { index, selectedNodeId, blastEdgeIds, activeIssues, edgeLayer = "focus" } = options;
   const visibleIds = new Set<string>();
-  const focusId = selectedNodeId ?? hoveredNodeId;
+  const showGlobal = edgeLayer !== "focus" || (activeIssues.size > 0 && !selectedNodeId);
 
-  if (edgeLayer !== "focus" || activeIssues.size > 0) {
+  if (showGlobal) {
     for (const edge of graph.depEdges) {
       if (edgeLayer === "all") {
         visibleIds.add(edge.id);
@@ -241,14 +239,16 @@ export function visibleEdgesFor(
     }
   }
 
-  if (focusId) {
+  if (selectedNodeId) {
     if (index) {
       const incident =
-        index.edgesByContainerId.get(focusId) ?? index.edgesByNodeId.get(focusId) ?? [];
+        index.edgesByContainerId.get(selectedNodeId) ??
+        index.edgesByNodeId.get(selectedNodeId) ??
+        [];
       for (const edge of incident) visibleIds.add(edge.id);
     } else {
       for (const edge of graph.depEdges) {
-        if (edge.from === focusId || edge.to === focusId) visibleIds.add(edge.id);
+        if (edge.from === selectedNodeId || edge.to === selectedNodeId) visibleIds.add(edge.id);
       }
     }
   }
@@ -268,4 +268,115 @@ export function visibleEdgesFor(
     scene: { ...graph.scene, edges: sceneEdges },
     markedEdges,
   };
+}
+
+function edgePriority(edge: AtlasGraphEdge): number {
+  if (edge.kind === "violation") return 4;
+  if (edge.kind === "cycle") return 3;
+  if (edge.kind === "api" && edge.severity !== "ok") return 2;
+  if (edge.kind === "duplicate") return 1;
+  return 0;
+}
+
+function worstEdgeSeverity(edges: readonly AtlasGraphEdge[]): AtlasSeverity {
+  let severity: AtlasSeverity = "ok";
+  for (const edge of edges) {
+    if (edge.severity === "danger") return "danger";
+    if (edge.severity === "warning") severity = "warning";
+  }
+  return severity;
+}
+
+function bundleEndpoint(
+  id: string,
+  selectedNodeId: string | null,
+  index: GraphRenderIndex,
+): string {
+  if (selectedNodeId) {
+    const selectedMembers = index.memberSetByHullId.get(selectedNodeId);
+    if (id === selectedNodeId || selectedMembers?.has(id)) return selectedNodeId;
+  }
+  const node = index.nodeById.get(id);
+  const selectedNode = selectedNodeId ? index.nodeById.get(selectedNodeId) : undefined;
+  if (selectedNode?.kind === "folder") {
+    if (node?.unit && index.nodeById.has(node.unit)) return node.unit;
+    return node?.filePath ?? id;
+  }
+  return node?.filePath ?? id;
+}
+
+function createBundleEdge(
+  from: string,
+  to: string,
+  list: readonly AtlasGraphEdge[],
+): AtlasGraphEdge {
+  const first = list[0];
+  if (!first) {
+    return {
+      id: `bundle:${from}->${to}`,
+      kind: "import",
+      from,
+      to,
+      label: "0 connections",
+      severity: "ok",
+      detail: `${from} -> ${to}`,
+      count: 0,
+    };
+  }
+  if (list.length === 1) {
+    return { ...first, from, to, count: 1 };
+  }
+  let rep = first;
+  let bestPrio = edgePriority(first);
+  for (let i = 1; i < list.length; i += 1) {
+    const candidate = list[i];
+    if (!candidate) continue;
+    const prio = edgePriority(candidate);
+    if (prio > bestPrio) {
+      bestPrio = prio;
+      rep = candidate;
+    }
+  }
+  const severity = worstEdgeSeverity(list);
+  const isIssueRep =
+    rep.severity !== "ok" ||
+    rep.kind === "violation" ||
+    rep.kind === "cycle" ||
+    rep.kind === "duplicate";
+  const label = isIssueRep ? `${rep.label} (+${list.length - 1})` : `${list.length} connections`;
+  return {
+    id: `bundle:${from}->${to}`,
+    kind: rep.kind,
+    from,
+    to,
+    label,
+    severity,
+    detail: `${from} -> ${to} (${list.length} connections)`,
+    count: list.length,
+  };
+}
+
+export function bundleVisibleEdges(
+  graph: AtlasGraph,
+  index: GraphRenderIndex,
+  visibleEdgeIds: ReadonlySet<string>,
+  selectedNodeId: string | null,
+): readonly AtlasGraphEdge[] {
+  if (visibleEdgeIds.size === 0) return [];
+  const groups = new Map<string, { from: string; to: string; edges: AtlasGraphEdge[] }>();
+  for (const edge of graph.depEdges) {
+    if (!visibleEdgeIds.has(edge.id)) continue;
+    const from = bundleEndpoint(edge.from, selectedNodeId, index);
+    const to = bundleEndpoint(edge.to, selectedNodeId, index);
+    if (from === to) continue;
+    const key = `${from}->${to}`;
+    const existing = groups.get(key);
+    if (existing) existing.edges.push(edge);
+    else groups.set(key, { from, to, edges: [edge] });
+  }
+  const bundled: AtlasGraphEdge[] = [];
+  for (const group of groups.values()) {
+    bundled.push(createBundleEdge(group.from, group.to, group.edges));
+  }
+  return bundled;
 }

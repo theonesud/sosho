@@ -98,15 +98,18 @@ function NeighborList({
 }) {
   if (ids.size === 0) return null;
   return (
-    <Section title={title} count={ids.size}>
-      <div className="atlas-insp-list">
+    <details className="atlas-insp-details">
+      <summary>
+        {title} ({ids.size})
+      </summary>
+      <div className="atlas-insp-details-body atlas-insp-list">
         {[...ids].map((id) => (
           <button key={id} type="button" className="atlas-insp-link" onClick={() => onFocus(id)}>
             {nodeTitles.get(id) ?? id}
           </button>
         ))}
       </div>
-    </Section>
+    </details>
   );
 }
 

@@ -102,7 +102,9 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
               ) : null}
             </div>
             <div className="atlas-view-list">
-              {ISSUE_FILTERS.map((item) => {
+              {ISSUE_FILTERS.filter(
+                (item) => counts[item.key] > 0 || activeIssues.has(item.key),
+              ).map((item) => {
                 const count = counts[item.key];
                 const isActive = activeIssues.has(item.key);
                 return (
@@ -112,7 +114,6 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
                     className="atlas-nav-row"
                     aria-pressed={isActive}
                     data-active={isActive ? "" : undefined}
-                    disabled={count === 0 && !isActive}
                     onClick={() => toggleIssue(item.key)}
                   >
                     <span className="atlas-unit-name">{item.label}</span>

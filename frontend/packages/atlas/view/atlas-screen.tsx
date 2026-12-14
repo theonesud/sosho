@@ -9,7 +9,12 @@ import { blastRadius } from "../scene/blast";
 import { buildGraphRenderIndex } from "../scene/hit-index";
 import { buildRawAtlasData } from "../scene/layout";
 import type { AtlasGraph } from "../scene/types";
-import { buildViewGraphFromRaw, matchingRawNodeIds, visibleEdgesFor } from "../scene/view-graph";
+import {
+  buildViewGraphFromRaw,
+  bundleVisibleEdges,
+  matchingRawNodeIds,
+  visibleEdgesFor,
+} from "../scene/view-graph";
 import { useAtlas } from "../tabs/atlas-context";
 import { AtlasCanvas, type AtlasCanvasProbe } from "./atlas-canvas";
 import { AtlasHud } from "./atlas-hud";
@@ -36,7 +41,6 @@ function AtlasReady({
     stepTour,
   } = useAtlas();
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(route.node);
-  const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [tidyNonce, setTidyNonce] = useState(0);
   const probe = useRef<AtlasCanvasProbe | null>(null);
@@ -72,7 +76,6 @@ function AtlasReady({
 
   const index = useMemo(() => buildGraphRenderIndex(graph), [graph]);
   const nodeTitles = useMemo(() => new Map(graph.nodes.map((n) => [n.id, n.title])), [graph.nodes]);
-  const edgeById = useMemo(() => new Map(graph.depEdges.map((e) => [e.id, e])), [graph.depEdges]);
 
   const focusRectFor = useCallback(
     (id: string) => {
@@ -92,8 +95,6 @@ function AtlasReady({
   }, [route.node, focusRectFor]);
 
   const activeNode = selectedNodeId ? (index.nodeById.get(selectedNodeId) ?? null) : null;
-  const activeEdge = selectedEdgeId ? (edgeById.get(selectedEdgeId) ?? null) : null;
-  const panelOpen = activeNode !== null || activeEdge !== null;
 
   const blast = useMemo(() => {
     if (!blastEnabled || !activeNode) return null;
@@ -105,14 +106,24 @@ function AtlasReady({
       visibleEdgesFor(graph, {
         index,
         selectedNodeId: activeNode?.id ?? null,
-        hoveredNodeId,
         blastEdgeIds: blast?.edgeIds ?? null,
         activeIssues,
         edgeLayer,
       }),
-    [graph, index, activeNode, hoveredNodeId, blast, activeIssues, edgeLayer],
+    [graph, index, activeNode, blast, activeIssues, edgeLayer],
   );
   const visibleEdgeIds = useMemo(() => new Set(scene.edges.map((e) => e.id)), [scene.edges]);
+  const visibleEdges = useMemo(
+    () => bundleVisibleEdges(graph, index, visibleEdgeIds, activeNode?.id ?? null),
+    [graph, index, visibleEdgeIds, activeNode],
+  );
+  const edgeById = useMemo(() => {
+    const map = new Map(graph.depEdges.map((e) => [e.id, e]));
+    for (const e of visibleEdges) map.set(e.id, e);
+    return map;
+  }, [graph.depEdges, visibleEdges]);
+  const activeEdge = selectedEdgeId ? (edgeById.get(selectedEdgeId) ?? null) : null;
+  const panelOpen = activeNode !== null || activeEdge !== null;
 
   const tourTargets = useMemo(() => {
     if (!directMatchedNodes) return [];
@@ -188,10 +199,9 @@ function AtlasReady({
         directMatchedNodes={directMatchedNodes}
         selectedNodeId={activeNode?.id ?? null}
         selectedEdgeId={selectedEdgeId}
-        visibleEdgeIds={visibleEdgeIds}
+        visibleEdges={visibleEdges}
         blast={blast}
         panelOpen={panelOpen}
-        onHoverNodeChange={setHoveredNodeId}
         onTidy={() => setTidyNonce((n) => n + 1)}
         onSelectNode={(id) => {
           setSelectedNodeId(id);

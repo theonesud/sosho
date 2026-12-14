@@ -157,13 +157,13 @@ describe("hitTestScene and spatial index", () => {
     const closestToB = hitTestSymbol(index, { x: 49, y: 40 }, 1.2);
     expect(closestToB?.id).toBe("sym:b");
 
-    const overviewHit = hitTestScene(graph, index, new Set(), { x: 41, y: 40 }, 0.3);
+    const overviewHit = hitTestScene(graph, index, [], { x: 41, y: 40 }, 0.3);
     expect(overviewHit?.kind).toBe("node");
     if (overviewHit?.kind === "node") {
       expect(overviewHit.node.id).toBe("file:a");
     }
 
-    const symbolHit = hitTestScene(graph, index, new Set(), { x: 41, y: 40 }, 1.2);
+    const symbolHit = hitTestScene(graph, index, [], { x: 41, y: 40 }, 1.2);
     expect(symbolHit?.kind).toBe("node");
     if (symbolHit?.kind === "node") {
       expect(symbolHit.node.id).toBe("sym:a");
