@@ -879,4 +879,93 @@
     border-color: var(--atlas-accent, var(--line-2));
     color: var(--atlas-accent, var(--text-1));
   }
+
+  .atlas-tooltip-breakdown {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px solid var(--line-1);
+  }
+
+  .atlas-tooltip-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--text-xs);
+    color: var(--text-2);
+  }
+
+  .atlas-tooltip-row-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    flex: none;
+    background: var(--atlas-accent, var(--text-3));
+  }
+
+  .atlas-tooltip-row[data-issue="public_secret"],
+  .atlas-tooltip-row[data-issue="security_issues"],
+  .atlas-tooltip-row[data-issue="prod_errors"] {
+    --atlas-accent: #ff3b82;
+  }
+
+  .atlas-tooltip-row[data-issue="broken_call"],
+  .atlas-tooltip-row[data-issue="type_drift"] {
+    --atlas-accent: #f06a5a;
+  }
+
+  .atlas-tooltip-row[data-issue="arch_violations"],
+  .atlas-tooltip-row[data-issue="cycles"] {
+    --atlas-accent: #ff5757;
+  }
+
+  .atlas-tooltip-row[data-issue="god_modules"] {
+    --atlas-accent: #ff6b35;
+  }
+
+  .atlas-tooltip-row[data-issue="hotspots"] {
+    --atlas-accent: #f5b841;
+  }
+
+  .atlas-tooltip-row[data-issue="complexity"] {
+    --atlas-accent: #a78bfa;
+  }
+
+  .atlas-tooltip-row[data-issue="perf_issues"] {
+    --atlas-accent: #fb923c;
+  }
+
+  .atlas-tooltip-row[data-issue="a11y_issues"] {
+    --atlas-accent: #38bdf8;
+  }
+
+  .atlas-tooltip-row[data-issue="untested"] {
+    --atlas-accent: #eab308;
+  }
+
+  .atlas-tooltip-row[data-issue="duplicates"] {
+    --atlas-accent: #2dd4bf;
+  }
+
+  .atlas-tooltip-row[data-issue="orphan_endpoint"] {
+    --atlas-accent: #c084fc;
+  }
+
+  .atlas-tooltip-row[data-issue="unused_code"] {
+    --atlas-accent: #7c8598;
+  }
+
+  .atlas-tooltip-row[data-issue="config_drift"],
+  .atlas-tooltip-row[data-issue="env_drift"],
+  .atlas-tooltip-row[data-issue="doc_drift"] {
+    --atlas-accent: #60a5fa;
+  }
+
+  .atlas-tooltip-more {
+    font-size: 0.6875rem;
+    color: var(--text-3);
+    padding-left: 12px;
+  }
 }

@@ -439,3 +439,162 @@ export function matchingHiddenCouplingForEdge(
       (h.file_b === fromFile && h.file_a === toFile),
   );
 }
+
+export interface IssueCountItem {
+  readonly key: AtlasIssueKey;
+  readonly label: string;
+  readonly count: number;
+  readonly isError: boolean;
+}
+
+function collectFolderBuckets(
+  index: FindingsIndex,
+  folderId: string,
+  unit: string | undefined,
+): { readonly buckets: readonly FindingsBucket[]; readonly godCount: number } {
+  const buckets: FindingsBucket[] = [];
+  let godCount = 0;
+  if (folderId === "root") {
+    for (const [file, bucket] of index.byFile) {
+      buckets.push(bucket);
+      if (index.moduleByFile.get(file)?.god) godCount += 1;
+    }
+    return { buckets, godCount };
+  }
+  const prefix = `${folderId}/`;
+  for (const [file, bucket] of index.byFile) {
+    if (file === folderId || file.startsWith(prefix)) {
+      buckets.push(bucket);
+      if (index.moduleByFile.get(file)?.god) godCount += 1;
+    }
+  }
+  if (buckets.length === 0 && unit) {
+    const unitBucket = index.byUnit.get(unit);
+    if (unitBucket) buckets.push(unitBucket);
+    for (const mod of index.moduleByFile.values()) {
+      if (mod.unit === unit && mod.god) godCount += 1;
+    }
+  }
+  return { buckets, godCount };
+}
+
+export function issueBreakdownForNode(
+  index: FindingsIndex,
+  node: AtlasGraphNode,
+): readonly IssueCountItem[] {
+  const { buckets, godCount } =
+    node.kind === "folder"
+      ? collectFolderBuckets(index, node.id, node.unit)
+      : {
+          buckets: [findingsForNode(index, node).primary],
+          godCount:
+            node.kind === "file" && node.filePath && index.moduleByFile.get(node.filePath)?.god
+              ? 1
+              : 0,
+        };
+
+  const tdSeen = new Set<string>();
+  const archSeen = new Set<string>();
+  const cycSeen = new Set<string>();
+  const dupSeen = new Set<number>();
+
+  let prodErrors = 0;
+  let publicSecret = 0;
+  let securityIssues = 0;
+  let brokenCalls = 0;
+  let typeDrift = 0;
+  let archViolations = 0;
+  let cycles = 0;
+  let complexity = 0;
+  let hotspots = 0;
+  let perfIssues = 0;
+  let a11yIssues = 0;
+  let duplicates = 0;
+  let orphanEndpoints = 0;
+  let unusedCode = 0;
+  let untested = 0;
+  let configDrift = 0;
+  let envDrift = 0;
+  let docDrift = 0;
+
+  for (const b of buckets) {
+    prodErrors += b.prodErrors.length;
+    securityIssues += b.securityIssues.length;
+    brokenCalls += b.brokenCalls.length;
+    complexity += b.complexity.length;
+    hotspots += b.hotspots.length;
+    perfIssues += b.perfIssues.length;
+    a11yIssues += b.a11yIssues.length;
+    orphanEndpoints += b.orphanEndpoints.length;
+    unusedCode += b.deadSymbols.length + b.testOnly.length;
+    untested += b.untested.length;
+    configDrift += b.configDrift.length;
+    docDrift += b.docDrift.length;
+    for (const e of b.envDrift) {
+      if (e.issue === "public_secret") publicSecret += 1;
+      else envDrift += 1;
+    }
+    for (const t of b.typeDrift) {
+      if (!isRealTypeDrift(t.issue)) continue;
+      const k = `${t.issue}:${t.method ?? ""}:${t.path_norm}:${t.field}:${t.b_file}:${t.f_file}`;
+      if (!tdSeen.has(k)) {
+        tdSeen.add(k);
+        typeDrift += 1;
+      }
+    }
+    for (const a of b.archViolations) {
+      const k = `${a.rule}:${a.src}:${a.dst}:${a.line}`;
+      if (!archSeen.has(k)) {
+        archSeen.add(k);
+        archViolations += 1;
+      }
+    }
+    for (const c of b.cycles) {
+      if (!cycSeen.has(c.cycle)) {
+        cycSeen.add(c.cycle);
+        cycles += 1;
+      }
+    }
+    for (const d of b.duplicates) {
+      if (!dupSeen.has(d.clone_id)) {
+        dupSeen.add(d.clone_id);
+        duplicates += 1;
+      }
+    }
+  }
+
+  const raw: IssueCountItem[] = [
+    { key: "prod_errors", label: "Production errors", count: prodErrors, isError: true },
+    { key: "public_secret", label: "Leaked secret env", count: publicSecret, isError: true },
+    { key: "security_issues", label: "Security risks", count: securityIssues, isError: true },
+    { key: "broken_call", label: "Broken API calls", count: brokenCalls, isError: true },
+    { key: "type_drift", label: "API data mismatches", count: typeDrift, isError: true },
+    {
+      key: "arch_violations",
+      label: "Architecture violations",
+      count: archViolations,
+      isError: true,
+    },
+    { key: "cycles", label: "Dependency cycles", count: cycles, isError: true },
+    { key: "god_modules", label: "Oversized files", count: godCount, isError: true },
+    { key: "complexity", label: "High complexity", count: complexity, isError: true },
+    { key: "hotspots", label: "Hotspots", count: hotspots, isError: false },
+    { key: "perf_issues", label: "Performance risks", count: perfIssues, isError: false },
+    { key: "a11y_issues", label: "Accessibility gaps", count: a11yIssues, isError: false },
+    { key: "duplicates", label: "Duplicate code", count: duplicates, isError: false },
+    { key: "orphan_endpoint", label: "Unused endpoints", count: orphanEndpoints, isError: false },
+    { key: "unused_code", label: "Unused code", count: unusedCode, isError: false },
+    { key: "untested", label: "Untested code", count: untested, isError: false },
+    { key: "config_drift", label: "Configuration drift", count: configDrift, isError: false },
+    { key: "env_drift", label: "Environment variable drift", count: envDrift, isError: false },
+    { key: "doc_drift", label: "Documentation drift", count: docDrift, isError: false },
+  ];
+
+  return raw
+    .filter((item) => item.count > 0)
+    .sort((a, b) => {
+      if (a.isError !== b.isError) return a.isError ? -1 : 1;
+      if (a.count !== b.count) return b.count - a.count;
+      return a.label.localeCompare(b.label);
+    });
+}

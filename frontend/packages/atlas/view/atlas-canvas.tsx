@@ -13,6 +13,7 @@ import { ZoomBar } from "../../../shell/canvas/canvas-host";
 import { HelpBox, type HelpRow } from "../../../shell/canvas/help-box";
 import type { Point, Rect } from "../../../shell/canvas/scene";
 import { plainEdgeLabel } from "../model/business-copy";
+import { type FindingsIndex, issueBreakdownForNode } from "../model/findings-index";
 import { canonicalKindLabel } from "../model/labels";
 import { type GraphRenderIndex, hitTestScene } from "../scene/hit-index";
 import { ROOT_ID } from "../scene/layout";
@@ -38,6 +39,7 @@ interface AtlasCanvasProps {
   readonly graph: AtlasGraph;
   readonly sim: PhysicsSimulation;
   readonly index: GraphRenderIndex;
+  readonly findingsIndex?: FindingsIndex | undefined;
   readonly layoutKey: string;
   readonly highlightedNodes: ReadonlySet<string> | null;
   readonly directMatchedNodes: ReadonlySet<string> | null;
@@ -560,7 +562,7 @@ function useAtlasShortcuts(options: {
 }
 
 export function AtlasCanvas(props: AtlasCanvasProps) {
-  const { probe, graph, index, layoutKey, panelOpen } = props;
+  const { probe, graph, index, findingsIndex, layoutKey, panelOpen } = props;
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const folderLabelsRef = useRef<readonly PlacedFolderLabel[]>([]);
@@ -690,25 +692,49 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
         onDoubleClick={handleDoubleClick}
       />
       {pointer.tooltipNode ? (
-        <div
-          ref={pointer.tooltipElRef}
-          className="atlas-tooltip float"
-          style={{
-            transform: `translate3d(${pointer.tooltipPosRef.current.x}px, ${pointer.tooltipPosRef.current.y}px, 0)`,
-          }}
-          role="status"
-        >
-          <div className="atlas-tooltip-title">{pointer.tooltipNode.title}</div>
-          <div className="atlas-tooltip-meta">
-            <span>{canonicalKindLabel(pointer.tooltipNode.kind)}</span>
-            {pointer.tooltipNode.issues.size > 0 && (
-              <span className="atlas-tooltip-issue">
-                {pointer.tooltipNode.issues.size}{" "}
-                {pointer.tooltipNode.issues.size === 1 ? "issue" : "issues"}
-              </span>
-            )}
-          </div>
-        </div>
+        (() => {
+          const breakdown = findingsIndex
+            ? issueBreakdownForNode(findingsIndex, pointer.tooltipNode)
+            : [];
+          const visibleRows = breakdown.slice(0, 6);
+          const extraRows = breakdown.length - visibleRows.length;
+          return (
+            <div
+              ref={pointer.tooltipElRef}
+              className="atlas-tooltip float"
+              style={{
+                transform: `translate3d(${pointer.tooltipPosRef.current.x}px, ${pointer.tooltipPosRef.current.y}px, 0)`,
+              }}
+              role="status"
+            >
+              <div className="atlas-tooltip-title">{pointer.tooltipNode.title}</div>
+              <div className="atlas-tooltip-meta">
+                <span>{canonicalKindLabel(pointer.tooltipNode.kind)}</span>
+                {breakdown.length === 0 && pointer.tooltipNode.issues.size > 0 ? (
+                  <span className="atlas-tooltip-issue">
+                    {pointer.tooltipNode.issues.size}{" "}
+                    {pointer.tooltipNode.issues.size === 1 ? "issue" : "issues"}
+                  </span>
+                ) : null}
+              </div>
+              {visibleRows.length > 0 ? (
+                <div className="atlas-tooltip-breakdown">
+                  {visibleRows.map((item) => (
+                    <div key={item.key} className="atlas-tooltip-row" data-issue={item.key}>
+                      <span className="atlas-tooltip-row-dot" aria-hidden="true" />
+                      <span>
+                        {item.count} {item.label}
+                      </span>
+                    </div>
+                  ))}
+                  {extraRows > 0 ? (
+                    <div className="atlas-tooltip-more">+{extraRows} more types</div>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          );
+        })()
       ) : pointer.tooltipEdge ? (
         <div
           ref={pointer.tooltipElRef}

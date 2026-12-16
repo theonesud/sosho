@@ -801,7 +801,8 @@ function drawFolderLabels(
   const placedLabels: PlacedFolderLabel[] = [];
   for (const hull of index.folderHulls) {
     const depth = hull.depth ?? 1;
-    const isFocused = hull.id === selectedNodeId || hull.id === hoveredNodeId;
+    if (hull.id === hoveredNodeId) continue;
+    const isFocused = hull.id === selectedNodeId;
     if (depth === 0 && scale === "overview" && !isFocused) continue;
     if (depth > maxDepth && !isFocused) continue;
     const isActive =
@@ -844,7 +845,8 @@ function drawFileLabels(
   const { index, view, width, height, palette, selectedNodeId, hoveredNodeId } = state;
   const visibleFiles: { hull: (typeof index.fileHulls)[number]; sx: number; sy: number }[] = [];
   for (const hull of index.fileHulls) {
-    const isFocused = hull.id === selectedNodeId || hull.id === hoveredNodeId;
+    if (hull.id === hoveredNodeId) continue;
+    const isFocused = hull.id === selectedNodeId;
     const isActive =
       spotlight === null || spotlight.has(hull.id) || hull.memberIds.some((m) => spotlight.has(m));
     if (!isActive && !isFocused) continue;
@@ -854,8 +856,8 @@ function drawFileLabels(
     visibleFiles.push({ hull, sx, sy });
   }
   visibleFiles.sort((a, b) => {
-    const af = a.hull.id === selectedNodeId || a.hull.id === hoveredNodeId ? 1 : 0;
-    const bf = b.hull.id === selectedNodeId || b.hull.id === hoveredNodeId ? 1 : 0;
+    const af = a.hull.id === selectedNodeId ? 1 : 0;
+    const bf = b.hull.id === selectedNodeId ? 1 : 0;
     if (af !== bf) return bf - af;
     const as = a.hull.severity === "danger" ? 2 : a.hull.severity === "warning" ? 1 : 0;
     const bs = b.hull.severity === "danger" ? 2 : b.hull.severity === "warning" ? 1 : 0;
@@ -889,9 +891,10 @@ function drawSymbolLabels(
     state;
   const visibleSymbols: { node: AtlasGraphNode; sx: number; sy: number; isFocused: boolean }[] = [];
   for (const hull of index.symbolContainerHulls) {
+    if (hull.id === hoveredNodeId) continue;
     const hullNode = index.nodeById.get(hull.id);
     if (hullNode && !isSymbolVisibleAtScale(hullNode, index, scale)) continue;
-    const isFocused = hull.id === selectedNodeId || hull.id === hoveredNodeId;
+    const isFocused = hull.id === selectedNodeId;
     const isDirect = directMatchedNodes?.has(hull.id) ?? false;
     if (!isFocused && !isDirect) continue;
     const sx = view.x + hull.center.x * view.k;
@@ -910,8 +913,9 @@ function drawSymbolLabels(
     );
   }
   for (const node of index.symbolNodes) {
+    if (node.id === hoveredNodeId) continue;
     if (!isSymbolVisibleAtScale(node, index, scale)) continue;
-    const isFocused = node.id === selectedNodeId || node.id === hoveredNodeId;
+    const isFocused = node.id === selectedNodeId;
     const isDirect = directMatchedNodes?.has(node.id) ?? false;
     if (!isFocused && !isDirect) continue;
     const sx = view.x + (node.rect.x + node.rect.width / 2) * view.k;

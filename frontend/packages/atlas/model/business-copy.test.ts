@@ -12,7 +12,13 @@ import {
   plainEdgeLabel,
   summarizeNodeIssues,
 } from "./business-copy";
-import { countBucketErrors, EMPTY_FINDINGS_BUCKET, type FindingsBucket } from "./findings-index";
+import {
+  buildFindingsIndex,
+  countBucketErrors,
+  EMPTY_FINDINGS_BUCKET,
+  type FindingsBucket,
+  issueBreakdownForNode,
+} from "./findings-index";
 import type { AtlasSnapshot } from "./schema";
 
 describe("atlas business copy and agent export", () => {
@@ -176,5 +182,90 @@ describe("atlas business copy and agent export", () => {
       fragile_core: 5,
       waste: 2,
     });
+
+    const richSnapshot: AtlasSnapshot = {
+      ...snapshot,
+      modules: [
+        {
+          path: "frontend/a.ts",
+          unit: "frontend",
+          lang: "ts",
+          loc: 100,
+          fan_in: 1,
+          fan_out: 1,
+          instability: 0.5,
+          god: false,
+        },
+        {
+          path: "frontend/b.ts",
+          unit: "frontend",
+          lang: "ts",
+          loc: 80,
+          fan_in: 0,
+          fan_out: 1,
+          instability: 1,
+          god: false,
+        },
+      ],
+      complexity: [
+        {
+          issue: "long_function",
+          lang: "ts",
+          file: "frontend/a.ts",
+          line: 1,
+          name: "f1",
+          value: 70,
+        },
+        {
+          issue: "long_function",
+          lang: "ts",
+          file: "frontend/a.ts",
+          line: 2,
+          name: "f2",
+          value: 80,
+        },
+      ],
+      dead_symbols: [
+        {
+          lang: "ts",
+          kind: "function",
+          name: "unused1",
+          file: "frontend/b.ts",
+          line: 5,
+          symbol: "u1",
+        },
+      ],
+      hidden_coupling: [
+        {
+          file_a: "frontend/a.ts",
+          file_b: "frontend/b.ts",
+          shared_commits: 5,
+          coupling_score: 0.8,
+        },
+      ],
+    };
+    const fIndex = buildFindingsIndex(richSnapshot);
+    const folderNode: AtlasGraphNode = {
+      id: "frontend",
+      kind: "folder",
+      title: "frontend",
+      subtitle: "",
+      severity: "danger",
+      badges: [],
+      rect: { x: 0, y: 0, width: 100, height: 100 },
+      parentId: "root",
+      issues: new Set(),
+      apiTone: null,
+      hotspotScore: 0,
+      isDead: false,
+      isGod: false,
+      unit: "frontend",
+    };
+    const folderBreakdown = issueBreakdownForNode(fIndex, folderNode);
+    expect(folderBreakdown.map((b) => [b.key, b.count])).toEqual([
+      ["complexity", 2],
+      ["broken_call", 1],
+      ["unused_code", 1],
+    ]);
   });
 });

@@ -334,6 +334,7 @@ function AtlasReady({
         graph={graph}
         sim={sim}
         index={index}
+        findingsIndex={findingsIndex}
         layoutKey={layoutKey}
         highlightedNodes={highlightedNodes}
         directMatchedNodes={directMatchedNodes}
