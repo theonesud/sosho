@@ -383,6 +383,7 @@ export function paintFileCellVisual(
     ctx.fillStyle = "#0d0e11";
     ctx.fill();
     drawDiagonalHatch(ctx, bounds, invK);
+    traceRipple();
     ctx.save();
     ctx.setLineDash([4 * invK, 3 * invK]);
     strokeFn(isSelected ? style.focusStroke : "#555b66", (isSelected ? 2.2 : 1.3) * invK);

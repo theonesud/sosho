@@ -166,11 +166,16 @@ function enforceContainment(
       }
       if (!inside || minDist < minClearance) {
         const need = (inside ? minClearance - minDist : minDist + minClearance) + 1.5;
-        const nextIdx = (bestIdx + 1) % n;
-        const va = out[bestIdx];
-        const vb = out[nextIdx];
-        if (va) out[bestIdx] = pushVertexOutward(va, cx, cy, need);
-        if (vb) out[nextIdx] = pushVertexOutward(vb, cx, cy, need);
+        const spread: readonly [number, number][] = [
+          [(bestIdx - 1 + n) % n, 0.35],
+          [bestIdx, 1],
+          [(bestIdx + 1) % n, 1],
+          [(bestIdx + 2) % n, 0.35],
+        ];
+        for (const [idx, weight] of spread) {
+          const v = out[idx];
+          if (v) out[idx] = pushVertexOutward(v, cx, cy, need * weight);
+        }
         adjusted = true;
       }
     }
@@ -196,7 +201,7 @@ function organicizeHull(
   cx /= points.length;
   cy /= points.length;
   const minEdge = Math.max(padding * 1.35, 34);
-  const minClear = padding * 0.92;
+  const minClear = padding * 1.0;
   const out: Point[] = [];
   for (let i = 0; i < hull.length; i += 1) {
     const a = hull[i];
@@ -216,13 +221,13 @@ function organicizeHull(
       nx = -nx;
       ny = -ny;
     }
-    const maxPull = len * 0.4;
+    const maxPull = Math.min(len * 0.22, padding * 2.2);
     for (let s = 1; s < steps; s += 1) {
       const t = s / steps;
       const base = { x: a.x + dx * t, y: a.y + dy * t };
       const dist = minDistanceToPoints(base, points);
       const slack = Math.max(0, dist - minClear);
-      const bell = Math.sin(Math.PI * t);
+      const bell = Math.sin(Math.PI * t) ** 2;
       const pull = Math.min(maxPull * bell, slack * 0.85);
       out.push({ x: base.x + nx * pull, y: base.y + ny * pull });
     }

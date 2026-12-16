@@ -680,6 +680,7 @@ function drawSymbols(
         { x: cx - r, y: cy - r, width: r * 2, height: r * 2 },
         1 / Math.max(0.25, state.view.k),
       );
+      drawSymbolShape(ctx, cx, cy, r, jiggle);
       ctx.save();
       ctx.setLineDash([3, 2]);
       ctx.strokeStyle = isSelected || isSoft ? focusStrokeColor(node.severity, palette) : "#555b66";
