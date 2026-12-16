@@ -466,3 +466,52 @@ export function paintFileCellVisual(
     );
   }
 }
+export function drawEdgeRoleTag(
+  ctx: CanvasRenderingContext2D,
+  pt: Point,
+  text: string,
+  color: string,
+  bg: string,
+  invK: number,
+): void {
+  ctx.save();
+  ctx.translate(pt.x, pt.y);
+  ctx.scale(invK, invK);
+  ctx.font = "600 10px Inter, sans-serif";
+  const tw = ctx.measureText(text).width + 10;
+  ctx.fillStyle = bg;
+  ctx.beginPath();
+  ctx.roundRect(-tw / 2, -18, tw, 16, 4);
+  ctx.fill();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.fillStyle = color;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, 0, -10);
+  ctx.restore();
+}
+
+export function drawSymbolShape(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r: number,
+  jiggle?: { readonly dx: number; readonly dy: number; readonly sx: number; readonly sy: number },
+): void {
+  ctx.beginPath();
+  if (jiggle) {
+    ctx.ellipse(
+      cx + jiggle.dx,
+      cy + jiggle.dy,
+      Math.max(1, r * jiggle.sx),
+      Math.max(1, r * jiggle.sy),
+      0,
+      0,
+      Math.PI * 2,
+    );
+  } else {
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  }
+}

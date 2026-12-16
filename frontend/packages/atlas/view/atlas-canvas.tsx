@@ -30,6 +30,7 @@ import {
 export interface AtlasCanvasProbe {
   readonly centerOn: (rect: Rect, minZoom?: number) => void;
   readonly fitRect: (rect: Rect) => void;
+  readonly fit: () => void;
 }
 
 interface AtlasCanvasProps {
@@ -45,6 +46,7 @@ interface AtlasCanvasProps {
   readonly visibleEdges: readonly AtlasGraphEdge[];
   readonly activeIssues?: ReadonlySet<AtlasIssueKey> | undefined;
   readonly showTechnical?: boolean | undefined;
+  readonly storyNodeIds?: ReadonlySet<string> | null | undefined;
   readonly panelOpen: boolean;
   readonly onWakePhysics: () => void;
   readonly onTidy: () => void;
@@ -192,7 +194,10 @@ function useJellyCanvas(
         window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
       const edgeActive =
         st.hoveredEdgeId !== null || st.selectedEdgeId !== null || st.visibleEdges.length > 0;
-      const cellPulse = st.selectedNodeId !== null || (st.activeIssues?.size ?? 0) > 0;
+      const cellPulse =
+        st.selectedNodeId !== null ||
+        (st.activeIssues?.size ?? 0) > 0 ||
+        (st.storyNodeIds?.size ?? 0) > 0;
       const shouldAnimate = !reduced && (edgeActive || cellPulse);
       const pulsePhase = shouldAnimate ? (now / 1000) * 0.45 : 0;
 
@@ -573,11 +578,12 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
     probe.current = {
       centerOn: (rect, minZoom = CENTER_MIN_ZOOM) => camera.centerOn(rect, minZoom),
       fitRect: (rect) => camera.fitRect(rect),
+      fit: () => camera.fit(),
     };
     return () => {
       probe.current = null;
     };
-  }, [probe, camera.centerOn, camera.fitRect]);
+  }, [probe, camera.centerOn, camera.fitRect, camera.fit]);
 
   const activateNode = useCallback(
     (id: string, rect: Rect) => {
@@ -626,6 +632,7 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
     visibleEdges: props.visibleEdges,
     activeIssues: props.activeIssues,
     showTechnical: props.showTechnical,
+    storyNodeIds: props.storyNodeIds,
   });
 
   const activeBannerEdge = useMemo(() => {

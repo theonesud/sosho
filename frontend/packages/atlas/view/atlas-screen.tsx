@@ -2,10 +2,12 @@ import { Button } from "@ui-sdk/react/button";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { frameQueue } from "../../../shell/canvas/camera";
 import { isTextTarget } from "../../../shell/canvas/camera-input";
+import type { Rect } from "../../../shell/canvas/scene";
 import type { RouteBase } from "../../../shell/package";
 import { buildFindingsIndex } from "../model/findings-index";
 import { type AtlasRoute, isAtlasRoute } from "../model/route";
 import type { AtlasSnapshot } from "../model/schema";
+import { buildIssueStories, type IssueStory } from "../model/tour";
 import { buildGraphRenderIndex } from "../scene/hit-index";
 import { buildRawAtlasData, collectIssueCounts } from "../scene/layout";
 import { buildAtlasGraphFromSim, type PhysicsSimulation } from "../scene/physics";
@@ -70,6 +72,9 @@ function AtlasReady({
     setHideTests,
     showAllProblemLinks,
     setShowAllProblemLinks,
+    tourActive,
+    exitTour,
+    showTechnical,
     tourIndex,
     setTourTotal,
     stepTour,
@@ -155,54 +160,107 @@ function AtlasReady({
     return map;
   }, [graph.depEdges, visibleEdges]);
   const activeEdge = selectedEdgeId ? (edgeById.get(selectedEdgeId) ?? null) : null;
-  const panelOpen = activeNode !== null || activeEdge !== null;
 
-  const tourTargets = useMemo(() => {
-    if (!directMatchedNodes) return [];
-    return graph.nodes.filter((n) => directMatchedNodes.has(n.id));
-  }, [graph.nodes, directMatchedNodes]);
+  const stories = useMemo(
+    () => buildIssueStories(snapshot, graph, activeIssues, query),
+    [snapshot, graph, activeIssues, query],
+  );
+  const activeStory =
+    tourActive && stories.length > 0 ? (stories[tourIndex % stories.length] ?? null) : null;
+  const storyNodeIds = useMemo(
+    () => (activeStory ? new Set(activeStory.nodeIds) : null),
+    [activeStory],
+  );
+  const effectiveVisibleEdges = useMemo(() => {
+    if (!activeStory) return visibleEdges;
+    if (!activeStory.edgeId) return [];
+    const found = edgeById.get(activeStory.edgeId);
+    return found ? [found] : [];
+  }, [activeStory, visibleEdges, edgeById]);
+
+  const panelOpen = activeStory !== null || activeNode !== null || activeEdge !== null;
 
   useEffect(() => {
-    setTourTotal(tourTargets.length);
-  }, [tourTargets.length, setTourTotal]);
+    setTourTotal(stories.length);
+  }, [stories.length, setTourTotal]);
 
-  const prevTourRef = useRef<{ index: number; targets: readonly (typeof tourTargets)[number][] }>({
-    index: 0,
-    targets: [],
-  });
+  const frameStory = useCallback(
+    (story: IssueStory) => {
+      const rects: Rect[] = [];
+      for (const id of story.nodeIds) {
+        const node = index.nodeById.get(id);
+        if (!node) continue;
+        rects.push(node.rect);
+        if (story.frameKind === "file" && node.parentId) {
+          const parent = index.hullById.get(node.parentId);
+          if (parent) rects.push(parent.bounds);
+        }
+      }
+      if (rects.length === 0) return;
+      let minX = Number.POSITIVE_INFINITY;
+      let minY = Number.POSITIVE_INFINITY;
+      let maxX = Number.NEGATIVE_INFINITY;
+      let maxY = Number.NEGATIVE_INFINITY;
+      for (const r of rects) {
+        if (r.x < minX) minX = r.x;
+        if (r.y < minY) minY = r.y;
+        if (r.x + r.width > maxX) maxX = r.x + r.width;
+        if (r.y + r.height > maxY) maxY = r.y + r.height;
+      }
+      if (story.frameKind === "symbol") {
+        probe.current?.centerOn(
+          { x: minX, y: minY, width: maxX - minX, height: maxY - minY },
+          2.35,
+        );
+        return;
+      }
+      const pad = story.frameKind === "connection" ? 80 : 60;
+      probe.current?.fitRect({
+        x: minX - pad,
+        y: minY - pad,
+        width: maxX - minX + pad * 2,
+        height: maxY - minY + pad * 2,
+      });
+    },
+    [index],
+  );
+
+  const lastFramedRef = useRef<string | null>(null);
   useEffect(() => {
-    if (tourTargets.length === 0) {
-      prevTourRef.current = { index: 0, targets: [] };
+    if (!activeStory) {
+      lastFramedRef.current = null;
       return;
     }
-    const prev = prevTourRef.current;
-    const targetsChanged = prev.targets !== tourTargets;
-    const indexChanged = prev.index !== tourIndex;
-    prevTourRef.current = { index: tourIndex, targets: tourTargets };
-    if (!targetsChanged && !indexChanged) return;
-    const target = tourTargets[targetsChanged ? 0 : tourIndex];
-    if (!target) return;
-    setSelectedNodeId(target.id);
-    setSelectedEdgeId(null);
-    focusRectFor(target.id);
-  }, [tourIndex, tourTargets, focusRectFor]);
+    const key = `${activeStory.id}:${tourIndex}`;
+    if (lastFramedRef.current === key) return;
+    lastFramedRef.current = key;
+    setSelectedNodeId(activeStory.nodeIds[0] ?? null);
+    setSelectedEdgeId(activeStory.edgeId);
+    frameStory(activeStory);
+  }, [activeStory, tourIndex, frameStory]);
 
   useEffect(() => {
-    if (tourTargets.length === 0) return;
+    if (!tourActive || stories.length === 0) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (isTextTarget(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
       const key = event.key.toLowerCase();
-      if (key === "j") {
+      if (key === "j" || event.key === "ArrowRight") {
         event.preventDefault();
         stepTour(1);
-      } else if (key === "k") {
+      } else if (key === "k" || event.key === "ArrowLeft") {
         event.preventDefault();
         stepTour(-1);
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        exitTour();
+        setSelectedNodeId(null);
+        setSelectedEdgeId(null);
+        probe.current?.fit();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [tourTargets.length, stepTour]);
+  }, [tourActive, stories.length, stepTour, exitTour]);
 
   const focusNode = (id: string) => {
     setSelectedNodeId(id);
@@ -234,24 +292,54 @@ function AtlasReady({
         directMatchedNodes={directMatchedNodes}
         selectedNodeId={activeNode?.id ?? null}
         selectedEdgeId={selectedEdgeId}
-        visibleEdges={visibleEdges}
+        visibleEdges={effectiveVisibleEdges}
         activeIssues={activeIssues}
+        showTechnical={showTechnical}
+        storyNodeIds={storyNodeIds}
         panelOpen={panelOpen}
         onWakePhysics={wakePhysics}
         onTidy={() => setTidyNonce((n) => n + 1)}
         onSelectNode={(id) => {
+          exitTour();
           setSelectedNodeId(id);
           setSelectedEdgeId(null);
         }}
         onSelectEdge={(id) => {
+          exitTour();
           setSelectedEdgeId(id);
           setSelectedNodeId(null);
         }}
         onClear={() => {
+          exitTour();
           setSelectedNodeId(null);
           setSelectedEdgeId(null);
         }}
       />
+      {activeStory ? (
+        <nav className="atlas-presentation-bar float" data-no-pan aria-label="Issue tour">
+          <Button type="button" className="atlas-hud-btn" onClick={() => stepTour(-1)}>
+            Previous
+          </Button>
+          <span className="atlas-presentation-status">
+            {(tourIndex % stories.length) + 1} of {stories.length} · {activeStory.categoryLabel}
+          </span>
+          <Button type="button" className="atlas-hud-btn" onClick={() => stepTour(1)}>
+            Next
+          </Button>
+          <Button
+            type="button"
+            className="atlas-clear-btn"
+            onClick={() => {
+              exitTour();
+              setSelectedNodeId(null);
+              setSelectedEdgeId(null);
+              probe.current?.fit();
+            }}
+          >
+            Overview
+          </Button>
+        </nav>
+      ) : null}
       <div className="panel-slot" data-open={panelOpen ? "" : undefined} inert={!panelOpen}>
         <AtlasInspector
           snapshot={snapshot}
