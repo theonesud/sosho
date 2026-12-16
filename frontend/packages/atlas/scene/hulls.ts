@@ -114,12 +114,79 @@ function smoothAndDownsample(points: readonly Point[], targetCount = 48): Point[
   return sampled;
 }
 
+function distToSegment(pt: Point, a: Point, b: Point): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq <= 1e-6) return Math.hypot(pt.x - a.x, pt.y - a.y);
+  const t = Math.max(0, Math.min(1, ((pt.x - a.x) * dx + (pt.y - a.y) * dy) / lenSq));
+  return Math.hypot(pt.x - (a.x + dx * t), pt.y - (a.y + dy * t));
+}
+
+function pushVertexOutward(v: Point, cx: number, cy: number, delta: number): Point {
+  const dx = v.x - cx;
+  const dy = v.y - cy;
+  const r = Math.hypot(dx, dy) || 1;
+  return { x: v.x + (dx / r) * delta, y: v.y + (dy / r) * delta };
+}
+
+function enforceContainment(
+  hull: readonly Point[],
+  innerPoints: readonly Point[],
+  minClearance: number,
+): Point[] {
+  if (hull.length < 3 || innerPoints.length === 0) return [...hull];
+  let cx = 0;
+  let cy = 0;
+  for (const p of innerPoints) {
+    cx += p.x;
+    cy += p.y;
+  }
+  cx /= innerPoints.length;
+  cy /= innerPoints.length;
+
+  const out = hull.map((p) => ({ x: p.x, y: p.y }));
+  const n = out.length;
+
+  for (let pass = 0; pass < 6; pass += 1) {
+    let adjusted = false;
+    for (const p of innerPoints) {
+      const inside = pointInPolygon(p, out);
+      let minDist = Number.POSITIVE_INFINITY;
+      let bestIdx = 0;
+      for (let i = 0; i < n; i += 1) {
+        const a = out[i];
+        const b = out[(i + 1) % n];
+        if (!a || !b) continue;
+        const d = distToSegment(p, a, b);
+        if (d < minDist) {
+          minDist = d;
+          bestIdx = i;
+        }
+      }
+      if (!inside || minDist < minClearance) {
+        const need = (inside ? minClearance - minDist : minDist + minClearance) + 1.5;
+        const nextIdx = (bestIdx + 1) % n;
+        const va = out[bestIdx];
+        const vb = out[nextIdx];
+        if (va) out[bestIdx] = pushVertexOutward(va, cx, cy, need);
+        if (vb) out[nextIdx] = pushVertexOutward(vb, cx, cy, need);
+        adjusted = true;
+      }
+    }
+    if (!adjusted) break;
+  }
+  return out;
+}
+
 function organicizeHull(
   hull: readonly Point[],
   points: readonly Point[],
   padding: number,
 ): Point[] {
-  if (hull.length < 3 || points.length < 2) return smoothAndDownsample(hull, 36);
+  if (hull.length < 3 || points.length < 2) {
+    return enforceContainment(smoothAndDownsample(hull, 36), points, padding * 0.65);
+  }
   let cx = 0;
   let cy = 0;
   for (const p of points) {
@@ -129,7 +196,7 @@ function organicizeHull(
   cx /= points.length;
   cy /= points.length;
   const minEdge = Math.max(padding * 1.35, 34);
-  const minClear = padding * 0.95;
+  const minClear = padding * 0.92;
   const out: Point[] = [];
   for (let i = 0; i < hull.length; i += 1) {
     const a = hull[i];
@@ -156,11 +223,11 @@ function organicizeHull(
       const dist = minDistanceToPoints(base, points);
       const slack = Math.max(0, dist - minClear);
       const bell = Math.sin(Math.PI * t);
-      const pull = Math.min(maxPull * bell, slack * 0.88);
+      const pull = Math.min(maxPull * bell, slack * 0.85);
       out.push({ x: base.x + nx * pull, y: base.y + ny * pull });
     }
   }
-  return smoothAndDownsample(out, 48);
+  return enforceContainment(smoothAndDownsample(out, 48), points, padding * 0.65);
 }
 
 function hashSeed(text: string): number {
@@ -190,7 +257,7 @@ function organicBlobHull(
     const d = Math.hypot(p.x - cx, p.y - cy);
     if (d > maxDist) maxDist = d;
   }
-  const baseR = Math.max(minHalf, maxDist + padding * 0.92);
+  const baseR = Math.max(minHalf, (maxDist + padding * 0.92) / 0.98);
   const steps = 28;
   const pts: Point[] = [];
   for (let i = 0; i < steps; i += 1) {
@@ -199,7 +266,7 @@ function organicBlobHull(
       baseR * (1.07 + 0.045 * Math.cos(2 * theta + seed) + 0.022 * Math.sin(3 * theta - seed));
     pts.push({ x: cx + Math.cos(theta) * r, y: cy + Math.sin(theta) * r });
   }
-  return pts;
+  return enforceContainment(pts, points, padding * 0.65);
 }
 
 export function paddedHull(points: readonly Point[], padding: number, minHalf = 28): Point[] {

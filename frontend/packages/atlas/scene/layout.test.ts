@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { type AtlasSnapshot, atlasSnapshotSchema } from "../model/schema";
 import { buildGraphRenderIndex } from "./hit-index";
+import { pointInPolygon } from "./hulls";
 import { buildRawAtlasData, buildUnifiedGraph, collectIssueCounts } from "./layout";
 import type { AtlasIssueKey } from "./types";
 import { matchingRawNodeIds, visibleEdgesFor } from "./view-graph";
@@ -376,5 +377,18 @@ describe("atlas unified layout", () => {
     expect(domainFolder?.parentId).toBe("backend/packages/workflow");
     expect(graphFile?.parentId).toBe("backend/packages/workflow/domain");
     expect(graphFile?.unit).toBe("backend/packages/workflow");
+  });
+
+  it("enforces strict containment of child hulls inside parent folder hulls", () => {
+    const graph = buildUnifiedGraph(sample);
+    const hullById = new Map(graph.hulls.map((h) => [h.id, h]));
+    for (const child of graph.hulls) {
+      if (!child.parentId) continue;
+      const parent = hullById.get(child.parentId);
+      if (!parent) continue;
+      for (const pt of child.points) {
+        expect(pointInPolygon(pt, parent.points)).toBe(true);
+      }
+    }
   });
 });

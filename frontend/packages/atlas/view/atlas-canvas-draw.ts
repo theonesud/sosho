@@ -329,7 +329,11 @@ function evaluateWaveForItem(
   let active = false;
 
   for (const wave of waves) {
-    const pJelly = viscousWave(wave.amp, wave.dt, massDrag);
+    const targetHull = state.index.hullById.get(wave.targetId);
+    const targetNode = state.index.nodeById.get(wave.targetId);
+    const targetSize = targetHull ? targetHull.bounds.width : (targetNode?.rect.width ?? size);
+    const targetMassDrag = Math.min(1.55, Math.max(0.75, Math.sqrt(Math.max(40, targetSize)) / 14));
+    const pJelly = viscousWave(wave.amp, wave.dt, targetMassDrag);
     const pDx = wave.dirX * pJelly * 4.2 * wave.invK + wave.stirX * wave.invK;
     const pDy = wave.dirY * pJelly * 4.2 * wave.invK + wave.stirY * wave.invK;
     const pSx = 1 + pJelly * 0.038;
@@ -349,20 +353,25 @@ function evaluateWaveForItem(
     const depth = descendantDepth(parentId, wave.targetId, state);
     if (depth > 0) {
       const carriedDx =
-        wave.dirX * pJelly * 4.2 * wave.invK +
-        wave.stirX * 0.55 * wave.invK +
-        (center.x - wave.originX) * (pSx - 1);
+        pDx * 0.92 + wave.stirX * 0.55 * wave.invK + (center.x - wave.originX) * (pSx - 1);
       const carriedDy =
-        wave.dirY * pJelly * 4.2 * wave.invK +
-        wave.stirY * 0.55 * wave.invK +
-        (center.y - wave.originY) * (pSy - 1);
-      const lagSec = Math.min(0.18, depth * 0.055);
-      const slosh = viscousWave(wave.amp * 0.28, wave.dt - lagSec, massDrag);
-      dx += carriedDx + wave.dirX * slosh * 3.0 * wave.invK;
-      dy += carriedDy + wave.dirY * slosh * 3.0 * wave.invK;
-      sx += (pSx - 1) * 0.65 + slosh * 0.016;
-      sy += (pSy - 1) * 0.65 - slosh * 0.016;
-      wobble += pWobble * 0.4;
+        pDy * 0.92 + wave.stirY * 0.55 * wave.invK + (center.y - wave.originY) * (pSy - 1);
+      const lagSec = Math.min(0.14, depth * 0.045);
+      const slosh = viscousWave(wave.amp * 0.18, wave.dt - lagSec, targetMassDrag);
+      const sloshX = Math.max(
+        -1.2 * wave.invK,
+        Math.min(1.2 * wave.invK, wave.dirX * slosh * 2.2 * wave.invK),
+      );
+      const sloshY = Math.max(
+        -1.2 * wave.invK,
+        Math.min(1.2 * wave.invK, wave.dirY * slosh * 2.2 * wave.invK),
+      );
+      const clampedWobble = Math.max(-1.4 * wave.invK, Math.min(1.4 * wave.invK, pWobble * 0.35));
+      dx += carriedDx + sloshX;
+      dy += carriedDy + sloshY;
+      sx += (pSx - 1) * 0.72 + slosh * 0.012;
+      sy += (pSy - 1) * 0.72 - slosh * 0.012;
+      wobble += clampedWobble;
       active = true;
       continue;
     }
