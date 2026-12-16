@@ -123,6 +123,7 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
 
       {counts ? (
         <>
+          <div className="atlas-section-label">Guided tour</div>
           <div className="atlas-view-list">
             {BUSINESS_GROUPS.map((group) => {
               const count = counts[group.key];
@@ -134,8 +135,10 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
                   className="atlas-nav-row"
                   aria-pressed={isActive}
                   data-active={isActive ? "" : undefined}
+                  data-accent={group.key}
                   onClick={() => selectCategory(group.key)}
                 >
+                  <span className="atlas-dot" data-accent={group.key} aria-hidden="true" />
                   <span className="atlas-unit-name">{group.title}</span>
                   <span
                     className="atlas-badge-count"
@@ -148,30 +151,35 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
             })}
           </div>
           {overviewCounts ? (
-            <div className="atlas-view-list">
-              {OVERVIEW_GROUPS.map((group) => {
-                const count = overviewCounts[group.key];
-                const isActive = activeOverview === group.key;
-                return (
-                  <button
-                    key={group.key}
-                    type="button"
-                    className="atlas-nav-row"
-                    aria-pressed={isActive}
-                    data-active={isActive ? "" : undefined}
-                    onClick={() => selectOverview(group.key)}
-                  >
-                    <span className="atlas-unit-name">{group.title}</span>
-                    <span
-                      className="atlas-badge-count"
-                      data-tone={count > 0 ? group.tone : undefined}
+            <>
+              <div className="atlas-section-label">Overview highlights</div>
+              <div className="atlas-view-list">
+                {OVERVIEW_GROUPS.map((group) => {
+                  const count = overviewCounts[group.key];
+                  const isActive = activeOverview === group.key;
+                  return (
+                    <button
+                      key={group.key}
+                      type="button"
+                      className="atlas-nav-row"
+                      aria-pressed={isActive}
+                      data-active={isActive ? "" : undefined}
+                      data-accent={group.key}
+                      onClick={() => selectOverview(group.key)}
                     >
-                      {count}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+                      <span className="atlas-dot" data-accent={group.key} aria-hidden="true" />
+                      <span className="atlas-unit-name">{group.title}</span>
+                      <span
+                        className="atlas-badge-count"
+                        data-tone={count > 0 ? group.tone : undefined}
+                      >
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </>
           ) : null}
           <button
             type="button"

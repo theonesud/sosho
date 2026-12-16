@@ -783,4 +783,100 @@
     color: var(--status-failed);
     word-break: break-word;
   }
+
+  .atlas-section-label {
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--text-3);
+    padding: 4px 2px 2px;
+  }
+
+  .atlas-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    flex: none;
+    background: var(--text-3);
+  }
+
+  .atlas-dot[data-accent="live_risk"],
+  .atlas-pill[data-issue="public_secret"],
+  .atlas-pill[data-issue="security_issues"],
+  .atlas-pill[data-issue="prod_errors"] {
+    --atlas-accent: #ff3b82;
+  }
+
+  .atlas-pill[data-issue="broken_call"],
+  .atlas-pill[data-issue="type_drift"] {
+    --atlas-accent: #f06a5a;
+  }
+
+  .atlas-dot[data-accent="tangled"],
+  .atlas-pill[data-issue="arch_violations"],
+  .atlas-pill[data-issue="cycles"] {
+    --atlas-accent: #ff5757;
+  }
+
+  .atlas-pill[data-issue="god_modules"] {
+    --atlas-accent: #ff6b35;
+  }
+
+  .atlas-dot[data-accent="fragile_core"],
+  .atlas-pill[data-issue="hotspots"] {
+    --atlas-accent: #f5b841;
+  }
+
+  .atlas-dot[data-accent="complexity"],
+  .atlas-pill[data-issue="complexity"] {
+    --atlas-accent: #a78bfa;
+  }
+
+  .atlas-pill[data-issue="perf_issues"] {
+    --atlas-accent: #fb923c;
+  }
+
+  .atlas-pill[data-issue="a11y_issues"] {
+    --atlas-accent: #38bdf8;
+  }
+
+  .atlas-dot[data-accent="untested"],
+  .atlas-pill[data-issue="untested"] {
+    --atlas-accent: #eab308;
+  }
+
+  .atlas-dot[data-accent="waste"],
+  .atlas-pill[data-issue="duplicates"] {
+    --atlas-accent: #2dd4bf;
+  }
+
+  .atlas-pill[data-issue="orphan_endpoint"] {
+    --atlas-accent: #c084fc;
+  }
+
+  .atlas-dot[data-accent="unused_code"],
+  .atlas-pill[data-issue="unused_code"] {
+    --atlas-accent: #7c8598;
+  }
+
+  .atlas-dot[data-accent="outdated"],
+  .atlas-pill[data-issue="config_drift"],
+  .atlas-pill[data-issue="env_drift"],
+  .atlas-pill[data-issue="doc_drift"] {
+    --atlas-accent: #60a5fa;
+  }
+
+  .atlas-dot[data-accent] {
+    background: var(--atlas-accent, var(--text-3));
+  }
+
+  .atlas-nav-row[data-active][data-accent] {
+    border-color: var(--atlas-accent, var(--line-2));
+  }
+
+  .atlas-pill[data-issue] {
+    border-color: var(--atlas-accent, var(--line-2));
+    color: var(--atlas-accent, var(--text-1));
+  }
 }

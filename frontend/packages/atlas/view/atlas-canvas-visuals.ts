@@ -4,15 +4,92 @@ import type { AtlasGraphEdge, AtlasGraphNode, AtlasIssueKey } from "../scene/typ
 
 export type CellVisualKind =
   | "public_secret"
-  | "god_modules"
-  | "unused_code"
-  | "hotspots"
-  | "orphan_endpoint"
   | "broken_call"
+  | "api_drift"
+  | "arch_violation"
+  | "god_modules"
+  | "hotspots"
+  | "complexity"
+  | "perf"
+  | "a11y"
+  | "untested"
   | "duplicates"
+  | "orphan_endpoint"
+  | "unused_code"
   | "technical";
 
 const OUTDATED_KEYS: readonly AtlasIssueKey[] = ["config_drift", "doc_drift", "env_drift"];
+
+const VISUAL_STROKE_HEX: Readonly<Record<CellVisualKind, string>> = {
+  public_secret: "#ff3b82",
+  broken_call: "#f06a5a",
+  api_drift: "#f06a5a",
+  arch_violation: "#ff5757",
+  god_modules: "#ff6b35",
+  hotspots: "#f5b841",
+  complexity: "#a78bfa",
+  perf: "#fb923c",
+  a11y: "#38bdf8",
+  untested: "#eab308",
+  duplicates: "#2dd4bf",
+  orphan_endpoint: "#c084fc",
+  unused_code: "#7c8598",
+  technical: "#60a5fa",
+};
+
+const VISUAL_FILL_RGB: Readonly<Record<CellVisualKind, string>> = {
+  public_secret: "255, 59, 130",
+  broken_call: "240, 106, 90",
+  api_drift: "240, 106, 90",
+  arch_violation: "255, 87, 87",
+  god_modules: "255, 107, 53",
+  hotspots: "245, 184, 65",
+  complexity: "167, 139, 250",
+  perf: "251, 146, 60",
+  a11y: "56, 189, 248",
+  untested: "234, 179, 8",
+  duplicates: "45, 212, 191",
+  orphan_endpoint: "192, 132, 252",
+  unused_code: "124, 133, 152",
+  technical: "96, 165, 250",
+};
+
+export function visualStrokeColor(visual: CellVisualKind): string {
+  return VISUAL_STROKE_HEX[visual];
+}
+
+export function visualFillColor(visual: CellVisualKind, alpha: number): string {
+  return `rgba(${VISUAL_FILL_RGB[visual]}, ${alpha})`;
+}
+
+export function activeIssueAccent(
+  activeIssues: ReadonlySet<AtlasIssueKey> | undefined,
+): CellVisualKind | null {
+  if (!activeIssues || activeIssues.size === 0 || activeIssues.has("all_issues")) return null;
+  if (
+    activeIssues.has("public_secret") ||
+    activeIssues.has("security_issues") ||
+    activeIssues.has("prod_errors")
+  ) {
+    return "public_secret";
+  }
+  if (activeIssues.has("broken_call")) return "broken_call";
+  if (activeIssues.has("type_drift")) return "api_drift";
+  if (activeIssues.has("arch_violations") || activeIssues.has("cycles")) return "arch_violation";
+  if (activeIssues.has("god_modules")) return "god_modules";
+  if (activeIssues.has("complexity")) return "complexity";
+  if (activeIssues.has("hotspots")) return "hotspots";
+  if (activeIssues.has("perf_issues")) return "perf";
+  if (activeIssues.has("a11y_issues")) return "a11y";
+  if (activeIssues.has("untested")) return "untested";
+  if (activeIssues.has("duplicates")) return "duplicates";
+  if (activeIssues.has("orphan_endpoint")) return "orphan_endpoint";
+  if (activeIssues.has("unused_code")) return "unused_code";
+  for (const key of OUTDATED_KEYS) {
+    if (activeIssues.has(key)) return "technical";
+  }
+  return null;
+}
 
 export function primaryCellVisual(
   node: AtlasGraphNode | undefined,
@@ -30,25 +107,28 @@ export function primaryCellVisual(
       return "public_secret";
     }
     if (activeIssues.has("broken_call") && issues.has("broken_call")) return "broken_call";
+    if (activeIssues.has("type_drift") && issues.has("type_drift")) return "api_drift";
+    if (
+      (activeIssues.has("arch_violations") && issues.has("arch_violations")) ||
+      (activeIssues.has("cycles") && issues.has("cycles"))
+    ) {
+      return "arch_violation";
+    }
     if (activeIssues.has("god_modules") && (node.isGod || issues.has("god_modules"))) {
       return "god_modules";
+    }
+    if (activeIssues.has("complexity") && issues.has("complexity")) return "complexity";
+    if (activeIssues.has("hotspots") && issues.has("hotspots")) return "hotspots";
+    if (activeIssues.has("perf_issues") && issues.has("perf_issues")) return "perf";
+    if (activeIssues.has("a11y_issues") && issues.has("a11y_issues")) return "a11y";
+    if (activeIssues.has("untested") && issues.has("untested")) return "untested";
+    if (activeIssues.has("duplicates") && issues.has("duplicates")) return "duplicates";
+    if (activeIssues.has("orphan_endpoint") && issues.has("orphan_endpoint")) {
+      return "orphan_endpoint";
     }
     if (activeIssues.has("unused_code") && (node.isDead || issues.has("unused_code"))) {
       return "unused_code";
     }
-    if (
-      (activeIssues.has("hotspots") && issues.has("hotspots")) ||
-      (activeIssues.has("complexity") && issues.has("complexity")) ||
-      (activeIssues.has("untested") && issues.has("untested")) ||
-      (activeIssues.has("perf_issues") && issues.has("perf_issues")) ||
-      (activeIssues.has("a11y_issues") && issues.has("a11y_issues"))
-    ) {
-      return "hotspots";
-    }
-    if (activeIssues.has("orphan_endpoint") && issues.has("orphan_endpoint")) {
-      return "orphan_endpoint";
-    }
-    if (activeIssues.has("duplicates") && issues.has("duplicates")) return "duplicates";
     for (const key of OUTDATED_KEYS) {
       if (activeIssues.has(key) && issues.has(key)) return "technical";
     }
@@ -58,18 +138,17 @@ export function primaryCellVisual(
     return "public_secret";
   }
   if (issues.has("broken_call")) return "broken_call";
+  if (issues.has("type_drift")) return "api_drift";
+  if (issues.has("arch_violations") || issues.has("cycles")) return "arch_violation";
   if (node.isGod || issues.has("god_modules")) return "god_modules";
-  if (node.isDead || issues.has("unused_code")) return "unused_code";
-  if (
-    issues.has("hotspots") ||
-    issues.has("complexity") ||
-    issues.has("untested") ||
-    issues.has("perf_issues") ||
-    issues.has("a11y_issues")
-  ) {
-    return "hotspots";
-  }
+  if (issues.has("hotspots")) return "hotspots";
+  if (issues.has("perf_issues")) return "perf";
+  if (issues.has("a11y_issues")) return "a11y";
+  if (issues.has("complexity")) return "complexity";
+  if (issues.has("untested")) return "untested";
+  if (issues.has("duplicates")) return "duplicates";
   if (issues.has("orphan_endpoint")) return "orphan_endpoint";
+  if (node.isDead || issues.has("unused_code")) return "unused_code";
   for (const key of OUTDATED_KEYS) {
     if (issues.has(key)) return "technical";
   }
@@ -459,16 +538,17 @@ export function paintFileCellVisual(
   } else if (visual === "technical") {
     ctx.save();
     ctx.setLineDash([2 * invK, 3 * invK]);
-    strokeFn("rgba(196, 201, 212, 0.45)", 1.1 * invK);
+    strokeFn(visualStrokeColor("technical"), (isSelected ? 2.1 : 1.35) * invK);
     ctx.restore();
+  } else if (visual === "untested") {
+    ctx.save();
+    ctx.setLineDash([4 * invK, 3 * invK]);
+    strokeFn(visualStrokeColor("untested"), (isSelected ? 2.1 : 1.35) * invK);
+    ctx.restore();
+  } else if (visual) {
+    strokeFn(visualStrokeColor(visual), (isSelected ? 2.2 : 1.5) * invK);
   } else {
-    const stroke =
-      visual === "duplicates"
-        ? "#2dd4bf"
-        : visual === "orphan_endpoint"
-          ? "#9b87f5"
-          : style.defaultStroke;
-    strokeFn(stroke, style.defaultWidth);
+    strokeFn(style.defaultStroke, style.defaultWidth);
   }
 
   if (visual === "orphan_endpoint") {

@@ -192,7 +192,7 @@ export function IssueCard({
   return (
     <li className="atlas-finding">
       <div className="atlas-finding-top">
-        <span className="atlas-pill" data-tone={tone}>
+        <span className="atlas-pill" data-tone={tone} data-issue={issueKey}>
           {pillLabel}
         </span>
       </div>

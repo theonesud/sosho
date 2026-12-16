@@ -17,12 +17,15 @@ import type {
   AtlasZoomScale,
 } from "../scene/types";
 import {
+  activeIssueAccent,
   drawDiagonalHatch,
   drawEdgeRoleTag,
   drawEdgeVisual,
   drawSymbolShape,
   paintFileCellVisual,
   primaryCellVisual,
+  visualFillColor,
+  visualStrokeColor,
 } from "./atlas-canvas-visuals";
 
 export { scaleForZoom };
@@ -436,11 +439,15 @@ function drawFolderHull(
   traceSmoothContainer(ctx, hull.points, hull.center, jiggle);
 
   const fillAlpha = depth === 0 ? 0.14 : depth === 1 ? 0.22 : depth === 2 ? 0.28 : 0.34;
-  ctx.fillStyle = cellFillColor(sev, fillAlpha);
+  const filterVisual = isSoft || isSelected ? activeIssueAccent(state.activeIssues) : null;
+  ctx.fillStyle = filterVisual
+    ? visualFillColor(filterVisual, fillAlpha * 0.72)
+    : cellFillColor(sev, fillAlpha);
   ctx.fill();
 
-  const stroke =
-    isSelected || isSoft
+  const stroke = filterVisual
+    ? visualStrokeColor(filterVisual)
+    : isSelected || isSoft
       ? focusStrokeColor(sev, state.palette)
       : cellMembraneColor(sev, sev === "ok" ? (depth <= 1 ? 0.52 : 0.38) : 0.78);
   const lw = (isSelected ? 2.3 : isSoft ? 1.45 : depth === 1 ? 1.3 : 1.05) * invK;
@@ -489,10 +496,17 @@ function drawFileHull(
   const jiggle = evaluateWaveForItem(hull.id, hull.parentId, hull.center, hull.bounds.width, state);
   traceSmoothContainer(ctx, hull.points, hull.center, jiggle);
 
-  const focusStroke = focusStrokeColor(sev, state.palette);
+  const focusStroke = visual ? visualStrokeColor(visual) : focusStrokeColor(sev, state.palette);
   const defaultStroke =
-    isSelected || isSoft ? focusStroke : cellMembraneColor(sev, sev === "ok" ? 0.62 : 0.9);
+    isSelected || isSoft
+      ? focusStroke
+      : visual
+        ? visualStrokeColor(visual)
+        : cellMembraneColor(sev, sev === "ok" ? 0.62 : 0.9);
   const defaultWidth = (isSelected ? 2.2 : isSoft ? 1.4 : sev === "ok" ? 1.1 : 1.4) * invK;
+  const defaultFill = visual
+    ? visualFillColor(visual, isSelected ? 0.34 : isSoft ? 0.28 : 0.22)
+    : cellFillColor(sev, sev === "ok" ? 0.36 : 0.44);
 
   paintFileCellVisual(
     ctx,
@@ -509,7 +523,7 @@ function drawFileHull(
       defaultStroke,
       defaultWidth,
       focusStroke,
-      defaultFill: cellFillColor(sev, sev === "ok" ? 0.36 : 0.44),
+      defaultFill,
       canvasBg: state.palette.canvasBg,
     },
     (stroke, lw) => strokeCellMembrane(ctx, stroke, lw, isSelected, isSoft),
@@ -521,7 +535,9 @@ function drawFileHull(
     const ny = hull.center.y + (jiggle ? jiggle.dy * 1.35 : 0);
     ctx.beginPath();
     ctx.arc(nx, ny, r, 0, Math.PI * 2);
-    ctx.fillStyle = cellMembraneColor(sev, sev === "ok" ? 0.45 : 0.72);
+    ctx.fillStyle = visual
+      ? visualStrokeColor(visual)
+      : cellMembraneColor(sev, sev === "ok" ? 0.45 : 0.72);
     ctx.fill();
   }
 }
