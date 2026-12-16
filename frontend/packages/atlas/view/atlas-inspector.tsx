@@ -34,6 +34,7 @@ interface AtlasInspectorProps {
   readonly nodeTitles: ReadonlyMap<string, string>;
   readonly onFocusNode: (id: string) => void;
   readonly onFrameNode: (id: string) => void;
+  readonly onBackToOverview?: (() => void) | undefined;
   readonly onClose: () => void;
 }
 
@@ -830,6 +831,7 @@ export function AtlasInspector({
   nodeTitles,
   onFocusNode,
   onFrameNode,
+  onBackToOverview,
   onClose,
 }: AtlasInspectorProps) {
   if (activeStory) {
@@ -900,6 +902,11 @@ export function AtlasInspector({
       actions={
         node ? (
           <div className="atlas-insp-actions">
+            {activeOverview && onBackToOverview ? (
+              <Button type="button" className="atlas-hud-btn" onClick={onBackToOverview}>
+                Back to overview
+              </Button>
+            ) : null}
             <Button type="button" className="atlas-hud-btn" onClick={() => onFrameNode(node.id)}>
               Frame on map
             </Button>

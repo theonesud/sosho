@@ -763,25 +763,27 @@ function drawLabelPill(
   color: string,
   align: "center" | "left",
   widthLimit: number,
+  skipDraw = false,
 ): Rect | null {
   ctx.font = font;
   const display = fitText(ctx, text, widthLimit);
   if (!display) return null;
-  const tw = ctx.measureText(display).width;
-  const w = tw + 10;
+  const w = ctx.measureText(display).width + 10;
   const h = 18;
   const rx = align === "center" ? sx - w / 2 : sx;
   const ry = sy - h / 2;
   if (!placer.tryPlace(rx, ry, w, h)) return null;
 
-  ctx.fillStyle = "oklch(0.145 0.006 260 / 0.86)";
-  ctx.beginPath();
-  ctx.roundRect(rx, ry, w, h, 4);
-  ctx.fill();
-  ctx.fillStyle = color;
-  ctx.textAlign = "left";
-  ctx.textBaseline = "middle";
-  ctx.fillText(display, rx + 5, sy);
+  if (!skipDraw) {
+    ctx.fillStyle = "oklch(0.145 0.006 260 / 0.86)";
+    ctx.beginPath();
+    ctx.roundRect(rx, ry, w, h, 4);
+    ctx.fill();
+    ctx.fillStyle = color;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(display, rx + 5, sy);
+  }
   return { x: rx, y: ry, width: w, height: h };
 }
 
@@ -799,9 +801,10 @@ function drawFolderLabels(
   const { index, view, width, height, palette, selectedNodeId, hoveredNodeId } = state;
   const maxDepth = scale === "overview" ? 1 : scale === "mid" ? 4 : 99;
   const placedLabels: PlacedFolderLabel[] = [];
-  for (const hull of index.folderHulls) {
+  const sortedHulls = [...index.folderHulls].sort((a, b) => (a.depth ?? 1) - (b.depth ?? 1));
+  for (const hull of sortedHulls) {
     const depth = hull.depth ?? 1;
-    if (hull.id === hoveredNodeId) continue;
+    const isHovered = hull.id === hoveredNodeId;
     const isFocused = hull.id === selectedNodeId;
     if (depth === 0 && scale === "overview" && !isFocused) continue;
     if (depth > maxDepth && !isFocused) continue;
@@ -829,6 +832,7 @@ function drawFolderLabels(
       palette.text1,
       scale === "overview" ? "center" : "left",
       220,
+      isHovered,
     );
     if (faintDim) ctx.globalAlpha = 1;
     if (rect) placedLabels.push({ id: hull.id, rect, bounds: hull.bounds });

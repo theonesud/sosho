@@ -282,19 +282,20 @@ function AtlasReady({
   }, [activeOverview]);
 
   useEffect(() => {
-    if (!tourActive || stories.length === 0) return;
+    if (!tourActive && activeOverview === null) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (isTextTarget(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
       const key = event.key.toLowerCase();
-      if (key === "j" || event.key === "ArrowRight") {
+      if ((key === "j" || event.key === "ArrowRight") && tourActive && stories.length > 0) {
         event.preventDefault();
         stepTour(1);
-      } else if (key === "k" || event.key === "ArrowLeft") {
+      } else if ((key === "k" || event.key === "ArrowLeft") && tourActive && stories.length > 0) {
         event.preventDefault();
         stepTour(-1);
       } else if (event.key === "Escape") {
         event.preventDefault();
         clearCategory();
+        clearOverview();
         setSelectedNodeId(null);
         setSelectedEdgeId(null);
         probe.current?.fit();
@@ -302,10 +303,9 @@ function AtlasReady({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [tourActive, stories.length, stepTour, clearCategory]);
+  }, [tourActive, activeOverview, stories.length, stepTour, clearCategory, clearOverview]);
 
   const focusNode = (id: string) => {
-    clearOverview();
     setSelectedNodeId(id);
     setSelectedEdgeId(null);
     focusRectFor(id);
@@ -378,6 +378,15 @@ function AtlasReady({
           nodeTitles={nodeTitles}
           onFocusNode={focusNode}
           onFrameNode={focusRectFor}
+          onBackToOverview={
+            activeOverview
+              ? () => {
+                  setSelectedNodeId(null);
+                  setSelectedEdgeId(null);
+                  probe.current?.fit();
+                }
+              : undefined
+          }
           onClose={() => {
             clearCategory();
             clearOverview();

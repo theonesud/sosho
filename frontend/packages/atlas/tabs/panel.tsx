@@ -18,7 +18,6 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
     activeRepoId,
     refreshing,
     actionError,
-    refresh,
     selectRepo,
     pickAndAddRepo,
     removeRepo,
@@ -74,14 +73,6 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
           >
             Add location
           </button>
-          <button
-            type="button"
-            className="atlas-sidebar-copy"
-            disabled={refreshing}
-            onClick={refresh}
-          >
-            {refreshing ? "Scanning..." : "Refresh scan"}
-          </button>
         </div>
         {repos.length > 0 ? (
           <div className="atlas-repo-list">
@@ -100,7 +91,6 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
                     <span className="atlas-repo-meta">
                       <span className="atlas-unit-name">{repo.name}</span>
                       <span className="atlas-repo-path">{repo.path}</span>
-                      <span className="atlas-repo-path">{repo.graph_path}</span>
                     </span>
                   </button>
                   {!repo.is_default ? (

@@ -1,4 +1,12 @@
-import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   type CameraHooks,
   frameQueue,
@@ -289,6 +297,27 @@ function useJellyCanvas(
   return { triggerJiggle, stirCell };
 }
 
+function clampTooltipPos(
+  px: number,
+  py: number,
+  wrapW: number,
+  wrapH: number,
+  tipEl: HTMLDivElement | null,
+): Point {
+  const tipW = tipEl?.offsetWidth ?? 220;
+  const tipH = tipEl?.offsetHeight ?? 96;
+  const gap = 12;
+  const margin = 8;
+  let tx = px + gap;
+  if (tx + tipW > wrapW - margin) tx = px - tipW - gap;
+  let ty = py + gap;
+  if (ty + tipH > wrapH - margin) ty = py - tipH - gap;
+  return {
+    x: Math.max(margin, Math.min(tx, Math.max(margin, wrapW - tipW - margin))),
+    y: Math.max(margin, Math.min(ty, Math.max(margin, wrapH - tipH - margin))),
+  };
+}
+
 function useAtlasPointer(options: {
   readonly canvasRef: RefObject<HTMLCanvasElement | null>;
   readonly folderLabelsRef: RefObject<readonly PlacedFolderLabel[]>;
@@ -314,6 +343,7 @@ function useAtlasPointer(options: {
   const [tooltipEdge, setTooltipEdge] = useState<AtlasGraphEdge | null>(null);
   const tooltipElRef = useRef<HTMLDivElement>(null);
   const tooltipPosRef = useRef<Point>({ x: 0, y: 0 });
+  const rawPointerRef = useRef<Point>({ x: 0, y: 0 });
   const pressRef = useRef<Point | null>(null);
   const dragRef = useRef<{ id: string; startX: number; startY: number; active: boolean } | null>(
     null,
@@ -465,11 +495,13 @@ function useAtlasPointer(options: {
       return;
     }
     const rect = event.currentTarget.getBoundingClientRect();
-    const tx = event.clientX - rect.left + 12;
-    const ty = event.clientY - rect.top + 12;
-    tooltipPosRef.current = { x: tx, y: ty };
+    const px = event.clientX - rect.left;
+    const py = event.clientY - rect.top;
+    rawPointerRef.current = { x: px, y: py };
+    const pos = clampTooltipPos(px, py, rect.width, rect.height, tooltipElRef.current);
+    tooltipPosRef.current = pos;
     if (tooltipElRef.current) {
-      tooltipElRef.current.style.transform = `translate3d(${tx}px, ${ty}px, 0)`;
+      tooltipElRef.current.style.transform = `translate3d(${pos.x}px, ${pos.y}px, 0)`;
     }
     hoverQueue.push({ x: event.clientX, y: event.clientY });
   };
@@ -533,6 +565,7 @@ function useAtlasPointer(options: {
     tooltipEdge,
     tooltipElRef,
     tooltipPosRef,
+    rawPointerRef,
     onPointerDown,
     onPointerMove,
     onPointerUp,
@@ -620,6 +653,18 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
     onSelectEdge: props.onSelectEdge,
     onClear: props.onClear,
   });
+
+  const tooltipKey = pointer.tooltipNode?.id ?? pointer.tooltipEdge?.id ?? null;
+  useLayoutEffect(() => {
+    const tipEl = pointer.tooltipElRef.current;
+    const canvas = canvasRef.current;
+    if (!tooltipKey || !tipEl || !canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const { x: px, y: py } = pointer.rawPointerRef.current;
+    const pos = clampTooltipPos(px, py, rect.width, rect.height, tipEl);
+    pointer.tooltipPosRef.current = pos;
+    tipEl.style.transform = `translate3d(${pos.x}px, ${pos.y}px, 0)`;
+  }, [tooltipKey, pointer.tooltipElRef, pointer.rawPointerRef, pointer.tooltipPosRef]);
 
   jellyRef.current = useJellyCanvas(canvasRef, folderLabelsRef, palette, size, {
     graph,
