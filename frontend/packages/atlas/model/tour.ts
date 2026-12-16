@@ -1,21 +1,95 @@
 import type { AtlasGraph, AtlasIssueKey } from "../scene/types";
-import { formatIssueForAgent, ISSUE_BUSINESS_META, type RealIssueKey } from "./business-copy";
+import {
+  type BusinessGroupKey,
+  categoryByKey,
+  formatIssueForAgent,
+  ISSUE_BUSINESS_META,
+  issueKeysForCategory,
+  type RealIssueKey,
+} from "./business-copy";
 import { isBusinessOrphanEndpoint, isRealTypeDrift, issueLabel } from "./labels";
 import type { AtlasSnapshot } from "./schema";
+
+export type IssueVisual =
+  | {
+      readonly kind: "broken_link";
+      readonly left: string;
+      readonly right: string;
+      readonly tag?: string;
+    }
+  | {
+      readonly kind: "mismatch";
+      readonly leftLabel: string;
+      readonly leftValue: string;
+      readonly rightLabel: string;
+      readonly rightValue: string;
+    }
+  | { readonly kind: "secret"; readonly keyName: string; readonly target: string }
+  | { readonly kind: "loop"; readonly steps: readonly string[] }
+  | {
+      readonly kind: "pair";
+      readonly left: string;
+      readonly right: string;
+      readonly badge: string;
+      readonly symbol: "⇄" | "≡";
+    }
+  | {
+      readonly kind: "stats";
+      readonly stats: readonly {
+        readonly label: string;
+        readonly value: string;
+        readonly risky?: boolean;
+      }[];
+    }
+  | {
+      readonly kind: "status";
+      readonly item: string;
+      readonly badge: string;
+      readonly tone: "warning" | "danger";
+    };
+
+export interface IssueStoryItem {
+  readonly id: string;
+  readonly issueKey: RealIssueKey;
+  readonly categoryKey: BusinessGroupKey;
+  readonly label: string;
+  readonly severity: "danger" | "warning";
+  readonly visual: IssueVisual;
+  readonly shortFix: string;
+  readonly agentPrompt: string;
+}
 
 export interface IssueStory {
   readonly id: string;
   readonly issueKey: RealIssueKey;
+  readonly categoryKey: BusinessGroupKey;
   readonly categoryLabel: string;
   readonly severity: "danger" | "warning";
   readonly title: string;
   readonly whatIsWrong: string;
   readonly whyItMatters: string;
+  readonly shortFix: string;
+  readonly visual: IssueVisual;
+  readonly items: readonly IssueStoryItem[];
   readonly nodeIds: readonly string[];
   readonly edgeId: string | null;
   readonly frameKind: "connection" | "file" | "symbol";
   readonly agentPrompt: string;
 }
+
+interface RawEntry {
+  readonly groupKey: string;
+  readonly singleTitle: string;
+  readonly areaTitle: string;
+  readonly whatIsWrong: string;
+  readonly nodeIds: readonly string[];
+  readonly edgeId: string | null;
+  readonly frameKind: "connection" | "file" | "symbol";
+  readonly impact: number;
+  readonly item: IssueStoryItem;
+}
+
+const EMPTY_TITLES: ReadonlyMap<string, string> = new Map();
 
 function areaLabel(pathOrId: string, titles: ReadonlyMap<string, string>): string {
   const direct = titles.get(pathOrId);
@@ -24,23 +98,17 @@ function areaLabel(pathOrId: string, titles: ReadonlyMap<string, string>): strin
   return parts[parts.length - 1] ?? pathOrId;
 }
 
-function includesNeedle(needle: string, story: IssueStory): boolean {
-  if (!needle) return true;
-  return (
-    story.title.toLowerCase().includes(needle) ||
-    story.whatIsWrong.toLowerCase().includes(needle) ||
-    story.categoryLabel.toLowerCase().includes(needle) ||
-    story.agentPrompt.toLowerCase().includes(needle) ||
-    story.nodeIds.some((id) => id.toLowerCase().includes(needle))
-  );
+function connGroupKey(a: string, b: string): string {
+  return `conn:${a < b ? `${a}<->${b}` : `${b}<->${a}`}`;
 }
 
 function findEdgeId(
-  graph: AtlasGraph,
+  graph: AtlasGraph | null,
   kind: AtlasGraph["depEdges"][number]["kind"],
   a: string,
   b: string,
 ): string | null {
+  if (!graph) return null;
   for (const e of graph.depEdges) {
     if (e.kind !== kind) continue;
     if ((e.from === a && e.to === b) || (e.from === b && e.to === a)) return e.id;
@@ -54,33 +122,58 @@ function findEdgeId(
   return null;
 }
 
-function makeStory(input: Omit<IssueStory, "categoryLabel" | "whyItMatters">): IssueStory {
+function makeItem(input: {
+  readonly id: string;
+  readonly issueKey: RealIssueKey;
+  readonly severity: "danger" | "warning";
+  readonly visual: IssueVisual;
+  readonly agentPrompt: string;
+}): IssueStoryItem {
   const meta = ISSUE_BUSINESS_META[input.issueKey];
   return {
-    ...input,
-    categoryLabel: meta.label,
-    whyItMatters: meta.whyItMatters,
+    id: input.id,
+    issueKey: input.issueKey,
+    categoryKey: meta.group,
+    label: meta.label,
+    severity: input.severity,
+    visual: input.visual,
+    shortFix: meta.shortFix,
+    agentPrompt: input.agentPrompt,
   };
 }
-function appendUserRiskStories(
+
+function appendUserRiskEntries(
   snapshot: AtlasSnapshot,
-  graph: AtlasGraph,
+  graph: AtlasGraph | null,
   titles: ReadonlyMap<string, string>,
-  stories: IssueStory[],
+  entries: RawEntry[],
 ): void {
+  const seenBroken = new Set<string>();
   for (const d of snapshot.api_drift) {
     if (d.issue !== "broken_call") continue;
+    const dedupe = `${d.file}:${d.method ?? "ANY"}:${d.path_norm}`;
+    if (seenBroken.has(dedupe)) continue;
+    seenBroken.add(dedupe);
     const area = areaLabel(d.file, titles);
-    stories.push(
-      makeStory({
-        id: `broken_call:${d.file}:${d.line}:${d.path_norm}`,
+    entries.push({
+      groupKey: `file:${d.file}`,
+      singleTitle: `Broken action in ${area}`,
+      areaTitle: area,
+      whatIsWrong: `The ${area} area calls a server action that does not exist.`,
+      nodeIds: [d.file],
+      edgeId: null,
+      frameKind: "file",
+      impact: 950,
+      item: makeItem({
+        id: `broken_call:${dedupe}`,
         issueKey: "broken_call",
         severity: "danger",
-        title: `Broken action in ${area}`,
-        whatIsWrong: `The ${area} area calls a server action that does not exist.`,
-        nodeIds: [d.file],
-        edgeId: null,
-        frameKind: "file",
+        visual: {
+          kind: "broken_link",
+          left: area,
+          right: `${d.method ?? "ANY"} ${d.path_norm}`,
+          tag: "Missing service",
+        },
         agentPrompt: formatIssueForAgent({
           issueKey: "broken_call",
           severity: "Error",
@@ -88,28 +181,37 @@ function appendUserRiskStories(
           detail: `${d.method ?? "ANY"} ${d.path_norm}`,
         }),
       }),
-    );
+    });
   }
 
   const seenType = new Set<string>();
   for (const t of snapshot.type_drift) {
     if (!isRealTypeDrift(t.issue)) continue;
-    const key = `${t.method ?? "ANY"}:${t.path_norm}:${t.f_file}->${t.b_file}`;
+    const key = `${t.b_file}->${t.f_file}:${t.field}:${t.detail}`;
     if (seenType.has(key)) continue;
     seenType.add(key);
     const feArea = areaLabel(t.f_file, titles);
     const beArea = areaLabel(t.b_file, titles);
-    const edgeId = findEdgeId(graph, "api_drift", t.f_file, t.b_file);
-    stories.push(
-      makeStory({
+    entries.push({
+      groupKey: connGroupKey(t.f_file, t.b_file),
+      singleTitle: `Data mismatch: ${feArea} and ${beArea}`,
+      areaTitle: `${feArea} & ${beArea}`,
+      whatIsWrong: `The ${feArea} screen and ${beArea} service disagree on required data fields.`,
+      nodeIds: [t.f_file, t.b_file],
+      edgeId: findEdgeId(graph, "api_drift", t.f_file, t.b_file),
+      frameKind: "connection",
+      impact: 900,
+      item: makeItem({
         id: `type_drift:${key}`,
         issueKey: "type_drift",
         severity: "danger",
-        title: `Data mismatch: ${feArea} and ${beArea}`,
-        whatIsWrong: `The ${feArea} screen and ${beArea} service disagree on required data fields.`,
-        nodeIds: [t.f_file, t.b_file],
-        edgeId,
-        frameKind: "connection",
+        visual: {
+          kind: "mismatch",
+          leftLabel: feArea,
+          leftValue: t.field,
+          rightLabel: beArea,
+          rightValue: t.detail || issueLabel(t.issue),
+        },
         agentPrompt: formatIssueForAgent({
           issueKey: "type_drift",
           title: issueLabel(t.issue),
@@ -118,22 +220,30 @@ function appendUserRiskStories(
           detail: `${t.method ?? "ANY"} ${t.path_norm} · ${t.field} (${t.detail})`,
         }),
       }),
-    );
+    });
   }
 
+  const seenSecret = new Set<string>();
   for (const e of snapshot.env_drift) {
     if (e.issue !== "public_secret") continue;
+    const dedupe = `${e.file}:${e.name}`;
+    if (seenSecret.has(dedupe)) continue;
+    seenSecret.add(dedupe);
     const area = areaLabel(e.file, titles);
-    stories.push(
-      makeStory({
-        id: `public_secret:${e.file}:${e.line}:${e.name}`,
+    entries.push({
+      groupKey: `file:${e.file}`,
+      singleTitle: `Exposed secret in ${area}`,
+      areaTitle: area,
+      whatIsWrong: `The ${area} area exposes a private secret setting to browser code.`,
+      nodeIds: [e.file],
+      edgeId: null,
+      frameKind: "file",
+      impact: 1000,
+      item: makeItem({
+        id: `public_secret:${dedupe}`,
         issueKey: "public_secret",
         severity: "danger",
-        title: `Exposed secret in ${area}`,
-        whatIsWrong: `The ${area} area exposes a private secret setting to browser code.`,
-        nodeIds: [e.file],
-        edgeId: null,
-        frameKind: "file",
+        visual: { kind: "secret", keyName: e.name, target: "Browser (Public)" },
         agentPrompt: formatIssueForAgent({
           issueKey: "public_secret",
           severity: "Error",
@@ -141,15 +251,15 @@ function appendUserRiskStories(
           detail: e.name,
         }),
       }),
-    );
+    });
   }
 }
 
-function appendStructureStories(
+function appendStructureEntries(
   snapshot: AtlasSnapshot,
-  graph: AtlasGraph,
+  graph: AtlasGraph | null,
   titles: ReadonlyMap<string, string>,
-  stories: IssueStory[],
+  entries: RawEntry[],
 ): void {
   const seenArch = new Set<string>();
   for (const a of snapshot.arch_violations) {
@@ -158,16 +268,20 @@ function appendStructureStories(
     seenArch.add(key);
     const srcArea = areaLabel(a.src, titles);
     const dstArea = areaLabel(a.dst, titles);
-    stories.push(
-      makeStory({
+    entries.push({
+      groupKey: connGroupKey(a.src, a.dst),
+      singleTitle: `Layer breach: ${srcArea} to ${dstArea}`,
+      areaTitle: `${srcArea} & ${dstArea}`,
+      whatIsWrong: `${srcArea} reaches directly into ${dstArea} across a forbidden boundary.`,
+      nodeIds: [a.src, a.dst],
+      edgeId: findEdgeId(graph, "violation", a.src, a.dst),
+      frameKind: "connection",
+      impact: 800,
+      item: makeItem({
         id: `arch:${key}`,
         issueKey: "arch_violations",
         severity: "danger",
-        title: `Layer breach: ${srcArea} to ${dstArea}`,
-        whatIsWrong: `${srcArea} reaches directly into ${dstArea} across a forbidden boundary.`,
-        nodeIds: [a.src, a.dst],
-        edgeId: findEdgeId(graph, "violation", a.src, a.dst),
-        frameKind: "connection",
+        visual: { kind: "broken_link", left: srcArea, right: dstArea, tag: issueLabel(a.rule) },
         agentPrompt: formatIssueForAgent({
           issueKey: "arch_violations",
           title: issueLabel(a.rule),
@@ -176,16 +290,17 @@ function appendStructureStories(
           detail: a.detail,
         }),
       }),
-    );
+    });
   }
-  const nodeSet = new Set(graph.nodes.map((n) => n.id));
+
+  const nodeSet = graph ? new Set(graph.nodes.map((n) => n.id)) : null;
   for (let i = 0; i < snapshot.cycles.length; i += 1) {
     const cy = snapshot.cycles[i];
     if (!cy) continue;
     const parts = cy.cycle
       .split(/\s*(?:->|→|,)\s*/)
       .map((p) => p.trim())
-      .filter((p) => p && nodeSet.has(p));
+      .filter((p) => p && (!nodeSet || nodeSet.has(p)));
     const uniqueParts = [...new Set(parts)];
     if (uniqueParts.length === 0) continue;
     const first = areaLabel(uniqueParts[0] ?? "", titles);
@@ -193,16 +308,20 @@ function appendStructureStories(
       uniqueParts.length >= 2
         ? findEdgeId(graph, "cycle", uniqueParts[0] ?? "", uniqueParts[1] ?? "")
         : null;
-    stories.push(
-      makeStory({
+    entries.push({
+      groupKey: `cycle:${[...uniqueParts].sort().join(",")}`,
+      singleTitle: `Circular loop around ${first}`,
+      areaTitle: `Circular loop around ${first}`,
+      whatIsWrong: `${uniqueParts.length} modules around ${first} depend on each other in a loop.`,
+      nodeIds: uniqueParts,
+      edgeId,
+      frameKind: "connection",
+      impact: 750 + cy.length * 10,
+      item: makeItem({
         id: `cycle:${i}:${cy.cycle}`,
         issueKey: "cycles",
         severity: "danger",
-        title: `Circular loop around ${first}`,
-        whatIsWrong: `${uniqueParts.length} modules around ${first} depend on each other in a loop.`,
-        nodeIds: uniqueParts,
-        edgeId,
-        frameKind: "connection",
+        visual: { kind: "loop", steps: uniqueParts.map((p) => areaLabel(p, titles)) },
         agentPrompt: formatIssueForAgent({
           issueKey: "cycles",
           severity: "Error",
@@ -210,29 +329,73 @@ function appendStructureStories(
           detail: cy.cycle,
         }),
       }),
-    );
+    });
+  }
+  for (const h of snapshot.hidden_coupling) {
+    const aArea = areaLabel(h.file_a, titles);
+    const bArea = areaLabel(h.file_b, titles);
+    const pct = Math.round(h.coupling_score * 100);
+    entries.push({
+      groupKey: connGroupKey(h.file_a, h.file_b),
+      singleTitle: `Hidden co-change: ${aArea} and ${bArea}`,
+      areaTitle: `${aArea} & ${bArea}`,
+      whatIsWrong: `${aArea} and ${bArea} change together ${pct}% of the time without a direct link.`,
+      nodeIds: [h.file_a, h.file_b],
+      edgeId: findEdgeId(graph, "hidden_coupling", h.file_a, h.file_b),
+      frameKind: "connection",
+      impact: 550 + pct,
+      item: makeItem({
+        id: `coupling:${h.file_a}:${h.file_b}`,
+        issueKey: "hidden_coupling",
+        severity: "warning",
+        visual: {
+          kind: "pair",
+          left: aArea,
+          right: bArea,
+          badge: `${pct}% edited together`,
+          symbol: "⇄",
+        },
+        agentPrompt: formatIssueForAgent({
+          issueKey: "hidden_coupling",
+          severity: "Warning",
+          locations: [h.file_a, h.file_b],
+          detail: `${h.shared_commits} shared commits (${pct}%)`,
+        }),
+      }),
+    });
   }
 }
 
-function appendCoreAndWasteStories(
+function appendCoreAndWasteEntries(
   snapshot: AtlasSnapshot,
-  graph: AtlasGraph,
+  graph: AtlasGraph | null,
   titles: ReadonlyMap<string, string>,
-  stories: IssueStory[],
+  entries: RawEntry[],
 ): void {
   for (const mod of snapshot.modules) {
     if (!mod.god) continue;
     const area = areaLabel(mod.path, titles);
-    stories.push(
-      makeStory({
+    entries.push({
+      groupKey: `file:${mod.path}`,
+      singleTitle: `Oversized core in ${area}`,
+      areaTitle: area,
+      whatIsWrong: `${area} has grown too large and carries too many connections across the app.`,
+      nodeIds: [mod.path],
+      edgeId: null,
+      frameKind: "file",
+      impact: 700 + mod.loc,
+      item: makeItem({
         id: `god:${mod.path}`,
         issueKey: "god_modules",
         severity: "danger",
-        title: `Oversized core in ${area}`,
-        whatIsWrong: `${area} has grown too large and carries too many connections across the app.`,
-        nodeIds: [mod.path],
-        edgeId: null,
-        frameKind: "file",
+        visual: {
+          kind: "stats",
+          stats: [
+            { label: "Size", value: `${mod.loc}`, risky: true },
+            { label: "Inbound", value: `${mod.fan_in}`, risky: mod.fan_in > 8 },
+            { label: "Outbound", value: `${mod.fan_out}`, risky: mod.fan_out > 8 },
+          ],
+        },
         agentPrompt: formatIssueForAgent({
           issueKey: "god_modules",
           severity: "Error",
@@ -240,22 +403,66 @@ function appendCoreAndWasteStories(
           detail: `Oversized file (${mod.loc} lines, fan-in ${mod.fan_in}, fan-out ${mod.fan_out})`,
         }),
       }),
-    );
+    });
+  }
+
+  for (const c of snapshot.complexity) {
+    const area = areaLabel(c.file, titles);
+    entries.push({
+      groupKey: `file:${c.file}`,
+      singleTitle: `Complex ${c.name} in ${area}`,
+      areaTitle: area,
+      whatIsWrong: `${c.name} in ${area} has high branching or length.`,
+      nodeIds: [c.file],
+      edgeId: null,
+      frameKind: "file",
+      impact: 650 + c.value,
+      item: makeItem({
+        id: `cx:${c.issue}:${c.file}:${c.line}:${c.name}`,
+        issueKey: "complexity",
+        severity: "danger",
+        visual: {
+          kind: "stats",
+          stats: [
+            { label: "Item", value: c.name },
+            { label: issueLabel(c.issue), value: `${c.value}`, risky: true },
+          ],
+        },
+        agentPrompt: formatIssueForAgent({
+          issueKey: "complexity",
+          title: issueLabel(c.issue),
+          severity: "Error",
+          locations: [`${c.file}:${c.line}`],
+          detail: `${c.name} (${c.value})`,
+        }),
+      }),
+    });
   }
 
   const sortedSpots = [...snapshot.hotspots].sort((a, b) => b.score - a.score);
   for (const h of sortedSpots) {
     const area = areaLabel(h.path, titles);
-    stories.push(
-      makeStory({
+    entries.push({
+      groupKey: `file:${h.path}`,
+      singleTitle: `Fragile hotspot in ${area}`,
+      areaTitle: area,
+      whatIsWrong: `${area} changes often and has low automated test coverage.`,
+      nodeIds: [h.path],
+      edgeId: null,
+      frameKind: "file",
+      impact: 600 + Math.round(h.score),
+      item: makeItem({
         id: `hotspot:${h.path}`,
         issueKey: "hotspots",
         severity: "warning",
-        title: `Fragile hotspot in ${area}`,
-        whatIsWrong: `${area} changes often and has low automated test coverage.`,
-        nodeIds: [h.path],
-        edgeId: null,
-        frameKind: "file",
+        visual: {
+          kind: "stats",
+          stats: [
+            { label: "Edits", value: `${h.commits}`, risky: true },
+            { label: "Links", value: `${h.fan_in + h.fan_out}` },
+            { label: "Tests", value: `${h.cov_hits}`, risky: h.cov_hits === 0 },
+          ],
+        },
         agentPrompt: formatIssueForAgent({
           issueKey: "hotspots",
           severity: "Warning",
@@ -263,21 +470,67 @@ function appendCoreAndWasteStories(
           detail: `Score ${Math.round(h.score)}, ${h.commits} commits, ${h.cov_hits} coverage hits`,
         }),
       }),
-    );
+    });
   }
+
+  for (const u of snapshot.untested) {
+    const symId = `sym:${u.file}:${u.line}:${u.name}`;
+    const hasSym = graph ? graph.nodes.some((n) => n.id === symId) : false;
+    const area = areaLabel(u.file, titles);
+    entries.push({
+      groupKey: `file:${u.file}`,
+      singleTitle: `Untested ${u.name} in ${area}`,
+      areaTitle: area,
+      whatIsWrong: `${u.name} in ${area} has zero automated safety checks.`,
+      nodeIds: [hasSym ? symId : u.file],
+      edgeId: null,
+      frameKind: hasSym ? "symbol" : "file",
+      impact: 400,
+      item: makeItem({
+        id: `untested:${symId}`,
+        issueKey: "untested",
+        severity: "warning",
+        visual: {
+          kind: "stats",
+          stats: [
+            { label: "Target", value: u.name },
+            { label: "Tests", value: "0", risky: true },
+          ],
+        },
+        agentPrompt: formatIssueForAgent({
+          issueKey: "untested",
+          severity: "Warning",
+          locations: [`${u.file}:${u.line}`],
+          detail: `${u.kind} ${u.name}`,
+        }),
+      }),
+    });
+  }
+
   for (const d of snapshot.duplicates) {
     const aArea = areaLabel(d.file_a, titles);
     const bArea = areaLabel(d.file_b, titles);
-    stories.push(
-      makeStory({
+    const sameFile = d.file_a === d.file_b;
+    entries.push({
+      groupKey: sameFile ? `file:${d.file_a}` : connGroupKey(d.file_a, d.file_b),
+      singleTitle: `Copied logic: ${aArea} and ${bArea}`,
+      areaTitle: sameFile ? aArea : `${aArea} & ${bArea}`,
+      whatIsWrong: `${aArea} and ${bArea} repeat the same logic block.`,
+      nodeIds: sameFile ? [d.file_a] : [d.file_a, d.file_b],
+      edgeId: `dup:${d.clone_id}`,
+      frameKind: sameFile ? "file" : "connection",
+      impact: 500 + d.lines,
+      item: makeItem({
         id: `dup:${d.clone_id}`,
         issueKey: "duplicates",
         severity: "warning",
-        title: `Copied logic: ${aArea} and ${bArea}`,
-        whatIsWrong: `${aArea} and ${bArea} repeat the same logic block.`,
-        nodeIds: d.file_a === d.file_b ? [d.file_a] : [d.file_a, d.file_b],
-        edgeId: `dup:${d.clone_id}`,
-        frameKind: d.file_a === d.file_b ? "file" : "connection",
+        visual: {
+          kind: "pair",
+          left: aArea,
+          right: bArea,
+          badge: `${d.lines} lines`,
+          symbol: "≡",
+        },
         agentPrompt: formatIssueForAgent({
           issueKey: "duplicates",
           severity: "Warning",
@@ -285,22 +538,35 @@ function appendCoreAndWasteStories(
           detail: `${d.lines} duplicated lines`,
         }),
       }),
-    );
+    });
   }
 
+  const seenOrphan = new Set<string>();
   for (const d of snapshot.api_drift) {
     if (d.issue !== "orphan_endpoint" || !isBusinessOrphanEndpoint(d.path_norm)) continue;
+    const dedupe = `${d.file}:${d.method ?? "ANY"}:${d.path_norm}`;
+    if (seenOrphan.has(dedupe)) continue;
+    seenOrphan.add(dedupe);
     const area = areaLabel(d.file, titles);
-    stories.push(
-      makeStory({
-        id: `orphan:${d.file}:${d.line}:${d.path_norm}`,
+    entries.push({
+      groupKey: `file:${d.file}`,
+      singleTitle: `Unused endpoint in ${area}`,
+      areaTitle: area,
+      whatIsWrong: `${area} exposes a server route that no screen calls.`,
+      nodeIds: [d.file],
+      edgeId: null,
+      frameKind: "file",
+      impact: 450,
+      item: makeItem({
+        id: `orphan:${dedupe}`,
         issueKey: "orphan_endpoint",
         severity: "warning",
-        title: `Unused endpoint in ${area}`,
-        whatIsWrong: `${area} exposes a server route that no screen calls.`,
-        nodeIds: [d.file],
-        edgeId: null,
-        frameKind: "file",
+        visual: {
+          kind: "status",
+          item: `${d.method ?? "ANY"} ${d.path_norm}`,
+          badge: "0 callers",
+          tone: "warning",
+        },
         agentPrompt: formatIssueForAgent({
           issueKey: "orphan_endpoint",
           severity: "Warning",
@@ -308,24 +574,28 @@ function appendCoreAndWasteStories(
           detail: `${d.method ?? "ANY"} ${d.path_norm}`,
         }),
       }),
-    );
+    });
   }
 
-  const nodeSet = new Set(graph.nodes.map((n) => n.id));
+  const nodeSet = graph ? new Set(graph.nodes.map((n) => n.id)) : null;
   for (const s of snapshot.dead_symbols) {
     const symId = `sym:${s.file}:${s.line}:${s.name}`;
-    const hasSym = nodeSet.has(symId);
+    const hasSym = nodeSet ? nodeSet.has(symId) : false;
     const area = areaLabel(s.file, titles);
-    stories.push(
-      makeStory({
+    entries.push({
+      groupKey: `file:${s.file}`,
+      singleTitle: `Unused ${s.name} in ${area}`,
+      areaTitle: area,
+      whatIsWrong: `${s.name} in ${area} is never used anywhere in the product.`,
+      nodeIds: [hasSym ? symId : s.file],
+      edgeId: null,
+      frameKind: hasSym ? "symbol" : "file",
+      impact: 360,
+      item: makeItem({
         id: `dead:${symId}`,
         issueKey: "unused_code",
         severity: "warning",
-        title: `Unused ${s.name} in ${area}`,
-        whatIsWrong: `${s.name} in ${area} is never used anywhere in the product.`,
-        nodeIds: [hasSym ? symId : s.file],
-        edgeId: null,
-        frameKind: hasSym ? "symbol" : "file",
+        visual: { kind: "status", item: s.name, badge: "0 callers", tone: "warning" },
         agentPrompt: formatIssueForAgent({
           issueKey: "unused_code",
           severity: "Warning",
@@ -333,23 +603,27 @@ function appendCoreAndWasteStories(
           detail: `${s.kind} ${s.name}`,
         }),
       }),
-    );
+    });
   }
 
   for (const t of snapshot.test_only) {
     const symId = `sym:${t.file}:${t.line}:${t.name}`;
-    const hasSym = nodeSet.has(symId);
+    const hasSym = nodeSet ? nodeSet.has(symId) : false;
     const area = areaLabel(t.file, titles);
-    stories.push(
-      makeStory({
+    entries.push({
+      groupKey: `file:${t.file}`,
+      singleTitle: `Test-only ${t.name} in ${area}`,
+      areaTitle: area,
+      whatIsWrong: `${t.name} in ${area} is only called by tests, not by the product.`,
+      nodeIds: [hasSym ? symId : t.file],
+      edgeId: null,
+      frameKind: hasSym ? "symbol" : "file",
+      impact: 340,
+      item: makeItem({
         id: `test_only:${symId}`,
         issueKey: "unused_code",
         severity: "warning",
-        title: `Test-only ${t.name} in ${area}`,
-        whatIsWrong: `${t.name} in ${area} is only called by tests, not by the product.`,
-        nodeIds: [hasSym ? symId : t.file],
-        edgeId: null,
-        frameKind: hasSym ? "symbol" : "file",
+        visual: { kind: "status", item: t.name, badge: "Tests only", tone: "warning" },
         agentPrompt: formatIssueForAgent({
           issueKey: "unused_code",
           title: "Unused code (tests only)",
@@ -358,85 +632,200 @@ function appendCoreAndWasteStories(
           detail: `${t.kind} ${t.name}`,
         }),
       }),
-    );
+    });
   }
 }
-function appendTechnicalStories(
+
+function appendOutdatedEntries(
   snapshot: AtlasSnapshot,
   titles: ReadonlyMap<string, string>,
-  activeIssues: ReadonlySet<AtlasIssueKey>,
-  stories: IssueStory[],
+  entries: RawEntry[],
 ): void {
-  if (activeIssues.has("complexity")) {
-    for (const c of snapshot.complexity) {
-      const area = areaLabel(c.file, titles);
-      stories.push(
-        makeStory({
-          id: `cx:${c.issue}:${c.file}:${c.line}:${c.name}`,
-          issueKey: "complexity",
-          severity: "danger",
-          title: `Complex ${c.name} in ${area}`,
-          whatIsWrong: `${c.name} in ${area} has high branching or length.`,
-          nodeIds: [c.file],
-          edgeId: null,
-          frameKind: "file",
-          agentPrompt: formatIssueForAgent({
-            issueKey: "complexity",
-            title: issueLabel(c.issue),
-            severity: "Error",
-            locations: [`${c.file}:${c.line}`],
-            detail: `${c.name} (${c.value})`,
-          }),
-        }),
-      );
-    }
-  }
-  if (activeIssues.has("doc_drift")) {
-    for (const d of snapshot.doc_drift) {
-      const area = areaLabel(d.doc, titles);
-      stories.push(
-        makeStory({
-          id: `doc:${d.doc}:${d.line}:${d.target}`,
-          issueKey: "doc_drift",
-          severity: "warning",
-          title: `Outdated doc in ${area}`,
-          whatIsWrong: `A reference in ${area} points to a missing target.`,
-          nodeIds: [d.doc],
-          edgeId: null,
-          frameKind: "file",
-          agentPrompt: formatIssueForAgent({
-            issueKey: "doc_drift",
-            severity: "Warning",
-            locations: [`${d.doc}:${d.line}`],
-            detail: `${d.kind} -> ${d.target}`,
-          }),
-        }),
-      );
-    }
-  }
-  if (activeIssues.has("config_drift")) {
-    for (const c of snapshot.config_drift) {
-      const area = areaLabel(c.source, titles);
-      stories.push(
-        makeStory({
-          id: `cfg:${c.source}:${c.line}:${c.target}`,
+  const seenCfg = new Set<string>();
+  for (const c of snapshot.config_drift) {
+    const dedupe = `${c.source}:${c.kind}:${c.target}`;
+    if (seenCfg.has(dedupe)) continue;
+    seenCfg.add(dedupe);
+    const area = areaLabel(c.source, titles);
+    entries.push({
+      groupKey: `file:${c.source}`,
+      singleTitle: `Config drift in ${area}`,
+      areaTitle: area,
+      whatIsWrong: `A configuration entry in ${area} points to a missing target.`,
+      nodeIds: [c.source],
+      edgeId: null,
+      frameKind: "file",
+      impact: 250,
+      item: makeItem({
+        id: `cfg:${dedupe}`,
+        issueKey: "config_drift",
+        severity: "warning",
+        visual: { kind: "broken_link", left: area, right: c.target, tag: c.kind },
+        agentPrompt: formatIssueForAgent({
           issueKey: "config_drift",
-          severity: "warning",
-          title: `Config drift in ${area}`,
-          whatIsWrong: `A configuration entry in ${area} points to a missing target.`,
-          nodeIds: [c.source],
-          edgeId: null,
-          frameKind: "file",
-          agentPrompt: formatIssueForAgent({
-            issueKey: "config_drift",
-            severity: "Warning",
-            locations: [`${c.source}:${c.line}`],
-            detail: `${c.kind} -> ${c.target}`,
-          }),
+          severity: "Warning",
+          locations: [`${c.source}:${c.line}`],
+          detail: `${c.kind} -> ${c.target}`,
         }),
-      );
-    }
+      }),
+    });
   }
+
+  const seenEnv = new Set<string>();
+  for (const e of snapshot.env_drift) {
+    if (e.issue === "public_secret") continue;
+    const dedupe = `${e.file}:${e.issue}:${e.name}`;
+    if (seenEnv.has(dedupe)) continue;
+    seenEnv.add(dedupe);
+    const area = areaLabel(e.file, titles);
+    entries.push({
+      groupKey: `file:${e.file}`,
+      singleTitle: `Env mismatch in ${area}`,
+      areaTitle: area,
+      whatIsWrong: `${e.name} in ${area} is ${issueLabel(e.issue).toLowerCase()}.`,
+      nodeIds: [e.file],
+      edgeId: null,
+      frameKind: "file",
+      impact: 300,
+      item: makeItem({
+        id: `env:${dedupe}`,
+        issueKey: "env_drift",
+        severity: "warning",
+        visual: { kind: "status", item: e.name, badge: issueLabel(e.issue), tone: "warning" },
+        agentPrompt: formatIssueForAgent({
+          issueKey: "env_drift",
+          title: issueLabel(e.issue),
+          severity: "Warning",
+          locations: [`${e.file}:${e.line}`],
+          detail: e.name,
+        }),
+      }),
+    });
+  }
+
+  const seenDoc = new Set<string>();
+  for (const d of snapshot.doc_drift) {
+    const dedupe = `${d.doc}:${d.kind}:${d.target}`;
+    if (seenDoc.has(dedupe)) continue;
+    seenDoc.add(dedupe);
+    const area = areaLabel(d.doc, titles);
+    entries.push({
+      groupKey: `file:${d.doc}`,
+      singleTitle: `Outdated doc in ${area}`,
+      areaTitle: area,
+      whatIsWrong: `A reference in ${area} points to a missing target.`,
+      nodeIds: [d.doc],
+      edgeId: null,
+      frameKind: "file",
+      impact: 200,
+      item: makeItem({
+        id: `doc:${dedupe}`,
+        issueKey: "doc_drift",
+        severity: "warning",
+        visual: { kind: "broken_link", left: area, right: d.target, tag: d.kind },
+        agentPrompt: formatIssueForAgent({
+          issueKey: "doc_drift",
+          severity: "Warning",
+          locations: [`${d.doc}:${d.line}`],
+          detail: `${d.kind} -> ${d.target}`,
+        }),
+      }),
+    });
+  }
+}
+
+function collectRawEntries(
+  snapshot: AtlasSnapshot,
+  graph: AtlasGraph | null,
+  titles: ReadonlyMap<string, string>,
+): RawEntry[] {
+  const entries: RawEntry[] = [];
+  appendUserRiskEntries(snapshot, graph, titles, entries);
+  appendStructureEntries(snapshot, graph, titles, entries);
+  appendCoreAndWasteEntries(snapshot, graph, titles, entries);
+  appendOutdatedEntries(snapshot, titles, entries);
+  return entries;
+}
+
+function compareEntries(a: RawEntry, b: RawEntry): number {
+  const aSev = a.item.severity === "danger" ? 0 : 1;
+  const bSev = b.item.severity === "danger" ? 0 : 1;
+  if (aSev !== bSev) return aSev - bSev;
+  if (a.impact !== b.impact) return b.impact - a.impact;
+  return a.item.id.localeCompare(b.item.id);
+}
+
+function groupEntries(entries: readonly RawEntry[]): IssueStory[] {
+  const groups = new Map<string, RawEntry[]>();
+  for (const entry of entries) {
+    const key = `${entry.item.categoryKey}:${entry.groupKey}`;
+    const list = groups.get(key);
+    if (list) list.push(entry);
+    else groups.set(key, [entry]);
+  }
+
+  const ranked: {
+    readonly story: IssueStory;
+    readonly maxImpact: number;
+    readonly sumImpact: number;
+  }[] = [];
+
+  for (const [key, rawList] of groups) {
+    const list = [...rawList].sort(compareEntries);
+    const first = list[0];
+    if (!first) continue;
+    const items = list.map((e) => e.item);
+    const meta = ISSUE_BUSINESS_META[first.item.issueKey];
+    const nodeIds = [...new Set(list.flatMap((e) => e.nodeIds))];
+    const edgeId = list.find((e) => e.edgeId !== null)?.edgeId ?? null;
+    const frameKind = list.some((e) => e.frameKind === "connection")
+      ? "connection"
+      : list.some((e) => e.frameKind === "file")
+        ? "file"
+        : "symbol";
+    const severity = items.some((i) => i.severity === "danger") ? "danger" : "warning";
+    let maxImpact = 0;
+    let sumImpact = 0;
+    for (const e of list) {
+      if (e.impact > maxImpact) maxImpact = e.impact;
+      sumImpact += e.impact;
+    }
+    ranked.push({
+      maxImpact,
+      sumImpact,
+      story: {
+        id: key,
+        issueKey: first.item.issueKey,
+        categoryKey: first.item.categoryKey,
+        categoryLabel: categoryByKey(first.item.categoryKey).title,
+        severity,
+        title: list.length === 1 ? first.singleTitle : first.areaTitle,
+        whatIsWrong: first.whatIsWrong,
+        whyItMatters: meta.whyItMatters,
+        shortFix: first.item.shortFix,
+        visual: first.item.visual,
+        items,
+        nodeIds,
+        edgeId,
+        frameKind,
+        agentPrompt: items.map((i) => i.agentPrompt).join("\n\n"),
+      },
+    });
+  }
+
+  ranked.sort((a, b) => {
+    if (a.sumImpact !== b.sumImpact) return b.sumImpact - a.sumImpact;
+    if (a.story.items.length !== b.story.items.length) {
+      return b.story.items.length - a.story.items.length;
+    }
+    const aSev = a.story.severity === "danger" ? 0 : 1;
+    const bSev = b.story.severity === "danger" ? 0 : 1;
+    if (aSev !== bSev) return aSev - bSev;
+    if (a.maxImpact !== b.maxImpact) return b.maxImpact - a.maxImpact;
+    return a.story.title.localeCompare(b.story.title);
+  });
+
+  return ranked.map((r) => r.story);
 }
 
 export function buildIssueStories(
@@ -446,16 +835,64 @@ export function buildIssueStories(
   query: string,
 ): readonly IssueStory[] {
   const titles = new Map(graph.nodes.map((n) => [n.id, n.title]));
-  const stories: IssueStory[] = [];
-  appendUserRiskStories(snapshot, graph, titles, stories);
-  appendStructureStories(snapshot, graph, titles, stories);
-  appendCoreAndWasteStories(snapshot, graph, titles, stories);
-  appendTechnicalStories(snapshot, titles, activeIssues, stories);
-
   const hasFilter = activeIssues.size > 0 && !activeIssues.has("all_issues");
   const needle = query.trim().toLowerCase();
-  return stories.filter((story) => {
-    if (hasFilter && !activeIssues.has(story.issueKey)) return false;
-    return includesNeedle(needle, story);
+  const filtered = collectRawEntries(snapshot, graph, titles).filter((entry) => {
+    if (hasFilter && !activeIssues.has(entry.item.issueKey)) return false;
+    if (!needle) return true;
+    return (
+      entry.singleTitle.toLowerCase().includes(needle) ||
+      entry.whatIsWrong.toLowerCase().includes(needle) ||
+      entry.item.label.toLowerCase().includes(needle) ||
+      entry.item.agentPrompt.toLowerCase().includes(needle) ||
+      entry.nodeIds.some((id) => id.toLowerCase().includes(needle))
+    );
   });
+  return groupEntries(filtered);
+}
+
+export function countTourStopsByCategory(
+  snapshot: AtlasSnapshot,
+): Readonly<Record<BusinessGroupKey, number>> {
+  const counts: Record<BusinessGroupKey, number> = {
+    live_risk: 0,
+    tangled: 0,
+    fragile_core: 0,
+    waste: 0,
+    outdated: 0,
+  };
+  for (const story of groupEntries(collectRawEntries(snapshot, null, EMPTY_TITLES))) {
+    counts[story.categoryKey] += 1;
+  }
+  return counts;
+}
+
+export function countTourSeverities(snapshot: AtlasSnapshot): {
+  readonly errors: number;
+  readonly warnings: number;
+} {
+  let errors = 0;
+  let warnings = 0;
+  for (const story of groupEntries(collectRawEntries(snapshot, null, EMPTY_TITLES))) {
+    if (story.severity === "danger") errors += 1;
+    else warnings += 1;
+  }
+  return { errors, warnings };
+}
+
+export function formatTourPromptForAgent(
+  snapshot: AtlasSnapshot,
+  activeCategory: BusinessGroupKey | null,
+): string {
+  const keys = activeCategory ? issueKeysForCategory(activeCategory) : null;
+  const stories = groupEntries(
+    collectRawEntries(snapshot, null, EMPTY_TITLES).filter(
+      (e) => !keys || keys.has(e.item.issueKey),
+    ),
+  );
+  if (stories.length === 0) return "# Atlas Fix Brief\n\nNo issues found.";
+  const header = activeCategory
+    ? `# Atlas Fix Brief: ${categoryByKey(activeCategory).title}`
+    : "# Atlas Fix Brief: All Issues";
+  return `${header}\n\n${stories.map((s) => s.agentPrompt).join("\n\n")}`;
 }

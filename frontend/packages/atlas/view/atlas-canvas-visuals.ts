@@ -1,5 +1,4 @@
 import type { Point, Rect } from "../../../shell/canvas/scene";
-import { TECHNICAL_ISSUE_KEYS } from "../model/business-copy";
 import { type edgeCurve, evalBezier } from "../scene/hit-index";
 import type { AtlasGraphEdge, AtlasGraphNode, AtlasIssueKey } from "../scene/types";
 
@@ -13,10 +12,12 @@ export type CellVisualKind =
   | "duplicates"
   | "technical";
 
+const OUTDATED_KEYS: readonly AtlasIssueKey[] = ["config_drift", "doc_drift", "env_drift"];
+
 export function primaryCellVisual(
   node: AtlasGraphNode | undefined,
   activeIssues: ReadonlySet<AtlasIssueKey> | undefined,
-  showTechnical: boolean | undefined,
+  _showTechnical: boolean | undefined,
 ): CellVisualKind | null {
   if (!node) return null;
   const issues = node.issues;
@@ -29,13 +30,19 @@ export function primaryCellVisual(
     if (activeIssues.has("unused_code") && (node.isDead || issues.has("unused_code"))) {
       return "unused_code";
     }
-    if (activeIssues.has("hotspots") && issues.has("hotspots")) return "hotspots";
+    if (
+      (activeIssues.has("hotspots") && issues.has("hotspots")) ||
+      (activeIssues.has("complexity") && issues.has("complexity")) ||
+      (activeIssues.has("untested") && issues.has("untested"))
+    ) {
+      return "hotspots";
+    }
     if (activeIssues.has("orphan_endpoint") && issues.has("orphan_endpoint")) {
       return "orphan_endpoint";
     }
     if (activeIssues.has("duplicates") && issues.has("duplicates")) return "duplicates";
-    for (const tech of TECHNICAL_ISSUE_KEYS) {
-      if (activeIssues.has(tech) && issues.has(tech)) return "technical";
+    for (const key of OUTDATED_KEYS) {
+      if (activeIssues.has(key) && issues.has(key)) return "technical";
     }
     return null;
   }
@@ -43,12 +50,12 @@ export function primaryCellVisual(
   if (issues.has("broken_call")) return "broken_call";
   if (node.isGod || issues.has("god_modules")) return "god_modules";
   if (node.isDead || issues.has("unused_code")) return "unused_code";
-  if (issues.has("hotspots")) return "hotspots";
+  if (issues.has("hotspots") || issues.has("complexity") || issues.has("untested")) {
+    return "hotspots";
+  }
   if (issues.has("orphan_endpoint")) return "orphan_endpoint";
-  if (showTechnical) {
-    for (const tech of TECHNICAL_ISSUE_KEYS) {
-      if (issues.has(tech)) return "technical";
-    }
+  for (const key of OUTDATED_KEYS) {
+    if (issues.has(key)) return "technical";
   }
   return null;
 }
@@ -276,7 +283,7 @@ export function drawEdgeVisual(
   lineWidth: number,
   edgeInvK: number,
   pulsePhase: number,
-  active: boolean,
+  _active: boolean,
   stateColor: string,
 ): string {
   if (edge.kind === "api_drift") {
@@ -347,7 +354,7 @@ export function drawEdgeVisual(
   const prev = evalBezier(curve, 0.88);
   const tip = evalBezier(curve, 0.94);
   drawArrowhead(ctx, tip, Math.atan2(tip.y - prev.y, tip.x - prev.x), 7.5 * edgeInvK);
-  if (active && pulsePhase > 0) {
+  if (pulsePhase > 0) {
     const pulse = evalBezier(curve, pulsePhase % 1);
     ctx.beginPath();
     ctx.arc(pulse.x, pulse.y, 3.2 * edgeInvK, 0, Math.PI * 2);

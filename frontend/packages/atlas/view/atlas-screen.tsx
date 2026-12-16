@@ -4,12 +4,13 @@ import { frameQueue } from "../../../shell/canvas/camera";
 import { isTextTarget } from "../../../shell/canvas/camera-input";
 import type { Rect } from "../../../shell/canvas/scene";
 import type { RouteBase } from "../../../shell/package";
+import { categoryByKey } from "../model/business-copy";
 import { buildFindingsIndex } from "../model/findings-index";
 import { type AtlasRoute, isAtlasRoute } from "../model/route";
 import type { AtlasSnapshot } from "../model/schema";
-import { buildIssueStories, type IssueStory } from "../model/tour";
+import { buildIssueStories, countTourSeverities, type IssueStory } from "../model/tour";
 import { buildGraphRenderIndex } from "../scene/hit-index";
-import { buildRawAtlasData, collectIssueCounts } from "../scene/layout";
+import { buildRawAtlasData } from "../scene/layout";
 import { buildAtlasGraphFromSim, type PhysicsSimulation } from "../scene/physics";
 import type { AtlasGraph } from "../scene/types";
 import {
@@ -65,16 +66,10 @@ function AtlasReady({
   readonly route: AtlasRoute;
 }) {
   const {
-    refresh,
+    activeCategory,
     activeIssues,
-    query,
-    hideTests,
-    setHideTests,
-    showAllProblemLinks,
-    setShowAllProblemLinks,
+    clearCategory,
     tourActive,
-    exitTour,
-    showTechnical,
     tourIndex,
     setTourTotal,
     stepTour,
@@ -86,34 +81,38 @@ function AtlasReady({
   const layoutCacheRef = useRef<{
     raw: ReturnType<typeof buildRawAtlasData>;
     tidy: number;
-    byHideTests: Map<boolean, { sim: PhysicsSimulation; settledGraph: AtlasGraph }>;
+    sim: PhysicsSimulation;
+    settledGraph: AtlasGraph;
   } | null>(null);
 
   const rawData = useMemo(() => buildRawAtlasData(snapshot), [snapshot]);
   const findingsIndex = useMemo(() => buildFindingsIndex(snapshot), [snapshot]);
-  const issueSummary = useMemo(() => collectIssueCounts(snapshot), [snapshot]);
+  const issueSummary = useMemo(() => countTourSeverities(snapshot), [snapshot]);
   const matchResult = useMemo(
-    () => matchingRawNodeIds(rawData.rawNodes, activeIssues, query),
-    [rawData.rawNodes, activeIssues, query],
+    () => matchingRawNodeIds(rawData.rawNodes, activeIssues, ""),
+    [rawData.rawNodes, activeIssues],
   );
   const highlightedNodes = matchResult?.matched ?? null;
   const directMatchedNodes = matchResult?.direct ?? null;
 
   const { sim, settledGraph } = useMemo(() => {
     if (
-      !layoutCacheRef.current ||
-      layoutCacheRef.current.raw !== rawData ||
-      layoutCacheRef.current.tidy !== tidyNonce
+      layoutCacheRef.current &&
+      layoutCacheRef.current.raw === rawData &&
+      layoutCacheRef.current.tidy === tidyNonce
     ) {
-      layoutCacheRef.current = { raw: rawData, tidy: tidyNonce, byHideTests: new Map() };
+      return layoutCacheRef.current;
     }
-    const cached = layoutCacheRef.current.byHideTests.get(hideTests);
-    if (cached) return cached;
-    const createdSim = createViewPhysicsSim(rawData, { hideTests });
-    const entry = { sim: createdSim, settledGraph: buildAtlasGraphFromSim(createdSim) };
-    layoutCacheRef.current.byHideTests.set(hideTests, entry);
+    const createdSim = createViewPhysicsSim(rawData, { hideTests: false });
+    const entry = {
+      raw: rawData,
+      tidy: tidyNonce,
+      sim: createdSim,
+      settledGraph: buildAtlasGraphFromSim(createdSim),
+    };
+    layoutCacheRef.current = entry;
     return entry;
-  }, [rawData, hideTests, tidyNonce]);
+  }, [rawData, tidyNonce]);
 
   const { graph, wake: wakePhysics } = useLivePhysics(sim, settledGraph);
 
@@ -145,9 +144,9 @@ function AtlasReady({
         index,
         selectedNodeId: activeNode?.id ?? null,
         activeIssues,
-        showAllProblemLinks,
+        showAllProblemLinks: true,
       }),
-    [graph, index, activeNode, activeIssues, showAllProblemLinks],
+    [graph, index, activeNode, activeIssues],
   );
   const visibleEdgeIds = useMemo(() => new Set(scene.edges.map((e) => e.id)), [scene.edges]);
   const visibleEdges = useMemo(
@@ -162,8 +161,8 @@ function AtlasReady({
   const activeEdge = selectedEdgeId ? (edgeById.get(selectedEdgeId) ?? null) : null;
 
   const stories = useMemo(
-    () => buildIssueStories(snapshot, graph, activeIssues, query),
-    [snapshot, graph, activeIssues, query],
+    () => buildIssueStories(snapshot, graph, activeIssues, ""),
+    [snapshot, graph, activeIssues],
   );
   const activeStory =
     tourActive && stories.length > 0 ? (stories[tourIndex % stories.length] ?? null) : null;
@@ -173,9 +172,19 @@ function AtlasReady({
   );
   const effectiveVisibleEdges = useMemo(() => {
     if (!activeStory) return visibleEdges;
-    if (!activeStory.edgeId) return [];
-    const found = edgeById.get(activeStory.edgeId);
-    return found ? [found] : [];
+    if (activeStory.edgeId) {
+      const found = edgeById.get(activeStory.edgeId);
+      return found ? [found] : [];
+    }
+    if (activeStory.categoryKey === "fragile_core" && activeStory.nodeIds[0]) {
+      const targetId = activeStory.nodeIds[0];
+      return visibleEdges.filter((e) => e.from === targetId || e.to === targetId);
+    }
+    if (activeStory.nodeIds.length > 1) {
+      const set = new Set(activeStory.nodeIds);
+      return visibleEdges.filter((e) => set.has(e.from) && set.has(e.to));
+    }
+    return [];
   }, [activeStory, visibleEdges, edgeById]);
 
   const panelOpen = activeStory !== null || activeNode !== null || activeEdge !== null;
@@ -228,7 +237,11 @@ function AtlasReady({
   const lastFramedRef = useRef<string | null>(null);
   useEffect(() => {
     if (!activeStory) {
-      lastFramedRef.current = null;
+      if (lastFramedRef.current !== null) {
+        lastFramedRef.current = null;
+        setSelectedNodeId(null);
+        setSelectedEdgeId(null);
+      }
       return;
     }
     const key = `${activeStory.id}:${tourIndex}`;
@@ -252,7 +265,7 @@ function AtlasReady({
         stepTour(-1);
       } else if (event.key === "Escape") {
         event.preventDefault();
-        exitTour();
+        clearCategory();
         setSelectedNodeId(null);
         setSelectedEdgeId(null);
         probe.current?.fit();
@@ -260,7 +273,7 @@ function AtlasReady({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [tourActive, stories.length, stepTour, exitTour]);
+  }, [tourActive, stories.length, stepTour, clearCategory]);
 
   const focusNode = (id: string) => {
     setSelectedNodeId(id);
@@ -268,16 +281,16 @@ function AtlasReady({
     focusRectFor(id);
   };
 
-  const layoutKey = `${hideTests}:${tidyNonce}`;
+  const activeCategoryLabel = activeCategory ? categoryByKey(activeCategory).title : null;
+  const layoutKey = `all:${tidyNonce}`;
 
   return (
     <div className="editor atlas-stage">
       <AtlasHud
-        showAllProblemLinks={showAllProblemLinks}
-        onShowAllProblemLinksChange={setShowAllProblemLinks}
-        hideTests={hideTests}
-        onHideTestsChange={setHideTests}
-        onRefresh={refresh}
+        activeCategoryLabel={activeCategoryLabel}
+        tourIndex={tourIndex}
+        tourTotal={stories.length}
+        onStepTour={stepTour}
         errorCount={issueSummary.errors}
         warningCount={issueSummary.warnings}
         highlightedCount={directMatchedNodes ? directMatchedNodes.size : null}
@@ -294,52 +307,27 @@ function AtlasReady({
         selectedEdgeId={selectedEdgeId}
         visibleEdges={effectiveVisibleEdges}
         activeIssues={activeIssues}
-        showTechnical={showTechnical}
+        showTechnical
         storyNodeIds={storyNodeIds}
         panelOpen={panelOpen}
         onWakePhysics={wakePhysics}
         onTidy={() => setTidyNonce((n) => n + 1)}
         onSelectNode={(id) => {
-          exitTour();
+          clearCategory();
           setSelectedNodeId(id);
           setSelectedEdgeId(null);
         }}
         onSelectEdge={(id) => {
-          exitTour();
+          clearCategory();
           setSelectedEdgeId(id);
           setSelectedNodeId(null);
         }}
         onClear={() => {
-          exitTour();
+          clearCategory();
           setSelectedNodeId(null);
           setSelectedEdgeId(null);
         }}
       />
-      {activeStory ? (
-        <nav className="atlas-presentation-bar float" data-no-pan aria-label="Issue tour">
-          <Button type="button" className="atlas-hud-btn" onClick={() => stepTour(-1)}>
-            Previous
-          </Button>
-          <span className="atlas-presentation-status">
-            {(tourIndex % stories.length) + 1} of {stories.length} · {activeStory.categoryLabel}
-          </span>
-          <Button type="button" className="atlas-hud-btn" onClick={() => stepTour(1)}>
-            Next
-          </Button>
-          <Button
-            type="button"
-            className="atlas-clear-btn"
-            onClick={() => {
-              exitTour();
-              setSelectedNodeId(null);
-              setSelectedEdgeId(null);
-              probe.current?.fit();
-            }}
-          >
-            Overview
-          </Button>
-        </nav>
-      ) : null}
       <div className="panel-slot" data-open={panelOpen ? "" : undefined} inert={!panelOpen}>
         <AtlasInspector
           snapshot={snapshot}
@@ -352,7 +340,7 @@ function AtlasReady({
           onFocusNode={focusNode}
           onFrameNode={focusRectFor}
           onClose={() => {
-            exitTour();
+            clearCategory();
             setSelectedNodeId(null);
             setSelectedEdgeId(null);
           }}

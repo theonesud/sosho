@@ -2,14 +2,15 @@ import { describe, expect, it } from "vitest";
 import type { AtlasGraphEdge, AtlasGraphNode } from "../scene/types";
 import {
   BUSINESS_GROUPS,
+  categoryIssueCounts,
   formatFilteredIssuesForAgent,
   formatIssueForAgent,
   formatNodeFindingsForAgent,
   healthVerdict,
+  issueKeysForCategory,
   PRIMARY_BUSINESS_KEYS,
   plainEdgeLabel,
   summarizeNodeIssues,
-  TECHNICAL_ISSUE_KEYS,
 } from "./business-copy";
 import { EMPTY_FINDINGS_BUCKET, type FindingsBucket } from "./findings-index";
 import type { AtlasSnapshot } from "./schema";
@@ -122,9 +123,40 @@ describe("atlas business copy and agent export", () => {
     expect(filtered).toContain("# Filtered Atlas Fix Brief");
     expect(filtered).toContain("GET /api/missing");
 
-    expect(BUSINESS_GROUPS).toHaveLength(4);
+    expect(BUSINESS_GROUPS).toHaveLength(5);
+    expect(PRIMARY_BUSINESS_KEYS).toHaveLength(16);
     expect(PRIMARY_BUSINESS_KEYS).toContain("public_secret");
-    expect(TECHNICAL_ISSUE_KEYS).toContain("complexity");
-    expect(PRIMARY_BUSINESS_KEYS).not.toContain("complexity");
+    expect(PRIMARY_BUSINESS_KEYS).toContain("complexity");
+    expect(issueKeysForCategory("live_risk")).toEqual(
+      new Set(["broken_call", "type_drift", "public_secret"]),
+    );
+    expect(issueKeysForCategory(null)).toEqual(new Set());
+
+    const catCounts = categoryIssueCounts({
+      all_issues: 0,
+      broken_call: 1,
+      type_drift: 2,
+      public_secret: 1,
+      arch_violations: 1,
+      cycles: 0,
+      hidden_coupling: 2,
+      god_modules: 1,
+      complexity: 3,
+      hotspots: 1,
+      untested: 2,
+      duplicates: 1,
+      orphan_endpoint: 1,
+      unused_code: 2,
+      config_drift: 1,
+      env_drift: 3,
+      doc_drift: 1,
+    });
+    expect(catCounts).toEqual({
+      live_risk: 4,
+      tangled: 3,
+      fragile_core: 7,
+      waste: 4,
+      outdated: 4,
+    });
   });
 });

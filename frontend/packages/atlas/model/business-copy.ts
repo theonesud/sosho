@@ -14,11 +14,7 @@ import {
 import { isRealTypeDrift, issueLabel } from "./labels";
 import type { AtlasSnapshot } from "./schema";
 
-export type BusinessGroupKey =
-  | "user_risk"
-  | "structure_risk"
-  | "fragile_core"
-  | "maintenance_waste";
+export type BusinessGroupKey = "live_risk" | "tangled" | "fragile_core" | "waste" | "outdated";
 
 export type RealIssueKey = Exclude<AtlasIssueKey, "all_issues">;
 
@@ -30,6 +26,7 @@ export interface IssueBusinessMeta {
   readonly subtitle: string;
   readonly whyItMatters: string;
   readonly howToSolve: string;
+  readonly shortFix: string;
 }
 
 export const ISSUE_BUSINESS_META: Readonly<Record<RealIssueKey, IssueBusinessMeta>> = {
@@ -37,28 +34,31 @@ export const ISSUE_BUSINESS_META: Readonly<Record<RealIssueKey, IssueBusinessMet
     key: "broken_call",
     label: "Broken API call",
     tone: "danger",
-    group: "user_risk",
+    group: "live_risk",
     subtitle: "Screen calls a backend route that does not exist",
     whyItMatters: "A screen action can fail for users.",
     howToSolve: "Point the screen request to an active backend route, or restore the absent route.",
+    shortFix: "Point to active service or restore.",
   },
   type_drift: {
     key: "type_drift",
     label: "API data mismatch",
     tone: "danger",
-    group: "user_risk",
+    group: "live_risk",
     subtitle: "Frontend and backend disagree on field names or types",
     whyItMatters: "A screen can show blank or wrong data.",
     howToSolve: "Align the field name and type on both sides, then run the contract check.",
+    shortFix: "Match field on both sides.",
   },
   public_secret: {
     key: "public_secret",
     label: "Leaked secret env",
     tone: "danger",
-    group: "user_risk",
+    group: "live_risk",
     subtitle: "Private key or secret exposed to browser code",
     whyItMatters: "Anyone inspecting the app can read private credentials.",
     howToSolve: "Move the secret read to a backend service and keep it out of client bundles.",
+    shortFix: "Move secret to server.",
   },
   hotspots: {
     key: "hotspots",
@@ -68,42 +68,47 @@ export const ISSUE_BUSINESS_META: Readonly<Record<RealIssueKey, IssueBusinessMet
     subtitle: "Edited often with many links and low test coverage",
     whyItMatters: "Frequent edits here carry high regression risk.",
     howToSolve: "Split out one responsibility and add a test for the main user path.",
+    shortFix: "Split area and add test.",
   },
   hidden_coupling: {
     key: "hidden_coupling",
     label: "Hidden co-change",
     tone: "warning",
-    group: "maintenance_waste",
+    group: "tangled",
     subtitle: "Two separate files always change together",
     whyItMatters: "An edit in one file can silently break the other file.",
     howToSolve: "Share one contract or helper between both files, or document the link.",
+    shortFix: "Share one common helper.",
   },
   untested: {
     key: "untested",
     label: "Untested code",
     tone: "warning",
-    group: "maintenance_waste",
+    group: "fragile_core",
     subtitle: "Code has zero test reach and zero coverage hits",
     whyItMatters: "Edits here have no automated safety check.",
     howToSolve: "Add one user journey test for this flow before the next edit.",
+    shortFix: "Add 1 safety test.",
   },
   arch_violations: {
     key: "arch_violations",
     label: "Architecture violation",
     tone: "danger",
-    group: "structure_risk",
+    group: "tangled",
     subtitle: "Import crosses a forbidden layer boundary",
     whyItMatters: "Layers become tangled and harder to change safely.",
     howToSolve: "Move the shared logic to a lower layer or pass data through the boundary.",
+    shortFix: "Remove direct link.",
   },
   cycles: {
     key: "cycles",
     label: "Dependency cycle",
     tone: "danger",
-    group: "structure_risk",
+    group: "tangled",
     subtitle: "Files import each other in a loop",
     whyItMatters: "Small edits can trigger ripple failures across modules.",
     howToSolve: "Move the shared logic into a small third module that both sides import.",
+    shortFix: "Extract shared part to break loop.",
   },
   god_modules: {
     key: "god_modules",
@@ -113,86 +118,117 @@ export const ISSUE_BUSINESS_META: Readonly<Record<RealIssueKey, IssueBusinessMet
     subtitle: "One file holds too many lines and links",
     whyItMatters: "Changes take longer and can break unrelated features.",
     howToSolve: "Split one cohesive feature into its own smaller file.",
+    shortFix: "Split into smaller files.",
   },
   complexity: {
     key: "complexity",
     label: "High complexity",
     tone: "danger",
-    group: "maintenance_waste",
+    group: "fragile_core",
     subtitle: "Long or deeply nested logic that is hard to read",
     whyItMatters: "Complex code slows down reviews and hides edge-case bugs.",
     howToSolve: "Extract small helper functions and return early on invalid cases.",
+    shortFix: "Extract small helper functions.",
   },
   duplicates: {
     key: "duplicates",
     label: "Duplicate code",
     tone: "warning",
-    group: "maintenance_waste",
+    group: "waste",
     subtitle: "Same logic block copied across files",
     whyItMatters: "A fix in one copy can miss the other copy.",
     howToSolve: "Extract the shared logic into one helper and reuse it in both places.",
+    shortFix: "Merge into 1 shared helper.",
   },
   unused_code: {
     key: "unused_code",
     label: "Unused code",
     tone: "warning",
-    group: "maintenance_waste",
+    group: "waste",
     subtitle: "Dead symbols or code used only in tests",
     whyItMatters: "Unused code adds noise and slows down every scan and edit.",
     howToSolve: "Delete dead code, or move test-only helpers into the test folder.",
+    shortFix: "Delete unused item.",
   },
   orphan_endpoint: {
     key: "orphan_endpoint",
     label: "Unused endpoint",
     tone: "warning",
-    group: "maintenance_waste",
+    group: "waste",
     subtitle: "Backend route has no frontend caller",
     whyItMatters: "Unconnected routes expand the surface that the team must maintain.",
     howToSolve: "Connect the intended caller or remove the unused route.",
+    shortFix: "Delete or connect endpoint.",
   },
   config_drift: {
     key: "config_drift",
     label: "Configuration drift",
     tone: "warning",
-    group: "maintenance_waste",
+    group: "outdated",
     subtitle: "Config file points to a missing target",
     whyItMatters: "Builds or deploys can fail when config paths fall out of date.",
     howToSolve: "Update the config reference to match the current file or key.",
+    shortFix: "Update reference or delete entry.",
   },
   doc_drift: {
     key: "doc_drift",
     label: "Documentation drift",
     tone: "warning",
-    group: "maintenance_waste",
+    group: "outdated",
     subtitle: "Doc link or reference points to a missing target",
     whyItMatters: "Outdated docs mislead engineers and agents.",
     howToSolve: "Update or remove the broken reference in the markdown file.",
+    shortFix: "Update reference or delete entry.",
   },
   env_drift: {
     key: "env_drift",
     label: "Environment variable drift",
     tone: "warning",
-    group: "maintenance_waste",
+    group: "outdated",
     subtitle: "Env variable is missing, unused, or exposed to browser code",
     whyItMatters: "Missing or leaked env values can break deploys or expose secrets.",
     howToSolve: "Define missing variables in env config and keep secrets on the backend.",
+    shortFix: "Add setting or remove entry.",
   },
 };
 
 export interface BusinessGroupDef {
   readonly key: BusinessGroupKey;
   readonly title: string;
+  readonly tone: AtlasSeverity;
   readonly items: readonly RealIssueKey[];
 }
 
 export const BUSINESS_GROUPS: readonly BusinessGroupDef[] = [
-  { key: "user_risk", title: "User risk", items: ["broken_call", "type_drift", "public_secret"] },
-  { key: "structure_risk", title: "Structure risk", items: ["arch_violations", "cycles"] },
-  { key: "fragile_core", title: "Fragile core", items: ["god_modules", "hotspots"] },
   {
-    key: "maintenance_waste",
-    title: "Maintenance waste",
+    key: "live_risk",
+    title: "Live user and security risks",
+    tone: "danger",
+    items: ["broken_call", "type_drift", "public_secret"],
+  },
+  {
+    key: "tangled",
+    title: "Tangled connections",
+    tone: "danger",
+    items: ["arch_violations", "cycles", "hidden_coupling"],
+  },
+  {
+    key: "fragile_core",
+    title: "Fragile core",
+    tone: "warning",
+    items: ["god_modules", "complexity", "hotspots", "untested"],
+  },
+  {
+    key: "waste",
+    title: "Waste and duplication",
+    tone: "warning",
     items: ["duplicates", "orphan_endpoint", "unused_code"],
+  },
+  {
+    key: "outdated",
+    title: "Outdated setup and guides",
+    tone: "warning",
+    items: ["config_drift", "env_drift", "doc_drift"],
   },
 ];
 
@@ -200,33 +236,43 @@ export const PRIMARY_BUSINESS_KEYS: readonly RealIssueKey[] = BUSINESS_GROUPS.fl
   (g) => g.items,
 );
 
-export const TECHNICAL_ISSUE_KEYS: readonly RealIssueKey[] = [
-  "complexity",
-  "doc_drift",
-  "config_drift",
-  "env_drift",
-  "untested",
-  "hidden_coupling",
-];
+const GROUP_BY_KEY = new Map<BusinessGroupKey, BusinessGroupDef>(
+  BUSINESS_GROUPS.map((g) => [g.key, g]),
+);
 
-export interface FilterPreset {
-  readonly id: string;
-  readonly label: string;
-  readonly keys: readonly RealIssueKey[];
+export function categoryByKey(key: BusinessGroupKey): BusinessGroupDef {
+  return (
+    GROUP_BY_KEY.get(key) ??
+    BUSINESS_GROUPS[0] ?? {
+      key: "live_risk",
+      title: "Live user and security risks",
+      tone: "danger",
+      items: [],
+    }
+  );
 }
 
-export const FILTER_PRESETS: readonly FilterPreset[] = [
-  {
-    id: "release_blockers",
-    label: "Release blockers",
-    keys: ["broken_call", "type_drift", "public_secret", "arch_violations", "cycles"],
-  },
-  {
-    id: "quick_cleanup",
-    label: "Quick cleanup",
-    keys: ["duplicates", "orphan_endpoint", "unused_code"],
-  },
-];
+export function categoryForIssueKey(key: RealIssueKey): BusinessGroupDef {
+  return categoryByKey(ISSUE_BUSINESS_META[key].group);
+}
+
+export function issueKeysForCategory(key: BusinessGroupKey | null): ReadonlySet<AtlasIssueKey> {
+  if (!key) return new Set();
+  return new Set(categoryByKey(key).items);
+}
+
+export function categoryIssueCounts(
+  counts: Readonly<Record<AtlasIssueKey, number>>,
+): Readonly<Record<BusinessGroupKey, number>> {
+  return {
+    live_risk: counts.broken_call + counts.type_drift + counts.public_secret,
+    tangled: counts.arch_violations + counts.cycles + counts.hidden_coupling,
+    fragile_core: counts.god_modules + counts.complexity + counts.hotspots + counts.untested,
+    waste: counts.duplicates + counts.orphan_endpoint + counts.unused_code,
+    outdated:
+      counts.config_drift + Math.max(0, counts.env_drift - counts.public_secret) + counts.doc_drift,
+  };
+}
 
 export function healthVerdict(
   errors: number,

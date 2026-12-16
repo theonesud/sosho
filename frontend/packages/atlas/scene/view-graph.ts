@@ -260,20 +260,10 @@ function worstEdgeSeverity(edges: readonly AtlasGraphEdge[]): AtlasSeverity {
 
 function bundleEndpoint(
   id: string,
-  selectedNodeId: string | null,
+  _selectedNodeId: string | null,
   index: GraphRenderIndex,
 ): string {
-  if (selectedNodeId) {
-    const selectedMembers = index.memberSetByHullId.get(selectedNodeId);
-    if (id === selectedNodeId || selectedMembers?.has(id)) return selectedNodeId;
-  }
-  const node = index.nodeById.get(id);
-  const selectedNode = selectedNodeId ? index.nodeById.get(selectedNodeId) : undefined;
-  if (selectedNode?.kind === "folder") {
-    if (node?.unit && index.nodeById.has(node.unit)) return node.unit;
-    return node?.filePath ?? id;
-  }
-  return node?.filePath ?? id;
+  return index.nodeById.get(id)?.filePath ?? id;
 }
 
 function createBundleEdge(

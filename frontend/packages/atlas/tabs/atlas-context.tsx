@@ -1,6 +1,15 @@
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { ApiError } from "../../../shell/api/http";
 import { fetchAtlasSnapshot } from "../api/client";
+import { type BusinessGroupKey, issueKeysForCategory } from "../model/business-copy";
 import type { AtlasSnapshot } from "../model/schema";
 import type { AtlasIssueKey } from "../scene/types";
 
@@ -13,21 +22,11 @@ export type AtlasLoadState =
 interface AtlasContextValue {
   readonly state: AtlasLoadState;
   readonly refresh: () => void;
+  readonly activeCategory: BusinessGroupKey | null;
   readonly activeIssues: ReadonlySet<AtlasIssueKey>;
-  readonly toggleIssue: (key: AtlasIssueKey) => void;
-  readonly setIssues: (keys: readonly AtlasIssueKey[]) => void;
-  readonly clearIssues: () => void;
-  readonly query: string;
-  readonly setQuery: (value: string) => void;
-  readonly hideTests: boolean;
-  readonly setHideTests: (value: boolean) => void;
-  readonly showAllProblemLinks: boolean;
-  readonly setShowAllProblemLinks: (value: boolean) => void;
+  readonly selectCategory: (key: BusinessGroupKey) => void;
+  readonly clearCategory: () => void;
   readonly tourActive: boolean;
-  readonly startTour: () => void;
-  readonly exitTour: () => void;
-  readonly showTechnical: boolean;
-  readonly setShowTechnical: (value: boolean) => void;
   readonly tourIndex: number;
   readonly tourTotal: number;
   readonly setTourTotal: (total: number) => void;
@@ -61,67 +60,29 @@ function useSnapshotLoader(nonce: number, setState: (next: AtlasLoadState) => vo
 
 export function AtlasProvider({ children }: { readonly children: ReactNode }) {
   const [state, setState] = useState<AtlasLoadState>({ kind: "loading" });
-  const [activeIssues, setActiveIssues] = useState<ReadonlySet<AtlasIssueKey>>(() => new Set());
-  const [query, setQuery] = useState("");
-  const [hideTests, setHideTests] = useState(false);
-  const [showAllProblemLinks, setShowAllProblemLinks] = useState(false);
-  const [tourActive, setTourActive] = useState(false);
-  const [showTechnical, setShowTechnical] = useState(false);
+  const [activeCategory, setActiveCategory] = useState<BusinessGroupKey | null>(null);
   const [tourIndex, setTourIndex] = useState(0);
   const [tourTotal, setTourTotal] = useState(0);
   const [nonce, setNonce] = useState(0);
 
   useSnapshotLoader(nonce, setState);
 
+  const activeIssues = useMemo(() => issueKeysForCategory(activeCategory), [activeCategory]);
+  const tourActive = activeCategory !== null;
+
   const refresh = useCallback(() => {
     setState({ kind: "loading" });
     setNonce((n) => n + 1);
   }, []);
 
-  const toggleIssue = useCallback((key: AtlasIssueKey) => {
+  const selectCategory = useCallback((key: BusinessGroupKey) => {
     setTourIndex(0);
-    setActiveIssues((prev) => {
-      if (key === "all_issues") {
-        const next = prev.has("all_issues")
-          ? new Set<AtlasIssueKey>()
-          : new Set<AtlasIssueKey>(["all_issues"]);
-        setTourActive(next.size > 0);
-        return next;
-      }
-      const next = new Set(prev);
-      next.delete("all_issues");
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      setTourActive(next.size > 0);
-      return next;
-    });
+    setActiveCategory((prev) => (prev === key ? null : key));
   }, []);
 
-  const clearIssues = useCallback(() => {
+  const clearCategory = useCallback(() => {
     setTourIndex(0);
-    setTourActive(false);
-    setActiveIssues(new Set());
-  }, []);
-
-  const setIssues = useCallback((keys: readonly AtlasIssueKey[]) => {
-    setTourIndex(0);
-    setTourActive(keys.length > 0);
-    setActiveIssues(new Set(keys));
-  }, []);
-
-  const startTour = useCallback(() => {
-    setTourIndex(0);
-    setTourActive(true);
-  }, []);
-
-  const exitTour = useCallback(() => {
-    setTourActive(false);
-    setTourIndex(0);
-  }, []);
-
-  const setQueryReset = useCallback((value: string) => {
-    setTourIndex(0);
-    setQuery(value);
+    setActiveCategory(null);
   }, []);
 
   const stepTour = useCallback(
@@ -137,21 +98,11 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
       value={{
         state,
         refresh,
+        activeCategory,
         activeIssues,
-        toggleIssue,
-        setIssues,
-        clearIssues,
-        query,
-        setQuery: setQueryReset,
-        hideTests,
-        setHideTests,
-        showAllProblemLinks,
-        setShowAllProblemLinks,
+        selectCategory,
+        clearCategory,
         tourActive,
-        startTour,
-        exitTour,
-        showTechnical,
-        setShowTechnical,
         tourIndex,
         tourTotal,
         setTourTotal,

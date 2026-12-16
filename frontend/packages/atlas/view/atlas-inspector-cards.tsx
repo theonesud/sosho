@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ISSUE_BUSINESS_META, type RealIssueKey } from "../model/business-copy";
+import type { IssueVisual } from "../model/tour";
 
 const DEFAULT_CAP = 12;
 
@@ -83,20 +84,107 @@ export function CappedSection<T>({
   );
 }
 
+export function IssueVisualBlock({ visual }: { readonly visual: IssueVisual }) {
+  if (visual.kind === "broken_link") {
+    return (
+      <div className="atlas-visual-row" data-tone="danger">
+        <span className="atlas-visual-chip">{visual.left}</span>
+        <span className="atlas-visual-break" aria-hidden="true">
+          ──✕──
+        </span>
+        <span className="atlas-visual-chip" data-missing>
+          {visual.right}
+        </span>
+        {visual.tag ? <span className="atlas-visual-tag">{visual.tag}</span> : null}
+      </div>
+    );
+  }
+  if (visual.kind === "mismatch") {
+    return (
+      <div className="atlas-visual-cols">
+        <div className="atlas-visual-col">
+          <span className="atlas-visual-label">{visual.leftLabel}</span>
+          <span className="atlas-visual-val" data-tone="danger">
+            {visual.leftValue}
+          </span>
+        </div>
+        <span className="atlas-visual-vs">vs</span>
+        <div className="atlas-visual-col">
+          <span className="atlas-visual-label">{visual.rightLabel}</span>
+          <span className="atlas-visual-val" data-tone="danger">
+            {visual.rightValue}
+          </span>
+        </div>
+      </div>
+    );
+  }
+  if (visual.kind === "secret") {
+    return (
+      <div className="atlas-visual-row" data-tone="danger">
+        <span className="atlas-visual-chip mono">{visual.keyName}</span>
+        <span className="atlas-visual-break" aria-hidden="true">
+          ──▶
+        </span>
+        <span className="atlas-visual-chip" data-missing>
+          {visual.target}
+        </span>
+      </div>
+    );
+  }
+  if (visual.kind === "loop") {
+    return (
+      <div className="atlas-visual-loop">
+        {[...visual.steps, visual.steps[0] ?? ""].filter(Boolean).join(" → ")}
+      </div>
+    );
+  }
+  if (visual.kind === "pair") {
+    return (
+      <div className="atlas-visual-row">
+        <span className="atlas-visual-chip">{visual.left}</span>
+        <span className="atlas-visual-sym">{visual.symbol}</span>
+        <span className="atlas-visual-chip">{visual.right}</span>
+        <span className="atlas-visual-tag">{visual.badge}</span>
+      </div>
+    );
+  }
+  if (visual.kind === "stats") {
+    return (
+      <div className="atlas-visual-stats">
+        {visual.stats.map((s) => (
+          <div key={s.label} className="atlas-visual-stat" data-risky={s.risky ? "" : undefined}>
+            <span className="atlas-visual-label">{s.label}</span>
+            <span className="atlas-visual-val">{s.value}</span>
+          </div>
+        ))}
+      </div>
+    );
+  }
+  return (
+    <div className="atlas-visual-row" data-tone={visual.tone}>
+      <span className="atlas-visual-chip">{visual.item}</span>
+      <span className="atlas-visual-tag" data-tone={visual.tone}>
+        {visual.badge}
+      </span>
+    </div>
+  );
+}
+
 export function IssueCard({
   issueKey,
   tone,
   pillLabel,
-  agentText,
-  whatIsWrong,
+  visual,
+  shortFix,
   jumpTo,
   onFocusNode,
 }: {
   readonly issueKey: RealIssueKey;
   readonly tone: "danger" | "warning";
   readonly pillLabel: string;
-  readonly agentText: string;
-  readonly whatIsWrong?: string | undefined;
+  readonly agentText?: string | undefined;
+  readonly visual?: IssueVisual | undefined;
+  readonly shortFix?: string | undefined;
   readonly jumpTo?: string | undefined;
   readonly onFocusNode?: ((id: string) => void) | undefined;
 }) {
@@ -107,14 +195,9 @@ export function IssueCard({
         <span className="atlas-pill" data-tone={tone}>
           {pillLabel}
         </span>
-        <CopyButton value={agentText} label="Copy fix prompt for agent" />
       </div>
-      <div className="atlas-card-why">
-        <strong>What is wrong:</strong> {whatIsWrong ?? meta.subtitle}
-      </div>
-      <div className="atlas-card-fix">
-        <strong>Why it matters:</strong> {meta.whyItMatters}
-      </div>
+      {visual ? <IssueVisualBlock visual={visual} /> : null}
+      <div className="atlas-short-fix">{shortFix ?? meta.shortFix}</div>
       {jumpTo && onFocusNode ? (
         <button
           type="button"

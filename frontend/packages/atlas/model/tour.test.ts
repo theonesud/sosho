@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { buildUnifiedGraph } from "../scene/layout";
 import type { AtlasSnapshot } from "./schema";
-import { buildIssueStories } from "./tour";
+import {
+  buildIssueStories,
+  countTourSeverities,
+  countTourStopsByCategory,
+  formatTourPromptForAgent,
+} from "./tour";
 
 const baseSnapshot: AtlasSnapshot = {
   meta: { generated_at: "2026-01-01T00:00:00Z", deep: true, counts: {} },
@@ -141,8 +146,8 @@ describe("buildIssueStories", () => {
     const stories = buildIssueStories(baseSnapshot, graph, new Set(), "");
 
     expect(stories.map((s) => s.issueKey)).toEqual([
-      "broken_call",
       "type_drift",
+      "broken_call",
       "god_modules",
       "hotspots",
       "hotspots",
@@ -153,9 +158,86 @@ describe("buildIssueStories", () => {
     expect(hotspots[1]?.nodeIds).toEqual(["frontend/shell/b.ts"]);
 
     const typeStory = stories.find((s) => s.issueKey === "type_drift");
+    expect(typeStory?.categoryKey).toBe("live_risk");
     expect(typeStory?.frameKind).toBe("connection");
+    expect(typeStory?.visual.kind).toBe("mismatch");
+    expect(typeStory?.shortFix).toBe("Match field on both sides.");
     expect(typeStory?.whatIsWrong).not.toContain("backend/routes/a.py");
     expect(typeStory?.agentPrompt).toContain("backend/routes/a.py:10");
     expect(typeStory?.agentPrompt).toContain("make test FAST=1");
+
+    const liveRiskOnly = buildIssueStories(
+      baseSnapshot,
+      graph,
+      new Set(["broken_call", "type_drift", "public_secret"]),
+      "",
+    );
+    expect(liveRiskOnly.every((s) => s.categoryKey === "live_risk")).toBe(true);
+    expect(liveRiskOnly).toHaveLength(2);
+    expect(typeStory?.items).toHaveLength(2);
+
+    const stopCounts = countTourStopsByCategory(baseSnapshot);
+    expect(stopCounts).toEqual({
+      live_risk: 2,
+      tangled: 0,
+      fragile_core: 3,
+      waste: 0,
+      outdated: 0,
+    });
+    expect(countTourSeverities(baseSnapshot)).toEqual({ errors: 3, warnings: 2 });
+
+    const combined = formatTourPromptForAgent(baseSnapshot, "live_risk");
+    expect(combined).toContain("# Atlas Fix Brief: Live user and security risks");
+    expect(combined).toContain("POST /missing");
+
+    const dupRouteSnapshot: AtlasSnapshot = {
+      ...baseSnapshot,
+      type_drift: [
+        ...baseSnapshot.type_drift,
+        {
+          issue: "unknown_in_backend",
+          method: "POST",
+          path_norm: "/items",
+          field: "f1",
+          detail: "missing",
+          b_file: "backend/routes/a.py",
+          b_line: 10,
+          f_file: "frontend/shell/b.ts",
+          f_line: 15,
+        },
+      ],
+    };
+    const dedupedType = buildIssueStories(
+      dupRouteSnapshot,
+      buildUnifiedGraph(dupRouteSnapshot),
+      new Set(["type_drift"]),
+      "",
+    );
+    expect(dedupedType).toHaveLength(1);
+    expect(dedupedType[0]?.items).toHaveLength(2);
+
+    const fragileStories = stories.filter((s) => s.categoryKey === "fragile_core");
+    expect(fragileStories.map((s) => s.severity)).toEqual(["danger", "warning", "warning"]);
+    expect(fragileStories.map((s) => s.nodeIds[0])).toEqual([
+      "backend/routes/a.py",
+      "frontend/shell/c.ts",
+      "frontend/shell/b.ts",
+    ]);
+
+    const multiIssueSnapshot: AtlasSnapshot = {
+      ...baseSnapshot,
+      untested: [
+        { lang: "ts", kind: "function", name: "u1", file: "frontend/shell/c.ts", line: 1 },
+        { lang: "ts", kind: "function", name: "u2", file: "frontend/shell/c.ts", line: 2 },
+      ],
+    };
+    const multiFragile = buildIssueStories(
+      multiIssueSnapshot,
+      buildUnifiedGraph(multiIssueSnapshot),
+      new Set(["god_modules", "hotspots", "untested"]),
+      "",
+    );
+    expect(multiFragile[0]?.nodeIds[0]).toBe("frontend/shell/c.ts");
+    expect(multiFragile[0]?.items).toHaveLength(3);
   });
 });

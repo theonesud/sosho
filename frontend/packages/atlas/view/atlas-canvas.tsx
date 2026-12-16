@@ -12,9 +12,9 @@ import { isTextTarget } from "../../../shell/canvas/camera-input";
 import { ZoomBar } from "../../../shell/canvas/canvas-host";
 import { HelpBox, type HelpRow } from "../../../shell/canvas/help-box";
 import type { Point, Rect } from "../../../shell/canvas/scene";
-import { plainEdgeLabel, plainEdgeStory, zoomStageLabel } from "../model/business-copy";
+import { plainEdgeLabel } from "../model/business-copy";
 import { canonicalKindLabel } from "../model/labels";
-import { type GraphRenderIndex, hitTestScene, scaleForZoom } from "../scene/hit-index";
+import { type GraphRenderIndex, hitTestScene } from "../scene/hit-index";
 import { ROOT_ID } from "../scene/layout";
 import type { PhysicsSimulation } from "../scene/physics";
 import type { AtlasGraph, AtlasGraphEdge, AtlasGraphNode, AtlasIssueKey } from "../scene/types";
@@ -635,13 +635,6 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
     storyNodeIds: props.storyNodeIds,
   });
 
-  const activeBannerEdge = useMemo(() => {
-    const targetId = pointer.hoveredEdgeId ?? props.selectedEdgeId;
-    if (!targetId) return null;
-    return props.visibleEdges.find((e) => e.id === targetId) ?? null;
-  }, [pointer.hoveredEdgeId, props.selectedEdgeId, props.visibleEdges]);
-  const zoomStage = zoomStageLabel(scaleForZoom(camera.view.k));
-
   const handleDoubleClick = (event: React.MouseEvent<HTMLCanvasElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
     const labelHit = hitTestFolderLabel(
@@ -734,31 +727,6 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
           </div>
         </div>
       ) : null}
-      {activeBannerEdge ? (
-        <div
-          className="atlas-link-banner float"
-          data-tone={activeBannerEdge.severity}
-          role="status"
-        >
-          <span className="atlas-link-banner-tag">{plainEdgeLabel(activeBannerEdge)}</span>
-          <span>
-            {plainEdgeStory(
-              activeBannerEdge,
-              index.nodeById.get(activeBannerEdge.from)?.title ?? activeBannerEdge.from,
-              index.nodeById.get(activeBannerEdge.to)?.title ?? activeBannerEdge.to,
-            )}
-          </span>
-        </div>
-      ) : null}
-      <div className="atlas-stage-legend float" data-no-pan>
-        <span className="atlas-stage-pill">{zoomStage} view</span>
-        <span className="atlas-legend-item" data-tone="danger">
-          Red: error
-        </span>
-        <span className="atlas-legend-item" data-tone="warning">
-          Amber: warning
-        </span>
-      </div>
       <ZoomBar camera={camera} />
       <HelpBox rows={ATLAS_HELP_ROWS} />
     </div>

@@ -1,69 +1,66 @@
 import { Button } from "@ui-sdk/react/button";
-import { Hud } from "../../../shell/hud/hud";
 
 interface AtlasHudProps {
-  readonly showAllProblemLinks: boolean;
-  readonly onShowAllProblemLinksChange: (value: boolean) => void;
-  readonly hideTests: boolean;
-  readonly onHideTestsChange: (value: boolean) => void;
-  readonly onRefresh: () => void;
+  readonly activeCategoryLabel: string | null;
+  readonly tourIndex: number;
+  readonly tourTotal: number;
+  readonly onStepTour: (delta: 1 | -1) => void;
   readonly errorCount: number;
   readonly warningCount: number;
   readonly highlightedCount: number | null;
 }
 
-const NOOP_RENAME = async () => null;
-
 export function AtlasHud(props: AtlasHudProps) {
   const {
-    showAllProblemLinks,
-    onShowAllProblemLinksChange,
-    hideTests,
-    onHideTestsChange,
-    onRefresh,
+    activeCategoryLabel,
+    tourIndex,
+    tourTotal,
+    onStepTour,
     errorCount,
     warningCount,
     highlightedCount,
   } = props;
 
   return (
-    <Hud
-      label="Atlas"
-      name="Atlas"
-      version={null}
-      dirty={false}
-      readOnlyName
-      onRename={NOOP_RENAME}
-      lead={null}
-      tools={
-        <div className="atlas-hud-group">
-          <Button
-            type="button"
-            className="atlas-hud-btn"
-            aria-pressed={showAllProblemLinks}
-            data-active={showAllProblemLinks ? "" : undefined}
-            onClick={() => onShowAllProblemLinksChange(!showAllProblemLinks)}
-          >
-            Show all problem links
-          </Button>
-          <Button
-            type="button"
-            className="atlas-hud-btn"
-            aria-pressed={hideTests}
-            data-active={hideTests ? "" : undefined}
-            onClick={() => onHideTestsChange(!hideTests)}
-          >
-            Hide tests
-          </Button>
-          <Button type="button" className="atlas-hud-btn" onClick={onRefresh}>
-            Refresh
-          </Button>
-        </div>
-      }
-      actions={
-        highlightedCount !== null ? (
+    <div className="hud-wrap">
+      <div className="hud" role="toolbar" aria-label="Atlas">
+        {activeCategoryLabel !== null ? (
+          <div className="atlas-hud-tour">
+            {tourTotal > 0 ? (
+              <>
+                <Button
+                  type="button"
+                  data-variant="ghost"
+                  className="atlas-hud-btn"
+                  aria-label="Previous issue"
+                  onClick={() => onStepTour(-1)}
+                >
+                  ←
+                </Button>
+                <span className="atlas-hud-stats">
+                  {(tourIndex % tourTotal) + 1} / {tourTotal} · {activeCategoryLabel}
+                </span>
+                <Button
+                  type="button"
+                  data-variant="ghost"
+                  className="atlas-hud-btn"
+                  aria-label="Next issue"
+                  onClick={() => onStepTour(1)}
+                >
+                  →
+                </Button>
+              </>
+            ) : (
+              <span className="atlas-hud-stats">0 issues · {activeCategoryLabel}</span>
+            )}
+          </div>
+        ) : highlightedCount !== null ? (
           <span className="atlas-hud-stats">
             {highlightedCount} {highlightedCount === 1 ? "match" : "matches"}
+          </span>
+        ) : errorCount === 0 && warningCount === 0 ? (
+          <span className="atlas-pill" data-tone="ok">
+            Healthy
           </span>
         ) : (
           <div className="atlas-hud-counts">
@@ -74,8 +71,8 @@ export function AtlasHud(props: AtlasHudProps) {
               {warningCount} {warningCount === 1 ? "warning" : "warnings"}
             </span>
           </div>
-        )
-      }
-    />
+        )}
+      </div>
+    </div>
   );
 }

@@ -38,7 +38,15 @@
 - Quote exact error text.
 - Write a code reference as `path:line`.
 
-2.4 NOTE: Code, identifiers, commands, paths, and quoted text are exempt from section 2.
+2.4 Audience and tone:
+
+- Address the owner as a business user.
+- Focus on outcomes and business impact.
+- Keep each reply short and crisp.
+- Avoid technical jargon.
+- Mention file names, folder names, or code details only when the task needs them.
+
+2.5 NOTE: Code, identifiers, commands, paths, and quoted text are exempt from section 2.
 
 ## 3 Safety Rules
 

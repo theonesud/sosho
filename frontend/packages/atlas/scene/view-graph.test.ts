@@ -276,4 +276,47 @@ describe("view graph filtering and matching", () => {
     expect(bundled[0]?.count).toBe(2);
     expect(bundled[0]?.severity).toBe("danger");
   });
+
+  it("keeps internal problem connections visible when their parent folder container is selected", () => {
+    const internalViolationSnapshot: AtlasSnapshot = {
+      ...sample,
+      modules: [
+        ...sample.modules,
+        {
+          path: "frontend/packages/workflow/c.ts",
+          unit: "frontend/packages/workflow",
+          lang: "ts",
+          loc: 30,
+          fan_in: 0,
+          fan_out: 1,
+          instability: 1,
+          god: false,
+        },
+      ],
+      arch_violations: [
+        {
+          rule: "against_flow",
+          src: "frontend/packages/workflow/b.ts",
+          dst: "frontend/packages/workflow/c.ts",
+          line: 1,
+          detail: "forbidden import",
+        },
+      ],
+    };
+    const graph = buildViewGraphFromRaw(buildRawAtlasData(internalViolationSnapshot), {
+      hideTests: false,
+    });
+    const index = buildGraphRenderIndex(graph);
+    const { scene } = visibleEdgesFor(graph, {
+      index,
+      selectedNodeId: "frontend/packages/workflow",
+      activeIssues: new Set(),
+      showAllProblemLinks: true,
+    });
+    const visibleIds = new Set(scene.edges.map((e) => e.id));
+    const bundled = bundleVisibleEdges(graph, index, visibleIds, "frontend/packages/workflow");
+    expect(bundled).toHaveLength(1);
+    expect(bundled[0]?.from).toBe("frontend/packages/workflow/b.ts");
+    expect(bundled[0]?.to).toBe("frontend/packages/workflow/c.ts");
+  });
 });
