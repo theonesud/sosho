@@ -15,7 +15,7 @@ export interface WheelInput {
 
 const LINE_PIXELS = 16;
 const PAGE_PIXELS = 800;
-const ZOOM_RATE = 0.004;
+const ZOOM_RATE = 0.007;
 const ZOOM_DELTA_CAP = 60;
 const WHEEL_GLIDE_RATE = 14;
 const SETTLE_POS = 0.1;
