@@ -246,6 +246,22 @@ describe("buildIssueStories", () => {
       unused_code: 0,
       outdated: 2,
     });
+
+    const allPrompt = formatTourPromptForAgent(multiIssueSnapshot, null, null, {
+      name: "demo",
+      path: "/tmp/demo",
+      graphPath: "/tmp/demo/.atlas/ui.json",
+    });
+    expect(allPrompt).toContain("Repository: demo (/tmp/demo)");
+    expect(allPrompt).toContain("Snapshot: /tmp/demo/.atlas/ui.json");
+    expect(allPrompt).toContain("POST /missing");
+    expect(allPrompt).toContain("frontend/shell/c.ts:1");
+    expect(allPrompt).toContain("docs/a.md:1");
+
+    const outdatedPrompt = formatTourPromptForAgent(multiIssueSnapshot, null, "outdated");
+    expect(outdatedPrompt).toContain("# Atlas Fix Brief: Outdated setup and guides");
+    expect(outdatedPrompt).toContain("docs/a.md:1");
+    expect(outdatedPrompt).not.toContain("POST /missing");
   });
 
   it("excludes hidden coupling and caps hotspots at 10 in the guided tour", () => {

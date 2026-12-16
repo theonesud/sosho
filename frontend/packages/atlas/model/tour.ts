@@ -6,6 +6,7 @@ import {
   ISSUE_BUSINESS_META,
   issueKeysForCategory,
   type OverviewGroupKey,
+  overviewByKey,
 } from "./business-copy";
 import { isBusinessOrphanEndpoint, isRealTypeDrift, issueLabel } from "./labels";
 import type { AtlasSnapshot } from "./schema";
@@ -628,19 +629,131 @@ export function countTourSeverities(snapshot: AtlasSnapshot): {
   return { errors, warnings };
 }
 
+function collectOverviewPromptBlocks(snapshot: AtlasSnapshot, key: OverviewGroupKey): string[] {
+  const blocks: string[] = [];
+  if (key === "complexity") {
+    for (const c of snapshot.complexity) {
+      blocks.push(
+        formatIssueForAgent({
+          issueKey: "complexity",
+          title: issueLabel(c.issue),
+          severity: "Error",
+          locations: [`${c.file}:${c.line}`],
+          detail: `${c.name} (${c.value})`,
+        }),
+      );
+    }
+    return blocks;
+  }
+  if (key === "untested") {
+    for (const u of snapshot.untested) {
+      blocks.push(
+        formatIssueForAgent({
+          issueKey: "untested",
+          severity: "Warning",
+          locations: [`${u.file}:${u.line}`],
+          detail: `${u.kind} ${u.name}`,
+        }),
+      );
+    }
+    return blocks;
+  }
+  if (key === "unused_code") {
+    for (const s of snapshot.dead_symbols) {
+      blocks.push(
+        formatIssueForAgent({
+          issueKey: "unused_code",
+          severity: "Warning",
+          locations: [`${s.file}:${s.line}`],
+          detail: `${s.kind} ${s.name}`,
+        }),
+      );
+    }
+    for (const t of snapshot.test_only) {
+      blocks.push(
+        formatIssueForAgent({
+          issueKey: "unused_code",
+          title: "Unused code (tests only)",
+          severity: "Warning",
+          locations: [`${t.file}:${t.line}`],
+          detail: `${t.kind} ${t.name}`,
+        }),
+      );
+    }
+    return blocks;
+  }
+  for (const c of snapshot.config_drift) {
+    blocks.push(
+      formatIssueForAgent({
+        issueKey: "config_drift",
+        severity: "Warning",
+        locations: [`${c.source}:${c.line}`],
+        detail: `${c.kind} -> ${c.target}`,
+      }),
+    );
+  }
+  for (const e of snapshot.env_drift) {
+    if (e.issue === "public_secret") continue;
+    blocks.push(
+      formatIssueForAgent({
+        issueKey: "env_drift",
+        title: issueLabel(e.issue),
+        severity: "Warning",
+        locations: [`${e.file}:${e.line}`],
+        detail: e.name,
+      }),
+    );
+  }
+  for (const d of snapshot.doc_drift) {
+    blocks.push(
+      formatIssueForAgent({
+        issueKey: "doc_drift",
+        severity: "Warning",
+        locations: [`${d.doc}:${d.line}`],
+        detail: `${d.kind} -> ${d.target}`,
+      }),
+    );
+  }
+  return blocks;
+}
+
 export function formatTourPromptForAgent(
   snapshot: AtlasSnapshot,
   activeCategory: BusinessGroupKey | null,
+  activeOverview: OverviewGroupKey | null = null,
+  repo?: { readonly name: string; readonly path: string; readonly graphPath: string } | null,
 ): string {
-  const keys = activeCategory ? issueKeysForCategory(activeCategory) : null;
-  const stories = groupEntries(
-    collectRawEntries(snapshot, null, EMPTY_TITLES).filter(
-      (e) => !keys || keys.has(e.item.issueKey),
-    ),
-  );
-  if (stories.length === 0) return "# Atlas Fix Brief\n\nNo issues found.";
   const header = activeCategory
     ? `# Atlas Fix Brief: ${categoryByKey(activeCategory).title}`
-    : "# Atlas Fix Brief: All Issues";
-  return `${header}\n\n${stories.map((s) => s.agentPrompt).join("\n\n")}`;
+    : activeOverview
+      ? `# Atlas Fix Brief: ${overviewByKey(activeOverview).title}`
+      : "# Atlas Fix Brief: All Issues";
+
+  const metaLines: string[] = [];
+  if (repo) {
+    metaLines.push(`Repository: ${repo.name} (${repo.path})`);
+    metaLines.push(`Snapshot: ${repo.graphPath}`);
+  }
+  metaLines.push("Fix each issue below in order and run verification checks after each fix.");
+
+  const blocks: string[] = [];
+  if (activeOverview) {
+    blocks.push(...collectOverviewPromptBlocks(snapshot, activeOverview));
+  } else {
+    const keys = activeCategory ? issueKeysForCategory(activeCategory) : null;
+    const stories = groupEntries(
+      collectRawEntries(snapshot, null, EMPTY_TITLES).filter(
+        (e) => !keys || keys.has(e.item.issueKey),
+      ),
+    );
+    blocks.push(...stories.map((s) => s.agentPrompt));
+    if (!activeCategory) {
+      for (const ovKey of ["complexity", "untested", "unused_code", "outdated"] as const) {
+        blocks.push(...collectOverviewPromptBlocks(snapshot, ovKey));
+      }
+    }
+  }
+
+  if (blocks.length === 0) return `${header}\n\nNo issues found.`;
+  return `${header}\n\n${metaLines.join("\n")}\n\n${blocks.join("\n\n")}`;
 }

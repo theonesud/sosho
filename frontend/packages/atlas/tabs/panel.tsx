@@ -41,14 +41,18 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
     () => (snapshot ? countOverviewIssues(snapshot) : null),
     [snapshot],
   );
+  const currentRepoId = activeRepoId ?? repos[0]?.id ?? "default";
+  const currentRepo = repos.find((r) => r.id === currentRepoId) ?? repos[0] ?? null;
+  const repoMeta = currentRepo
+    ? { name: currentRepo.name, path: currentRepo.path, graphPath: currentRepo.graph_path }
+    : null;
   const promptText = useMemo(
-    () => (snapshot ? formatTourPromptForAgent(snapshot, activeCategory) : ""),
-    [snapshot, activeCategory],
+    () =>
+      snapshot ? formatTourPromptForAgent(snapshot, activeCategory, activeOverview, repoMeta) : "",
+    [snapshot, activeCategory, activeOverview, repoMeta],
   );
 
   if (!active) return null;
-
-  const currentRepoId = activeRepoId ?? repos[0]?.id ?? "default";
 
   const handleCopy = () => {
     if (!promptText) return;
@@ -143,14 +147,6 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
               );
             })}
           </div>
-          <button
-            type="button"
-            className="atlas-sidebar-copy"
-            data-copied={copied ? "" : undefined}
-            onClick={handleCopy}
-          >
-            {copied ? "Copied prompt" : "Copy prompt"}
-          </button>
           {overviewCounts ? (
             <div className="atlas-view-list">
               {OVERVIEW_GROUPS.map((group) => {
@@ -177,6 +173,14 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
               })}
             </div>
           ) : null}
+          <button
+            type="button"
+            className="atlas-sidebar-copy"
+            data-copied={copied ? "" : undefined}
+            onClick={handleCopy}
+          >
+            {copied ? "Copied fix prompt" : "Copy agent fix prompt"}
+          </button>
         </>
       ) : null}
     </div>
