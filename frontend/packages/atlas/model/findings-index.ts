@@ -1,4 +1,5 @@
 import type { AtlasGraphNode, AtlasIssueKey } from "../scene/types";
+import { isRealTypeDrift } from "./labels";
 import type { AtlasSnapshot } from "./schema";
 
 type TypeDriftRow = AtlasSnapshot["type_drift"][number];
@@ -218,6 +219,18 @@ function splitBy<T>(
     else rest.push(item);
   }
   return { match, rest };
+}
+
+export function countBucketErrors(bucket: FindingsBucket, isGod: boolean): number {
+  return (
+    bucket.typeDrift.filter((t) => isRealTypeDrift(t.issue)).length +
+    bucket.brokenCalls.length +
+    bucket.envDrift.filter((e) => e.issue === "public_secret").length +
+    bucket.archViolations.length +
+    bucket.cycles.length +
+    bucket.complexity.length +
+    (isGod ? 1 : 0)
+  );
 }
 
 export function countBucketFindings(b: FindingsBucket): number {

@@ -12,7 +12,7 @@ import {
   plainEdgeLabel,
   summarizeNodeIssues,
 } from "./business-copy";
-import { EMPTY_FINDINGS_BUCKET, type FindingsBucket } from "./findings-index";
+import { countBucketErrors, EMPTY_FINDINGS_BUCKET, type FindingsBucket } from "./findings-index";
 import type { AtlasSnapshot } from "./schema";
 
 describe("atlas business copy and agent export", () => {
@@ -31,6 +31,16 @@ describe("atlas business copy and agent export", () => {
     expect(summarizeNodeIssues(EMPTY_FINDINGS_BUCKET, false)).toBe(
       "No automatic issues detected in this area.",
     );
+
+    const secretBucket: FindingsBucket = {
+      ...EMPTY_FINDINGS_BUCKET,
+      envDrift: [
+        { issue: "public_secret", name: "NEXT_PUBLIC_SECRET", file: "a.ts", line: 1 },
+        { issue: "missing_in_infra", name: "API_URL", file: "a.ts", line: 2 },
+      ],
+    };
+    expect(countBucketErrors(secretBucket, false)).toBe(1);
+    expect(countBucketErrors(EMPTY_FINDINGS_BUCKET, true)).toBe(1);
   });
 
   it("formats plain edge labels and agent markdown briefs", () => {

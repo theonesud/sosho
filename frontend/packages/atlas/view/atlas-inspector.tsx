@@ -3,6 +3,7 @@ import { useMemo } from "react";
 import { FloatingPanel } from "../../../shell/inspector/floating-panel";
 import { formatIssueForAgent, healthVerdict, plainEdgeLabel } from "../model/business-copy";
 import {
+  countBucketErrors,
   countBucketFindings,
   type FindingsBucket,
   type FindingsIndex,
@@ -239,10 +240,9 @@ function buildErrorSections(options: {
 function buildWarningSections(options: {
   readonly bucket: FindingsBucket;
   readonly file: string | undefined;
-  readonly isFolder: boolean;
   readonly onFocusNode: (id: string) => void;
 }): SectionEntry[] {
-  const { bucket, file, isFolder, onFocusNode } = options;
+  const { bucket, file, onFocusNode } = options;
   const sections: SectionEntry[] = [];
 
   if (bucket.orphanEndpoints.length > 0) {
@@ -278,7 +278,7 @@ function buildWarningSections(options: {
     });
   }
 
-  if (isFolder && bucket.hotspots.length > 0) {
+  if (bucket.hotspots.length > 0) {
     const sortedHotspots = [...bucket.hotspots].sort((a, b) => b.score - a.score);
     sections.push({
       key: "hotspots",
@@ -307,7 +307,7 @@ function buildWarningSections(options: {
                 locations: [h.path],
                 detail: `${h.commits} commits, ${h.cov_hits} coverage hits`,
               })}
-              jumpTo={h.path}
+              jumpTo={h.path !== file ? h.path : undefined}
               onFocusNode={onFocusNode}
             />
           )}
@@ -597,7 +597,6 @@ function NodeDetails({
   readonly onFocusNode: (id: string) => void;
 }) {
   const file = node.filePath;
-  const isFolder = node.kind === "folder";
   const mod = file ? findingsIndex.moduleByFile.get(file) : undefined;
 
   const { primary, otherFile } = useMemo(
@@ -606,24 +605,18 @@ function NodeDetails({
   );
 
   const errorSections = buildErrorSections({ bucket: primary, file, onFocusNode });
-  const warningSections = buildWarningSections({ bucket: primary, file, isFolder, onFocusNode });
+  const warningSections = buildWarningSections({ bucket: primary, file, onFocusNode });
   const allSections = [...errorSections, ...warningSections];
   const pinnedSections = allSections.filter((s) => activeIssues.has(s.key));
   const restSections = allSections.filter((s) => !activeIssues.has(s.key));
   const otherSections = otherFile
     ? [
         ...buildErrorSections({ bucket: otherFile, file, onFocusNode }),
-        ...buildWarningSections({ bucket: otherFile, file, isFolder: false, onFocusNode }),
+        ...buildWarningSections({ bucket: otherFile, file, onFocusNode }),
       ]
     : [];
 
-  const errorCount =
-    primary.typeDrift.filter((t) => isRealTypeDrift(t.issue)).length +
-    primary.brokenCalls.length +
-    primary.archViolations.length +
-    primary.cycles.length +
-    primary.complexity.length +
-    (mod?.god ? 1 : 0);
+  const errorCount = countBucketErrors(primary, Boolean(mod?.god));
   const warningCount = Math.max(0, countBucketFindings(primary) - errorCount);
   const verdict = healthVerdict(errorCount, warningCount);
 
