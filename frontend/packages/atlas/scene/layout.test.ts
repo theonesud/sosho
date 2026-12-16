@@ -106,10 +106,21 @@ const sample: AtlasSnapshot = {
   ],
   type_drift: [
     {
-      issue: "optional_mismatch",
+      issue: "unknown_in_backend",
       method: "GET",
       path_norm: "/items",
       field: "name",
+      detail: "missing in backend",
+      b_file: "backend/routes/a.py",
+      b_line: 10,
+      f_file: "frontend/shell/b.ts",
+      f_line: 12,
+    },
+    {
+      issue: "optional_mismatch",
+      method: "GET",
+      path_norm: "/items",
+      field: "extra",
       detail: "required vs optional",
       b_file: "backend/routes/a.py",
       b_line: 10,
@@ -254,7 +265,7 @@ describe("atlas unified layout", () => {
 
     expect(fnGetItem.kind).toBe("function");
     expect(fnGetItem.isDead).toBe(true);
-    expect(fnGetItem.apiTone).toBe("warning");
+    expect(fnGetItem.apiTone).toBe("danger");
     expect(localTmp.kind).toBe("variable");
     expect(localTmp.isLocal).toBe(true);
     expect(localTmp.parentId).toBe(fnGetItem.id);
@@ -303,8 +314,10 @@ describe("atlas unified layout", () => {
     const summary = collectIssueCounts(sample);
     expect(summary.counts.doc_drift).toBe(1);
     expect(summary.counts.unused_code).toBe(1);
-    expect(summary.errors).toBe(0);
-    expect(summary.warnings).toBe(5);
+    expect(summary.counts.type_drift).toBe(1);
+    expect(summary.counts.orphan_endpoint).toBe(0);
+    expect(summary.errors).toBe(1);
+    expect(summary.warnings).toBe(2);
   });
 
   it("parses nullable method, backend_model, and integer symbol_edges", () => {

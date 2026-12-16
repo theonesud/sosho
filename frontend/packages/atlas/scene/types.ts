@@ -20,6 +20,7 @@ export type AtlasIssueKey =
   | "complexity"
   | "duplicates"
   | "unused_code"
+  | "public_secret"
   | "config_drift"
   | "doc_drift"
   | "env_drift"

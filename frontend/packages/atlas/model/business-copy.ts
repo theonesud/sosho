@@ -14,7 +14,11 @@ import {
 import { isRealTypeDrift, issueLabel } from "./labels";
 import type { AtlasSnapshot } from "./schema";
 
-export type BusinessGroupKey = "user_risk" | "change_risk" | "structure_risk" | "maintenance_waste";
+export type BusinessGroupKey =
+  | "user_risk"
+  | "structure_risk"
+  | "fragile_core"
+  | "maintenance_waste";
 
 export type RealIssueKey = Exclude<AtlasIssueKey, "all_issues">;
 
@@ -47,11 +51,20 @@ export const ISSUE_BUSINESS_META: Readonly<Record<RealIssueKey, IssueBusinessMet
     whyItMatters: "A screen can show blank or wrong data.",
     howToSolve: "Align the field name and type on both sides, then run the contract check.",
   },
+  public_secret: {
+    key: "public_secret",
+    label: "Leaked secret env",
+    tone: "danger",
+    group: "user_risk",
+    subtitle: "Private key or secret exposed to browser code",
+    whyItMatters: "Anyone inspecting the app can read private credentials.",
+    howToSolve: "Move the secret read to a backend service and keep it out of client bundles.",
+  },
   hotspots: {
     key: "hotspots",
     label: "Hotspot",
     tone: "warning",
-    group: "change_risk",
+    group: "fragile_core",
     subtitle: "Edited often with many links and low test coverage",
     whyItMatters: "Frequent edits here carry high regression risk.",
     howToSolve: "Split out one responsibility and add a test for the main user path.",
@@ -60,7 +73,7 @@ export const ISSUE_BUSINESS_META: Readonly<Record<RealIssueKey, IssueBusinessMet
     key: "hidden_coupling",
     label: "Hidden co-change",
     tone: "warning",
-    group: "change_risk",
+    group: "maintenance_waste",
     subtitle: "Two separate files always change together",
     whyItMatters: "An edit in one file can silently break the other file.",
     howToSolve: "Share one contract or helper between both files, or document the link.",
@@ -69,7 +82,7 @@ export const ISSUE_BUSINESS_META: Readonly<Record<RealIssueKey, IssueBusinessMet
     key: "untested",
     label: "Untested code",
     tone: "warning",
-    group: "change_risk",
+    group: "maintenance_waste",
     subtitle: "Code has zero test reach and zero coverage hits",
     whyItMatters: "Edits here have no automated safety check.",
     howToSolve: "Add one user journey test for this flow before the next edit.",
@@ -96,7 +109,7 @@ export const ISSUE_BUSINESS_META: Readonly<Record<RealIssueKey, IssueBusinessMet
     key: "god_modules",
     label: "Oversized file",
     tone: "danger",
-    group: "structure_risk",
+    group: "fragile_core",
     subtitle: "One file holds too many lines and links",
     whyItMatters: "Changes take longer and can break unrelated features.",
     howToSolve: "Split one cohesive feature into its own smaller file.",
@@ -173,26 +186,27 @@ export interface BusinessGroupDef {
 }
 
 export const BUSINESS_GROUPS: readonly BusinessGroupDef[] = [
-  { key: "user_risk", title: "User risk", items: ["broken_call", "type_drift"] },
-  { key: "change_risk", title: "Change risk", items: ["hotspots", "hidden_coupling", "untested"] },
-  {
-    key: "structure_risk",
-    title: "Structure risk",
-    items: ["arch_violations", "cycles", "god_modules"],
-  },
+  { key: "user_risk", title: "User risk", items: ["broken_call", "type_drift", "public_secret"] },
+  { key: "structure_risk", title: "Structure risk", items: ["arch_violations", "cycles"] },
+  { key: "fragile_core", title: "Fragile core", items: ["god_modules", "hotspots"] },
   {
     key: "maintenance_waste",
     title: "Maintenance waste",
-    items: [
-      "complexity",
-      "duplicates",
-      "unused_code",
-      "orphan_endpoint",
-      "config_drift",
-      "doc_drift",
-      "env_drift",
-    ],
+    items: ["duplicates", "orphan_endpoint", "unused_code"],
   },
+];
+
+export const PRIMARY_BUSINESS_KEYS: readonly RealIssueKey[] = BUSINESS_GROUPS.flatMap(
+  (g) => g.items,
+);
+
+export const TECHNICAL_ISSUE_KEYS: readonly RealIssueKey[] = [
+  "complexity",
+  "doc_drift",
+  "config_drift",
+  "env_drift",
+  "untested",
+  "hidden_coupling",
 ];
 
 export interface FilterPreset {
@@ -205,12 +219,12 @@ export const FILTER_PRESETS: readonly FilterPreset[] = [
   {
     id: "release_blockers",
     label: "Release blockers",
-    keys: ["broken_call", "type_drift", "arch_violations", "cycles"],
+    keys: ["broken_call", "type_drift", "public_secret", "arch_violations", "cycles"],
   },
   {
     id: "quick_cleanup",
     label: "Quick cleanup",
-    keys: ["unused_code", "orphan_endpoint", "duplicates", "doc_drift", "config_drift"],
+    keys: ["duplicates", "orphan_endpoint", "unused_code"],
   },
 ];
 
@@ -606,10 +620,10 @@ export function formatEdgeFindingsForAgent(
 const DEFAULT_EXPORT_KEYS: readonly RealIssueKey[] = [
   "broken_call",
   "type_drift",
+  "public_secret",
   "arch_violations",
   "cycles",
   "god_modules",
-  "complexity",
 ];
 
 function includesQuery(needle: string, ...fields: readonly (string | null | undefined)[]): boolean {

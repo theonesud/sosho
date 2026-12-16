@@ -54,6 +54,10 @@ export function isRealTypeDrift(issue: string): boolean {
   );
 }
 
+export function isBusinessOrphanEndpoint(pathNorm: string): boolean {
+  return pathNorm !== "/health";
+}
+
 export function isTestUnit(unit: string): boolean {
   return unit === "tests" || unit.endsWith("/tests") || unit.includes("/tests/");
 }

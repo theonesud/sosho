@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { AtlasGraphEdge, AtlasGraphNode } from "../scene/types";
 import {
+  BUSINESS_GROUPS,
   formatFilteredIssuesForAgent,
   formatIssueForAgent,
   formatNodeFindingsForAgent,
   healthVerdict,
+  PRIMARY_BUSINESS_KEYS,
   plainEdgeLabel,
   summarizeNodeIssues,
+  TECHNICAL_ISSUE_KEYS,
 } from "./business-copy";
 import { EMPTY_FINDINGS_BUCKET, type FindingsBucket } from "./findings-index";
 import type { AtlasSnapshot } from "./schema";
@@ -118,5 +121,10 @@ describe("atlas business copy and agent export", () => {
     const filtered = formatFilteredIssuesForAgent(snapshot, new Set(["broken_call"]), "");
     expect(filtered).toContain("# Filtered Atlas Fix Brief");
     expect(filtered).toContain("GET /api/missing");
+
+    expect(BUSINESS_GROUPS).toHaveLength(4);
+    expect(PRIMARY_BUSINESS_KEYS).toContain("public_secret");
+    expect(TECHNICAL_ISSUE_KEYS).toContain("complexity");
+    expect(PRIMARY_BUSINESS_KEYS).not.toContain("complexity");
   });
 });

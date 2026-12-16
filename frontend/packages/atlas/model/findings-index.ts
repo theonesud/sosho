@@ -250,6 +250,7 @@ export function bucketHasIssueKey(b: FindingsBucket, key: AtlasIssueKey): boolea
   if (key === "complexity") return b.complexity.length > 0;
   if (key === "duplicates") return b.duplicates.length > 0;
   if (key === "unused_code") return b.deadSymbols.length > 0 || b.testOnly.length > 0;
+  if (key === "public_secret") return b.envDrift.some((e) => e.issue === "public_secret");
   if (key === "env_drift") return b.envDrift.length > 0;
   if (key === "untested") return b.untested.length > 0;
   if (key === "hidden_coupling") return b.hiddenCoupling.length > 0;

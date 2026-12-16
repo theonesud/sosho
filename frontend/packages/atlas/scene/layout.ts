@@ -1,4 +1,5 @@
-import { isRealTypeDrift } from "../model/labels";
+import { PRIMARY_BUSINESS_KEYS } from "../model/business-copy";
+import { isBusinessOrphanEndpoint, isRealTypeDrift } from "../model/labels";
 import type { AtlasSnapshot } from "../model/schema";
 import { layoutPhysicsGraph, type RawNode } from "./physics";
 import type {
@@ -347,22 +348,22 @@ function annotateApiAndDriftIssues(
   refsByFile: ReadonlyMap<string, readonly FileSymbolRef[]>,
 ): void {
   for (const t of snapshot.type_drift) {
-    const tone: AtlasSeverity = isRealTypeDrift(t.issue) ? "danger" : "warning";
-    markNodeIssue(metaMap, t.b_file, "type_drift", tone, tone);
-    markNodeIssue(metaMap, t.f_file, "type_drift", tone, tone);
+    if (!isRealTypeDrift(t.issue)) continue;
+    markNodeIssue(metaMap, t.b_file, "type_drift", "danger", "danger");
+    markNodeIssue(metaMap, t.f_file, "type_drift", "danger", "danger");
     markNodeIssue(
       metaMap,
       findSymbolAtLine(refsByFile, t.b_file, t.b_line),
       "type_drift",
-      tone,
-      tone,
+      "danger",
+      "danger",
     );
     markNodeIssue(
       metaMap,
       findSymbolAtLine(refsByFile, t.f_file, t.f_line),
       "type_drift",
-      tone,
-      tone,
+      "danger",
+      "danger",
     );
   }
   for (const d of snapshot.api_drift) {
@@ -370,7 +371,7 @@ function annotateApiAndDriftIssues(
     if (d.issue === "broken_call") {
       markNodeIssue(metaMap, d.file, "broken_call", "danger", "danger");
       markNodeIssue(metaMap, symId, "broken_call", "danger", "danger");
-    } else if (d.issue === "orphan_endpoint") {
+    } else if (d.issue === "orphan_endpoint" && isBusinessOrphanEndpoint(d.path_norm)) {
       markNodeIssue(metaMap, d.file, "orphan_endpoint", "warning", "warning");
       markNodeIssue(metaMap, symId, "orphan_endpoint", "warning", "warning");
     }
@@ -428,7 +429,11 @@ function annotateCodeHealthIssues(
     markNodeIssue(metaMap, `sym:${t.file}:${t.line}:${t.name}`, "unused_code", "warning");
   }
   for (const e of snapshot.env_drift) {
-    markNodeIssue(metaMap, e.file, "env_drift", "warning");
+    if (e.issue === "public_secret") {
+      markNodeIssue(metaMap, e.file, "public_secret", "danger");
+    } else {
+      markNodeIssue(metaMap, e.file, "env_drift", "warning");
+    }
   }
   for (const u of snapshot.untested) {
     markNodeIssue(metaMap, u.file, "untested", "warning");
@@ -485,20 +490,20 @@ function buildDependencyEdges(
 
   const seenApiDrift = new Set<string>();
   for (const row of snapshot.type_drift) {
+    if (!isRealTypeDrift(row.issue)) continue;
     const routeKey = `${row.method ?? "ANY"} ${row.path_norm}`;
     const from = findSymbolAtLine(refsByFile, row.f_file, row.f_line) ?? row.f_file;
     const to = findSymbolAtLine(refsByFile, row.b_file, row.b_line) ?? row.b_file;
     const key = `${from}->${to}:${routeKey}`;
     if (seenApiDrift.has(key)) continue;
     seenApiDrift.add(key);
-    const danger = isRealTypeDrift(row.issue);
     depEdges.push({
       id: `api_drift:${key}`,
       kind: "api_drift",
       from,
       to,
       label: routeKey,
-      severity: danger ? "danger" : "warning",
+      severity: "danger",
       detail: `${routeKey} (${row.field}: ${row.detail})`,
     });
   }
@@ -595,36 +600,30 @@ export interface IssueCountsSummary {
 
 export function collectIssueCounts(snapshot: AtlasSnapshot): IssueCountsSummary {
   const brokenCall = snapshot.api_drift.filter((d) => d.issue === "broken_call").length;
-  const orphanEndpoint = snapshot.api_drift.filter((d) => d.issue === "orphan_endpoint").length;
+  const orphanEndpoint = snapshot.api_drift.filter(
+    (d) => d.issue === "orphan_endpoint" && isBusinessOrphanEndpoint(d.path_norm),
+  ).length;
   const godModules = snapshot.modules.filter((m) => m.god).length;
   const unusedCode = snapshot.dead_symbols.length + snapshot.test_only.length;
   const realTypeDrift = snapshot.type_drift.filter((t) => isRealTypeDrift(t.issue)).length;
-  const hintTypeDrift = snapshot.type_drift.length - realTypeDrift;
+  const publicSecret = snapshot.env_drift.filter((e) => e.issue === "public_secret").length;
+  const envDrift = snapshot.env_drift.length - publicSecret;
 
   const errors =
     realTypeDrift +
     brokenCall +
+    publicSecret +
     snapshot.arch_violations.length +
     snapshot.cycles.length +
-    godModules +
-    snapshot.complexity.length;
+    godModules;
 
   const warnings =
-    hintTypeDrift +
-    orphanEndpoint +
-    snapshot.hotspots.length +
-    snapshot.duplicates.length +
-    unusedCode +
-    snapshot.config_drift.length +
-    snapshot.doc_drift.length +
-    snapshot.env_drift.length +
-    snapshot.untested.length +
-    snapshot.hidden_coupling.length;
+    orphanEndpoint + snapshot.hotspots.length + snapshot.duplicates.length + unusedCode;
 
   return {
     counts: {
       all_issues: errors + warnings,
-      type_drift: snapshot.type_drift.length,
+      type_drift: realTypeDrift,
       broken_call: brokenCall,
       orphan_endpoint: orphanEndpoint,
       arch_violations: snapshot.arch_violations.length,
@@ -634,9 +633,10 @@ export function collectIssueCounts(snapshot: AtlasSnapshot): IssueCountsSummary 
       complexity: snapshot.complexity.length,
       duplicates: snapshot.duplicates.length,
       unused_code: unusedCode,
+      public_secret: publicSecret,
       config_drift: snapshot.config_drift.length,
       doc_drift: snapshot.doc_drift.length,
-      env_drift: snapshot.env_drift.length,
+      env_drift: envDrift,
       untested: snapshot.untested.length,
       hidden_coupling: snapshot.hidden_coupling.length,
     },
@@ -646,5 +646,5 @@ export function collectIssueCounts(snapshot: AtlasSnapshot): IssueCountsSummary 
 }
 
 export function hasRealIssue(issues: ReadonlySet<AtlasIssueKey>): boolean {
-  return issues.size > 0;
+  return PRIMARY_BUSINESS_KEYS.some((key) => issues.has(key));
 }
