@@ -4,6 +4,7 @@ import { AtlasProvider } from "./tabs/atlas-context";
 import { AtlasPane } from "./tabs/panel";
 import { AtlasScreen } from "./view/atlas-screen";
 import "./styles/atlas.css";
+import "./styles/atlas-inspector.css";
 
 export const atlasPackage: ShellPackage = {
   id: "atlas",

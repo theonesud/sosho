@@ -4,6 +4,7 @@ import { FloatingPanel } from "../../../shell/inspector/floating-panel";
 import {
   formatIssueForAgent,
   healthVerdict,
+  ISSUE_BUSINESS_META,
   type OverviewGroupKey,
   overviewByKey,
   plainEdgeLabel,
@@ -19,9 +20,10 @@ import { canonicalKindLabel, isRealTypeDrift, issueLabel } from "../model/labels
 import type { AtlasSnapshot } from "../model/schema";
 import type { IssueStory } from "../model/tour";
 import type { AtlasGraphEdge, AtlasGraphNode, AtlasIssueKey } from "../scene/types";
-import { CappedSection, IssueCard, IssueVisualBlock } from "./atlas-inspector-cards";
+import { CappedSection, IssueCard } from "./atlas-inspector-cards";
 import { EdgeDetails } from "./atlas-inspector-edge";
 import { OverviewIssuesPanel } from "./atlas-inspector-overview";
+import { TourStoryPanel } from "./atlas-inspector-tour";
 
 interface AtlasInspectorProps {
   readonly snapshot: AtlasSnapshot;
@@ -66,6 +68,7 @@ function buildErrorSections(options: {
         <CappedSection
           key="type_drift"
           title="API data mismatch"
+          hint={ISSUE_BUSINESS_META.type_drift.shortFix}
           items={sortedTypeDrift}
           renderItem={(t) => {
             const otherFile = t.b_file === file ? t.f_file : t.b_file;
@@ -107,6 +110,7 @@ function buildErrorSections(options: {
         <CappedSection
           key="broken_call"
           title="Broken API calls"
+          hint={ISSUE_BUSINESS_META.broken_call.shortFix}
           items={bucket.brokenCalls}
           renderItem={(b) => (
             <IssueCard
@@ -139,6 +143,7 @@ function buildErrorSections(options: {
         <CappedSection
           key="arch_violations"
           title="Architecture violations"
+          hint={ISSUE_BUSINESS_META.arch_violations.shortFix}
           items={bucket.archViolations}
           renderItem={(a) => {
             const other = a.src === file ? a.dst : a.src;
@@ -179,6 +184,7 @@ function buildErrorSections(options: {
         <CappedSection
           key="cycles"
           title="Dependency cycles"
+          hint={ISSUE_BUSINESS_META.cycles.shortFix}
           items={sortedCycles}
           renderItem={(c) => (
             <IssueCard
@@ -214,6 +220,7 @@ function buildErrorSections(options: {
         <CappedSection
           key="complexity"
           title="High complexity"
+          hint={ISSUE_BUSINESS_META.complexity.shortFix}
           items={sortedComplexity}
           renderItem={(c) => (
             <IssueCard
@@ -249,6 +256,7 @@ function buildErrorSections(options: {
         <CappedSection
           key="security_issues"
           title="Security and package risks"
+          hint={ISSUE_BUSINESS_META.security_issues.shortFix}
           items={bucket.securityIssues}
           renderItem={(s) => {
             const tone = s.severity === "danger" ? "danger" : "warning";
@@ -281,6 +289,7 @@ function buildErrorSections(options: {
         <CappedSection
           key="prod_errors"
           title="Production errors"
+          hint={ISSUE_BUSINESS_META.prod_errors.shortFix}
           items={bucket.prodErrors}
           renderItem={(pe) => (
             <IssueCard
@@ -326,6 +335,7 @@ function buildWarningSections(options: {
         <CappedSection
           key="orphan_endpoint"
           title="Unused endpoints"
+          hint={ISSUE_BUSINESS_META.orphan_endpoint.shortFix}
           items={bucket.orphanEndpoints}
           renderItem={(u) => (
             <IssueCard
@@ -360,6 +370,7 @@ function buildWarningSections(options: {
         <CappedSection
           key="hotspots"
           title="Hotspots"
+          hint={ISSUE_BUSINESS_META.hotspots.shortFix}
           items={sortedHotspots}
           renderItem={(h) => (
             <IssueCard
@@ -398,6 +409,7 @@ function buildWarningSections(options: {
         <CappedSection
           key="duplicates"
           title="Duplicate code"
+          hint={ISSUE_BUSINESS_META.duplicates.shortFix}
           items={sortedDuplicates}
           renderItem={(d) => {
             const other = d.file_a === file ? d.file_b : d.file_a;
@@ -448,6 +460,7 @@ function buildWarningSections(options: {
         <CappedSection
           key="unused_code"
           title="Unused code"
+          hint={ISSUE_BUSINESS_META.unused_code.shortFix}
           items={unusedItems}
           renderItem={(item) => (
             <IssueCard
@@ -482,6 +495,7 @@ function buildWarningSections(options: {
         <CappedSection
           key="env_drift"
           title="Environment variable drift"
+          hint={ISSUE_BUSINESS_META.env_drift.shortFix}
           items={bucket.envDrift}
           renderItem={(e) => {
             const isSecret = e.issue === "public_secret";
@@ -518,6 +532,7 @@ function buildWarningSections(options: {
         <CappedSection
           key="untested"
           title="Untested code"
+          hint={ISSUE_BUSINESS_META.untested.shortFix}
           items={bucket.untested}
           renderItem={(u) => (
             <IssueCard
@@ -555,6 +570,7 @@ function buildWarningSections(options: {
         <CappedSection
           key="hidden_coupling"
           title="Hidden co-change"
+          hint={ISSUE_BUSINESS_META.hidden_coupling.shortFix}
           items={sortedHidden}
           renderItem={(h) => {
             const other = h.file_a === file ? h.file_b : h.file_a;
@@ -595,6 +611,7 @@ function buildWarningSections(options: {
         <CappedSection
           key="config_drift"
           title="Configuration drift"
+          hint={ISSUE_BUSINESS_META.config_drift.shortFix}
           items={bucket.configDrift}
           renderItem={(c) => (
             <IssueCard
@@ -628,6 +645,7 @@ function buildWarningSections(options: {
         <CappedSection
           key="doc_drift"
           title="Documentation drift"
+          hint={ISSUE_BUSINESS_META.doc_drift.shortFix}
           items={bucket.docDrift}
           renderItem={(d) => (
             <IssueCard
@@ -661,6 +679,7 @@ function buildWarningSections(options: {
         <CappedSection
           key="perf_issues"
           title="Performance and size risks"
+          hint={ISSUE_BUSINESS_META.perf_issues.shortFix}
           items={bucket.perfIssues}
           renderItem={(p) => (
             <IssueCard
@@ -695,6 +714,7 @@ function buildWarningSections(options: {
         <CappedSection
           key="a11y_issues"
           title="Accessibility gaps"
+          hint={ISSUE_BUSINESS_META.a11y_issues.shortFix}
           items={bucket.a11yIssues}
           renderItem={(a) => (
             <IssueCard
@@ -847,19 +867,7 @@ export function AtlasInspector({
         title={<span>{activeStory.title}</span>}
         onClose={onClose}
       >
-        <div className="atlas-story-list">
-          {activeStory.items.map((item) => (
-            <div key={item.id} className="atlas-story-item">
-              {activeStory.items.length > 1 ? (
-                <span className="atlas-pill" data-tone={item.severity}>
-                  {item.label}
-                </span>
-              ) : null}
-              <IssueVisualBlock visual={item.visual} />
-              <div className="atlas-short-fix">{item.shortFix}</div>
-            </div>
-          ))}
-        </div>
+        <TourStoryPanel story={activeStory} />
       </FloatingPanel>
     );
   }

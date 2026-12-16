@@ -52,10 +52,12 @@ export function Section({
 
 export function CappedSection<T>({
   title,
+  hint,
   items,
   renderItem,
 }: {
   readonly title: string;
+  readonly hint?: string | undefined;
   readonly items: readonly T[];
   readonly renderItem: (item: T, idx: number) => React.ReactNode;
 }) {
@@ -65,7 +67,10 @@ export function CappedSection<T>({
   const truncated = items.length > DEFAULT_CAP;
   return (
     <Section title={title} count={items.length}>
-      <ul className="atlas-finding-list">{visible.map(renderItem)}</ul>
+      {hint ? <div className="atlas-insp-hint">{hint}</div> : null}
+      <ul className="atlas-finding-list" data-grouped={hint ? "" : undefined}>
+        {visible.map(renderItem)}
+      </ul>
       {truncated ? (
         <div className="atlas-insp-more">
           <span className="atlas-insp-cap-note">

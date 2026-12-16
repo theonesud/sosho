@@ -1,11 +1,60 @@
-import { formatIssueForAgent, type OverviewGroupKey } from "../model/business-copy";
+import { useMemo, useState } from "react";
+import { ISSUE_BUSINESS_META, type OverviewGroupKey } from "../model/business-copy";
 import { issueLabel } from "../model/labels";
 import type { AtlasSnapshot } from "../model/schema";
-import { CappedSection, IssueCard } from "./atlas-inspector-cards";
+import { CappedSection } from "./atlas-inspector-cards";
+
+const FILE_CAP = 15;
 
 function shortName(path: string): string {
   const parts = path.split("/").filter(Boolean);
   return parts[parts.length - 1] ?? path;
+}
+
+interface FileSummaryRow {
+  readonly file: string;
+  readonly metric: string;
+  readonly preview: string;
+  readonly score: number;
+}
+
+function FileRowList({
+  rows,
+  onFocusNode,
+}: {
+  readonly rows: readonly FileSummaryRow[];
+  readonly onFocusNode: (id: string) => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const visible = expanded ? rows : rows.slice(0, FILE_CAP);
+
+  return (
+    <>
+      <ul className="atlas-compact-list">
+        {visible.map((row) => (
+          <li key={row.file}>
+            <button
+              type="button"
+              className="atlas-compact-row"
+              title={row.file}
+              onClick={() => onFocusNode(row.file)}
+            >
+              <div className="atlas-compact-top">
+                <span className="atlas-compact-name">{shortName(row.file)}</span>
+                <span className="atlas-badge-count">{row.metric}</span>
+              </div>
+              {row.preview ? <div className="atlas-compact-sub">{row.preview}</div> : null}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {rows.length > FILE_CAP ? (
+        <button type="button" className="atlas-clear-btn" onClick={() => setExpanded((v) => !v)}>
+          {expanded ? "Show fewer files" : `Show all ${rows.length} files`}
+        </button>
+      ) : null}
+    </>
+  );
 }
 
 export function OverviewIssuesPanel({
@@ -17,42 +66,81 @@ export function OverviewIssuesPanel({
   readonly overviewKey: OverviewGroupKey;
   readonly onFocusNode: (id: string) => void;
 }) {
+  const complexityRows = useMemo(() => {
+    if (overviewKey !== "complexity") return [];
+    const byFile = new Map<string, { max: number; count: number; names: string[] }>();
+    for (const c of snapshot.complexity) {
+      const prev = byFile.get(c.file);
+      if (prev) {
+        prev.max = Math.max(prev.max, c.value);
+        prev.count += 1;
+        if (prev.names.length < 3 && !prev.names.includes(c.name)) prev.names.push(c.name);
+      } else {
+        byFile.set(c.file, { max: c.value, count: 1, names: [c.name] });
+      }
+    }
+    return [...byFile.entries()]
+      .sort((a, b) => b[1].max - a[1].max)
+      .map(([file, info]) => ({
+        file,
+        score: info.max,
+        metric: info.count > 1 ? `max ${info.max} · ${info.count}` : `${info.max}`,
+        preview: info.names.join(", "),
+      }));
+  }, [snapshot.complexity, overviewKey]);
+
+  const untestedRows = useMemo(() => {
+    if (overviewKey !== "untested") return [];
+    const byFile = new Map<string, { count: number; names: string[] }>();
+    for (const u of snapshot.untested) {
+      const prev = byFile.get(u.file);
+      if (prev) {
+        prev.count += 1;
+        if (prev.names.length < 3 && !prev.names.includes(u.name)) prev.names.push(u.name);
+      } else {
+        byFile.set(u.file, { count: 1, names: [u.name] });
+      }
+    }
+    return [...byFile.entries()]
+      .sort((a, b) => b[1].count - a[1].count)
+      .map(([file, info]) => ({
+        file,
+        score: info.count,
+        metric: `${info.count} untested`,
+        preview: info.names.join(", "),
+      }));
+  }, [snapshot.untested, overviewKey]);
+
+  const unusedRows = useMemo(() => {
+    if (overviewKey !== "unused_code") return [];
+    const byFile = new Map<string, { count: number; names: string[] }>();
+    for (const item of [...snapshot.dead_symbols, ...snapshot.test_only]) {
+      const prev = byFile.get(item.file);
+      if (prev) {
+        prev.count += 1;
+        if (prev.names.length < 3 && !prev.names.includes(item.name)) prev.names.push(item.name);
+      } else {
+        byFile.set(item.file, { count: 1, names: [item.name] });
+      }
+    }
+    return [...byFile.entries()]
+      .sort((a, b) => b[1].count - a[1].count)
+      .map(([file, info]) => ({
+        file,
+        score: info.count,
+        metric: `${info.count} unused`,
+        preview: info.names.join(", "),
+      }));
+  }, [snapshot.dead_symbols, snapshot.test_only, overviewKey]);
+
   if (overviewKey === "complexity") {
-    const sorted = [...snapshot.complexity].sort((a, b) => b.value - a.value);
     return (
       <div className="atlas-insp-body">
-        {sorted.length === 0 ? (
+        <div className="atlas-insp-hint">{ISSUE_BUSINESS_META.complexity.shortFix}</div>
+        {complexityRows.length === 0 ? (
           <p className="atlas-meta">No high-complexity items found.</p>
         ) : (
-          <CappedSection
-            title="High complexity"
-            items={sorted}
-            renderItem={(c) => (
-              <IssueCard
-                key={`${c.issue}:${c.file}:${c.line}:${c.name}`}
-                issueKey="complexity"
-                tone="danger"
-                pillLabel={`${issueLabel(c.issue)} (${c.value})`}
-                visual={{
-                  kind: "stats",
-                  stats: [
-                    { label: "File", value: shortName(c.file) },
-                    { label: "Item", value: c.name },
-                    { label: issueLabel(c.issue), value: `${c.value}`, risky: true },
-                  ],
-                }}
-                agentText={formatIssueForAgent({
-                  issueKey: "complexity",
-                  title: issueLabel(c.issue),
-                  severity: "Error",
-                  locations: [`${c.file}:${c.line}`],
-                  detail: `${c.name} (${c.value})`,
-                })}
-                jumpTo={c.file}
-                onFocusNode={onFocusNode}
-              />
-            )}
-          />
+          <FileRowList rows={complexityRows} onFocusNode={onFocusNode} />
         )}
       </div>
     );
@@ -61,78 +149,24 @@ export function OverviewIssuesPanel({
   if (overviewKey === "untested") {
     return (
       <div className="atlas-insp-body">
-        {snapshot.untested.length === 0 ? (
+        <div className="atlas-insp-hint">{ISSUE_BUSINESS_META.untested.shortFix}</div>
+        {untestedRows.length === 0 ? (
           <p className="atlas-meta">No untested code found.</p>
         ) : (
-          <CappedSection
-            title="Untested code"
-            items={snapshot.untested}
-            renderItem={(u) => (
-              <IssueCard
-                key={`${u.file}:${u.line}:${u.name}`}
-                issueKey="untested"
-                tone="warning"
-                pillLabel={shortName(u.file)}
-                visual={{
-                  kind: "stats",
-                  stats: [
-                    { label: "Target", value: u.name },
-                    { label: "Tests", value: "0", risky: true },
-                  ],
-                }}
-                agentText={formatIssueForAgent({
-                  issueKey: "untested",
-                  severity: "Warning",
-                  locations: [`${u.file}:${u.line}`],
-                  detail: `${u.kind} ${u.name}`,
-                })}
-                jumpTo={u.file}
-                onFocusNode={onFocusNode}
-              />
-            )}
-          />
+          <FileRowList rows={untestedRows} onFocusNode={onFocusNode} />
         )}
       </div>
     );
   }
 
   if (overviewKey === "unused_code") {
-    const items = [
-      ...snapshot.dead_symbols.map((s) => ({ ...s, testOnly: false })),
-      ...snapshot.test_only.map((t) => ({ ...t, testOnly: true })),
-    ];
     return (
       <div className="atlas-insp-body">
-        {items.length === 0 ? (
+        <div className="atlas-insp-hint">{ISSUE_BUSINESS_META.unused_code.shortFix}</div>
+        {unusedRows.length === 0 ? (
           <p className="atlas-meta">No unused code found.</p>
         ) : (
-          <CappedSection
-            title="Unused code"
-            items={items}
-            renderItem={(item) => (
-              <IssueCard
-                key={`${item.testOnly ? "test" : "dead"}:${item.file}:${item.line}:${item.name}`}
-                issueKey="unused_code"
-                tone="warning"
-                pillLabel={item.testOnly ? "Tests only" : shortName(item.file)}
-                visual={{
-                  kind: "status",
-                  item: item.name,
-                  badge: item.testOnly ? "Tests only" : "0 callers",
-                  tone: "warning",
-                }}
-                agentText={formatIssueForAgent({
-                  issueKey: "unused_code",
-                  title: item.testOnly ? "Unused code (tests only)" : "Unused code",
-                  severity: "Warning",
-                  locations: [`${item.file}:${item.line}`],
-                  detail: `${item.kind} ${item.name}`,
-                })}
-                jumpTo={item.file}
-                onFocusNode={onFocusNode}
-              />
-            )}
-          />
+          <FileRowList rows={unusedRows} onFocusNode={onFocusNode} />
         )}
       </div>
     );
@@ -147,56 +181,66 @@ export function OverviewIssuesPanel({
       {snapshot.config_drift.length > 0 ? (
         <CappedSection
           title="Configuration drift"
+          hint={ISSUE_BUSINESS_META.config_drift.shortFix}
           items={snapshot.config_drift}
           renderItem={(c) => (
-            <IssueCard
-              key={`${c.source}:${c.line}:${c.target}`}
-              issueKey="config_drift"
-              tone="warning"
-              pillLabel={c.kind}
-              visual={{ kind: "broken_link", left: shortName(c.source), right: c.target }}
-              jumpTo={c.source}
-              onFocusNode={onFocusNode}
-            />
+            <li key={`${c.source}:${c.line}:${c.target}`}>
+              <button
+                type="button"
+                className="atlas-compact-row"
+                onClick={() => onFocusNode(c.source)}
+              >
+                <div className="atlas-compact-top">
+                  <span className="atlas-compact-name">{shortName(c.source)}</span>
+                  <span className="atlas-badge-count">{c.kind}</span>
+                </div>
+                <div className="atlas-compact-sub">{c.target}</div>
+              </button>
+            </li>
           )}
         />
       ) : null}
       {nonSecretEnv.length > 0 ? (
         <CappedSection
           title="Environment variable drift"
+          hint={ISSUE_BUSINESS_META.env_drift.shortFix}
           items={nonSecretEnv}
           renderItem={(e) => (
-            <IssueCard
-              key={`${e.issue}:${e.name}:${e.file}:${e.line}`}
-              issueKey="env_drift"
-              tone="warning"
-              pillLabel={issueLabel(e.issue)}
-              visual={{
-                kind: "status",
-                item: e.name,
-                badge: shortName(e.file),
-                tone: "warning",
-              }}
-              jumpTo={e.file}
-              onFocusNode={onFocusNode}
-            />
+            <li key={`${e.issue}:${e.name}:${e.file}:${e.line}`}>
+              <button
+                type="button"
+                className="atlas-compact-row"
+                onClick={() => onFocusNode(e.file)}
+              >
+                <div className="atlas-compact-top">
+                  <span className="atlas-compact-name">{e.name}</span>
+                  <span className="atlas-badge-count">{issueLabel(e.issue)}</span>
+                </div>
+                <div className="atlas-compact-sub">{shortName(e.file)}</div>
+              </button>
+            </li>
           )}
         />
       ) : null}
       {snapshot.doc_drift.length > 0 ? (
         <CappedSection
           title="Documentation drift"
+          hint={ISSUE_BUSINESS_META.doc_drift.shortFix}
           items={snapshot.doc_drift}
           renderItem={(d) => (
-            <IssueCard
-              key={`${d.doc}:${d.line}:${d.target}`}
-              issueKey="doc_drift"
-              tone="warning"
-              pillLabel={d.kind}
-              visual={{ kind: "broken_link", left: shortName(d.doc), right: d.target }}
-              jumpTo={d.doc}
-              onFocusNode={onFocusNode}
-            />
+            <li key={`${d.doc}:${d.line}:${d.target}`}>
+              <button
+                type="button"
+                className="atlas-compact-row"
+                onClick={() => onFocusNode(d.doc)}
+              >
+                <div className="atlas-compact-top">
+                  <span className="atlas-compact-name">{shortName(d.doc)}</span>
+                  <span className="atlas-badge-count">{d.kind}</span>
+                </div>
+                <div className="atlas-compact-sub">{d.target}</div>
+              </button>
+            </li>
           )}
         />
       ) : null}
