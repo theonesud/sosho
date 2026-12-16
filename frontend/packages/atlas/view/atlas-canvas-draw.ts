@@ -76,31 +76,10 @@ function healthColor(severity: AtlasSeverity, palette: CanvasPalette, fallback: 
   return fallback;
 }
 
-function focusGlowColor(severity: AtlasSeverity, palette: CanvasPalette): string {
+function focusStrokeColor(severity: AtlasSeverity, palette: CanvasPalette): string {
   if (severity === "danger") return palette.statusFailed;
   if (severity === "warning") return palette.statusWaiting;
   return "#ffffff";
-}
-
-function strokeWithGlow(
-  ctx: CanvasRenderingContext2D,
-  severity: AtlasSeverity,
-  palette: CanvasPalette,
-  isSelected: boolean,
-  isSoft: boolean,
-): void {
-  if (isSelected) {
-    ctx.shadowColor = focusGlowColor(severity, palette);
-    ctx.shadowBlur = 18;
-  } else if (isSoft) {
-    ctx.shadowColor = focusGlowColor(severity, palette);
-    ctx.shadowBlur = 10;
-  }
-  ctx.stroke();
-  if (isSelected || isSoft) {
-    ctx.shadowBlur = 0;
-    ctx.shadowColor = "transparent";
-  }
 }
 interface WorldViewport {
   readonly minX: number;
@@ -170,16 +149,35 @@ function fitText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number):
   }
   return `${text.slice(0, end)}...`;
 }
-function traceSmoothHull(ctx: CanvasRenderingContext2D, points: readonly Point[]): void {
+function smoothPoints(points: readonly Point[], iterations = 2): Point[] {
+  let current = [...points];
+  for (let iter = 0; iter < iterations; iter += 1) {
+    const next: Point[] = [];
+    for (let i = 0; i < current.length; i += 1) {
+      const a = current[i];
+      const b = current[(i + 1) % current.length];
+      if (!a || !b) continue;
+      next.push(
+        { x: a.x * 0.75 + b.x * 0.25, y: a.y * 0.75 + b.y * 0.25 },
+        { x: a.x * 0.25 + b.x * 0.75, y: a.y * 0.25 + b.y * 0.75 },
+      );
+    }
+    current = next;
+  }
+  return current;
+}
+
+function traceSmoothContainer(ctx: CanvasRenderingContext2D, points: readonly Point[]): void {
   if (points.length < 3) return;
-  const first = points[0];
-  const last = points[points.length - 1];
+  const smooth = smoothPoints(points, 2);
+  const first = smooth[0];
+  const last = smooth[smooth.length - 1];
   if (!first || !last) return;
   ctx.beginPath();
   ctx.moveTo((last.x + first.x) / 2, (last.y + first.y) / 2);
-  for (let i = 0; i < points.length; i += 1) {
-    const curr = points[i];
-    const next = points[(i + 1) % points.length];
+  for (let i = 0; i < smooth.length; i += 1) {
+    const curr = smooth[i];
+    const next = smooth[(i + 1) % smooth.length];
     if (!curr || !next) continue;
     ctx.quadraticCurveTo(curr.x, curr.y, (curr.x + next.x) / 2, (curr.y + next.y) / 2);
   }
@@ -242,24 +240,22 @@ function drawFolderHull(
   state: DrawState,
 ): void {
   const depth = hull.depth ?? 1;
+  if (depth === 0 && !isSelected && !isSoft) return;
   const invK = 1 / Math.max(0.15, state.view.k);
   const sev = state.index.nodeById.get(hull.id)?.severity ?? hull.severity;
-  const baseAlpha = depth === 0 ? 0.24 : depth === 1 ? 0.32 : depth === 2 ? 0.4 : 0.48;
-  ctx.fillStyle = `oklch(0.24 0.008 260 / ${baseAlpha})`;
+  traceSmoothContainer(ctx, hull.points);
+
+  const fillAlpha = depth === 0 ? 0.14 : depth === 1 ? 0.26 : depth === 2 ? 0.34 : 0.4;
+  ctx.fillStyle = `oklch(0.22 0.008 260 / ${fillAlpha})`;
   ctx.fill();
-  const baseStroke =
-    depth === 0
-      ? "oklch(1 0 0 / 0.30)"
-      : depth === 1
-        ? "oklch(1 0 0 / 0.24)"
-        : "oklch(1 0 0 / 0.18)";
+
+  const baseStroke = depth <= 1 ? "oklch(1 0 0 / 0.22)" : "oklch(1 0 0 / 0.16)";
   ctx.strokeStyle =
     isSelected || isSoft
-      ? focusGlowColor(sev, state.palette)
+      ? focusStrokeColor(sev, state.palette)
       : healthColor(sev, state.palette, baseStroke);
-  ctx.lineWidth =
-    (isSelected ? 2.6 : isSoft ? 2.0 : depth === 0 ? 1.4 : depth === 1 ? 1.2 : 1.0) * invK;
-  strokeWithGlow(ctx, sev, state.palette, isSelected, isSoft);
+  ctx.lineWidth = (isSelected ? 2.2 : isSoft ? 1.7 : depth === 1 ? 1.15 : 1.0) * invK;
+  ctx.stroke();
 }
 
 function drawSymbolContainerHull(
@@ -271,14 +267,15 @@ function drawSymbolContainerHull(
 ): void {
   const invK = 1 / Math.max(0.25, state.view.k);
   const sev = state.index.nodeById.get(hull.id)?.severity ?? "ok";
-  ctx.fillStyle = "oklch(0.32 0.01 260 / 0.65)";
+  traceSmoothContainer(ctx, hull.points);
+  ctx.fillStyle = "oklch(0.28 0.01 260 / 0.56)";
   ctx.fill();
   ctx.strokeStyle =
     isSelected || isSoft
-      ? focusGlowColor(sev, state.palette)
-      : healthColor(sev, state.palette, "oklch(1 0 0 / 0.28)");
-  ctx.lineWidth = (isSelected ? 2.6 : isSoft ? 2.0 : 1.1) * invK;
-  strokeWithGlow(ctx, sev, state.palette, isSelected, isSoft);
+      ? focusStrokeColor(sev, state.palette)
+      : healthColor(sev, state.palette, "oklch(1 0 0 / 0.24)");
+  ctx.lineWidth = (isSelected ? 2.2 : isSoft ? 1.7 : 1.05) * invK;
+  ctx.stroke();
 }
 
 function drawFileHull(
@@ -292,24 +289,16 @@ function drawFileHull(
   const invK = 1 / Math.max(0.15, state.view.k);
   const fileSev = state.index.nodeById.get(hull.id)?.severity ?? "ok";
   const calm = scale === "overview" && !isSelected && !isSoft && fileSev === "ok";
-  ctx.fillStyle = calm ? "oklch(0.28 0.009 260 / 0.55)" : "oklch(0.30 0.009 260 / 0.72)";
+  traceSmoothContainer(ctx, hull.points);
+  ctx.fillStyle = calm ? "oklch(0.24 0.009 260 / 0.48)" : "oklch(0.26 0.009 260 / 0.62)";
   ctx.fill();
-  const baseStroke = calm ? "oklch(1 0 0 / 0.22)" : "oklch(1 0 0 / 0.30)";
+  const baseStroke = calm ? "oklch(1 0 0 / 0.20)" : "oklch(1 0 0 / 0.28)";
   ctx.strokeStyle =
     isSelected || isSoft
-      ? focusGlowColor(fileSev, state.palette)
+      ? focusStrokeColor(fileSev, state.palette)
       : healthColor(fileSev, state.palette, baseStroke);
-  const weight = isSelected
-    ? 2.6
-    : isSoft
-      ? 2.0
-      : fileSev === "danger"
-        ? 1.35
-        : fileSev === "warning"
-          ? 1.25
-          : 1.0;
-  ctx.lineWidth = weight * invK;
-  strokeWithGlow(ctx, fileSev, state.palette, isSelected, isSoft);
+  ctx.lineWidth = (isSelected ? 2.2 : isSoft ? 1.7 : fileSev === "ok" ? 1.0 : 1.25) * invK;
+  ctx.stroke();
 }
 
 function drawHulls(
@@ -337,7 +326,6 @@ function drawHulls(
     const isSoft = hull.id === hoveredNodeId || (directMatchedNodes?.has(hull.id) ?? false);
 
     ctx.globalAlpha = isActive ? 1 : 0.28;
-    traceSmoothHull(ctx, hull.points);
 
     if (isFolder) drawFolderHull(ctx, hull, isSelected, isSoft, state);
     else if (isSymbolContainer) drawSymbolContainerHull(ctx, hull, isSelected, isSoft, state);
@@ -376,7 +364,7 @@ function drawDepEdges(ctx: CanvasRenderingContext2D, state: DrawState, vp: World
     ctx.beginPath();
     ctx.moveTo(curve.from.x, curve.from.y);
     ctx.bezierCurveTo(curve.cp1.x, curve.cp1.y, curve.cp2.x, curve.cp2.y, curve.to.x, curve.to.y);
-    strokeWithGlow(ctx, edge.severity, palette, isSelected, isHovered);
+    ctx.stroke();
 
     const prev = evalBezier(curve, 0.88);
     const tip = evalBezier(curve, 0.94);
@@ -436,10 +424,10 @@ function drawSymbols(
 
     ctx.strokeStyle =
       isSelected || isSoft
-        ? focusGlowColor(node.severity, palette)
+        ? focusStrokeColor(node.severity, palette)
         : healthColor(node.severity, palette, NEUTRAL_STROKE);
     ctx.lineWidth = isSelected ? 2.6 : isSoft ? 2.0 : 1.4;
-    strokeWithGlow(ctx, node.severity, palette, isSelected, isSoft);
+    ctx.stroke();
   }
   ctx.globalAlpha = 1;
 }
@@ -520,11 +508,12 @@ function drawFolderLabels(
   scale: AtlasZoomScale,
 ): PlacedFolderLabel[] {
   const { index, view, width, height, palette, selectedNodeId, hoveredNodeId } = state;
-  const maxDepth = scale === "overview" ? 1 : scale === "mid" ? 3 : 99;
+  const maxDepth = scale === "overview" ? 1 : scale === "mid" ? 4 : 99;
   const placedLabels: PlacedFolderLabel[] = [];
   for (const hull of index.folderHulls) {
     const depth = hull.depth ?? 1;
     const isFocused = hull.id === selectedNodeId || hull.id === hoveredNodeId;
+    if (depth === 0 && scale === "overview" && !isFocused) continue;
     if (depth > maxDepth && !isFocused) continue;
     const isActive =
       spotlight === null || spotlight.has(hull.id) || hull.memberIds.some((m) => spotlight.has(m));

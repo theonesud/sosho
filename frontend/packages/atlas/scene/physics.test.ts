@@ -205,4 +205,131 @@ describe("compound physics simulation", () => {
       }
     }
   });
+
+  it("steps smoothly after drag-release and settles with zero sibling folder overlap", () => {
+    const rawNodes: RawNode[] = [
+      makeNode({ id: "root", kind: "folder", title: "Repository" }),
+      makeNode({ id: "backend", kind: "folder", title: "backend", parentId: "root" }),
+      makeNode({ id: "backend/routes", kind: "folder", title: "routes", parentId: "backend" }),
+      makeNode({ id: "backend/core", kind: "folder", title: "core", parentId: "backend" }),
+      makeNode({ id: "frontend", kind: "folder", title: "frontend", parentId: "root" }),
+      makeNode({ id: "docs", kind: "folder", title: "docs", parentId: "root" }),
+      makeNode({ id: "bin", kind: "folder", title: "bin", parentId: "root" }),
+      makeNode({ id: "docker", kind: "folder", title: "docker", parentId: "root" }),
+      makeNode({
+        id: "backend/routes/a.py",
+        kind: "file",
+        title: "a.py",
+        parentId: "backend/routes",
+        loc: 80,
+      }),
+      makeNode({
+        id: "backend/routes/b.py",
+        kind: "file",
+        title: "b.py",
+        parentId: "backend/routes",
+        loc: 90,
+      }),
+      makeNode({
+        id: "backend/core/c.py",
+        kind: "file",
+        title: "c.py",
+        parentId: "backend/core",
+        loc: 70,
+      }),
+      makeNode({ id: "frontend/b.ts", kind: "file", title: "b.ts", parentId: "frontend", loc: 50 }),
+      makeNode({
+        id: "docs/readme.md",
+        kind: "file",
+        title: "readme.md",
+        parentId: "docs",
+        loc: 20,
+      }),
+      makeNode({ id: "bin/run.sh", kind: "file", title: "run.sh", parentId: "bin", loc: 15 }),
+      makeNode({
+        id: "docker/compose.yaml",
+        kind: "file",
+        title: "compose.yaml",
+        parentId: "docker",
+        loc: 25,
+      }),
+    ];
+    const sim = new PhysicsSimulation(rawNodes, []);
+    expect(sim.settled).toBe(true);
+    sim.pinNode("backend/routes", 40, -40);
+    sim.movePinnedNode(70, -60);
+    sim.releasePinnedNode();
+    expect(sim.settled).toBe(false);
+
+    let steps = 0;
+    while (sim.step() && steps < 200) {
+      steps += 1;
+    }
+    expect(steps).toBeGreaterThan(0);
+    expect(steps).toBeLessThan(200);
+    expect(sim.settled).toBe(true);
+
+    const graph = buildAtlasGraphFromSim(sim);
+    const folderHulls = graph.hulls.filter((h) => h.kind === "folder");
+    const hullById = new Map(folderHulls.map((h) => [h.id, h]));
+    const isAncestor = (ancestorId: string, nodeId: string): boolean => {
+      let cur = hullById.get(nodeId)?.parentId ?? null;
+      while (cur) {
+        if (cur === ancestorId) return true;
+        cur = hullById.get(cur)?.parentId ?? null;
+      }
+      return false;
+    };
+
+    for (let i = 0; i < folderHulls.length; i += 1) {
+      const a = folderHulls[i];
+      if (!a) continue;
+      for (let j = i + 1; j < folderHulls.length; j += 1) {
+        const b = folderHulls[j];
+        if (!b || isAncestor(a.id, b.id) || isAncestor(b.id, a.id)) continue;
+        expect(pointInPolygon(a.center, b.points)).toBe(false);
+        expect(pointInPolygon(b.center, a.points)).toBe(false);
+        for (const pt of a.points) expect(pointInPolygon(pt, b.points)).toBe(false);
+        for (const pt of b.points) expect(pointInPolygon(pt, a.points)).toBe(false);
+      }
+    }
+  });
+
+  it("pins, drags, and releases nodes with spring neighbor reaction", () => {
+    const rawNodes: RawNode[] = [
+      makeNode({ id: "root", kind: "folder", title: "Repository" }),
+      makeNode({ id: "backend", kind: "folder", title: "backend", parentId: "root" }),
+      makeNode({ id: "frontend", kind: "folder", title: "frontend", parentId: "root" }),
+      makeNode({ id: "backend/a.py", kind: "file", title: "a.py", parentId: "backend", loc: 40 }),
+      makeNode({ id: "frontend/b.ts", kind: "file", title: "b.ts", parentId: "frontend", loc: 50 }),
+    ];
+    const depEdges: AtlasGraphEdge[] = [
+      {
+        id: "api:1",
+        kind: "api_drift",
+        from: "frontend/b.ts",
+        to: "backend/a.py",
+        label: "GET /items",
+        severity: "danger",
+        detail: "mismatch",
+      },
+    ];
+    const sim = new PhysicsSimulation(rawNodes, depEdges);
+    const pinned = sim.pinNode("frontend", 260, -140);
+    expect(pinned).toBe(true);
+    expect(sim.isPinned()).toBe(true);
+    expect(sim.settled).toBe(false);
+
+    sim.movePinnedNode(300, -160);
+    expect(sim.step()).toBe(true);
+
+    const feCenter = sim.folderCenters.get("frontend");
+    expect(feCenter?.x).toBeCloseTo(300, 0);
+    expect(feCenter?.y).toBeCloseTo(-160, 0);
+
+    sim.releasePinnedNode();
+    expect(sim.isPinned()).toBe(false);
+    sim.settle();
+    expect(sim.settled).toBe(true);
+  });
 });

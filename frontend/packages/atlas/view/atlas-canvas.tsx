@@ -14,6 +14,8 @@ import { HelpBox, type HelpRow } from "../../../shell/canvas/help-box";
 import type { Point, Rect } from "../../../shell/canvas/scene";
 import { canonicalKindLabel } from "../model/labels";
 import { type GraphRenderIndex, hitTestScene } from "../scene/hit-index";
+import { ROOT_ID } from "../scene/layout";
+import type { PhysicsSimulation } from "../scene/physics";
 import type { AtlasGraph, AtlasGraphEdge, AtlasGraphNode } from "../scene/types";
 import {
   type CanvasPalette,
@@ -31,6 +33,7 @@ export interface AtlasCanvasProbe {
 interface AtlasCanvasProps {
   readonly probe?: RefObject<AtlasCanvasProbe | null>;
   readonly graph: AtlasGraph;
+  readonly sim: PhysicsSimulation;
   readonly index: GraphRenderIndex;
   readonly layoutKey: string;
   readonly highlightedNodes: ReadonlySet<string> | null;
@@ -39,6 +42,7 @@ interface AtlasCanvasProps {
   readonly selectedEdgeId: string | null;
   readonly visibleEdges: readonly AtlasGraphEdge[];
   readonly panelOpen: boolean;
+  readonly onWakePhysics: () => void;
   readonly onTidy: () => void;
   readonly onSelectNode: (id: string) => void;
   readonly onSelectEdge: (id: string) => void;
@@ -176,20 +180,27 @@ function useAtlasPointer(options: {
   readonly liveView: RefObject<View>;
   readonly panning: boolean;
   readonly graph: AtlasGraph;
+  readonly sim: PhysicsSimulation;
   readonly index: GraphRenderIndex;
   readonly visibleEdges: readonly AtlasGraphEdge[];
+  readonly onWakePhysics: () => void;
   readonly onSelectNode: (id: string) => void;
   readonly onSelectEdge: (id: string) => void;
   readonly onClear: () => void;
 }) {
-  const { canvasRef, folderLabelsRef, liveView, panning, graph, index, visibleEdges } = options;
+  const { canvasRef, folderLabelsRef, liveView, panning, graph, sim, index, visibleEdges } =
+    options;
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const [hoveredEdgeId, setHoveredEdgeId] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
   const [tooltipNode, setTooltipNode] = useState<AtlasGraphNode | null>(null);
   const [tooltipEdge, setTooltipEdge] = useState<AtlasGraphEdge | null>(null);
   const tooltipElRef = useRef<HTMLDivElement>(null);
   const tooltipPosRef = useRef<Point>({ x: 0, y: 0 });
   const pressRef = useRef<Point | null>(null);
+  const dragRef = useRef<{ id: string; startX: number; startY: number; active: boolean } | null>(
+    null,
+  );
   const applyHoverRef = useRef<(pt: Point) => void>(() => undefined);
 
   const hoverQueue = useMemo(() => frameQueue<Point>((pt) => applyHoverRef.current(pt)), []);
@@ -253,9 +264,55 @@ function useAtlasPointer(options: {
   const onPointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
     if (event.button !== 0) return;
     pressRef.current = { x: event.clientX, y: event.clientY };
+    const rect = event.currentTarget.getBoundingClientRect();
+    const labelHit = hitTestFolderLabel(
+      folderLabelsRef.current,
+      event.clientX - rect.left,
+      event.clientY - rect.top,
+    );
+    if (labelHit && labelHit.id !== ROOT_ID) {
+      dragRef.current = {
+        id: labelHit.id,
+        startX: event.clientX,
+        startY: event.clientY,
+        active: false,
+      };
+      event.stopPropagation();
+      return;
+    }
+    const view = liveView.current;
+    const pt = toWorld(view, rect, event.clientX, event.clientY);
+    const hit = hitTestScene(graph, index, visibleEdges, pt, view.k);
+    if (hit?.kind === "node" && hit.node.kind !== "folder" && hit.node.id !== ROOT_ID) {
+      dragRef.current = {
+        id: hit.node.id,
+        startX: event.clientX,
+        startY: event.clientY,
+        active: false,
+      };
+      event.stopPropagation();
+    }
   };
 
   const onPointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    const drag = dragRef.current;
+    if (drag) {
+      const rect = event.currentTarget.getBoundingClientRect();
+      const view = liveView.current;
+      const pt = toWorld(view, rect, event.clientX, event.clientY);
+      if (!drag.active && panStarted(event.clientX - drag.startX, event.clientY - drag.startY)) {
+        drag.active = true;
+        setDragging(true);
+        clearHover();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        sim.pinNode(drag.id, pt.x, pt.y);
+        options.onWakePhysics();
+      } else if (drag.active) {
+        sim.movePinnedNode(pt.x, pt.y);
+        options.onWakePhysics();
+      }
+      return;
+    }
     if (panning) {
       clearHover();
       return;
@@ -273,6 +330,17 @@ function useAtlasPointer(options: {
   const onPointerUp = (event: React.PointerEvent<HTMLCanvasElement>) => {
     const origin = pressRef.current;
     pressRef.current = null;
+    const drag = dragRef.current;
+    dragRef.current = null;
+    if (drag?.active) {
+      setDragging(false);
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+      sim.releasePinnedNode();
+      options.onWakePhysics();
+      return;
+    }
     if (event.button !== 0 || !origin) return;
     if (panStarted(event.clientX - origin.x, event.clientY - origin.y)) return;
     const rect = event.currentTarget.getBoundingClientRect();
@@ -298,12 +366,19 @@ function useAtlasPointer(options: {
 
   const onPointerCancel = () => {
     pressRef.current = null;
+    if (dragRef.current?.active) {
+      setDragging(false);
+      sim.releasePinnedNode();
+      options.onWakePhysics();
+    }
+    dragRef.current = null;
     clearHover();
   };
 
   return {
     hoveredNodeId,
     hoveredEdgeId,
+    dragging,
     hoverCursor: hoveredNodeId !== null || hoveredEdgeId !== null,
     tooltipNode,
     tooltipEdge,
@@ -381,8 +456,10 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
     liveView: camera.live,
     panning: camera.panning,
     graph,
+    sim: props.sim,
     index,
     visibleEdges: props.visibleEdges,
+    onWakePhysics: props.onWakePhysics,
     onSelectNode: props.onSelectNode,
     onSelectEdge: props.onSelectEdge,
     onClear: props.onClear,
@@ -447,7 +524,7 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
         ref={canvasRef}
         className="atlas-canvas"
         data-press="none"
-        style={{ cursor: pointer.hoverCursor ? "pointer" : "grab" }}
+        style={{ cursor: pointer.dragging ? "grabbing" : pointer.hoverCursor ? "pointer" : "grab" }}
         onPointerDown={pointer.onPointerDown}
         onPointerMove={pointer.onPointerMove}
         onPointerUp={pointer.onPointerUp}

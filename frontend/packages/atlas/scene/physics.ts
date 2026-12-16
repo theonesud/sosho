@@ -1,5 +1,5 @@
 import type { Point, Rect, Scene, SceneEdge, SceneNode } from "../../../shell/canvas/scene";
-import { buildFolderTree, type FolderTree, type PackItem, packCircles } from "./hierarchy";
+import { buildFolderTree, type FolderTree, type PackItem } from "./hierarchy";
 import { buildFileHulls, buildFolderHulls, buildSymbolContainerHulls } from "./hulls";
 import type { AtlasGraph, AtlasGraphEdge, AtlasGraphNode, AtlasHull, AtlasNodeKind } from "./types";
 
@@ -25,11 +25,30 @@ interface SiblingSpring {
 
 interface SiblingBody {
   readonly id: string;
-  readonly r: number;
+  r: number;
   x: number;
   y: number;
   vx: number;
   vy: number;
+}
+
+interface SiblingGroupState {
+  readonly parentId: string | null;
+  readonly gap: number;
+  readonly padding: number;
+  readonly minRadius: number;
+  readonly bodies: SiblingBody[];
+  readonly byId: Map<string, SiblingBody>;
+  readonly springs: readonly SiblingSpring[];
+  offsets: Map<string, Point>;
+  radius: number;
+}
+
+interface PinnedState {
+  readonly id: string;
+  readonly group: SiblingGroupState;
+  targetX: number;
+  targetY: number;
 }
 
 function nodeRadius(node: RawNode): number {
@@ -111,10 +130,10 @@ function buildLcaSprings(
     const pairKey = `${a}\0${b}`;
     const weight =
       edge.kind === "api_drift"
-        ? 0.05
+        ? 0.14
         : edge.kind === "cycle" || edge.kind === "violation"
-          ? 0.04
-          : 0.025;
+          ? 0.12
+          : 0.07;
     let map = grouped.get(parentId);
     if (!map) {
       map = new Map();
@@ -122,7 +141,7 @@ function buildLcaSprings(
     }
     const existing = map.get(pairKey);
     if (existing) {
-      map.set(pairKey, { a, b, weight: Math.min(0.18, existing.weight + weight * 0.5) });
+      map.set(pairKey, { a, b, weight: Math.min(0.36, existing.weight + weight * 0.5) });
     } else {
       map.set(pairKey, { a, b, weight });
     }
@@ -164,51 +183,128 @@ function separateSiblings(bodies: readonly SiblingBody[], gap: number, sweeps: n
   }
 }
 
-function layoutSiblingGroup(
-  items: readonly PackItem[],
-  springs: readonly SiblingSpring[],
-  gap: number,
-  ticks = 24,
-): { readonly offsets: Map<string, Point>; readonly radius: number } {
-  const packed = packCircles(items, gap);
-  if (items.length <= 1) return packed;
+function deterministicHash(text: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i += 1) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return ((h >>> 0) % 10000) / 10000;
+}
 
-  const bodies: SiblingBody[] = items.map((item) => {
-    const pos = packed.offsets.get(item.id) ?? { x: 0, y: 0 };
-    return { id: item.id, r: item.radius, x: pos.x, y: pos.y, vx: 0, vy: 0 };
+function seedSiblingBodies(items: readonly PackItem[], gap: number): SiblingBody[] {
+  const sorted = [...items].sort((a, b) =>
+    b.radius !== a.radius ? b.radius - a.radius : a.id.localeCompare(b.id),
+  );
+  const golden = Math.PI * (3 - Math.sqrt(5));
+  const bodies: SiblingBody[] = sorted.map((item, idx) => {
+    if (idx === 0) return { id: item.id, r: item.radius, x: 0, y: 0, vx: 0, vy: 0 };
+    const jitter = 0.92 + deterministicHash(item.id) * 0.26;
+    const dist = (sorted[0]?.radius ?? 20) + item.radius + gap * 1.35 + Math.sqrt(idx) * gap * 1.5;
+    const angle = idx * golden + deterministicHash(`${item.id}:a`) * 0.35;
+    return {
+      id: item.id,
+      r: item.radius,
+      x: Math.cos(angle) * dist * jitter,
+      y: Math.sin(angle) * dist * jitter,
+      vx: 0,
+      vy: 0,
+    };
   });
-  const byId = new Map(bodies.map((b) => [b.id, b]));
+  separateSiblings(bodies, gap, 6);
+  return bodies;
+}
 
-  for (let t = 0; t < ticks; t += 1) {
-    const alpha = 0.45 * (1 - t / ticks);
-    for (const b of bodies) {
-      b.vx += -b.x * 0.04 * alpha;
-      b.vy += -b.y * 0.04 * alpha;
-    }
-    for (const s of springs) {
-      const a = byId.get(s.a);
-      const b = byId.get(s.b);
-      if (!a || !b) continue;
+function applyPairForces(bodies: readonly SiblingBody[], gap: number, alpha: number): void {
+  for (let i = 0; i < bodies.length; i += 1) {
+    const a = bodies[i];
+    if (!a) continue;
+    for (let j = i + 1; j < bodies.length; j += 1) {
+      const b = bodies[j];
+      if (!b) continue;
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       const dist = Math.hypot(dx, dy) || 1;
-      const rest = a.r + b.r + gap;
-      const delta = ((dist - rest) / dist) * s.weight * alpha;
+      const minDist = a.r + b.r + gap;
+      if (dist < minDist) {
+        const push = ((minDist - dist) / dist) * 0.42;
+        a.vx -= dx * push;
+        a.vy -= dy * push;
+        b.vx += dx * push;
+        b.vy += dy * push;
+      } else if (dist < minDist * 2.4) {
+        const repel = ((minDist * 0.14) / (dist + 18)) * alpha;
+        a.vx -= (dx / dist) * repel;
+        a.vy -= (dy / dist) * repel;
+        b.vx += (dx / dist) * repel;
+        b.vy += (dy / dist) * repel;
+      }
+    }
+  }
+}
+
+function stepSiblingGroup(
+  group: SiblingGroupState,
+  alpha: number,
+  pinnedId: string | null,
+): number {
+  const { bodies, byId, springs, gap } = group;
+  if (bodies.length <= 1) return 0;
+
+  for (const b of bodies) {
+    if (b.id === pinnedId) continue;
+    const gravity = 0.045 * Math.max(4, b.r) ** 0.35 * alpha;
+    b.vx += -b.x * gravity * 0.28;
+    b.vy += -b.y * gravity * 0.28;
+  }
+
+  for (const s of springs) {
+    const a = byId.get(s.a);
+    const b = byId.get(s.b);
+    if (!a || !b) continue;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    const rest = a.r + b.r + gap * 1.25;
+    const delta = ((dist - rest) / dist) * s.weight * alpha;
+    if (a.id !== pinnedId) {
       a.vx += dx * delta;
       a.vy += dy * delta;
+    }
+    if (b.id !== pinnedId) {
       b.vx -= dx * delta;
       b.vy -= dy * delta;
     }
-    for (const b of bodies) {
-      b.vx *= 0.72;
-      b.vy *= 0.72;
-      b.x += b.vx;
-      b.y += b.vy;
-    }
-    separateSiblings(bodies, gap, 2);
   }
-  separateSiblings(bodies, gap, 16);
 
+  applyPairForces(bodies, gap, alpha);
+
+  let energy = 0;
+  for (const b of bodies) {
+    if (b.id === pinnedId) {
+      b.vx = 0;
+      b.vy = 0;
+      continue;
+    }
+    b.vx *= 0.84;
+    b.vy *= 0.84;
+    b.x += b.vx;
+    b.y += b.vy;
+    energy += b.vx * b.vx + b.vy * b.vy;
+  }
+  return energy;
+}
+
+function computeGroupMetrics(bodies: readonly SiblingBody[]): {
+  readonly offsets: Map<string, Point>;
+  readonly radius: number;
+} {
+  const offsets = new Map<string, Point>();
+  if (bodies.length === 0) return { offsets, radius: 0 };
+  if (bodies.length === 1 && bodies[0]) {
+    offsets.set(bodies[0].id, { x: 0, y: 0 });
+    return { offsets, radius: bodies[0].r };
+  }
   let minX = Number.POSITIVE_INFINITY;
   let minY = Number.POSITIVE_INFINITY;
   let maxX = Number.NEGATIVE_INFINITY;
@@ -221,16 +317,53 @@ function layoutSiblingGroup(
   }
   const cx = (minX + maxX) * 0.5;
   const cy = (minY + maxY) * 0.5;
-  const offsets = new Map<string, Point>();
   let radius = 0;
   for (const b of bodies) {
     const ox = b.x - cx;
     const oy = b.y - cy;
+    b.x = ox;
+    b.y = oy;
     offsets.set(b.id, { x: ox, y: oy });
     const extent = Math.hypot(ox, oy) + b.r;
     if (extent > radius) radius = extent;
   }
   return { offsets, radius };
+}
+
+function createSiblingGroup(
+  parentId: string | null,
+  items: readonly PackItem[],
+  springs: readonly SiblingSpring[],
+  gap: number,
+  padding: number,
+  minRadius: number,
+  ticks = 64,
+): SiblingGroupState {
+  const bodies = seedSiblingBodies(items, gap);
+  const byId = new Map(bodies.map((b) => [b.id, b]));
+  const group: SiblingGroupState = {
+    parentId,
+    gap,
+    padding,
+    minRadius,
+    bodies,
+    byId,
+    springs,
+    offsets: new Map(),
+    radius: minRadius,
+  };
+  if (bodies.length > 1) {
+    for (let t = 0; t < ticks; t += 1) {
+      const alpha = 0.65 * (1 - t / ticks);
+      stepSiblingGroup(group, alpha, null);
+      separateSiblings(bodies, gap, 2);
+    }
+    separateSiblings(bodies, gap, 16);
+  }
+  const metrics = computeGroupMetrics(bodies);
+  group.offsets = metrics.offsets;
+  group.radius = bodies.length === 0 ? minRadius : Math.max(minRadius, metrics.radius + padding);
+  return group;
 }
 
 export class PhysicsSimulation {
@@ -248,6 +381,13 @@ export class PhysicsSimulation {
   readonly folderCenters: Map<string, Point>;
   readonly folderRadius: Map<string, number>;
   readonly fileCenters: Map<string, Point>;
+  private readonly groups: SiblingGroupState[];
+  private readonly groupByChildId: Map<string, SiblingGroupState>;
+  private readonly localOffsets: Map<string, Map<string, Point>>;
+  private roots: string[];
+  private rootGroup: SiblingGroupState | null;
+  private alpha = 0;
+  private pinned: PinnedState | null = null;
   energy = 0;
   settled = true;
 
@@ -264,6 +404,11 @@ export class PhysicsSimulation {
     this.folderCenters = new Map();
     this.folderRadius = new Map();
     this.fileCenters = new Map();
+    this.groups = [];
+    this.groupByChildId = new Map();
+    this.localOffsets = new Map();
+    this.roots = [];
+    this.rootGroup = null;
 
     const symContainers = computeSymbolContainers(rawNodes);
     this.symbolContainerIds = symContainers.containerIds;
@@ -315,9 +460,16 @@ export class PhysicsSimulation {
     });
   }
 
+  private registerGroup(group: SiblingGroupState): void {
+    this.groups.push(group);
+    if (group.parentId) this.localOffsets.set(group.parentId, group.offsets);
+    for (const b of group.bodies) {
+      this.groupByChildId.set(b.id, group);
+    }
+  }
+
   private solveHierarchy(rawNodes: readonly RawNode[], depEdges: readonly AtlasGraphEdge[]): void {
     const springsByParent = buildLcaSprings(rawNodes, depEdges);
-    const localOffsets = new Map<string, Map<string, Point>>();
     const containerRadius = new Map<string, number>();
 
     for (const cid of this.symbolContainerOrder) {
@@ -325,12 +477,11 @@ export class PhysicsSimulation {
       const items: PackItem[] = [];
       for (const idx of childIdxs) {
         const b = this.bodies[idx];
-        if (!b) continue;
-        items.push({ id: b.id, radius: containerRadius.get(b.id) ?? b.radius });
+        if (b) items.push({ id: b.id, radius: containerRadius.get(b.id) ?? b.radius });
       }
-      const packed = layoutSiblingGroup(items, springsByParent.get(cid) ?? [], 8, 16);
-      localOffsets.set(cid, packed.offsets);
-      containerRadius.set(cid, Math.max(18, packed.radius + 14));
+      const group = createSiblingGroup(cid, items, springsByParent.get(cid) ?? [], 8, 14, 18, 40);
+      this.registerGroup(group);
+      containerRadius.set(cid, group.radius);
     }
 
     const fileRadius = new Map<string, number>();
@@ -340,12 +491,19 @@ export class PhysicsSimulation {
       const items: PackItem[] = [];
       for (const idx of topIdxs) {
         const b = this.bodies[idx];
-        if (!b) continue;
-        items.push({ id: b.id, radius: containerRadius.get(b.id) ?? b.radius });
+        if (b) items.push({ id: b.id, radius: containerRadius.get(b.id) ?? b.radius });
       }
-      const packed = layoutSiblingGroup(items, springsByParent.get(raw.id) ?? [], 10, 20);
-      localOffsets.set(raw.id, packed.offsets);
-      fileRadius.set(raw.id, items.length === 0 ? 30 : Math.max(30, packed.radius + 26));
+      const group = createSiblingGroup(
+        raw.id,
+        items,
+        springsByParent.get(raw.id) ?? [],
+        10,
+        26,
+        30,
+        48,
+      );
+      this.registerGroup(group);
+      fileRadius.set(raw.id, group.radius);
     }
 
     for (const fid of this.folderTree.bottomUp) {
@@ -356,23 +514,110 @@ export class PhysicsSimulation {
       for (const fileId of this.folderTree.directFilesOf.get(fid) ?? []) {
         items.push({ id: fileId, radius: fileRadius.get(fileId) ?? 30 });
       }
-      const packed = layoutSiblingGroup(items, springsByParent.get(fid) ?? [], 14, 24);
-      localOffsets.set(fid, packed.offsets);
       const depth = this.folderTree.depthOf.get(fid) ?? 0;
       const pad = depth === 0 ? 44 : depth === 1 ? 36 : 28;
-      this.folderRadius.set(fid, items.length === 0 ? 54 : Math.max(54, packed.radius + pad));
+      const group = createSiblingGroup(fid, items, springsByParent.get(fid) ?? [], 14, pad, 54, 64);
+      this.registerGroup(group);
+      this.folderRadius.set(fid, group.radius);
     }
 
-    const roots = this.folderTree.topDown.filter(
+    this.roots = this.folderTree.topDown.filter(
       (id) => this.folderTree.parentFolder.get(id) === null,
     );
-    if (roots.length === 1 && roots[0]) {
-      this.folderCenters.set(roots[0], { x: 0, y: 0 });
-    } else if (roots.length > 1) {
-      const rootItems = roots.map((id) => ({ id, radius: this.folderRadius.get(id) ?? 54 }));
-      const packedRoots = layoutSiblingGroup(rootItems, [], 24, 12);
-      for (const id of roots) {
-        this.folderCenters.set(id, packedRoots.offsets.get(id) ?? { x: 0, y: 0 });
+    if (this.roots.length > 1) {
+      const rootItems = this.roots.map((id) => ({ id, radius: this.folderRadius.get(id) ?? 54 }));
+      this.rootGroup = createSiblingGroup(null, rootItems, [], 24, 0, 54, 32);
+      this.registerGroup(this.rootGroup);
+    }
+
+    this.syncWorldPositions();
+    this.applyCrossFolderPull(depEdges);
+    this.syncWorldPositions();
+  }
+
+  private syncGroupRadius(group: SiblingGroupState, pinnedId: string | null): void {
+    if (group.bodies.length === 0) {
+      group.radius = group.minRadius;
+    } else if (pinnedId === null) {
+      const metrics = computeGroupMetrics(group.bodies);
+      group.offsets = metrics.offsets;
+      group.radius = Math.max(group.minRadius, metrics.radius + group.padding);
+    } else {
+      let maxExtent = 0;
+      for (const b of group.bodies) {
+        group.offsets.set(b.id, { x: b.x, y: b.y });
+        const extent = Math.hypot(b.x, b.y) + b.r;
+        if (extent > maxExtent) maxExtent = extent;
+      }
+      group.radius = Math.max(group.minRadius, maxExtent + group.padding);
+    }
+
+    if (!group.parentId) return;
+    this.localOffsets.set(group.parentId, group.offsets);
+    if (this.folderRadius.has(group.parentId)) {
+      this.folderRadius.set(group.parentId, group.radius);
+    }
+    const parentGroup = this.groupByChildId.get(group.parentId);
+    const parentBody = parentGroup?.byId.get(group.parentId);
+    if (parentBody) {
+      parentBody.r = group.radius;
+    }
+  }
+
+  private applyCrossFolderPull(depEdges: readonly AtlasGraphEdge[]): void {
+    const extTargets = new Map<string, string[]>();
+    for (const edge of depEdges) {
+      const aGroup = this.groupByChildId.get(edge.from);
+      const bGroup = this.groupByChildId.get(edge.to);
+      if (aGroup && bGroup && aGroup === bGroup) continue;
+      const listA = extTargets.get(edge.from) ?? [];
+      listA.push(edge.to);
+      extTargets.set(edge.from, listA);
+      const listB = extTargets.get(edge.to) ?? [];
+      listB.push(edge.from);
+      extTargets.set(edge.to, listB);
+    }
+
+    const dirtyParents = new Set<SiblingGroupState>();
+    for (const group of this.groups) {
+      if (group.bodies.length <= 1 || !group.parentId) continue;
+      let moved = dirtyParents.has(group);
+      for (const body of group.bodies) {
+        const targets = extTargets.get(body.id);
+        const srcIdx = this.indexById.get(body.id);
+        const srcBody = srcIdx !== undefined ? this.bodies[srcIdx] : undefined;
+        if (!targets || !srcBody) continue;
+        let dx = 0;
+        let dy = 0;
+        for (const tid of targets) {
+          const tIdx = this.indexById.get(tid);
+          const tb = tIdx !== undefined ? this.bodies[tIdx] : undefined;
+          if (!tb) continue;
+          dx += tb.x - srcBody.x;
+          dy += tb.y - srcBody.y;
+        }
+        const dist = Math.hypot(dx, dy);
+        if (dist < 1) continue;
+        const nudge = Math.min(group.gap * 0.55, dist * 0.04);
+        body.x += (dx / dist) * nudge;
+        body.y += (dy / dist) * nudge;
+        moved = true;
+      }
+      if (moved) {
+        separateSiblings(group.bodies, group.gap, 16);
+        this.syncGroupRadius(group, null);
+        const parentGroup = this.groupByChildId.get(group.parentId);
+        if (parentGroup) dirtyParents.add(parentGroup);
+      }
+    }
+  }
+
+  private syncWorldPositions(): void {
+    if (this.roots.length === 1 && this.roots[0]) {
+      this.folderCenters.set(this.roots[0], { x: 0, y: 0 });
+    } else if (this.rootGroup) {
+      for (const id of this.roots) {
+        this.folderCenters.set(id, this.rootGroup.offsets.get(id) ?? { x: 0, y: 0 });
       }
     }
 
@@ -384,7 +629,7 @@ export class PhysicsSimulation {
         fBody.x = center.x;
         fBody.y = center.y;
       }
-      const offsets = localOffsets.get(fid);
+      const offsets = this.localOffsets.get(fid);
       if (!offsets) continue;
       for (const cid of this.folderTree.childFolders.get(fid) ?? []) {
         const off = offsets.get(cid) ?? { x: 0, y: 0 };
@@ -400,7 +645,7 @@ export class PhysicsSimulation {
           fileBody.x = fileCenter.x;
           fileBody.y = fileCenter.y;
         }
-        this.placeFileSymbols(fileId, fileCenter, localOffsets);
+        this.placeFileSymbols(fileId, fileCenter, this.localOffsets);
       }
     }
   }
@@ -441,11 +686,97 @@ export class PhysicsSimulation {
     }
   }
 
+  private parentCenterFor(parentId: string | null): Point {
+    if (!parentId) return { x: 0, y: 0 };
+    return this.folderCenters.get(parentId) ?? this.fileCenters.get(parentId) ?? { x: 0, y: 0 };
+  }
+
+  isPinned(): boolean {
+    return this.pinned !== null;
+  }
+
+  pinNode(id: string, worldX: number, worldY: number): boolean {
+    const group = this.groupByChildId.get(id);
+    if (!group) return false;
+    const body = group.byId.get(id);
+    if (!body) return false;
+    const pCenter = this.parentCenterFor(group.parentId);
+    body.x = worldX - pCenter.x;
+    body.y = worldY - pCenter.y;
+    body.vx = 0;
+    body.vy = 0;
+    group.offsets.set(id, { x: body.x, y: body.y });
+    this.pinned = { id, group, targetX: worldX, targetY: worldY };
+    this.alpha = Math.max(this.alpha, 0.45);
+    this.energy = Math.max(this.energy, 1);
+    this.settled = false;
+    this.syncWorldPositions();
+    return true;
+  }
+
+  movePinnedNode(worldX: number, worldY: number): void {
+    if (!this.pinned) return;
+    this.pinned.targetX = worldX;
+    this.pinned.targetY = worldY;
+    this.alpha = Math.max(this.alpha, 0.45);
+    this.energy = Math.max(this.energy, 1);
+    this.settled = false;
+  }
+
+  releasePinnedNode(): void {
+    if (!this.pinned) return;
+    this.pinned = null;
+    this.alpha = Math.max(this.alpha, 0.35);
+    this.energy = Math.max(this.energy, 0.5);
+    this.settled = false;
+  }
+
   step(): boolean {
-    return false;
+    if (this.settled && !this.pinned) return false;
+    if (this.pinned) {
+      const pCenter = this.parentCenterFor(this.pinned.group.parentId);
+      const body = this.pinned.group.byId.get(this.pinned.id);
+      if (body) {
+        body.x = this.pinned.targetX - pCenter.x;
+        body.y = this.pinned.targetY - pCenter.y;
+        body.vx = 0;
+        body.vy = 0;
+      }
+    }
+
+    let totalEnergy = 0;
+    const pinnedId = this.pinned?.id ?? null;
+    for (const group of this.groups) {
+      if (group.bodies.length <= 1) continue;
+      if (this.pinned && group !== this.pinned.group && this.alpha < 0.05) continue;
+      const gPinned = group === this.pinned?.group ? pinnedId : null;
+      totalEnergy += stepSiblingGroup(group, this.alpha, gPinned);
+      separateSiblings(group.bodies, group.gap, 4);
+      this.syncGroupRadius(group, gPinned);
+    }
+
+    this.energy = totalEnergy;
+    this.alpha *= 0.94;
+    this.syncWorldPositions();
+
+    if (!this.pinned && (this.energy < 0.08 || this.alpha < 0.02)) {
+      for (const group of this.groups) {
+        if (group.bodies.length <= 1) continue;
+        separateSiblings(group.bodies, group.gap, 16);
+        this.syncGroupRadius(group, null);
+      }
+      this.syncWorldPositions();
+      this.energy = 0;
+      this.settled = true;
+      return false;
+    }
+    return true;
   }
 
   settle(): void {
+    for (let i = 0; i < 96; i += 1) {
+      if (!this.step()) break;
+    }
     this.settled = true;
   }
 }

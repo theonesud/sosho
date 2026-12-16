@@ -57,9 +57,9 @@ function parentUnitOf(unit: string): string {
   return ROOT_ID;
 }
 
-function docFolderOf(docPath: string): string {
-  const slash = docPath.lastIndexOf("/");
-  return slash >= 0 ? docPath.slice(0, slash) : ROOT_ID;
+function dirOf(filePath: string): string {
+  const slash = filePath.lastIndexOf("/");
+  return slash >= 0 ? filePath.slice(0, slash) : ROOT_ID;
 }
 
 function createMeta(
@@ -94,7 +94,7 @@ function ensureFolderChain(
   useDocParent: boolean,
 ): void {
   if (metaMap.has(folderId)) return;
-  const parentId = useDocParent ? docFolderOf(folderId) : parentUnitOf(folderId);
+  const parentId = useDocParent ? dirOf(folderId) : parentUnitOf(folderId);
   if (parentId !== folderId) ensureFolderChain(parentId, metaMap, useDocParent);
   metaMap.set(
     folderId,
@@ -123,6 +123,7 @@ function addFoldersAndFiles(snapshot: AtlasSnapshot, metaMap: Map<string, Mutabl
   );
 
   for (const unit of snapshot.units) {
+    if (unit.unit.endsWith(":tests")) continue;
     const parentId = parentUnitOf(unit.unit);
     if (parentId !== unit.unit) ensureFolderChain(parentId, metaMap, false);
     metaMap.set(
@@ -139,7 +140,8 @@ function addFoldersAndFiles(snapshot: AtlasSnapshot, metaMap: Map<string, Mutabl
   }
 
   for (const mod of snapshot.modules) {
-    ensureFolderChain(mod.unit, metaMap, false);
+    const folderId = dirOf(mod.path);
+    if (folderId !== ROOT_ID) ensureFolderChain(folderId, metaMap, false);
     metaMap.set(
       mod.path,
       createMeta({
@@ -147,7 +149,7 @@ function addFoldersAndFiles(snapshot: AtlasSnapshot, metaMap: Map<string, Mutabl
         kind: "file",
         title: shortPath(mod.path),
         subtitle: `${mod.loc} lines`,
-        parentId: mod.unit,
+        parentId: folderId,
         lang: mod.lang,
         unit: mod.unit,
         filePath: mod.path,
@@ -160,7 +162,7 @@ function addFoldersAndFiles(snapshot: AtlasSnapshot, metaMap: Map<string, Mutabl
 
   for (const doc of snapshot.doc_drift) {
     if (metaMap.has(doc.doc)) continue;
-    const parentId = docFolderOf(doc.doc);
+    const parentId = dirOf(doc.doc);
     ensureFolderChain(parentId, metaMap, true);
     metaMap.set(
       doc.doc,

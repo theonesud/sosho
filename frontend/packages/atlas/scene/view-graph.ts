@@ -2,7 +2,7 @@ import type { Scene, SceneEdge } from "../../../shell/canvas/scene";
 import { isTestUnit } from "../model/labels";
 import type { GraphRenderIndex } from "./hit-index";
 import { hasRealIssue, type RawAtlasData, ROOT_ID } from "./layout";
-import { layoutPhysicsGraph, type RawNode } from "./physics";
+import { buildAtlasGraphFromSim, PhysicsSimulation, type RawNode } from "./physics";
 import type { AtlasGraph, AtlasGraphEdge, AtlasIssueKey, AtlasSeverity } from "./types";
 
 export interface IssueMatchResult {
@@ -160,10 +160,10 @@ function remapDepEdges(
   return result;
 }
 
-export function buildViewGraphFromRaw(
+export function createViewPhysicsSim(
   raw: RawAtlasData,
   filter: { readonly hideTests: boolean },
-): AtlasGraph {
+): PhysicsSimulation {
   const byId = new Map(raw.rawNodes.map((n) => [n.id, n]));
   const visibleNodes = filter.hideTests
     ? raw.rawNodes.filter((node) => node.id === ROOT_ID || !isTestNode(node))
@@ -173,7 +173,16 @@ export function buildViewGraphFromRaw(
     toRawNode(node, node.id === ROOT_ID ? null : nearestVisibleAncestor(node, byId, visibleIds)),
   );
   const depEdges = remapDepEdges(raw.depEdges, byId, visibleIds);
-  return layoutPhysicsGraph(rawNodes, depEdges);
+  return new PhysicsSimulation(rawNodes, depEdges);
+}
+
+export function buildViewGraphFromRaw(
+  raw: RawAtlasData,
+  filter: { readonly hideTests: boolean },
+): AtlasGraph {
+  const sim = createViewPhysicsSim(raw, filter);
+  sim.settle();
+  return buildAtlasGraphFromSim(sim);
 }
 
 function isIssueEdgeVisible(

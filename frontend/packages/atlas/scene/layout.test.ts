@@ -338,4 +338,43 @@ describe("atlas unified layout", () => {
     const graph = buildUnifiedGraph(parsed);
     expect(graph.depEdges.some((e) => e.kind === "api_drift")).toBe(true);
   });
+
+  it("builds nested folder containers from module file paths while preserving unit", () => {
+    const nested: AtlasSnapshot = {
+      ...sample,
+      units: [
+        {
+          unit: "backend/packages/workflow",
+          file_count: 1,
+          loc: 50,
+          lang_counts: { py: 1 },
+          god_count: 0,
+          diagnostic_count: 0,
+          arch_violation_count: 0,
+        },
+      ],
+      modules: [
+        {
+          path: "backend/packages/workflow/domain/graph.py",
+          unit: "backend/packages/workflow",
+          lang: "py",
+          loc: 50,
+          fan_in: 1,
+          fan_out: 0,
+          instability: 0,
+          god: false,
+        },
+      ],
+      symbols: [],
+    };
+
+    const { rawNodes } = buildRawAtlasData(nested);
+    const byId = new Map(rawNodes.map((n) => [n.id, n]));
+    const domainFolder = byId.get("backend/packages/workflow/domain");
+    const graphFile = byId.get("backend/packages/workflow/domain/graph.py");
+    expect(domainFolder?.kind).toBe("folder");
+    expect(domainFolder?.parentId).toBe("backend/packages/workflow");
+    expect(graphFile?.parentId).toBe("backend/packages/workflow/domain");
+    expect(graphFile?.unit).toBe("backend/packages/workflow");
+  });
 });

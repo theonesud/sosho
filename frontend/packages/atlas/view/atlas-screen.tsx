@@ -1,5 +1,6 @@
 import { Button } from "@ui-sdk/react/button";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { frameQueue } from "../../../shell/canvas/camera";
 import { isTextTarget } from "../../../shell/canvas/camera-input";
 import type { RouteBase } from "../../../shell/package";
 import { buildFindingsIndex } from "../model/findings-index";
@@ -7,10 +8,11 @@ import { type AtlasRoute, isAtlasRoute } from "../model/route";
 import type { AtlasSnapshot } from "../model/schema";
 import { buildGraphRenderIndex } from "../scene/hit-index";
 import { buildRawAtlasData, collectIssueCounts } from "../scene/layout";
+import { buildAtlasGraphFromSim, type PhysicsSimulation } from "../scene/physics";
 import type { AtlasGraph } from "../scene/types";
 import {
-  buildViewGraphFromRaw,
   bundleVisibleEdges,
+  createViewPhysicsSim,
   matchingRawNodeIds,
   visibleEdgesFor,
 } from "../scene/view-graph";
@@ -18,6 +20,40 @@ import { useAtlas } from "../tabs/atlas-context";
 import { AtlasCanvas, type AtlasCanvasProbe } from "./atlas-canvas";
 import { AtlasHud } from "./atlas-hud";
 import { AtlasInspector } from "./atlas-inspector";
+
+function useLivePhysics(
+  sim: PhysicsSimulation,
+  settledGraph: AtlasGraph,
+): { readonly graph: AtlasGraph; readonly wake: () => void } {
+  const [graph, setGraph] = useState<AtlasGraph>(settledGraph);
+  const simRef = useRef(sim);
+  simRef.current = sim;
+  const queueRef = useRef<ReturnType<typeof frameQueue<number>> | null>(null);
+
+  if (!queueRef.current) {
+    queueRef.current = frameQueue<number>(() => {
+      const current = simRef.current;
+      const active = current.step();
+      setGraph(buildAtlasGraphFromSim(current));
+      if (active || current.isPinned()) {
+        queueRef.current?.push(0);
+      }
+    });
+  }
+
+  const startLoop = useCallback(() => {
+    queueRef.current?.push(0);
+  }, []);
+
+  useEffect(() => {
+    setGraph(settledGraph);
+    return () => {
+      queueRef.current?.cancel();
+    };
+  }, [settledGraph]);
+
+  return { graph, wake: startLoop };
+}
 
 function AtlasReady({
   snapshot,
@@ -45,7 +81,7 @@ function AtlasReady({
   const layoutCacheRef = useRef<{
     raw: ReturnType<typeof buildRawAtlasData>;
     tidy: number;
-    byHideTests: Map<boolean, AtlasGraph>;
+    byHideTests: Map<boolean, { sim: PhysicsSimulation; settledGraph: AtlasGraph }>;
   } | null>(null);
 
   const rawData = useMemo(() => buildRawAtlasData(snapshot), [snapshot]);
@@ -58,7 +94,7 @@ function AtlasReady({
   const highlightedNodes = matchResult?.matched ?? null;
   const directMatchedNodes = matchResult?.direct ?? null;
 
-  const graph = useMemo(() => {
+  const { sim, settledGraph } = useMemo(() => {
     if (
       !layoutCacheRef.current ||
       layoutCacheRef.current.raw !== rawData ||
@@ -68,10 +104,13 @@ function AtlasReady({
     }
     const cached = layoutCacheRef.current.byHideTests.get(hideTests);
     if (cached) return cached;
-    const built = buildViewGraphFromRaw(rawData, { hideTests });
-    layoutCacheRef.current.byHideTests.set(hideTests, built);
-    return built;
+    const createdSim = createViewPhysicsSim(rawData, { hideTests });
+    const entry = { sim: createdSim, settledGraph: buildAtlasGraphFromSim(createdSim) };
+    layoutCacheRef.current.byHideTests.set(hideTests, entry);
+    return entry;
   }, [rawData, hideTests, tidyNonce]);
+
+  const { graph, wake: wakePhysics } = useLivePhysics(sim, settledGraph);
 
   const index = useMemo(() => buildGraphRenderIndex(graph), [graph]);
   const nodeTitles = useMemo(() => new Map(graph.nodes.map((n) => [n.id, n.title])), [graph.nodes]);
@@ -188,6 +227,7 @@ function AtlasReady({
       <AtlasCanvas
         probe={probe}
         graph={graph}
+        sim={sim}
         index={index}
         layoutKey={layoutKey}
         highlightedNodes={highlightedNodes}
@@ -196,6 +236,7 @@ function AtlasReady({
         selectedEdgeId={selectedEdgeId}
         visibleEdges={visibleEdges}
         panelOpen={panelOpen}
+        onWakePhysics={wakePhysics}
         onTidy={() => setTidyNonce((n) => n + 1)}
         onSelectNode={(id) => {
           setSelectedNodeId(id);
