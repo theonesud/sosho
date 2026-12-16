@@ -8,6 +8,7 @@ from atlas.config import load_config
 from atlas.db import connect, reset
 from atlas.export_ui import export_ui_snapshot
 from atlas.ingest import (
+    accessibility,
     backend,
     cochange,
     config_drift,
@@ -22,7 +23,10 @@ from atlas.ingest import (
     infra,
     intent,
     linters,
+    performance,
+    prod_errors,
     scip,
+    security,
 )
 
 TABLE_COUNTS = (
@@ -67,26 +71,52 @@ def sync_db(
     cochange_rows = cochange.ingest(con, root, config)
     coverage_rows = coverage.ingest(con, root, config)
     intent_rows = intent.ingest(con, root, data)
+    sec_rows = security.ingest(con, root, config)
+    perf_rows = performance.ingest(con, root, config)
+    a11y_rows = accessibility.ingest(con, root, config)
+    prod_rows = prod_errors.ingest(con, root, config, data)
     export_ui_snapshot(con, data, deep, repo_name=root.name)
     if echo:
-        for table, count in con.execute(TABLE_COUNTS).fetchall():
-            typer.echo(f"{table}: {count}")
-        if deep:
-            for table, count in con.execute(DEEP_COUNTS).fetchall():
-                typer.echo(f"{table}: {count}")
-            for note in scip_notes:
-                typer.echo(note)
-            typer.echo(f"scip: {scip_seconds:.1f}s")
-        typer.echo(f"skipped linters: {', '.join(lint.skipped) or 'none'}")
-        if lint.failed:
-            typer.echo(f"failed linters: {', '.join(lint.failed)}")
-        typer.echo(f"duplicates: {clones}")
-        typer.echo(f"functions: {funcs}")
-        typer.echo(f"doc_refs: {doc_rows}")
-        typer.echo(f"config_refs: {config_rows}")
-        typer.echo(f"api_contracts: {contract_rows}")
-        typer.echo(f"cochange: {cochange_rows}")
-        typer.echo(f"test_coverage: {coverage_rows}")
-        typer.echo(f"intent_notes: {intent_rows}")
-        typer.echo(f"elapsed: {time.monotonic() - start:.1f}s")
+        _echo_summary(
+            con,
+            lint,
+            {
+                "duplicates": clones,
+                "functions": funcs,
+                "doc_refs": doc_rows,
+                "config_refs": config_rows,
+                "api_contracts": contract_rows,
+                "cochange": cochange_rows,
+                "test_coverage": coverage_rows,
+                "intent_notes": intent_rows,
+                "security_issues": sec_rows,
+                "perf_issues": perf_rows,
+                "a11y_issues": a11y_rows,
+                "prod_errors": prod_rows,
+            },
+            (deep, scip_seconds, time.monotonic() - start, scip_notes),
+        )
     return con
+
+
+def _echo_summary(
+    con: duckdb.DuckDBPyConnection,
+    lint: linters.LintResult,
+    counts: dict[str, int],
+    meta: tuple[bool, float, float, list[str]],
+) -> None:
+    deep, scip_seconds, elapsed, scip_notes = meta
+    for table, count in con.execute(TABLE_COUNTS).fetchall():
+        typer.echo(f"{table}: {count}")
+    if deep:
+        for table, count in con.execute(DEEP_COUNTS).fetchall():
+            typer.echo(f"{table}: {count}")
+        for note in scip_notes:
+            typer.echo(note)
+        typer.echo(f"scip: {scip_seconds:.1f}s")
+    typer.echo(f"skipped linters: {', '.join(lint.skipped) or 'none'}")
+    if lint.failed:
+        typer.echo(f"failed linters: {', '.join(lint.failed)}")
+    for key, val in counts.items():
+        typer.echo(f"{key}: {val}")
+    typer.echo(f"elapsed: {elapsed:.1f}s")

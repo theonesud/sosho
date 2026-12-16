@@ -8,14 +8,13 @@ import {
   type FindingsBucket,
   type FindingsIndex,
   findingsForNode,
-  matchingCyclesForEdge,
-  matchingHiddenCouplingForEdge,
 } from "../model/findings-index";
 import { canonicalKindLabel, isRealTypeDrift, issueLabel } from "../model/labels";
 import type { AtlasSnapshot } from "../model/schema";
 import type { IssueStory } from "../model/tour";
 import type { AtlasGraphEdge, AtlasGraphNode, AtlasIssueKey } from "../scene/types";
 import { CappedSection, IssueCard, IssueVisualBlock } from "./atlas-inspector-cards";
+import { EdgeDetails } from "./atlas-inspector-edge";
 
 interface AtlasInspectorProps {
   readonly snapshot: AtlasSnapshot;
@@ -226,6 +225,72 @@ function buildErrorSections(options: {
                 severity: "Error",
                 locations: [`${c.file}:${c.line}`],
                 detail: `${c.name} (${c.value})`,
+              })}
+            />
+          )}
+        />
+      ),
+    });
+  }
+
+  if (bucket.securityIssues.length > 0) {
+    sections.push({
+      key: "security_issues",
+      node: (
+        <CappedSection
+          key="security_issues"
+          title="Security and package risks"
+          items={bucket.securityIssues}
+          renderItem={(s) => {
+            const tone = s.severity === "danger" ? "danger" : "warning";
+            return (
+              <IssueCard
+                key={`${s.rule}:${s.file}:${s.line}:${s.detail}`}
+                issueKey="security_issues"
+                tone={tone}
+                pillLabel={issueLabel(s.rule)}
+                visual={{ kind: "status", item: s.detail, badge: issueLabel(s.rule), tone }}
+                agentText={formatIssueForAgent({
+                  issueKey: "security_issues",
+                  title: issueLabel(s.rule),
+                  severity: tone === "danger" ? "Error" : "Warning",
+                  locations: [`${s.file}:${s.line}`],
+                  detail: s.detail,
+                })}
+              />
+            );
+          }}
+        />
+      ),
+    });
+  }
+
+  if (bucket.prodErrors.length > 0) {
+    sections.push({
+      key: "prod_errors",
+      node: (
+        <CappedSection
+          key="prod_errors"
+          title="Production errors"
+          items={bucket.prodErrors}
+          renderItem={(pe) => (
+            <IssueCard
+              key={`${pe.source}:${pe.file}:${pe.line}:${pe.message}`}
+              issueKey="prod_errors"
+              tone="danger"
+              pillLabel={`${pe.count}x ${pe.source}`}
+              visual={{
+                kind: "stats",
+                stats: [
+                  { label: "Message", value: pe.message },
+                  { label: "Hits", value: `${pe.count}`, risky: true },
+                ],
+              }}
+              agentText={formatIssueForAgent({
+                issueKey: "prod_errors",
+                severity: "Error",
+                locations: [`${pe.file}:${pe.line}`],
+                detail: `${pe.count}x: ${pe.message}`,
               })}
             />
           )}
@@ -580,6 +645,74 @@ function buildWarningSections(options: {
     });
   }
 
+  if (bucket.perfIssues.length > 0) {
+    sections.push({
+      key: "perf_issues",
+      node: (
+        <CappedSection
+          key="perf_issues"
+          title="Performance and size risks"
+          items={bucket.perfIssues}
+          renderItem={(p) => (
+            <IssueCard
+              key={`${p.rule}:${p.file}:${p.line}:${p.detail}`}
+              issueKey="perf_issues"
+              tone="warning"
+              pillLabel={issueLabel(p.rule)}
+              visual={{
+                kind: "status",
+                item: p.detail,
+                badge: issueLabel(p.rule),
+                tone: "warning",
+              }}
+              agentText={formatIssueForAgent({
+                issueKey: "perf_issues",
+                title: issueLabel(p.rule),
+                severity: "Warning",
+                locations: [`${p.file}:${p.line}`],
+                detail: p.detail,
+              })}
+            />
+          )}
+        />
+      ),
+    });
+  }
+
+  if (bucket.a11yIssues.length > 0) {
+    sections.push({
+      key: "a11y_issues",
+      node: (
+        <CappedSection
+          key="a11y_issues"
+          title="Accessibility gaps"
+          items={bucket.a11yIssues}
+          renderItem={(a) => (
+            <IssueCard
+              key={`${a.rule}:${a.file}:${a.line}:${a.detail}`}
+              issueKey="a11y_issues"
+              tone="warning"
+              pillLabel={issueLabel(a.rule)}
+              visual={{
+                kind: "status",
+                item: a.detail,
+                badge: issueLabel(a.rule),
+                tone: "warning",
+              }}
+              agentText={formatIssueForAgent({
+                issueKey: "a11y_issues",
+                title: issueLabel(a.rule),
+                severity: "Warning",
+                locations: [`${a.file}:${a.line}`],
+                detail: a.detail,
+              })}
+            />
+          )}
+        />
+      ),
+    });
+  }
+
   return sections;
 }
 
@@ -673,205 +806,6 @@ function NodeDetails({
           <summary>Other findings in file ({countBucketFindings(otherFile)})</summary>
           <div className="atlas-insp-details-body">{otherSections.map((s) => s.node)}</div>
         </details>
-      ) : null}
-    </div>
-  );
-}
-
-function EdgeDetails({
-  snapshot,
-  edge,
-  nodeTitles,
-  onFocusNode,
-}: {
-  readonly snapshot: AtlasSnapshot;
-  readonly edge: AtlasGraphEdge;
-  readonly nodeTitles: ReadonlyMap<string, string>;
-  readonly onFocusNode: (id: string) => void;
-}) {
-  const fromFile = edge.from.startsWith("sym:")
-    ? (edge.from.split(":")[1] ?? edge.from)
-    : edge.from;
-  const toFile = edge.to.startsWith("sym:") ? (edge.to.split(":")[1] ?? edge.to) : edge.to;
-
-  const matchingTypeDrift = snapshot.type_drift.filter(
-    (t) =>
-      (t.f_file === fromFile && t.b_file === toFile) ||
-      (t.b_file === fromFile && t.f_file === toFile),
-  );
-  const matchingArch = snapshot.arch_violations.filter(
-    (a) => a.src === fromFile && a.dst === toFile,
-  );
-  const matchingCycles = matchingCyclesForEdge(snapshot, fromFile, toFile);
-  const matchingDups = snapshot.duplicates.filter(
-    (d) =>
-      (d.file_a === fromFile && d.file_b === toFile) ||
-      (d.file_b === fromFile && d.file_a === toFile),
-  );
-  const matchingHidden = matchingHiddenCouplingForEdge(snapshot, fromFile, toFile);
-
-  const fromTitle = nodeTitles.get(edge.from) ?? edge.from;
-  const toTitle = nodeTitles.get(edge.to) ?? edge.to;
-
-  return (
-    <div className="atlas-insp-body">
-      <div className="atlas-role-row">
-        <button type="button" className="atlas-insp-link" onClick={() => onFocusNode(edge.from)}>
-          {fromTitle}
-        </button>
-        <button type="button" className="atlas-insp-link" onClick={() => onFocusNode(edge.to)}>
-          {toTitle}
-        </button>
-      </div>
-
-      {matchingTypeDrift.length > 0 ? (
-        <CappedSection
-          title="API data mismatches"
-          items={matchingTypeDrift}
-          renderItem={(t) => {
-            const tone = isRealTypeDrift(t.issue) ? "danger" : "warning";
-            return (
-              <IssueCard
-                key={`${t.issue}:${t.method ?? "ANY"}:${t.path_norm}:${t.field}:${t.b_line}:${t.f_line}`}
-                issueKey="type_drift"
-                tone={tone}
-                pillLabel={issueLabel(t.issue)}
-                visual={{
-                  kind: "mismatch",
-                  leftLabel: shortName(t.f_file),
-                  leftValue: t.field,
-                  rightLabel: shortName(t.b_file),
-                  rightValue: t.detail || issueLabel(t.issue),
-                }}
-                agentText={formatIssueForAgent({
-                  issueKey: "type_drift",
-                  title: issueLabel(t.issue),
-                  severity: tone === "danger" ? "Error" : "Warning",
-                  locations: [`${t.b_file}:${t.b_line}`, `${t.f_file}:${t.f_line}`],
-                  detail: `${t.method ?? "ANY"} ${t.path_norm} · ${t.field} (${t.detail})`,
-                })}
-              />
-            );
-          }}
-        />
-      ) : null}
-
-      {matchingArch.length > 0 ? (
-        <CappedSection
-          title="Architecture violations"
-          items={matchingArch}
-          renderItem={(a) => (
-            <IssueCard
-              key={`${a.rule}:${a.src}:${a.line}:${a.dst}`}
-              issueKey="arch_violations"
-              tone="danger"
-              pillLabel={issueLabel(a.rule)}
-              visual={{
-                kind: "broken_link",
-                left: shortName(a.src),
-                right: shortName(a.dst),
-                tag: issueLabel(a.rule),
-              }}
-              agentText={formatIssueForAgent({
-                issueKey: "arch_violations",
-                title: issueLabel(a.rule),
-                severity: "Error",
-                locations: [`${a.src}:${a.line}`, a.dst],
-                detail: a.detail,
-              })}
-            />
-          )}
-        />
-      ) : null}
-
-      {matchingCycles.length > 0 ? (
-        <CappedSection
-          title="Dependency cycles"
-          items={matchingCycles}
-          renderItem={(c) => (
-            <IssueCard
-              key={c.cycle}
-              issueKey="cycles"
-              tone="danger"
-              pillLabel={`Dependency cycle (${c.length})`}
-              visual={{
-                kind: "loop",
-                steps: c.cycle
-                  .split(/\s*(?:->|→|,)\s*/)
-                  .map((p) => shortName(p.trim()))
-                  .filter(Boolean),
-              }}
-              agentText={formatIssueForAgent({
-                issueKey: "cycles",
-                severity: "Error",
-                locations: [fromFile, toFile],
-                detail: c.cycle,
-              })}
-            />
-          )}
-        />
-      ) : null}
-
-      {matchingDups.length > 0 ? (
-        <CappedSection
-          title="Duplicate code"
-          items={matchingDups}
-          renderItem={(d) => (
-            <IssueCard
-              key={d.clone_id}
-              issueKey="duplicates"
-              tone="warning"
-              pillLabel={`Duplicate (${d.lines} lines)`}
-              visual={{
-                kind: "pair",
-                left: shortName(d.file_a),
-                right: shortName(d.file_b),
-                badge: `${d.lines} lines`,
-                symbol: "≡",
-              }}
-              agentText={formatIssueForAgent({
-                issueKey: "duplicates",
-                severity: "Warning",
-                locations: [
-                  `${d.file_a}:${d.start_a}-${d.end_a}`,
-                  `${d.file_b}:${d.start_b}-${d.end_b}`,
-                ],
-                detail: `${d.lines} duplicated lines`,
-              })}
-            />
-          )}
-        />
-      ) : null}
-
-      {matchingHidden.length > 0 ? (
-        <CappedSection
-          title="Hidden co-change"
-          items={matchingHidden}
-          renderItem={(h) => {
-            const pct = Math.round(h.coupling_score * 100);
-            return (
-              <IssueCard
-                key={`${h.file_a}:${h.file_b}`}
-                issueKey="hidden_coupling"
-                tone="warning"
-                pillLabel={`${pct}% edited together`}
-                visual={{
-                  kind: "pair",
-                  left: shortName(h.file_a),
-                  right: shortName(h.file_b),
-                  badge: `${pct}% edited together`,
-                  symbol: "⇄",
-                }}
-                agentText={formatIssueForAgent({
-                  issueKey: "hidden_coupling",
-                  severity: "Warning",
-                  locations: [h.file_a, h.file_b],
-                  detail: `${h.shared_commits} shared commits (${pct}%)`,
-                })}
-              />
-            );
-          }}
-        />
       ) : null}
     </div>
   );

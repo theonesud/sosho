@@ -30,6 +30,21 @@ const ISSUE_LABELS: Readonly<Record<string, string>> = {
   public_secret: "Leaked secret env",
   untested: "Untested code",
   hidden_coupling: "Hidden co-change",
+  security_issues: "Security risk",
+  hardcoded_secret: "Hardcoded secret",
+  unsafe_code: "Unsafe code pattern",
+  unpinned_dependency: "Unpinned dependency",
+  perf_issues: "Performance risk",
+  large_asset: "Large asset",
+  blocking_async_io: "Blocking call in async code",
+  wildcard_bundle_import: "Heavy bundle import",
+  unsafe_sql_query: "Unbounded or dynamic SQL",
+  a11y_issues: "Accessibility gap",
+  img_missing_alt: "Image missing alt text",
+  clickable_non_interactive: "Clickable non-interactive element",
+  positive_tabindex: "Positive tabIndex",
+  autofocus_usage: "Auto-focus usage",
+  prod_errors: "Production error",
 };
 
 const KIND_LABELS: Readonly<Record<AtlasNodeKind, string>> = {

@@ -1,7 +1,7 @@
 import { PRIMARY_BUSINESS_KEYS } from "../model/business-copy";
 import { isBusinessOrphanEndpoint, isRealTypeDrift } from "../model/labels";
 import type { AtlasSnapshot } from "../model/schema";
-import { layoutPhysicsGraph, type RawNode } from "./physics";
+import { layoutPhysicsGraph, type RawNode, type StructuralImpactEdge } from "./physics";
 import type {
   AtlasBadge,
   AtlasGraph,
@@ -37,6 +37,7 @@ interface MutableNodeMeta {
   isGod: boolean;
   hasDanger: boolean;
   hasWarning: boolean;
+  impactScore: number;
 }
 
 function shortPath(path: string): string {
@@ -74,6 +75,7 @@ function createMeta(
     | "isGod"
     | "hasDanger"
     | "hasWarning"
+    | "impactScore"
   >,
 ): MutableNodeMeta {
   return {
@@ -86,6 +88,7 @@ function createMeta(
     isGod: false,
     hasDanger: false,
     hasWarning: false,
+    impactScore: 0,
   };
 }
 
@@ -446,6 +449,103 @@ function annotateCodeHealthIssues(
   for (const c of snapshot.config_drift)
     markNodeIssue(metaMap, c.source, "config_drift", "warning");
   for (const d of snapshot.doc_drift) markNodeIssue(metaMap, d.doc, "doc_drift", "warning");
+  for (const s of snapshot.security_issues) {
+    markNodeIssue(
+      metaMap,
+      s.file,
+      "security_issues",
+      s.severity === "danger" ? "danger" : "warning",
+    );
+  }
+  for (const p of snapshot.perf_issues) {
+    markNodeIssue(metaMap, p.file, "perf_issues", p.severity === "danger" ? "danger" : "warning");
+  }
+  for (const a of snapshot.a11y_issues) {
+    markNodeIssue(metaMap, a.file, "a11y_issues", a.severity === "danger" ? "danger" : "warning");
+  }
+  for (const pe of snapshot.prod_errors) {
+    markNodeIssue(metaMap, pe.file, "prod_errors", "danger");
+  }
+}
+
+function computeImpactScores(
+  snapshot: AtlasSnapshot,
+  metaMap: Map<string, MutableNodeMeta>,
+): StructuralImpactEdge[] {
+  const revAdj = new Map<string, Set<string>>();
+  const impactEdges: StructuralImpactEdge[] = [];
+  const seenEdges = new Set<string>();
+
+  const link = (src: string, dst: string) => {
+    if (src === dst || !metaMap.has(src) || !metaMap.has(dst)) return;
+    let set = revAdj.get(dst);
+    if (!set) {
+      set = new Set();
+      revAdj.set(dst, set);
+    }
+    set.add(src);
+    const key = `${src}\0${dst}`;
+    if (!seenEdges.has(key)) {
+      seenEdges.add(key);
+      impactEdges.push({ from: src, to: dst });
+    }
+  };
+
+  for (const e of snapshot.module_edges) {
+    link(e.src, e.dst);
+  }
+
+  const beByPath = new Map<string, string[]>();
+  const feByPath = new Map<string, string[]>();
+  for (const e of snapshot.api_edges) {
+    const map = e.side === "backend" ? beByPath : feByPath;
+    const list = map.get(e.path_norm) ?? [];
+    list.push(e.file);
+    map.set(e.path_norm, list);
+  }
+  for (const [pathNorm, beFiles] of beByPath) {
+    const feFiles = feByPath.get(pathNorm);
+    if (!feFiles) continue;
+    for (const fe of feFiles) {
+      for (const be of beFiles) {
+        link(fe, be);
+      }
+    }
+  }
+
+  const hopWeights = [0, 1.0, 0.6, 0.35, 0.2];
+  for (const mod of snapshot.modules) {
+    const meta = metaMap.get(mod.path);
+    if (!meta) continue;
+    const visited = new Set<string>([mod.path]);
+    const queue: [string, number][] = [[mod.path, 0]];
+    let score = mod.fan_in * 0.5;
+    let head = 0;
+    while (head < queue.length) {
+      const item = queue[head];
+      head += 1;
+      if (!item) continue;
+      const [cur, depth] = item;
+      if (depth >= 4) continue;
+      const nextDepth = depth + 1;
+      const w = hopWeights[nextDepth] ?? 0.2;
+      for (const caller of revAdj.get(cur) ?? []) {
+        if (visited.has(caller)) continue;
+        visited.add(caller);
+        score += w;
+        queue.push([caller, nextDepth]);
+      }
+    }
+    meta.impactScore = score;
+  }
+
+  for (const meta of metaMap.values()) {
+    if (meta.kind === "type" || meta.kind === "function" || meta.kind === "variable") {
+      meta.impactScore = (meta.fanIn ?? 0) * 1.2;
+    }
+  }
+
+  return impactEdges;
 }
 
 function buildDependencyEdges(
@@ -554,6 +654,7 @@ function toRawNode(meta: MutableNodeMeta): RawNode {
     hotspotScore: meta.hotspotScore,
     isDead: meta.isDead,
     isGod: meta.isGod,
+    impactScore: meta.impactScore,
     ...(meta.lang ? { lang: meta.lang } : {}),
     ...(meta.unit ? { unit: meta.unit } : {}),
     ...(meta.filePath ? { filePath: meta.filePath } : {}),
@@ -569,6 +670,7 @@ function toRawNode(meta: MutableNodeMeta): RawNode {
 export interface RawAtlasData {
   readonly rawNodes: readonly RawNode[];
   readonly depEdges: readonly AtlasGraphEdge[];
+  readonly impactEdges: readonly StructuralImpactEdge[];
 }
 
 export function buildRawAtlasData(snapshot: AtlasSnapshot): RawAtlasData {
@@ -577,6 +679,7 @@ export function buildRawAtlasData(snapshot: AtlasSnapshot): RawAtlasData {
   const refsByFile = addSymbols(snapshot, metaMap);
   annotateApiAndDriftIssues(snapshot, metaMap, refsByFile);
   annotateCodeHealthIssues(snapshot, metaMap);
+  const impactEdges = computeImpactScores(snapshot, metaMap);
 
   const rawNodes: RawNode[] = [];
   for (const meta of metaMap.values()) {
@@ -584,12 +687,12 @@ export function buildRawAtlasData(snapshot: AtlasSnapshot): RawAtlasData {
   }
 
   const depEdges = buildDependencyEdges(snapshot, metaMap, refsByFile);
-  return { rawNodes, depEdges };
+  return { rawNodes, depEdges, impactEdges };
 }
 
 export function buildUnifiedGraph(snapshot: AtlasSnapshot): AtlasGraph {
-  const { rawNodes, depEdges } = buildRawAtlasData(snapshot);
-  return layoutPhysicsGraph(rawNodes, depEdges);
+  const { rawNodes, depEdges, impactEdges } = buildRawAtlasData(snapshot);
+  return layoutPhysicsGraph(rawNodes, depEdges, impactEdges);
 }
 
 export interface IssueCountsSummary {
@@ -608,17 +711,27 @@ export function collectIssueCounts(snapshot: AtlasSnapshot): IssueCountsSummary 
   const realTypeDrift = snapshot.type_drift.filter((t) => isRealTypeDrift(t.issue)).length;
   const publicSecret = snapshot.env_drift.filter((e) => e.issue === "public_secret").length;
   const envDrift = snapshot.env_drift.length - publicSecret;
+  const secErrors = snapshot.security_issues.filter((s) => s.severity === "danger").length;
+  const secWarnings = snapshot.security_issues.length - secErrors;
 
   const errors =
     realTypeDrift +
     brokenCall +
     publicSecret +
+    secErrors +
+    snapshot.prod_errors.length +
     snapshot.arch_violations.length +
     snapshot.cycles.length +
     godModules;
 
   const warnings =
-    orphanEndpoint + snapshot.hotspots.length + snapshot.duplicates.length + unusedCode;
+    orphanEndpoint +
+    snapshot.hotspots.length +
+    snapshot.duplicates.length +
+    unusedCode +
+    secWarnings +
+    snapshot.perf_issues.length +
+    snapshot.a11y_issues.length;
 
   return {
     counts: {
@@ -639,6 +752,10 @@ export function collectIssueCounts(snapshot: AtlasSnapshot): IssueCountsSummary 
       env_drift: envDrift,
       untested: snapshot.untested.length,
       hidden_coupling: snapshot.hidden_coupling.length,
+      security_issues: snapshot.security_issues.length,
+      perf_issues: snapshot.perf_issues.length,
+      a11y_issues: snapshot.a11y_issues.length,
+      prod_errors: snapshot.prod_errors.length,
     },
     errors,
     warnings,

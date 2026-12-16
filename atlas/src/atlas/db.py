@@ -24,6 +24,10 @@ TABLES = (
     "git_cochange",
     "file_churn",
     "intent_notes",
+    "security_issues",
+    "perf_issues",
+    "a11y_issues",
+    "prod_errors",
 )
 VIEWS = (
     "v_env_drift",
@@ -44,6 +48,10 @@ VIEWS = (
     "v_hidden_coupling",
     "v_untested_hotspots",
     "v_stale_intent",
+    "v_security_issues",
+    "v_perf_issues",
+    "v_a11y_issues",
+    "v_prod_errors",
 )
 SCHEMAS = (
     "schema.sql",
@@ -53,6 +61,7 @@ SCHEMAS = (
     "schema_v5.sql",
     "schema_v6.sql",
     "schema_v7.sql",
+    "schema_v8.sql",
 )
 
 

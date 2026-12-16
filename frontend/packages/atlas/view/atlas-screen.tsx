@@ -73,6 +73,8 @@ function AtlasReady({
     tourIndex,
     setTourTotal,
     stepTour,
+    refreshing,
+    refresh,
   } = useAtlas();
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(route.node);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
@@ -294,6 +296,8 @@ function AtlasReady({
         errorCount={issueSummary.errors}
         warningCount={issueSummary.warnings}
         highlightedCount={directMatchedNodes ? directMatchedNodes.size : null}
+        refreshing={refreshing}
+        onRefresh={refresh}
       />
       <AtlasCanvas
         probe={probe}

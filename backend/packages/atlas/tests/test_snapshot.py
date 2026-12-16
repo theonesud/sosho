@@ -65,3 +65,45 @@ def test_atlas_snapshot_and_ui_route(tmp_path: Path) -> None:
         page = client.get("/atlas", headers={"Accept": "text/html"})
         assert page.status_code == 200
         assert "<html>" in page.text
+
+
+def test_atlas_multi_repo_registry(tmp_path: Path) -> None:
+    atlas_dir = tmp_path / "atlas"
+    web_dist = tmp_path / "dist"
+    web_dist.mkdir()
+    (web_dist / "index.html").write_text("<html><body>ok</body></html>", encoding="utf-8")
+
+    with _client(tmp_path, atlas_dir, web_dist) as client:
+        repos = client.get("/api/atlas/repos")
+        assert repos.status_code == 200
+        assert len(repos.json()["repos"]) == 1
+        assert repos.json()["repos"][0]["id"] == "default"
+        assert repos.json()["repos"][0]["graph_path"].endswith("ui.json")
+        assert "data_dir" in repos.json()["repos"][0]
+
+        bad_repo = client.post("/api/atlas/repos", json={"path": str(tmp_path / "missing")})
+        assert bad_repo.status_code == 400
+
+        ext_repo_dir = tmp_path / "external-proj"
+        ext_repo_dir.mkdir()
+        added = client.post("/api/atlas/repos", json={"path": str(ext_repo_dir), "scan": False})
+        assert added.status_code == 200
+        ext_id = added.json()["id"]
+        assert added.json()["is_default"] is False
+        assert added.json()["graph_path"].endswith("ui.json")
+        assert "data_dir" in added.json()
+
+        ext_snap_dir = atlas_dir / "repos" / ext_id
+        ext_snap_dir.mkdir(parents=True, exist_ok=True)
+        ext_sample: dict[str, object] = {
+            "meta": {"generated_at": "2026-01-03T00:00:00Z", "deep": False, "counts": {}}
+        }
+        (ext_snap_dir / "ui.json").write_text(json.dumps(ext_sample), encoding="utf-8")
+
+        ext_found = client.get(f"/api/atlas/snapshot?repo={ext_id}")
+        assert ext_found.status_code == 200
+        assert ext_found.json() == ext_sample
+
+        removed = client.delete(f"/api/atlas/repos/{ext_id}")
+        assert removed.status_code == 200
+        assert client.get(f"/api/atlas/snapshot?repo={ext_id}").status_code == 404

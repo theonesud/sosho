@@ -2,7 +2,12 @@ import type { Scene, SceneEdge } from "../../../shell/canvas/scene";
 import { isTestUnit } from "../model/labels";
 import type { GraphRenderIndex } from "./hit-index";
 import { hasRealIssue, type RawAtlasData, ROOT_ID } from "./layout";
-import { buildAtlasGraphFromSim, PhysicsSimulation, type RawNode } from "./physics";
+import {
+  buildAtlasGraphFromSim,
+  PhysicsSimulation,
+  type RawNode,
+  type StructuralImpactEdge,
+} from "./physics";
 import type { AtlasGraph, AtlasGraphEdge, AtlasIssueKey, AtlasSeverity } from "./types";
 
 export interface IssueMatchResult {
@@ -102,6 +107,7 @@ function toRawNode(node: RawNode, parentId: string | null): RawNode {
     hotspotScore: node.hotspotScore,
     isDead: node.isDead,
     isGod: node.isGod,
+    ...(node.impactScore !== undefined ? { impactScore: node.impactScore } : {}),
     ...(node.lang ? { lang: node.lang } : {}),
     ...(node.unit ? { unit: node.unit } : {}),
     ...(node.filePath ? { filePath: node.filePath } : {}),
@@ -173,7 +179,13 @@ export function createViewPhysicsSim(
     toRawNode(node, node.id === ROOT_ID ? null : nearestVisibleAncestor(node, byId, visibleIds)),
   );
   const depEdges = remapDepEdges(raw.depEdges, byId, visibleIds);
-  return new PhysicsSimulation(rawNodes, depEdges);
+  const impactEdges: StructuralImpactEdge[] = [];
+  for (const edge of raw.impactEdges) {
+    const from = resolveVisibleEndpoint(edge.from, byId, visibleIds);
+    const to = resolveVisibleEndpoint(edge.to, byId, visibleIds);
+    if (from && to && from !== to) impactEdges.push({ from, to });
+  }
+  return new PhysicsSimulation(rawNodes, depEdges, impactEdges);
 }
 
 export function buildViewGraphFromRaw(

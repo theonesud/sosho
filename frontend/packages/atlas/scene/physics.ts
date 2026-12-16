@@ -5,11 +5,17 @@ import type { AtlasGraph, AtlasGraphEdge, AtlasGraphNode, AtlasHull, AtlasNodeKi
 
 export type RawNode = Omit<AtlasGraphNode, "rect">;
 
+export interface StructuralImpactEdge {
+  readonly from: string;
+  readonly to: string;
+}
+
 interface Body {
   readonly id: string;
   readonly index: number;
   readonly kind: AtlasNodeKind;
   readonly radius: number;
+  readonly impact: number;
   readonly fileId: string | null;
   readonly folderId: string | null;
   readonly parentSymbolId: string | null;
@@ -26,6 +32,7 @@ interface SiblingSpring {
 interface SiblingBody {
   readonly id: string;
   r: number;
+  readonly impact: number;
   x: number;
   y: number;
   vx: number;
@@ -109,31 +116,26 @@ function buildAncestorChains(rawNodes: readonly RawNode[]): Map<string, readonly
 function buildLcaSprings(
   rawNodes: readonly RawNode[],
   depEdges: readonly AtlasGraphEdge[],
+  impactEdges: readonly StructuralImpactEdge[] = [],
 ): Map<string, SiblingSpring[]> {
   const chains = buildAncestorChains(rawNodes);
   const grouped = new Map<string, Map<string, SiblingSpring>>();
 
-  for (const edge of depEdges) {
-    const chainA = chains.get(edge.from);
-    const chainB = chains.get(edge.to);
-    if (!chainA || !chainB) continue;
+  const addSpring = (from: string, to: string, weight: number) => {
+    const chainA = chains.get(from);
+    const chainB = chains.get(to);
+    if (!chainA || !chainB) return;
     let common = 0;
     const limit = Math.min(chainA.length, chainB.length);
     while (common < limit && chainA[common] === chainB[common]) common += 1;
-    if (common === 0 || common >= chainA.length || common >= chainB.length) continue;
+    if (common === 0 || common >= chainA.length || common >= chainB.length) return;
     const parentId = chainA[common - 1];
     const childA = chainA[common];
     const childB = chainB[common];
-    if (!parentId || !childA || !childB || childA === childB) continue;
+    if (!parentId || !childA || !childB || childA === childB) return;
 
     const [a, b] = childA < childB ? [childA, childB] : [childB, childA];
     const pairKey = `${a}\0${b}`;
-    const weight =
-      edge.kind === "api_drift"
-        ? 0.14
-        : edge.kind === "cycle" || edge.kind === "violation"
-          ? 0.12
-          : 0.07;
     let map = grouped.get(parentId);
     if (!map) {
       map = new Map();
@@ -145,6 +147,20 @@ function buildLcaSprings(
     } else {
       map.set(pairKey, { a, b, weight });
     }
+  };
+
+  for (const edge of depEdges) {
+    const weight =
+      edge.kind === "api_drift"
+        ? 0.14
+        : edge.kind === "cycle" || edge.kind === "violation"
+          ? 0.12
+          : 0.07;
+    addSpring(edge.from, edge.to, weight);
+  }
+
+  for (const edge of impactEdges) {
+    addSpring(edge.from, edge.to, 0.045);
   }
 
   const result = new Map<string, SiblingSpring[]>();
@@ -193,18 +209,22 @@ function deterministicHash(text: string): number {
 }
 
 function seedSiblingBodies(items: readonly PackItem[], gap: number): SiblingBody[] {
-  const sorted = [...items].sort((a, b) =>
-    b.radius !== a.radius ? b.radius - a.radius : a.id.localeCompare(b.id),
-  );
+  const sorted = [...items].sort((a, b) => {
+    const impDiff = (b.impact ?? 0) - (a.impact ?? 0);
+    if (Math.abs(impDiff) > 1e-6) return impDiff;
+    return b.radius !== a.radius ? b.radius - a.radius : a.id.localeCompare(b.id);
+  });
   const golden = Math.PI * (3 - Math.sqrt(5));
   const bodies: SiblingBody[] = sorted.map((item, idx) => {
-    if (idx === 0) return { id: item.id, r: item.radius, x: 0, y: 0, vx: 0, vy: 0 };
+    const impact = item.impact ?? 0;
+    if (idx === 0) return { id: item.id, r: item.radius, impact, x: 0, y: 0, vx: 0, vy: 0 };
     const jitter = 0.92 + deterministicHash(item.id) * 0.26;
     const dist = (sorted[0]?.radius ?? 20) + item.radius + gap * 1.35 + Math.sqrt(idx) * gap * 1.5;
     const angle = idx * golden + deterministicHash(`${item.id}:a`) * 0.35;
     return {
       id: item.id,
       r: item.radius,
+      impact,
       x: Math.cos(angle) * dist * jitter,
       y: Math.sin(angle) * dist * jitter,
       vx: 0,
@@ -251,9 +271,14 @@ function stepSiblingGroup(
   const { bodies, byId, springs, gap } = group;
   if (bodies.length <= 1) return 0;
 
+  let maxImpact = 0;
+  for (const b of bodies) {
+    if (b.impact > maxImpact) maxImpact = b.impact;
+  }
   for (const b of bodies) {
     if (b.id === pinnedId) continue;
-    const gravity = 0.045 * Math.max(4, b.r) ** 0.35 * alpha;
+    const normImpact = maxImpact > 0 ? b.impact / maxImpact : 0;
+    const gravity = (0.025 + normImpact * 0.14) * Math.max(4, b.r) ** 0.3 * alpha;
     b.vx += -b.x * gravity * 0.28;
     b.vy += -b.y * gravity * 0.28;
   }
@@ -391,7 +416,11 @@ export class PhysicsSimulation {
   energy = 0;
   settled = true;
 
-  constructor(rawNodes: readonly RawNode[], depEdges: readonly AtlasGraphEdge[]) {
+  constructor(
+    rawNodes: readonly RawNode[],
+    depEdges: readonly AtlasGraphEdge[],
+    impactEdges: readonly StructuralImpactEdge[] = [],
+  ) {
     this.rawNodes = rawNodes;
     this.depEdges = depEdges;
     this.folderTree = buildFolderTree(rawNodes);
@@ -414,7 +443,7 @@ export class PhysicsSimulation {
     this.symbolContainerIds = symContainers.containerIds;
     this.symbolContainerOrder = symContainers.bottomUpOrder;
     this.initBodies(rawNodes);
-    this.solveHierarchy(rawNodes, depEdges);
+    this.solveHierarchy(rawNodes, depEdges, impactEdges);
   }
 
   private initBodies(rawNodes: readonly RawNode[]): void {
@@ -429,6 +458,7 @@ export class PhysicsSimulation {
         index: idx,
         kind: raw.kind,
         radius: nodeRadius(raw),
+        impact: raw.impactScore ?? 0,
         fileId: fid,
         folderId: did,
         parentSymbolId,
@@ -468,8 +498,12 @@ export class PhysicsSimulation {
     }
   }
 
-  private solveHierarchy(rawNodes: readonly RawNode[], depEdges: readonly AtlasGraphEdge[]): void {
-    const springsByParent = buildLcaSprings(rawNodes, depEdges);
+  private solveHierarchy(
+    rawNodes: readonly RawNode[],
+    depEdges: readonly AtlasGraphEdge[],
+    impactEdges: readonly StructuralImpactEdge[],
+  ): void {
+    const springsByParent = buildLcaSprings(rawNodes, depEdges, impactEdges);
     const containerRadius = new Map<string, number>();
 
     for (const cid of this.symbolContainerOrder) {
@@ -477,7 +511,8 @@ export class PhysicsSimulation {
       const items: PackItem[] = [];
       for (const idx of childIdxs) {
         const b = this.bodies[idx];
-        if (b) items.push({ id: b.id, radius: containerRadius.get(b.id) ?? b.radius });
+        if (b)
+          items.push({ id: b.id, radius: containerRadius.get(b.id) ?? b.radius, impact: b.impact });
       }
       const group = createSiblingGroup(cid, items, springsByParent.get(cid) ?? [], 8, 14, 18, 40);
       this.registerGroup(group);
@@ -491,7 +526,8 @@ export class PhysicsSimulation {
       const items: PackItem[] = [];
       for (const idx of topIdxs) {
         const b = this.bodies[idx];
-        if (b) items.push({ id: b.id, radius: containerRadius.get(b.id) ?? b.radius });
+        if (b)
+          items.push({ id: b.id, radius: containerRadius.get(b.id) ?? b.radius, impact: b.impact });
       }
       const group = createSiblingGroup(
         raw.id,
@@ -506,14 +542,25 @@ export class PhysicsSimulation {
       fileRadius.set(raw.id, group.radius);
     }
 
+    const folderImpact = new Map<string, number>();
     for (const fid of this.folderTree.bottomUp) {
       const items: PackItem[] = [];
+      let sumImp = 0;
+      let maxImp = 0;
       for (const cid of this.folderTree.childFolders.get(fid) ?? []) {
-        items.push({ id: cid, radius: this.folderRadius.get(cid) ?? 54 });
+        const imp = folderImpact.get(cid) ?? 0;
+        sumImp += imp;
+        if (imp > maxImp) maxImp = imp;
+        items.push({ id: cid, radius: this.folderRadius.get(cid) ?? 54, impact: imp });
       }
       for (const fileId of this.folderTree.directFilesOf.get(fid) ?? []) {
-        items.push({ id: fileId, radius: fileRadius.get(fileId) ?? 30 });
+        const bIdx = this.indexById.get(fileId);
+        const imp = bIdx !== undefined ? (this.bodies[bIdx]?.impact ?? 0) : 0;
+        sumImp += imp;
+        if (imp > maxImp) maxImp = imp;
+        items.push({ id: fileId, radius: fileRadius.get(fileId) ?? 30, impact: imp });
       }
+      folderImpact.set(fid, sumImp + 0.5 * maxImp);
       const depth = this.folderTree.depthOf.get(fid) ?? 0;
       const pad = depth === 0 ? 44 : depth === 1 ? 36 : 28;
       const group = createSiblingGroup(fid, items, springsByParent.get(fid) ?? [], 14, pad, 54, 64);
@@ -525,7 +572,11 @@ export class PhysicsSimulation {
       (id) => this.folderTree.parentFolder.get(id) === null,
     );
     if (this.roots.length > 1) {
-      const rootItems = this.roots.map((id) => ({ id, radius: this.folderRadius.get(id) ?? 54 }));
+      const rootItems = this.roots.map((id) => ({
+        id,
+        radius: this.folderRadius.get(id) ?? 54,
+        impact: folderImpact.get(id) ?? 0,
+      }));
       this.rootGroup = createSiblingGroup(null, rootItems, [], 24, 0, 54, 32);
       this.registerGroup(this.rootGroup);
     }
@@ -890,8 +941,9 @@ export function buildAtlasGraphFromSim(sim: PhysicsSimulation): AtlasGraph {
 export function layoutPhysicsGraph(
   rawNodes: readonly RawNode[],
   depEdges: readonly AtlasGraphEdge[],
+  impactEdges: readonly StructuralImpactEdge[] = [],
 ): AtlasGraph {
-  const sim = new PhysicsSimulation(rawNodes, depEdges);
+  const sim = new PhysicsSimulation(rawNodes, depEdges, impactEdges);
   sim.settle();
   return buildAtlasGraphFromSim(sim);
 }

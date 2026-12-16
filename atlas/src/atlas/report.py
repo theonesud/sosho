@@ -76,6 +76,10 @@ def count_map(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
         result["test_only"] = scalar(con, "SELECT count(*) FROM v_test_only")
     result["cycles"] = scalar(con, "SELECT count(*) FROM v_cycles")
     result["god_modules"] = scalar(con, "SELECT count(*) FROM v_module_metrics WHERE god")
+    result["security_issues"] = scalar(con, "SELECT count(*) FROM v_security_issues")
+    result["perf_issues"] = scalar(con, "SELECT count(*) FROM v_perf_issues")
+    result["a11y_issues"] = scalar(con, "SELECT count(*) FROM v_a11y_issues")
+    result["prod_errors"] = scalar(con, "SELECT count(*) FROM v_prod_errors")
     if scalar(con, "SELECT count(*) FROM intent_notes") > 0:
         result["stale_intent"] = scalar(con, "SELECT count(*) FROM v_stale_intent")
     return result

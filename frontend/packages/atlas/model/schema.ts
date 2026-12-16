@@ -175,6 +175,59 @@ export const atlasDocDriftSchema = z.object({
   target: z.string(),
 });
 
+export const atlasSecurityIssueSchema = z.object({
+  rule: z.string(),
+  severity: z.string(),
+  file: z.string(),
+  line: z.number(),
+  detail: z.string(),
+});
+
+export const atlasPerfIssueSchema = z.object({
+  rule: z.string(),
+  severity: z.string(),
+  file: z.string(),
+  line: z.number(),
+  detail: z.string(),
+});
+
+export const atlasA11yIssueSchema = z.object({
+  rule: z.string(),
+  severity: z.string(),
+  file: z.string(),
+  line: z.number(),
+  detail: z.string(),
+});
+
+export const atlasProdErrorSchema = z.object({
+  source: z.string(),
+  file: z.string(),
+  line: z.number(),
+  count: z.number(),
+  message: z.string(),
+  last_seen: z.string(),
+});
+
+export const atlasRepoSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  path: z.string(),
+  data_dir: z.string(),
+  graph_path: z.string(),
+  is_default: z.boolean(),
+  has_snapshot: z.boolean(),
+  generated_at: z.string().nullable(),
+});
+
+export const atlasPickFolderSchema = z.object({
+  path: z.string().nullable(),
+  cancelled: z.boolean(),
+});
+
+export const atlasRepoListSchema = z.object({
+  repos: z.array(atlasRepoSchema),
+});
+
 export const atlasSymbolSchema = z.object({
   symbol: z.string().optional(),
   lang: z.string(),
@@ -218,6 +271,10 @@ export const atlasSnapshotSchema = z.object({
   hidden_coupling: z.array(atlasHiddenCouplingSchema).default([]),
   config_drift: z.array(atlasConfigDriftSchema),
   doc_drift: z.array(atlasDocDriftSchema),
+  security_issues: z.array(atlasSecurityIssueSchema).default([]),
+  perf_issues: z.array(atlasPerfIssueSchema).default([]),
+  a11y_issues: z.array(atlasA11yIssueSchema).default([]),
+  prod_errors: z.array(atlasProdErrorSchema).default([]),
   symbols: z.array(atlasSymbolSchema).default([]),
   symbol_edges: z.array(atlasSymbolEdgeSchema).optional(),
 });
@@ -231,3 +288,4 @@ export type AtlasApiDrift = z.infer<typeof atlasApiDriftSchema>;
 export type AtlasTypeDrift = z.infer<typeof atlasTypeDriftSchema>;
 export type AtlasHotspot = z.infer<typeof atlasHotspotSchema>;
 export type AtlasSymbolEdge = z.infer<typeof atlasSymbolEdgeSchema>;
+export type AtlasRepo = z.infer<typeof atlasRepoSchema>;

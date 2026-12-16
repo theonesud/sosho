@@ -16,6 +16,10 @@ type TestOnlyRow = AtlasSnapshot["test_only"][number];
 type HiddenCouplingRow = AtlasSnapshot["hidden_coupling"][number];
 type ConfigDriftRow = AtlasSnapshot["config_drift"][number];
 type DocDriftRow = AtlasSnapshot["doc_drift"][number];
+type SecurityIssueRow = AtlasSnapshot["security_issues"][number];
+type PerfIssueRow = AtlasSnapshot["perf_issues"][number];
+type A11yIssueRow = AtlasSnapshot["a11y_issues"][number];
+type ProdErrorRow = AtlasSnapshot["prod_errors"][number];
 type ModuleRow = AtlasSnapshot["modules"][number];
 
 export interface FindingsBucket {
@@ -34,6 +38,10 @@ export interface FindingsBucket {
   readonly hiddenCoupling: readonly HiddenCouplingRow[];
   readonly configDrift: readonly ConfigDriftRow[];
   readonly docDrift: readonly DocDriftRow[];
+  readonly securityIssues: readonly SecurityIssueRow[];
+  readonly perfIssues: readonly PerfIssueRow[];
+  readonly a11yIssues: readonly A11yIssueRow[];
+  readonly prodErrors: readonly ProdErrorRow[];
 }
 
 interface MutableBucket {
@@ -52,6 +60,10 @@ interface MutableBucket {
   hiddenCoupling: HiddenCouplingRow[];
   configDrift: ConfigDriftRow[];
   docDrift: DocDriftRow[];
+  securityIssues: SecurityIssueRow[];
+  perfIssues: PerfIssueRow[];
+  a11yIssues: A11yIssueRow[];
+  prodErrors: ProdErrorRow[];
 }
 
 export const EMPTY_FINDINGS_BUCKET: FindingsBucket = {
@@ -70,6 +82,10 @@ export const EMPTY_FINDINGS_BUCKET: FindingsBucket = {
   hiddenCoupling: [],
   configDrift: [],
   docDrift: [],
+  securityIssues: [],
+  perfIssues: [],
+  a11yIssues: [],
+  prodErrors: [],
 };
 
 export interface FindingsIndex {
@@ -97,6 +113,10 @@ function getOrCreate(map: Map<string, MutableBucket>, key: string): MutableBucke
       hiddenCoupling: [],
       configDrift: [],
       docDrift: [],
+      securityIssues: [],
+      perfIssues: [],
+      a11yIssues: [],
+      prodErrors: [],
     };
     map.set(key, b);
   }
@@ -200,6 +220,18 @@ export function buildFindingsIndex(snapshot: AtlasSnapshot): FindingsIndex {
   for (const d of snapshot.doc_drift) {
     addToFileAndUnit(byFile, byUnit, unitByFile, d.doc, (b) => b.docDrift.push(d));
   }
+  for (const s of snapshot.security_issues) {
+    addToFileAndUnit(byFile, byUnit, unitByFile, s.file, (b) => b.securityIssues.push(s));
+  }
+  for (const p of snapshot.perf_issues) {
+    addToFileAndUnit(byFile, byUnit, unitByFile, p.file, (b) => b.perfIssues.push(p));
+  }
+  for (const a of snapshot.a11y_issues) {
+    addToFileAndUnit(byFile, byUnit, unitByFile, a.file, (b) => b.a11yIssues.push(a));
+  }
+  for (const pe of snapshot.prod_errors) {
+    addToFileAndUnit(byFile, byUnit, unitByFile, pe.file, (b) => b.prodErrors.push(pe));
+  }
 
   return { byFile, byUnit, moduleByFile };
 }
@@ -226,6 +258,8 @@ export function countBucketErrors(bucket: FindingsBucket, isGod: boolean): numbe
     bucket.typeDrift.filter((t) => isRealTypeDrift(t.issue)).length +
     bucket.brokenCalls.length +
     bucket.envDrift.filter((e) => e.issue === "public_secret").length +
+    bucket.securityIssues.filter((s) => s.severity === "danger").length +
+    bucket.prodErrors.length +
     bucket.archViolations.length +
     bucket.cycles.length +
     bucket.complexity.length +
@@ -249,7 +283,11 @@ export function countBucketFindings(b: FindingsBucket): number {
     b.testOnly.length +
     b.hiddenCoupling.length +
     b.configDrift.length +
-    b.docDrift.length
+    b.docDrift.length +
+    b.securityIssues.length +
+    b.perfIssues.length +
+    b.a11yIssues.length +
+    b.prodErrors.length
   );
 }
 
@@ -269,6 +307,10 @@ export function bucketHasIssueKey(b: FindingsBucket, key: AtlasIssueKey): boolea
   if (key === "hidden_coupling") return b.hiddenCoupling.length > 0;
   if (key === "config_drift") return b.configDrift.length > 0;
   if (key === "doc_drift") return b.docDrift.length > 0;
+  if (key === "security_issues") return b.securityIssues.length > 0;
+  if (key === "perf_issues") return b.perfIssues.length > 0;
+  if (key === "a11y_issues") return b.a11yIssues.length > 0;
+  if (key === "prod_errors") return b.prodErrors.length > 0;
   return false;
 }
 
@@ -311,6 +353,10 @@ export function findingsForNode(
   const env = splitBy(bucket.envDrift, (e) => inSpan(e.line, start, end));
   const unt = splitBy(bucket.untested, (u) => u.line === start);
   const to = splitBy(bucket.testOnly, (t) => t.line === start);
+  const sec = splitBy(bucket.securityIssues, (s) => inSpan(s.line, start, end));
+  const perf = splitBy(bucket.perfIssues, (p) => inSpan(p.line, start, end));
+  const a11y = splitBy(bucket.a11yIssues, (a) => inSpan(a.line, start, end));
+  const prod = splitBy(bucket.prodErrors, (pe) => inSpan(pe.line, start, end));
 
   const primary: FindingsBucket = {
     typeDrift: td.match,
@@ -328,6 +374,10 @@ export function findingsForNode(
     hiddenCoupling: [],
     configDrift: [],
     docDrift: [],
+    securityIssues: sec.match,
+    perfIssues: perf.match,
+    a11yIssues: a11y.match,
+    prodErrors: prod.match,
   };
   const otherFile: FindingsBucket = {
     typeDrift: td.rest,
@@ -345,6 +395,10 @@ export function findingsForNode(
     hiddenCoupling: bucket.hiddenCoupling,
     configDrift: bucket.configDrift,
     docDrift: bucket.docDrift,
+    securityIssues: sec.rest,
+    perfIssues: perf.rest,
+    a11yIssues: a11y.rest,
+    prodErrors: prod.rest,
   };
   return {
     primary,

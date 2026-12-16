@@ -190,6 +190,46 @@ export const ISSUE_BUSINESS_META: Readonly<Record<RealIssueKey, IssueBusinessMet
     howToSolve: "Define missing variables in env config and keep secrets on the backend.",
     shortFix: "Add setting or remove entry.",
   },
+  security_issues: {
+    key: "security_issues",
+    label: "Security and package risk",
+    tone: "danger",
+    group: "live_risk",
+    subtitle: "Hardcoded secret, unsafe code pattern, or unpinned dependency",
+    whyItMatters: "Attackers can exploit unsafe patterns or steal exposed credentials.",
+    howToSolve: "Move secrets to env config, remove unsafe calls, and pin exact versions.",
+    shortFix: "Remove secret or unsafe pattern.",
+  },
+  prod_errors: {
+    key: "prod_errors",
+    label: "Production error",
+    tone: "danger",
+    group: "live_risk",
+    subtitle: "Live error log points to failures in this file",
+    whyItMatters: "Active production errors directly impact users right now.",
+    howToSolve: "Inspect the error message at the reported line and add a regression test.",
+    shortFix: "Fix live error and add test.",
+  },
+  perf_issues: {
+    key: "perf_issues",
+    label: "Performance and size risk",
+    tone: "warning",
+    group: "fragile_core",
+    subtitle: "Heavy bundle import, large asset, blocking async I/O, or slow SQL",
+    whyItMatters: "Slow queries and oversized assets degrade page load and server latency.",
+    howToSolve: "Use specific imports, async I/O, explicit SQL columns, or smaller assets.",
+    shortFix: "Optimize import, query, or asset.",
+  },
+  a11y_issues: {
+    key: "a11y_issues",
+    label: "Accessibility gap",
+    tone: "warning",
+    group: "fragile_core",
+    subtitle: "Missing alt text, missing keyboard support, or focus trap",
+    whyItMatters: "Keyboard and screen-reader users cannot navigate affected controls.",
+    howToSolve: "Use native interactive elements, add alt attributes, and keep natural tab order.",
+    shortFix: "Add alt text or keyboard handler.",
+  },
 };
 
 export interface BusinessGroupDef {
@@ -204,7 +244,7 @@ export const BUSINESS_GROUPS: readonly BusinessGroupDef[] = [
     key: "live_risk",
     title: "Live user and security risks",
     tone: "danger",
-    items: ["broken_call", "type_drift", "public_secret"],
+    items: ["broken_call", "type_drift", "public_secret", "security_issues", "prod_errors"],
   },
   {
     key: "tangled",
@@ -216,7 +256,7 @@ export const BUSINESS_GROUPS: readonly BusinessGroupDef[] = [
     key: "fragile_core",
     title: "Fragile core",
     tone: "warning",
-    items: ["god_modules", "complexity", "hotspots", "untested"],
+    items: ["god_modules", "complexity", "hotspots", "untested", "perf_issues", "a11y_issues"],
   },
   {
     key: "waste",
@@ -265,9 +305,20 @@ export function categoryIssueCounts(
   counts: Readonly<Record<AtlasIssueKey, number>>,
 ): Readonly<Record<BusinessGroupKey, number>> {
   return {
-    live_risk: counts.broken_call + counts.type_drift + counts.public_secret,
+    live_risk:
+      counts.broken_call +
+      counts.type_drift +
+      counts.public_secret +
+      counts.security_issues +
+      counts.prod_errors,
     tangled: counts.arch_violations + counts.cycles + counts.hidden_coupling,
-    fragile_core: counts.god_modules + counts.complexity + counts.hotspots + counts.untested,
+    fragile_core:
+      counts.god_modules +
+      counts.complexity +
+      counts.hotspots +
+      counts.untested +
+      counts.perf_issues +
+      counts.a11y_issues,
     waste: counts.duplicates + counts.orphan_endpoint + counts.unused_code,
     outdated:
       counts.config_drift + Math.max(0, counts.env_drift - counts.public_secret) + counts.doc_drift,
@@ -294,6 +345,9 @@ export function summarizeNodeIssues(bucket: FindingsBucket, isGod: boolean): str
   const parts: string[] = [];
   const broken = bucket.brokenCalls.length + bucket.typeDrift.length;
   if (broken > 0) parts.push(`${broken} API contract ${broken === 1 ? "issue" : "issues"}`);
+  const liveRisk = bucket.securityIssues.length + bucket.prodErrors.length;
+  if (liveRisk > 0)
+    parts.push(`${liveRisk} security or live ${liveRisk === 1 ? "issue" : "issues"}`);
   const struct = bucket.archViolations.length + bucket.cycles.length + (isGod ? 1 : 0);
   if (struct > 0) parts.push(`${struct} structure ${struct === 1 ? "problem" : "problems"}`);
   if (bucket.complexity.length > 0) {
@@ -301,7 +355,12 @@ export function summarizeNodeIssues(bucket: FindingsBucket, isGod: boolean): str
       `${bucket.complexity.length} complex ${bucket.complexity.length === 1 ? "block" : "blocks"}`,
     );
   }
-  const changeRisk = bucket.hotspots.length + bucket.hiddenCoupling.length + bucket.untested.length;
+  const changeRisk =
+    bucket.hotspots.length +
+    bucket.hiddenCoupling.length +
+    bucket.untested.length +
+    bucket.perfIssues.length +
+    bucket.a11yIssues.length;
   if (changeRisk > 0)
     parts.push(`${changeRisk} change-risk ${changeRisk === 1 ? "flag" : "flags"}`);
   const cleanup =
@@ -554,6 +613,49 @@ function collectTailBucketBlocks(bucket: FindingsBucket): string[] {
         severity: "Warning",
         locations: [`${d.doc}:${d.line}`],
         detail: `${d.kind} -> ${d.target}`,
+      }),
+    );
+  }
+  for (const s of bucket.securityIssues) {
+    blocks.push(
+      formatIssueForAgent({
+        issueKey: "security_issues",
+        title: issueLabel(s.rule),
+        severity: s.severity === "danger" ? "Error" : "Warning",
+        locations: [`${s.file}:${s.line}`],
+        detail: s.detail,
+      }),
+    );
+  }
+  for (const pe of bucket.prodErrors) {
+    blocks.push(
+      formatIssueForAgent({
+        issueKey: "prod_errors",
+        severity: "Error",
+        locations: [`${pe.file}:${pe.line}`],
+        detail: `${pe.count}x: ${pe.message}`,
+      }),
+    );
+  }
+  for (const p of bucket.perfIssues) {
+    blocks.push(
+      formatIssueForAgent({
+        issueKey: "perf_issues",
+        title: issueLabel(p.rule),
+        severity: "Warning",
+        locations: [`${p.file}:${p.line}`],
+        detail: p.detail,
+      }),
+    );
+  }
+  for (const a of bucket.a11yIssues) {
+    blocks.push(
+      formatIssueForAgent({
+        issueKey: "a11y_issues",
+        title: issueLabel(a.rule),
+        severity: "Warning",
+        locations: [`${a.file}:${a.line}`],
+        detail: a.detail,
       }),
     );
   }

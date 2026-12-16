@@ -120,6 +120,10 @@ const sampleSnapshot: AtlasSnapshot = {
   hidden_coupling: [],
   config_drift: [],
   doc_drift: [],
+  security_issues: [],
+  perf_issues: [],
+  a11y_issues: [],
+  prod_errors: [],
   symbols: [
     {
       lang: "py",

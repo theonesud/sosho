@@ -5,142 +5,23 @@ import {
   formatIssueForAgent,
   ISSUE_BUSINESS_META,
   issueKeysForCategory,
-  type RealIssueKey,
 } from "./business-copy";
 import { isBusinessOrphanEndpoint, isRealTypeDrift, issueLabel } from "./labels";
 import type { AtlasSnapshot } from "./schema";
+import {
+  areaLabel,
+  connGroupKey,
+  findEdgeId,
+  type IssueStory,
+  type IssueStoryItem,
+  type IssueVisual,
+  makeItem,
+  type RawEntry,
+} from "./tour-types";
 
-export type IssueVisual =
-  | {
-      readonly kind: "broken_link";
-      readonly left: string;
-      readonly right: string;
-      readonly tag?: string;
-    }
-  | {
-      readonly kind: "mismatch";
-      readonly leftLabel: string;
-      readonly leftValue: string;
-      readonly rightLabel: string;
-      readonly rightValue: string;
-    }
-  | { readonly kind: "secret"; readonly keyName: string; readonly target: string }
-  | { readonly kind: "loop"; readonly steps: readonly string[] }
-  | {
-      readonly kind: "pair";
-      readonly left: string;
-      readonly right: string;
-      readonly badge: string;
-      readonly symbol: "⇄" | "≡";
-    }
-  | {
-      readonly kind: "stats";
-      readonly stats: readonly {
-        readonly label: string;
-        readonly value: string;
-        readonly risky?: boolean;
-      }[];
-    }
-  | {
-      readonly kind: "status";
-      readonly item: string;
-      readonly badge: string;
-      readonly tone: "warning" | "danger";
-    };
-
-export interface IssueStoryItem {
-  readonly id: string;
-  readonly issueKey: RealIssueKey;
-  readonly categoryKey: BusinessGroupKey;
-  readonly label: string;
-  readonly severity: "danger" | "warning";
-  readonly visual: IssueVisual;
-  readonly shortFix: string;
-  readonly agentPrompt: string;
-}
-
-export interface IssueStory {
-  readonly id: string;
-  readonly issueKey: RealIssueKey;
-  readonly categoryKey: BusinessGroupKey;
-  readonly categoryLabel: string;
-  readonly severity: "danger" | "warning";
-  readonly title: string;
-  readonly whatIsWrong: string;
-  readonly whyItMatters: string;
-  readonly shortFix: string;
-  readonly visual: IssueVisual;
-  readonly items: readonly IssueStoryItem[];
-  readonly nodeIds: readonly string[];
-  readonly edgeId: string | null;
-  readonly frameKind: "connection" | "file" | "symbol";
-  readonly agentPrompt: string;
-}
-
-interface RawEntry {
-  readonly groupKey: string;
-  readonly singleTitle: string;
-  readonly areaTitle: string;
-  readonly whatIsWrong: string;
-  readonly nodeIds: readonly string[];
-  readonly edgeId: string | null;
-  readonly frameKind: "connection" | "file" | "symbol";
-  readonly impact: number;
-  readonly item: IssueStoryItem;
-}
+export type { IssueStory, IssueStoryItem, IssueVisual };
 
 const EMPTY_TITLES: ReadonlyMap<string, string> = new Map();
-
-function areaLabel(pathOrId: string, titles: ReadonlyMap<string, string>): string {
-  const direct = titles.get(pathOrId);
-  if (direct) return direct;
-  const parts = pathOrId.split("/").filter(Boolean);
-  return parts[parts.length - 1] ?? pathOrId;
-}
-
-function connGroupKey(a: string, b: string): string {
-  return `conn:${a < b ? `${a}<->${b}` : `${b}<->${a}`}`;
-}
-
-function findEdgeId(
-  graph: AtlasGraph | null,
-  kind: AtlasGraph["depEdges"][number]["kind"],
-  a: string,
-  b: string,
-): string | null {
-  if (!graph) return null;
-  for (const e of graph.depEdges) {
-    if (e.kind !== kind) continue;
-    if ((e.from === a && e.to === b) || (e.from === b && e.to === a)) return e.id;
-  }
-  for (const e of graph.depEdges) {
-    if (e.kind !== kind) continue;
-    if ((e.from.includes(a) && e.to.includes(b)) || (e.from.includes(b) && e.to.includes(a))) {
-      return e.id;
-    }
-  }
-  return null;
-}
-
-function makeItem(input: {
-  readonly id: string;
-  readonly issueKey: RealIssueKey;
-  readonly severity: "danger" | "warning";
-  readonly visual: IssueVisual;
-  readonly agentPrompt: string;
-}): IssueStoryItem {
-  const meta = ISSUE_BUSINESS_META[input.issueKey];
-  return {
-    id: input.id,
-    issueKey: input.issueKey,
-    categoryKey: meta.group,
-    label: meta.label,
-    severity: input.severity,
-    visual: input.visual,
-    shortFix: meta.shortFix,
-    agentPrompt: input.agentPrompt,
-  };
-}
 
 function appendUserRiskEntries(
   snapshot: AtlasSnapshot,
@@ -249,6 +130,66 @@ function appendUserRiskEntries(
           severity: "Error",
           locations: [`${e.file}:${e.line}`],
           detail: e.name,
+        }),
+      }),
+    });
+  }
+
+  for (const s of snapshot.security_issues) {
+    const area = areaLabel(s.file, titles);
+    const tone = s.severity === "danger" ? "danger" : "warning";
+    entries.push({
+      groupKey: `file:${s.file}`,
+      singleTitle: `${issueLabel(s.rule)} in ${area}`,
+      areaTitle: area,
+      whatIsWrong: `${area} has a ${issueLabel(s.rule).toLowerCase()} (${s.detail}).`,
+      nodeIds: [s.file],
+      edgeId: null,
+      frameKind: "file",
+      impact: tone === "danger" ? 980 : 620,
+      item: makeItem({
+        id: `sec:${s.rule}:${s.file}:${s.line}`,
+        issueKey: "security_issues",
+        severity: tone,
+        visual: { kind: "status", item: s.detail, badge: issueLabel(s.rule), tone },
+        agentPrompt: formatIssueForAgent({
+          issueKey: "security_issues",
+          title: issueLabel(s.rule),
+          severity: tone === "danger" ? "Error" : "Warning",
+          locations: [`${s.file}:${s.line}`],
+          detail: s.detail,
+        }),
+      }),
+    });
+  }
+
+  for (const pe of snapshot.prod_errors) {
+    const area = areaLabel(pe.file, titles);
+    entries.push({
+      groupKey: `file:${pe.file}`,
+      singleTitle: `Live error in ${area}`,
+      areaTitle: area,
+      whatIsWrong: `${area} reported ${pe.count} production errors: ${pe.message}.`,
+      nodeIds: [pe.file],
+      edgeId: null,
+      frameKind: "file",
+      impact: 990 + Math.min(100, pe.count),
+      item: makeItem({
+        id: `prod:${pe.source}:${pe.file}:${pe.line}:${pe.message}`,
+        issueKey: "prod_errors",
+        severity: "danger",
+        visual: {
+          kind: "stats",
+          stats: [
+            { label: "Source", value: pe.source },
+            { label: "Errors", value: `${pe.count}`, risky: true },
+          ],
+        },
+        agentPrompt: formatIssueForAgent({
+          issueKey: "prod_errors",
+          severity: "Error",
+          locations: [`${pe.file}:${pe.line}`],
+          detail: `${pe.count}x: ${pe.message}`,
         }),
       }),
     });
@@ -630,6 +571,60 @@ function appendCoreAndWasteEntries(
           severity: "Warning",
           locations: [`${t.file}:${t.line}`],
           detail: `${t.kind} ${t.name}`,
+        }),
+      }),
+    });
+  }
+
+  for (const p of snapshot.perf_issues) {
+    const area = areaLabel(p.file, titles);
+    entries.push({
+      groupKey: `file:${p.file}`,
+      singleTitle: `${issueLabel(p.rule)} in ${area}`,
+      areaTitle: area,
+      whatIsWrong: `${area} has a performance or size issue: ${p.detail}.`,
+      nodeIds: [p.file],
+      edgeId: null,
+      frameKind: "file",
+      impact: 480,
+      item: makeItem({
+        id: `perf:${p.rule}:${p.file}:${p.line}`,
+        issueKey: "perf_issues",
+        severity: "warning",
+        visual: { kind: "status", item: p.detail, badge: issueLabel(p.rule), tone: "warning" },
+        agentPrompt: formatIssueForAgent({
+          issueKey: "perf_issues",
+          title: issueLabel(p.rule),
+          severity: "Warning",
+          locations: [`${p.file}:${p.line}`],
+          detail: p.detail,
+        }),
+      }),
+    });
+  }
+
+  for (const a of snapshot.a11y_issues) {
+    const area = areaLabel(a.file, titles);
+    entries.push({
+      groupKey: `file:${a.file}`,
+      singleTitle: `${issueLabel(a.rule)} in ${area}`,
+      areaTitle: area,
+      whatIsWrong: `${area} has an accessibility gap: ${a.detail}.`,
+      nodeIds: [a.file],
+      edgeId: null,
+      frameKind: "file",
+      impact: 420,
+      item: makeItem({
+        id: `a11y:${a.rule}:${a.file}:${a.line}`,
+        issueKey: "a11y_issues",
+        severity: "warning",
+        visual: { kind: "status", item: a.detail, badge: issueLabel(a.rule), tone: "warning" },
+        agentPrompt: formatIssueForAgent({
+          issueKey: "a11y_issues",
+          title: issueLabel(a.rule),
+          severity: "Warning",
+          locations: [`${a.file}:${a.line}`],
+          detail: a.detail,
         }),
       }),
     });

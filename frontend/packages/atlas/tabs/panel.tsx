@@ -8,7 +8,19 @@ import { useAtlas } from "./atlas-context";
 export function AtlasPane({ active }: { readonly active: boolean }) {
   const route = useRoute();
   const atlasRoute = isAtlasRoute(route) ? route : null;
-  const { state, activeCategory, selectCategory } = useAtlas();
+  const {
+    state,
+    repos,
+    activeRepoId,
+    refreshing,
+    actionError,
+    refresh,
+    selectRepo,
+    pickAndAddRepo,
+    removeRepo,
+    activeCategory,
+    selectCategory,
+  } = useAtlas();
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -26,6 +38,8 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
 
   if (!active) return null;
 
+  const currentRepoId = activeRepoId ?? repos[0]?.id ?? "default";
+
   const handleCopy = () => {
     if (!promptText) return;
     void navigator.clipboard?.writeText(promptText).then(() => {
@@ -36,6 +50,63 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
 
   return (
     <div className="atlas-pane">
+      <div className="atlas-repo-bar">
+        <div className="atlas-repo-actions">
+          <button
+            type="button"
+            className="atlas-sidebar-copy"
+            disabled={refreshing}
+            onClick={() => void pickAndAddRepo()}
+          >
+            Add location
+          </button>
+          <button
+            type="button"
+            className="atlas-sidebar-copy"
+            disabled={refreshing}
+            onClick={refresh}
+          >
+            {refreshing ? "Scanning..." : "Refresh scan"}
+          </button>
+        </div>
+        {repos.length > 0 ? (
+          <div className="atlas-repo-list">
+            {repos.map((repo) => {
+              const isSelected = repo.id === currentRepoId;
+              return (
+                <div key={repo.id} className="atlas-repo-item">
+                  <button
+                    type="button"
+                    className="atlas-nav-row atlas-repo-row"
+                    aria-pressed={isSelected}
+                    data-active={isSelected ? "" : undefined}
+                    onClick={() => selectRepo(repo.id)}
+                    title={`Repo: ${repo.path}\nGraph: ${repo.graph_path}`}
+                  >
+                    <span className="atlas-repo-meta">
+                      <span className="atlas-unit-name">{repo.name}</span>
+                      <span className="atlas-repo-path">{repo.path}</span>
+                      <span className="atlas-repo-path">{repo.graph_path}</span>
+                    </span>
+                  </button>
+                  {!repo.is_default ? (
+                    <button
+                      type="button"
+                      className="atlas-repo-remove"
+                      aria-label={`Remove ${repo.name}`}
+                      onClick={() => void removeRepo(repo.id)}
+                    >
+                      ×
+                    </button>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        ) : null}
+        {actionError ? <div className="atlas-error-note">{actionError}</div> : null}
+      </div>
+
       {counts ? (
         <>
           <div className="atlas-view-list">

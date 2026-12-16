@@ -332,4 +332,62 @@ describe("compound physics simulation", () => {
     sim.settle();
     expect(sim.settled).toBe(true);
   });
+
+  it("places high-impact core nodes closer to center than peripheral nodes", () => {
+    const rawNodes: RawNode[] = [
+      makeNode({ id: "root", kind: "folder", title: "Repository" }),
+      makeNode({ id: "src", kind: "folder", title: "src", parentId: "root" }),
+      makeNode({
+        id: "src/core.ts",
+        kind: "file",
+        title: "core.ts",
+        parentId: "src",
+        loc: 40,
+        impactScore: 10,
+      }),
+      makeNode({
+        id: "src/leaf1.ts",
+        kind: "file",
+        title: "leaf1.ts",
+        parentId: "src",
+        loc: 40,
+        impactScore: 0.5,
+      }),
+      makeNode({
+        id: "src/leaf2.ts",
+        kind: "file",
+        title: "leaf2.ts",
+        parentId: "src",
+        loc: 40,
+        impactScore: 0.2,
+      }),
+      makeNode({
+        id: "src/leaf3.ts",
+        kind: "file",
+        title: "leaf3.ts",
+        parentId: "src",
+        loc: 40,
+        impactScore: 0.1,
+      }),
+    ];
+    const sim = new PhysicsSimulation(rawNodes, []);
+    sim.settle();
+    const graph = buildAtlasGraphFromSim(sim);
+    const hull = graph.hulls.find((h) => h.id === "src");
+    const core = graph.nodes.find((n) => n.id === "src/core.ts");
+    const leaf3 = graph.nodes.find((n) => n.id === "src/leaf3.ts");
+    expect(hull).toBeDefined();
+    expect(core).toBeDefined();
+    expect(leaf3).toBeDefined();
+    if (!hull || !core || !leaf3) return;
+    const distCore = Math.hypot(
+      core.rect.x + core.rect.width / 2 - hull.center.x,
+      core.rect.y + core.rect.height / 2 - hull.center.y,
+    );
+    const distLeaf = Math.hypot(
+      leaf3.rect.x + leaf3.rect.width / 2 - hull.center.x,
+      leaf3.rect.y + leaf3.rect.height / 2 - hull.center.y,
+    );
+    expect(distCore).toBeLessThan(distLeaf);
+  });
 });

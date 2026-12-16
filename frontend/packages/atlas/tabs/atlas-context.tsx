@@ -8,9 +8,16 @@ import {
   useState,
 } from "react";
 import { ApiError } from "../../../shell/api/http";
-import { fetchAtlasSnapshot } from "../api/client";
+import {
+  addAtlasRepo,
+  fetchAtlasRepos,
+  fetchAtlasSnapshot,
+  pickAtlasFolder,
+  refreshAtlasSnapshot,
+  removeAtlasRepo,
+} from "../api/client";
 import { type BusinessGroupKey, issueKeysForCategory } from "../model/business-copy";
-import type { AtlasSnapshot } from "../model/schema";
+import type { AtlasRepo, AtlasSnapshot } from "../model/schema";
 import type { AtlasIssueKey } from "../scene/types";
 
 export type AtlasLoadState =
@@ -21,7 +28,15 @@ export type AtlasLoadState =
 
 interface AtlasContextValue {
   readonly state: AtlasLoadState;
+  readonly repos: readonly AtlasRepo[];
+  readonly activeRepoId: string | null;
+  readonly refreshing: boolean;
+  readonly actionError: string | null;
   readonly refresh: () => void;
+  readonly selectRepo: (id: string) => void;
+  readonly addRepo: (path: string) => Promise<void>;
+  readonly pickAndAddRepo: () => Promise<void>;
+  readonly removeRepo: (id: string) => Promise<void>;
   readonly activeCategory: BusinessGroupKey | null;
   readonly activeIssues: ReadonlySet<AtlasIssueKey>;
   readonly selectCategory: (key: BusinessGroupKey) => void;
@@ -35,13 +50,41 @@ interface AtlasContextValue {
 
 const AtlasContext = createContext<AtlasContextValue | null>(null);
 
-function useSnapshotLoader(nonce: number, setState: (next: AtlasLoadState) => void) {
+function errorText(error: unknown, fallback: string): string {
+  return error instanceof Error ? error.message : fallback;
+}
+
+export function AtlasProvider({ children }: { readonly children: ReactNode }) {
+  const [state, setState] = useState<AtlasLoadState>({ kind: "loading" });
+  const [repos, setRepos] = useState<readonly AtlasRepo[]>([]);
+  const [activeRepoId, setActiveRepoId] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [activeCategory, setActiveCategory] = useState<BusinessGroupKey | null>(null);
+  const [tourIndex, setTourIndex] = useState(0);
+  const [tourTotal, setTourTotal] = useState(0);
+  const [nonce, setNonce] = useState(0);
+
+  const loadReposList = useCallback(() => {
+    void fetchAtlasRepos()
+      .then((list) => setRepos(list))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    loadReposList();
+  }, [loadReposList]);
+
   useEffect(() => {
     let active = true;
     void nonce;
-    fetchAtlasSnapshot()
+    setState({ kind: "loading" });
+    fetchAtlasSnapshot(activeRepoId)
       .then((snapshot) => {
-        if (active) setState({ kind: "ready", snapshot });
+        if (active) {
+          setActionError(null);
+          setState({ kind: "ready", snapshot });
+        }
       })
       .catch((error: unknown) => {
         if (!active) return;
@@ -49,31 +92,84 @@ function useSnapshotLoader(nonce: number, setState: (next: AtlasLoadState) => vo
           setState({ kind: "missing", message: error.message });
           return;
         }
-        const message = error instanceof Error ? error.message : "Failed to load Atlas snapshot";
-        setState({ kind: "error", message });
+        setState({ kind: "error", message: errorText(error, "Failed to load Atlas snapshot") });
       });
     return () => {
       active = false;
     };
-  }, [nonce, setState]);
-}
-
-export function AtlasProvider({ children }: { readonly children: ReactNode }) {
-  const [state, setState] = useState<AtlasLoadState>({ kind: "loading" });
-  const [activeCategory, setActiveCategory] = useState<BusinessGroupKey | null>(null);
-  const [tourIndex, setTourIndex] = useState(0);
-  const [tourTotal, setTourTotal] = useState(0);
-  const [nonce, setNonce] = useState(0);
-
-  useSnapshotLoader(nonce, setState);
+  }, [activeRepoId, nonce]);
 
   const activeIssues = useMemo(() => issueKeysForCategory(activeCategory), [activeCategory]);
   const tourActive = activeCategory !== null;
 
   const refresh = useCallback(() => {
-    setState({ kind: "loading" });
-    setNonce((n) => n + 1);
+    setRefreshing(true);
+    setActionError(null);
+    void refreshAtlasSnapshot(activeRepoId)
+      .then((snapshot) => {
+        setState({ kind: "ready", snapshot });
+        loadReposList();
+      })
+      .catch((error: unknown) => {
+        setActionError(errorText(error, "Refresh scan failed"));
+      })
+      .finally(() => setRefreshing(false));
+  }, [activeRepoId, loadReposList]);
+
+  const selectRepo = useCallback((id: string) => {
+    setTourIndex(0);
+    setActiveCategory(null);
+    setActionError(null);
+    setActiveRepoId(id);
   }, []);
+
+  const addRepo = useCallback(
+    async (path: string) => {
+      setRefreshing(true);
+      setActionError(null);
+      try {
+        const added = await addAtlasRepo(path, true);
+        loadReposList();
+        setTourIndex(0);
+        setActiveCategory(null);
+        setActiveRepoId(added.id);
+        setNonce((n) => n + 1);
+      } catch (error: unknown) {
+        setActionError(errorText(error, "Failed to add repository"));
+      } finally {
+        setRefreshing(false);
+      }
+    },
+    [loadReposList],
+  );
+
+  const pickAndAddRepo = useCallback(async () => {
+    setActionError(null);
+    try {
+      const picked = await pickAtlasFolder("Select repository folder");
+      if (picked.cancelled || !picked.path) return;
+      await addRepo(picked.path);
+    } catch (error: unknown) {
+      setActionError(errorText(error, "Failed to open folder picker"));
+    }
+  }, [addRepo]);
+
+  const removeRepo = useCallback(
+    async (id: string) => {
+      setActionError(null);
+      try {
+        await removeAtlasRepo(id);
+        loadReposList();
+        if (activeRepoId === id) {
+          setActiveRepoId(null);
+          setNonce((n) => n + 1);
+        }
+      } catch (error: unknown) {
+        setActionError(errorText(error, "Failed to remove repository"));
+      }
+    },
+    [activeRepoId, loadReposList],
+  );
 
   const selectCategory = useCallback((key: BusinessGroupKey) => {
     setTourIndex(0);
@@ -97,7 +193,15 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
     <AtlasContext.Provider
       value={{
         state,
+        repos,
+        activeRepoId,
+        refreshing,
+        actionError,
         refresh,
+        selectRepo,
+        addRepo,
+        pickAndAddRepo,
+        removeRepo,
         activeCategory,
         activeIssues,
         selectCategory,

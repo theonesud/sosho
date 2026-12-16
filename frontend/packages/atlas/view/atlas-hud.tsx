@@ -8,6 +8,8 @@ interface AtlasHudProps {
   readonly errorCount: number;
   readonly warningCount: number;
   readonly highlightedCount: number | null;
+  readonly refreshing: boolean;
+  readonly onRefresh: () => void;
 }
 
 export function AtlasHud(props: AtlasHudProps) {
@@ -19,6 +21,8 @@ export function AtlasHud(props: AtlasHudProps) {
     errorCount,
     warningCount,
     highlightedCount,
+    refreshing,
+    onRefresh,
   } = props;
 
   return (
@@ -72,6 +76,15 @@ export function AtlasHud(props: AtlasHudProps) {
             </span>
           </div>
         )}
+        <Button
+          type="button"
+          data-variant="ghost"
+          className="atlas-hud-btn"
+          disabled={refreshing}
+          onClick={onRefresh}
+        >
+          {refreshing ? "Scanning..." : "Refresh"}
+        </Button>
       </div>
     </div>
   );

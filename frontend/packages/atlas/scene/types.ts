@@ -25,7 +25,11 @@ export type AtlasIssueKey =
   | "doc_drift"
   | "env_drift"
   | "untested"
-  | "hidden_coupling";
+  | "hidden_coupling"
+  | "security_issues"
+  | "perf_issues"
+  | "a11y_issues"
+  | "prod_errors";
 
 export interface AtlasBadge {
   readonly label: string;
@@ -47,6 +51,7 @@ export interface AtlasGraphNode {
   readonly hotspotScore: number;
   readonly isDead: boolean;
   readonly isGod: boolean;
+  readonly impactScore?: number;
   readonly fanIn?: number;
   readonly fanOut?: number;
   readonly loc?: number;

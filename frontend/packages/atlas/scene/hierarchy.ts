@@ -24,6 +24,7 @@ export interface PackedHierarchy {
 export interface PackItem {
   readonly id: string;
   readonly radius: number;
+  readonly impact?: number;
 }
 
 interface PlacedCircle {

@@ -94,6 +94,10 @@ def _counts(con: duckdb.DuckDBPyConnection, deep: bool) -> dict[str, int]:
         "hidden_coupling": scalar(con, "SELECT count(*) FROM v_hidden_coupling"),
         "doc_drift": scalar(con, "SELECT count(*) FROM v_doc_drift"),
         "config_drift": scalar(con, "SELECT count(*) FROM v_config_drift"),
+        "security_issues": scalar(con, "SELECT count(*) FROM v_security_issues"),
+        "perf_issues": scalar(con, "SELECT count(*) FROM v_perf_issues"),
+        "a11y_issues": scalar(con, "SELECT count(*) FROM v_a11y_issues"),
+        "prod_errors": scalar(con, "SELECT count(*) FROM v_prod_errors"),
     }
 
 
@@ -418,6 +422,38 @@ def build_ui_snapshot(
             con,
             "SELECT doc, line, kind, target FROM v_doc_drift ORDER BY doc, line, kind, target",
             ("doc", "line", "kind", "target"),
+        ),
+        "security_issues": _rows(
+            con,
+            (
+                "SELECT rule, severity, file, line, detail FROM v_security_issues "
+                "ORDER BY file, line, rule"
+            ),
+            ("rule", "severity", "file", "line", "detail"),
+        ),
+        "perf_issues": _rows(
+            con,
+            (
+                "SELECT rule, severity, file, line, detail FROM v_perf_issues "
+                "ORDER BY file, line, rule"
+            ),
+            ("rule", "severity", "file", "line", "detail"),
+        ),
+        "a11y_issues": _rows(
+            con,
+            (
+                "SELECT rule, severity, file, line, detail FROM v_a11y_issues "
+                "ORDER BY file, line, rule"
+            ),
+            ("rule", "severity", "file", "line", "detail"),
+        ),
+        "prod_errors": _rows(
+            con,
+            (
+                "SELECT source, file, line, count, message, last_seen FROM v_prod_errors "
+                "ORDER BY count DESC, file, line"
+            ),
+            ("source", "file", "line", "count", "message", "last_seen"),
         ),
     }
 

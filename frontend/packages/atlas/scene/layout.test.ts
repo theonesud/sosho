@@ -158,6 +158,10 @@ const sample: AtlasSnapshot = {
   hidden_coupling: [],
   config_drift: [],
   doc_drift: [{ doc: "docs/guide.md", line: 4, kind: "path", target: "missing.ts" }],
+  security_issues: [],
+  perf_issues: [],
+  a11y_issues: [],
+  prod_errors: [],
   symbols: [
     { lang: "py", kind: "type", name: "Item", file: "backend/routes/a.py", line: 3, end_line: 8 },
     {

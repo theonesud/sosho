@@ -127,6 +127,10 @@ describe("atlas business copy and agent export", () => {
       hidden_coupling: [],
       config_drift: [],
       doc_drift: [],
+      security_issues: [],
+      perf_issues: [],
+      a11y_issues: [],
+      prod_errors: [],
       symbols: [],
     };
     const filtered = formatFilteredIssuesForAgent(snapshot, new Set(["broken_call"]), "");
@@ -134,11 +138,13 @@ describe("atlas business copy and agent export", () => {
     expect(filtered).toContain("GET /api/missing");
 
     expect(BUSINESS_GROUPS).toHaveLength(5);
-    expect(PRIMARY_BUSINESS_KEYS).toHaveLength(16);
+    expect(PRIMARY_BUSINESS_KEYS).toHaveLength(20);
     expect(PRIMARY_BUSINESS_KEYS).toContain("public_secret");
     expect(PRIMARY_BUSINESS_KEYS).toContain("complexity");
+    expect(PRIMARY_BUSINESS_KEYS).toContain("security_issues");
+    expect(PRIMARY_BUSINESS_KEYS).toContain("prod_errors");
     expect(issueKeysForCategory("live_risk")).toEqual(
-      new Set(["broken_call", "type_drift", "public_secret"]),
+      new Set(["broken_call", "type_drift", "public_secret", "security_issues", "prod_errors"]),
     );
     expect(issueKeysForCategory(null)).toEqual(new Set());
 
@@ -147,6 +153,8 @@ describe("atlas business copy and agent export", () => {
       broken_call: 1,
       type_drift: 2,
       public_secret: 1,
+      security_issues: 2,
+      prod_errors: 1,
       arch_violations: 1,
       cycles: 0,
       hidden_coupling: 2,
@@ -154,6 +162,8 @@ describe("atlas business copy and agent export", () => {
       complexity: 3,
       hotspots: 1,
       untested: 2,
+      perf_issues: 1,
+      a11y_issues: 2,
       duplicates: 1,
       orphan_endpoint: 1,
       unused_code: 2,
@@ -162,9 +172,9 @@ describe("atlas business copy and agent export", () => {
       doc_drift: 1,
     });
     expect(catCounts).toEqual({
-      live_risk: 4,
+      live_risk: 7,
       tangled: 3,
-      fragile_core: 7,
+      fragile_core: 10,
       waste: 4,
       outdated: 4,
     });

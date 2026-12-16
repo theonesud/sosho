@@ -1,6 +1,14 @@
+import asyncio
+import hashlib
 import json
+import re
+import sys
 import threading
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any, cast
+
+DEFAULT_REPO_ID = "default"
 
 
 class SnapshotNotFoundError(Exception):
@@ -11,8 +19,48 @@ class SnapshotInvalidError(Exception):
     pass
 
 
+class RepoNotFoundError(Exception):
+    pass
+
+
+class InvalidRepoPathError(Exception):
+    pass
+
+
+class SnapshotRefreshError(Exception):
+    pass
+
+
+class PickerUnavailableError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class AtlasRepo:
+    id: str
+    name: str
+    path: Path
+    data_dir: Path
+    is_default: bool
+    has_snapshot: bool
+    generated_at: str | None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "name": self.name,
+            "path": str(self.path),
+            "data_dir": str(self.data_dir),
+            "graph_path": str(self.data_dir / "ui.json"),
+            "is_default": self.is_default,
+            "has_snapshot": self.has_snapshot,
+            "generated_at": self.generated_at,
+        }
+
+
 _SNAPSHOT_CACHE_LOCK = threading.Lock()
 _SNAPSHOT_CACHE: dict[Path, tuple[int, int, bytes, str]] = {}
+_REGISTRY_LOCK = threading.Lock()
 
 
 def load_snapshot_bytes(atlas_data_dir: Path) -> tuple[bytes, str]:
@@ -43,3 +91,205 @@ def load_snapshot_bytes(atlas_data_dir: Path) -> tuple[bytes, str]:
     with _SNAPSHOT_CACHE_LOCK:
         _SNAPSHOT_CACHE[path] = (st.st_mtime_ns, st.st_size, raw_bytes, etag)
     return raw_bytes, etag
+
+
+def _read_generated_at(data_dir: Path) -> tuple[bool, str | None]:
+    ui_path = data_dir / "ui.json"
+    if not ui_path.is_file():
+        return False, None
+    try:
+        parsed: object = json.loads(ui_path.read_text(encoding="utf-8"))
+        if isinstance(parsed, dict):
+            parsed_dict = cast("dict[str, Any]", parsed)
+            meta = parsed_dict.get("meta")
+            if isinstance(meta, dict):
+                meta_dict = cast("dict[str, Any]", meta)
+                gen = meta_dict.get("generated_at")
+                return True, str(gen) if gen else None
+    except (OSError, json.JSONDecodeError):
+        return True, None
+    return True, None
+
+
+def _registry_path(atlas_data_dir: Path) -> Path:
+    return atlas_data_dir / "repos.json"
+
+
+def _load_registry(atlas_data_dir: Path) -> list[dict[str, str]]:
+    path = _registry_path(atlas_data_dir)
+    if not path.is_file():
+        return []
+    try:
+        data: object = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    if not isinstance(data, list):
+        return []
+    out: list[dict[str, str]] = []
+    for raw in cast("list[object]", data):
+        if not isinstance(raw, dict):
+            continue
+        item = cast("dict[str, Any]", raw)
+        rid, name, repo_path = item.get("id"), item.get("name"), item.get("path")
+        if isinstance(rid, str) and isinstance(name, str) and isinstance(repo_path, str):
+            entry: dict[str, str] = {"id": rid, "name": name, "path": repo_path}
+            custom_dir = item.get("data_dir")
+            if isinstance(custom_dir, str):
+                entry["data_dir"] = custom_dir
+            out.append(entry)
+    return out
+
+
+def _save_registry(atlas_data_dir: Path, entries: list[dict[str, str]]) -> None:
+    atlas_data_dir.mkdir(parents=True, exist_ok=True)
+    _registry_path(atlas_data_dir).write_text(
+        json.dumps(entries, indent=2) + "\n", encoding="utf-8"
+    )
+
+
+def _make_repo(repo_id: str, name: str, path: Path, data_dir: Path, is_default: bool) -> AtlasRepo:
+    has_snap, gen_at = _read_generated_at(data_dir)
+    return AtlasRepo(
+        id=repo_id,
+        name=name,
+        path=path,
+        data_dir=data_dir,
+        is_default=is_default,
+        has_snapshot=has_snap,
+        generated_at=gen_at,
+    )
+
+
+def list_repos(atlas_data_dir: Path, default_repo_root: Path) -> list[AtlasRepo]:
+    default_root = default_repo_root.resolve()
+    repos = [
+        _make_repo(
+            DEFAULT_REPO_ID, default_root.name or "Default", default_root, atlas_data_dir, True
+        )
+    ]
+    with _REGISTRY_LOCK:
+        entries = _load_registry(atlas_data_dir)
+    for entry in entries:
+        rid = entry["id"]
+        custom_dir = entry.get("data_dir")
+        data_dir = Path(custom_dir) if custom_dir else atlas_data_dir / "repos" / rid
+        repos.append(_make_repo(rid, entry["name"], Path(entry["path"]), data_dir, False))
+    return repos
+
+
+def resolve_repo(atlas_data_dir: Path, default_repo_root: Path, repo_id: str | None) -> AtlasRepo:
+    target = repo_id or DEFAULT_REPO_ID
+    for repo in list_repos(atlas_data_dir, default_repo_root):
+        if repo.id == target:
+            return repo
+    raise RepoNotFoundError(f"Repository not found: {target}")
+
+
+def register_repo(
+    atlas_data_dir: Path,
+    default_repo_root: Path,
+    raw_path: str,
+    graph_dir: str | None = None,
+) -> AtlasRepo:
+    candidate = Path(raw_path.strip()).expanduser()
+    if not raw_path.strip() or not candidate.is_dir():
+        raise InvalidRepoPathError(f"Folder does not exist: {raw_path}")
+    resolved = candidate.resolve()
+    if resolved == default_repo_root.resolve():
+        return _make_repo(
+            DEFAULT_REPO_ID, resolved.name or "Default", resolved, atlas_data_dir, True
+        )
+    slug = re.sub(r"[^a-z0-9]+", "-", resolved.name.lower()).strip("-") or "repo"
+    digest = hashlib.sha256(str(resolved).encode("utf-8")).hexdigest()[:8]
+    repo_id = f"{slug[:24]}-{digest}"
+    target_dir = (
+        Path(graph_dir.strip()).expanduser().resolve()
+        if graph_dir and graph_dir.strip()
+        else atlas_data_dir / "repos" / repo_id
+    )
+    with _REGISTRY_LOCK:
+        entries = _load_registry(atlas_data_dir)
+        for entry in entries:
+            if Path(entry["path"]).resolve() == resolved:
+                rid = entry["id"]
+                existing_dir = (
+                    Path(entry["data_dir"])
+                    if "data_dir" in entry
+                    else atlas_data_dir / "repos" / rid
+                )
+                return _make_repo(rid, entry["name"], resolved, existing_dir, False)
+        record: dict[str, str] = {
+            "id": repo_id,
+            "name": resolved.name or repo_id,
+            "path": str(resolved),
+        }
+        if graph_dir and graph_dir.strip():
+            record["data_dir"] = str(target_dir)
+        entries.append(record)
+        _save_registry(atlas_data_dir, entries)
+    return _make_repo(repo_id, resolved.name or repo_id, resolved, target_dir, False)
+
+
+def unregister_repo(atlas_data_dir: Path, repo_id: str) -> None:
+    if repo_id == DEFAULT_REPO_ID:
+        raise InvalidRepoPathError("Cannot remove the default repository")
+    with _REGISTRY_LOCK:
+        entries = _load_registry(atlas_data_dir)
+        kept = [e for e in entries if e["id"] != repo_id]
+        if len(kept) == len(entries):
+            raise RepoNotFoundError(f"Repository not found: {repo_id}")
+        _save_registry(atlas_data_dir, kept)
+
+
+async def refresh_repo(
+    repo: AtlasRepo, atlas_project_dir: Path, deep: bool = True
+) -> tuple[bytes, str]:
+    repo.data_dir.mkdir(parents=True, exist_ok=True)
+    cmd = [
+        "uv",
+        "run",
+        "--project",
+        str(atlas_project_dir),
+        "atlas",
+        "sync",
+        "--root",
+        str(repo.path),
+        "--data",
+        str(repo.data_dir),
+    ]
+    if deep:
+        cmd.append("--deep")
+    proc = await asyncio.create_subprocess_exec(
+        *cmd,
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    _, stderr = await proc.communicate()
+    if proc.returncode != 0:
+        detail = stderr.decode("utf-8", errors="replace").strip() or "Atlas sync failed"
+        raise SnapshotRefreshError(detail)
+    return await asyncio.to_thread(load_snapshot_bytes, repo.data_dir)
+
+
+async def pick_folder(prompt: str = "Select repository folder") -> str | None:
+    if sys.platform != "darwin":
+        raise PickerUnavailableError("Folder picker is only supported on macOS")
+    safe_prompt = prompt.replace("\\", "\\\\").replace('"', '\\"')
+    script = f'POSIX path of (choose folder with prompt "{safe_prompt}")'
+    proc = await asyncio.create_subprocess_exec(
+        "osascript",
+        "-e",
+        script,
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    stdout, stderr = await proc.communicate()
+    if proc.returncode == 0:
+        chosen = stdout.decode("utf-8", errors="replace").strip().rstrip("/")
+        return chosen or "/"
+    err_text = stderr.decode("utf-8", errors="replace").strip()
+    if "-128" in err_text or "User canceled" in err_text:
+        return None
+    raise PickerUnavailableError(err_text or "Folder picker failed")
