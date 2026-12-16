@@ -235,6 +235,7 @@ function AtlasReady({
         selectedNodeId={activeNode?.id ?? null}
         selectedEdgeId={selectedEdgeId}
         visibleEdges={visibleEdges}
+        activeIssues={activeIssues}
         panelOpen={panelOpen}
         onWakePhysics={wakePhysics}
         onTidy={() => setTidyNonce((n) => n + 1)}

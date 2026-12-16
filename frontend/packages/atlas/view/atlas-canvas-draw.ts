@@ -12,9 +12,16 @@ import type {
   AtlasGraph,
   AtlasGraphEdge,
   AtlasGraphNode,
+  AtlasIssueKey,
   AtlasSeverity,
   AtlasZoomScale,
 } from "../scene/types";
+import {
+  drawDiagonalHatch,
+  drawEdgeVisual,
+  paintFileCellVisual,
+  primaryCellVisual,
+} from "./atlas-canvas-visuals";
 
 export { scaleForZoom };
 
@@ -68,6 +75,8 @@ export interface DrawState {
   readonly selectedEdgeId: string | null;
   readonly hoveredEdgeId: string | null;
   readonly visibleEdges: readonly AtlasGraphEdge[];
+  readonly activeIssues?: ReadonlySet<AtlasIssueKey> | undefined;
+  readonly showTechnical?: boolean | undefined;
   readonly pulsePhase?: number | undefined;
   readonly waves?: readonly ActiveFluidWave[] | undefined;
 }
@@ -130,26 +139,6 @@ function rectInViewport(rect: Rect, vp: WorldViewport): boolean {
     rect.y + rect.height >= vp.minY &&
     rect.y <= vp.maxY
   );
-}
-
-function drawArrowhead(
-  ctx: CanvasRenderingContext2D,
-  tip: Point,
-  angle: number,
-  size: number,
-): void {
-  ctx.beginPath();
-  ctx.moveTo(tip.x, tip.y);
-  ctx.lineTo(
-    tip.x - size * Math.cos(angle - Math.PI / 6),
-    tip.y - size * Math.sin(angle - Math.PI / 6),
-  );
-  ctx.lineTo(
-    tip.x - size * Math.cos(angle + Math.PI / 6),
-    tip.y - size * Math.sin(angle + Math.PI / 6),
-  );
-  ctx.closePath();
-  ctx.fill();
 }
 
 function wireStroke(
@@ -468,23 +457,40 @@ function drawFileHull(
   state: DrawState,
 ): void {
   const invK = 1 / Math.max(0.15, state.view.k);
-  const sev = state.index.nodeById.get(hull.id)?.severity ?? "ok";
+  const node = state.index.nodeById.get(hull.id);
+  const sev = node?.severity ?? "ok";
+  const visual = primaryCellVisual(node, state.activeIssues, state.showTechnical);
+  const pulse = state.pulsePhase ?? 0;
   const jiggle = evaluateWaveForItem(hull.id, hull.parentId, hull.center, hull.bounds.width, state);
   traceSmoothContainer(ctx, hull.points, hull.center, jiggle);
-  ctx.fillStyle = cellFillColor(sev, sev === "ok" ? 0.36 : 0.44);
-  ctx.fill();
-  const stroke =
-    isSelected || isSoft
-      ? focusStrokeColor(sev, state.palette)
-      : cellMembraneColor(sev, sev === "ok" ? 0.62 : 0.9);
-  strokeCellMembrane(
+
+  const focusStroke = focusStrokeColor(sev, state.palette);
+  const defaultStroke =
+    isSelected || isSoft ? focusStroke : cellMembraneColor(sev, sev === "ok" ? 0.62 : 0.9);
+  const defaultWidth = (isSelected ? 2.2 : isSoft ? 1.4 : sev === "ok" ? 1.1 : 1.4) * invK;
+
+  paintFileCellVisual(
     ctx,
-    stroke,
-    (isSelected ? 2.2 : isSoft ? 1.4 : sev === "ok" ? 1.1 : 1.4) * invK,
-    isSelected,
-    isSoft,
+    hull.bounds,
+    hull.center,
+    () => traceSmoothContainer(ctx, hull.points, hull.center, jiggle),
+    {
+      visual,
+      score: node?.hotspotScore ?? 20,
+      invK,
+      pulse,
+      isSelected,
+      isSoft,
+      defaultStroke,
+      defaultWidth,
+      focusStroke,
+      defaultFill: cellFillColor(sev, sev === "ok" ? 0.36 : 0.44),
+      canvasBg: state.palette.canvasBg,
+    },
+    (stroke, lw) => strokeCellMembrane(ctx, stroke, lw, isSelected, isSoft),
   );
-  if (scale === "overview" || scale === "mid") {
+
+  if (visual !== "unused_code" && (scale === "overview" || scale === "mid")) {
     const r = Math.min(4.5, Math.max(2.2, hull.bounds.width * 0.08));
     const nx = hull.center.x + (jiggle ? jiggle.dx * 1.35 : 0);
     const ny = hull.center.y + (jiggle ? jiggle.dy * 1.35 : 0);
@@ -584,29 +590,20 @@ function drawDepEdges(ctx: CanvasRenderingContext2D, state: DrawState, vp: World
     const isSelected = edge.id === selectedEdgeId;
     const isHovered = edge.id === hoveredEdgeId;
     const active = isSelected || isHovered;
+    const lw =
+      (isSelected ? style.width + 1.2 : isHovered ? style.width + 0.6 : style.width) * edgeInvK;
 
     ctx.globalAlpha = active ? 1 : style.alpha;
-    ctx.strokeStyle = style.color;
-    ctx.fillStyle = style.color;
-    ctx.lineWidth =
-      (isSelected ? style.width + 1.2 : isHovered ? style.width + 0.6 : style.width) * edgeInvK;
-    ctx.beginPath();
-    ctx.moveTo(curve.from.x, curve.from.y);
-    ctx.bezierCurveTo(curve.cp1.x, curve.cp1.y, curve.cp2.x, curve.cp2.y, curve.to.x, curve.to.y);
-    ctx.stroke();
-
-    const prev = evalBezier(curve, 0.88);
-    const tip = evalBezier(curve, 0.94);
-    const angle = Math.atan2(tip.y - prev.y, tip.x - prev.x);
-    drawArrowhead(ctx, tip, angle, 7.5 * edgeInvK);
-
-    if (active && pulsePhase > 0) {
-      const pulse = evalBezier(curve, pulsePhase % 1);
-      ctx.beginPath();
-      ctx.arc(pulse.x, pulse.y, 3.2 * edgeInvK, 0, Math.PI * 2);
-      ctx.fillStyle = "#ffffff";
-      ctx.fill();
-    }
+    const badgeColor = drawEdgeVisual(
+      ctx,
+      edge,
+      curve,
+      lw,
+      edgeInvK,
+      pulsePhase,
+      active,
+      style.color,
+    );
 
     if (active) {
       const labelText = plainEdgeLabel(edge);
@@ -620,7 +617,7 @@ function drawDepEdges(ctx: CanvasRenderingContext2D, state: DrawState, vp: World
       ctx.beginPath();
       ctx.roundRect(-tw / 2, -10, tw, 20, 6);
       ctx.fill();
-      ctx.strokeStyle = style.color;
+      ctx.strokeStyle = badgeColor;
       ctx.lineWidth = 1;
       ctx.stroke();
       ctx.fillStyle = palette.text1;
@@ -634,7 +631,7 @@ function drawDepEdges(ctx: CanvasRenderingContext2D, state: DrawState, vp: World
         ctx,
         evalBezier(curve, 0.14),
         roles.from,
-        style.color,
+        badgeColor,
         palette.surface1,
         edgeInvK,
       );
@@ -642,7 +639,7 @@ function drawDepEdges(ctx: CanvasRenderingContext2D, state: DrawState, vp: World
         ctx,
         evalBezier(curve, 0.84),
         roles.to,
-        style.color,
+        badgeColor,
         palette.surface1,
         edgeInvK,
       );
@@ -695,18 +692,39 @@ function drawSymbols(
     const isActive = spotlight === null || spotlight.has(node.id);
     const jiggle = evaluateWaveForItem(node.id, node.parentId, { x: cx, y: cy }, r * 2, state);
 
+    const visual = primaryCellVisual(node, state.activeIssues, state.showTechnical);
+
     ctx.globalAlpha = isActive ? 1 : 0.28;
 
     drawSymbolShape(ctx, cx, cy, r, jiggle);
-    ctx.fillStyle = NEUTRAL_FILL;
-    ctx.fill();
-
-    ctx.strokeStyle =
-      isSelected || isSoft
-        ? focusStrokeColor(node.severity, palette)
-        : healthColor(node.severity, palette, NEUTRAL_STROKE);
-    ctx.lineWidth = isSelected ? 2.6 : isSoft ? 2.0 : 1.4;
-    ctx.stroke();
+    if (visual === "unused_code") {
+      ctx.fillStyle = "#0d0e11";
+      ctx.fill();
+      drawDiagonalHatch(
+        ctx,
+        { x: cx - r, y: cy - r, width: r * 2, height: r * 2 },
+        1 / Math.max(0.25, state.view.k),
+      );
+      ctx.save();
+      ctx.setLineDash([3, 2]);
+      ctx.strokeStyle = isSelected || isSoft ? focusStrokeColor(node.severity, palette) : "#555b66";
+      ctx.lineWidth = isSelected ? 2.6 : isSoft ? 2.0 : 1.4;
+      ctx.stroke();
+      ctx.restore();
+    } else {
+      ctx.fillStyle = NEUTRAL_FILL;
+      ctx.fill();
+      ctx.strokeStyle =
+        isSelected || isSoft
+          ? focusStrokeColor(node.severity, palette)
+          : visual === "orphan_endpoint"
+            ? "#9b87f5"
+            : visual === "broken_call"
+              ? "#f06a5a"
+              : healthColor(node.severity, palette, NEUTRAL_STROKE);
+      ctx.lineWidth = isSelected ? 2.6 : isSoft ? 2.0 : 1.4;
+      ctx.stroke();
+    }
   }
   ctx.globalAlpha = 1;
 }

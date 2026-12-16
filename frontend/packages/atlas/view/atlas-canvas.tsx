@@ -17,7 +17,7 @@ import { canonicalKindLabel } from "../model/labels";
 import { type GraphRenderIndex, hitTestScene, scaleForZoom } from "../scene/hit-index";
 import { ROOT_ID } from "../scene/layout";
 import type { PhysicsSimulation } from "../scene/physics";
-import type { AtlasGraph, AtlasGraphEdge, AtlasGraphNode } from "../scene/types";
+import type { AtlasGraph, AtlasGraphEdge, AtlasGraphNode, AtlasIssueKey } from "../scene/types";
 import {
   type ActiveFluidWave,
   type CanvasPalette,
@@ -43,6 +43,8 @@ interface AtlasCanvasProps {
   readonly selectedNodeId: string | null;
   readonly selectedEdgeId: string | null;
   readonly visibleEdges: readonly AtlasGraphEdge[];
+  readonly activeIssues?: ReadonlySet<AtlasIssueKey> | undefined;
+  readonly showTechnical?: boolean | undefined;
   readonly panelOpen: boolean;
   readonly onWakePhysics: () => void;
   readonly onTidy: () => void;
@@ -185,8 +187,14 @@ function useJellyCanvas(
       }
       wavesRef.current = kept;
 
-      const edgeActive = st.hoveredEdgeId !== null || st.selectedEdgeId !== null;
-      const pulsePhase = edgeActive ? (now / 1000) * 0.45 : 0;
+      const reduced =
+        typeof window !== "undefined" &&
+        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      const edgeActive =
+        st.hoveredEdgeId !== null || st.selectedEdgeId !== null || st.visibleEdges.length > 0;
+      const cellPulse = st.selectedNodeId !== null || (st.activeIssues?.size ?? 0) > 0;
+      const shouldAnimate = !reduced && (edgeActive || cellPulse);
+      const pulsePhase = shouldAnimate ? (now / 1000) * 0.45 : 0;
 
       folderLabelsRef.current = drawAtlasScene(ctx, {
         ...st,
@@ -197,7 +205,7 @@ function useJellyCanvas(
         pulsePhase,
       });
 
-      if (activeWaves.length > 0 || edgeActive) {
+      if (activeWaves.length > 0 || shouldAnimate) {
         animQueueRef.current?.push(performance.now());
       }
     },
@@ -616,6 +624,8 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
     selectedEdgeId: props.selectedEdgeId,
     hoveredEdgeId: pointer.hoveredEdgeId,
     visibleEdges: props.visibleEdges,
+    activeIssues: props.activeIssues,
+    showTechnical: props.showTechnical,
   });
 
   const activeBannerEdge = useMemo(() => {
