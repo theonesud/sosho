@@ -1,5 +1,6 @@
 import type { View } from "../../../shell/canvas/camera";
 import type { Point, Rect } from "../../../shell/canvas/scene";
+import { edgeRoleTags, plainEdgeLabel } from "../model/business-copy";
 import {
   edgeCurve,
   evalBezier,
@@ -30,6 +31,29 @@ export interface CanvasPalette {
   readonly statusFailed: string;
 }
 
+export interface CellJiggle {
+  readonly dx: number;
+  readonly dy: number;
+  readonly sx: number;
+  readonly sy: number;
+  readonly wobble: number;
+}
+
+export interface ActiveFluidWave {
+  readonly targetId: string;
+  readonly parentId: string | null;
+  readonly ancestorIds: ReadonlySet<string>;
+  readonly originX: number;
+  readonly originY: number;
+  readonly dt: number;
+  readonly amp: number;
+  readonly dirX: number;
+  readonly dirY: number;
+  readonly stirX: number;
+  readonly stirY: number;
+  readonly invK: number;
+}
+
 export interface DrawState {
   readonly graph: AtlasGraph;
   readonly index: GraphRenderIndex;
@@ -44,6 +68,8 @@ export interface DrawState {
   readonly selectedEdgeId: string | null;
   readonly hoveredEdgeId: string | null;
   readonly visibleEdges: readonly AtlasGraphEdge[];
+  readonly pulsePhase?: number | undefined;
+  readonly waves?: readonly ActiveFluidWave[] | undefined;
 }
 
 const NEUTRAL_STROKE = "oklch(0.72 0.01 260)";
@@ -79,7 +105,7 @@ function healthColor(severity: AtlasSeverity, palette: CanvasPalette, fallback: 
 function focusStrokeColor(severity: AtlasSeverity, palette: CanvasPalette): string {
   if (severity === "danger") return palette.statusFailed;
   if (severity === "warning") return palette.statusWaiting;
-  return "#ffffff";
+  return "oklch(0.76 0.05 210 / 0.48)";
 }
 interface WorldViewport {
   readonly minX: number;
@@ -149,36 +175,40 @@ function fitText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number):
   }
   return `${text.slice(0, end)}...`;
 }
-function smoothPoints(points: readonly Point[], iterations = 2): Point[] {
-  let current = [...points];
-  for (let iter = 0; iter < iterations; iter += 1) {
-    const next: Point[] = [];
-    for (let i = 0; i < current.length; i += 1) {
-      const a = current[i];
-      const b = current[(i + 1) % current.length];
-      if (!a || !b) continue;
-      next.push(
-        { x: a.x * 0.75 + b.x * 0.25, y: a.y * 0.75 + b.y * 0.25 },
-        { x: a.x * 0.25 + b.x * 0.75, y: a.y * 0.25 + b.y * 0.75 },
-      );
-    }
-    current = next;
+function jiggledPoint(p: Point, center: Point, jiggle: CellJiggle, idx: number): Point {
+  const dx = (p.x - center.x) * jiggle.sx;
+  const dy = (p.y - center.y) * jiggle.sy;
+  if (jiggle.wobble === 0) {
+    return { x: center.x + dx + jiggle.dx, y: center.y + dy + jiggle.dy };
   }
-  return current;
+  const dist = Math.hypot(dx, dy) || 1;
+  const wave = Math.sin(idx * 0.7) * jiggle.wobble;
+  return {
+    x: center.x + dx + jiggle.dx + (dx / dist) * wave,
+    y: center.y + dy + jiggle.dy + (dy / dist) * wave,
+  };
 }
 
-function traceSmoothContainer(ctx: CanvasRenderingContext2D, points: readonly Point[]): void {
-  if (points.length < 3) return;
-  const smooth = smoothPoints(points, 2);
-  const first = smooth[0];
-  const last = smooth[smooth.length - 1];
-  if (!first || !last) return;
+function traceSmoothContainer(
+  ctx: CanvasRenderingContext2D,
+  points: readonly Point[],
+  center?: Point,
+  jiggle?: CellJiggle,
+): void {
+  const len = points.length;
+  if (len < 3) return;
+  const get = (i: number): Point => {
+    const p = points[(i + len) % len];
+    if (!p) return { x: 0, y: 0 };
+    return jiggle && center ? jiggledPoint(p, center, jiggle, i) : p;
+  };
+  const first = get(0);
+  const last = get(len - 1);
   ctx.beginPath();
   ctx.moveTo((last.x + first.x) / 2, (last.y + first.y) / 2);
-  for (let i = 0; i < smooth.length; i += 1) {
-    const curr = smooth[i];
-    const next = smooth[(i + 1) % smooth.length];
-    if (!curr || !next) continue;
+  for (let i = 0; i < len; i += 1) {
+    const curr = get(i);
+    const next = get(i + 1);
     ctx.quadraticCurveTo(curr.x, curr.y, (curr.x + next.x) / 2, (curr.y + next.y) / 2);
   }
   ctx.closePath();
@@ -232,6 +262,142 @@ function computeSpotlightSet(state: DrawState): ReadonlySet<string> | null {
   return active;
 }
 
+function cellFillColor(severity: AtlasSeverity, alpha: number): string {
+  if (severity === "danger") return `oklch(0.35 0.11 22 / ${alpha})`;
+  if (severity === "warning") return `oklch(0.38 0.09 80 / ${alpha})`;
+  return `oklch(0.32 0.06 215 / ${alpha})`;
+}
+
+function cellMembraneColor(severity: AtlasSeverity, alpha: number): string {
+  if (severity === "danger") return `oklch(0.70 0.19 22 / ${alpha})`;
+  if (severity === "warning") return `oklch(0.80 0.15 80 / ${alpha})`;
+  return `oklch(0.68 0.10 210 / ${alpha})`;
+}
+
+function strokeCellMembrane(
+  ctx: CanvasRenderingContext2D,
+  stroke: string,
+  lineWidth: number,
+  isSelected: boolean,
+  isSoft: boolean,
+): void {
+  if (isSelected || isSoft) {
+    const prevAlpha = ctx.globalAlpha;
+    ctx.globalAlpha = prevAlpha * (isSelected ? 0.18 : 0.06);
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = lineWidth * 2.8;
+    ctx.stroke();
+    ctx.globalAlpha = prevAlpha;
+  }
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = lineWidth;
+  ctx.stroke();
+}
+
+function viscousWave(amp: number, dt: number, massDrag: number): number {
+  if (dt <= 0) return 0;
+  const rise = 1 - Math.exp(-dt * 16);
+  const phase = (dt * 7.2) / (massDrag * (1 + dt * 0.85));
+  const decay = Math.exp(-dt * 3.8 * massDrag);
+  return amp * rise * (Math.sin(phase) + 0.18 * Math.sin(phase * 2.1)) * decay;
+}
+
+function descendantDepth(parentId: string | null, targetId: string, state: DrawState): number {
+  let cur = parentId;
+  for (let depth = 1; depth <= 6 && cur; depth += 1) {
+    if (cur === targetId) return depth;
+    cur = state.index.nodeById.get(cur)?.parentId ?? null;
+  }
+  return 0;
+}
+
+function evaluateWaveForItem(
+  id: string,
+  parentId: string | null,
+  center: Point,
+  size: number,
+  state: DrawState,
+): CellJiggle | undefined {
+  const waves = state.waves;
+  if (!waves || waves.length === 0) return undefined;
+  const massDrag = Math.min(1.55, Math.max(0.75, Math.sqrt(Math.max(40, size)) / 14));
+  let dx = 0;
+  let dy = 0;
+  let sx = 1;
+  let sy = 1;
+  let wobble = 0;
+  let active = false;
+
+  for (const wave of waves) {
+    const pJelly = viscousWave(wave.amp, wave.dt, massDrag);
+    const pDx = wave.dirX * pJelly * 4.2 * wave.invK + wave.stirX * wave.invK;
+    const pDy = wave.dirY * pJelly * 4.2 * wave.invK + wave.stirY * wave.invK;
+    const pSx = 1 + pJelly * 0.038;
+    const pSy = 1 - pJelly * 0.038;
+    const pWobble = pJelly * 2.3 * wave.invK;
+
+    if (id === wave.targetId) {
+      dx += pDx;
+      dy += pDy;
+      sx += pSx - 1;
+      sy += pSy - 1;
+      wobble += pWobble;
+      active = true;
+      continue;
+    }
+
+    const depth = descendantDepth(parentId, wave.targetId, state);
+    if (depth > 0) {
+      const carriedDx =
+        wave.dirX * pJelly * 4.2 * wave.invK +
+        wave.stirX * 0.55 * wave.invK +
+        (center.x - wave.originX) * (pSx - 1);
+      const carriedDy =
+        wave.dirY * pJelly * 4.2 * wave.invK +
+        wave.stirY * 0.55 * wave.invK +
+        (center.y - wave.originY) * (pSy - 1);
+      const lagSec = Math.min(0.18, depth * 0.055);
+      const slosh = viscousWave(wave.amp * 0.28, wave.dt - lagSec, massDrag);
+      dx += carriedDx + wave.dirX * slosh * 3.0 * wave.invK;
+      dy += carriedDy + wave.dirY * slosh * 3.0 * wave.invK;
+      sx += (pSx - 1) * 0.65 + slosh * 0.016;
+      sy += (pSy - 1) * 0.65 - slosh * 0.016;
+      wobble += pWobble * 0.4;
+      active = true;
+      continue;
+    }
+
+    if (wave.ancestorIds.has(id)) {
+      const react = viscousWave(wave.amp * 0.2, wave.dt - 0.04, massDrag);
+      dx += wave.dirX * react * 2.1 * wave.invK + wave.stirX * 0.22 * wave.invK;
+      dy += wave.dirY * react * 2.1 * wave.invK + wave.stirY * 0.22 * wave.invK;
+      sx += react * 0.012;
+      sy -= react * 0.012;
+      wobble += react * 0.9 * wave.invK;
+      active = true;
+      continue;
+    }
+
+    if (parentId === wave.parentId) {
+      const rx = center.x - wave.originX;
+      const ry = center.y - wave.originY;
+      const dist = Math.hypot(rx, ry);
+      if (dist > 0 && dist < 260) {
+        const falloff = 1 - dist / 260;
+        const push = viscousWave(wave.amp * 0.26 * falloff, wave.dt - 0.045, massDrag);
+        dx += (rx / dist) * push * 3.2 * wave.invK;
+        dy += (ry / dist) * push * 3.2 * wave.invK;
+        sx += push * 0.018;
+        sy -= push * 0.018;
+        wobble += push * 1.0 * wave.invK;
+        active = true;
+      }
+    }
+  }
+
+  return active ? { dx, dy, sx, sy, wobble } : undefined;
+}
+
 function drawFolderHull(
   ctx: CanvasRenderingContext2D,
   hull: AtlasGraph["hulls"][number],
@@ -243,19 +409,19 @@ function drawFolderHull(
   if (depth === 0 && !isSelected && !isSoft) return;
   const invK = 1 / Math.max(0.15, state.view.k);
   const sev = state.index.nodeById.get(hull.id)?.severity ?? hull.severity;
-  traceSmoothContainer(ctx, hull.points);
+  const jiggle = evaluateWaveForItem(hull.id, hull.parentId, hull.center, hull.bounds.width, state);
+  traceSmoothContainer(ctx, hull.points, hull.center, jiggle);
 
-  const fillAlpha = depth === 0 ? 0.14 : depth === 1 ? 0.26 : depth === 2 ? 0.34 : 0.4;
-  ctx.fillStyle = `oklch(0.22 0.008 260 / ${fillAlpha})`;
+  const fillAlpha = depth === 0 ? 0.14 : depth === 1 ? 0.22 : depth === 2 ? 0.28 : 0.34;
+  ctx.fillStyle = cellFillColor(sev, fillAlpha);
   ctx.fill();
 
-  const baseStroke = depth <= 1 ? "oklch(1 0 0 / 0.22)" : "oklch(1 0 0 / 0.16)";
-  ctx.strokeStyle =
+  const stroke =
     isSelected || isSoft
       ? focusStrokeColor(sev, state.palette)
-      : healthColor(sev, state.palette, baseStroke);
-  ctx.lineWidth = (isSelected ? 2.2 : isSoft ? 1.7 : depth === 1 ? 1.15 : 1.0) * invK;
-  ctx.stroke();
+      : cellMembraneColor(sev, sev === "ok" ? (depth <= 1 ? 0.52 : 0.38) : 0.78);
+  const lw = (isSelected ? 2.3 : isSoft ? 1.45 : depth === 1 ? 1.3 : 1.05) * invK;
+  strokeCellMembrane(ctx, stroke, lw, isSelected, isSoft);
 }
 
 function drawSymbolContainerHull(
@@ -267,15 +433,21 @@ function drawSymbolContainerHull(
 ): void {
   const invK = 1 / Math.max(0.25, state.view.k);
   const sev = state.index.nodeById.get(hull.id)?.severity ?? "ok";
-  traceSmoothContainer(ctx, hull.points);
-  ctx.fillStyle = "oklch(0.28 0.01 260 / 0.56)";
+  const jiggle = evaluateWaveForItem(hull.id, hull.parentId, hull.center, hull.bounds.width, state);
+  traceSmoothContainer(ctx, hull.points, hull.center, jiggle);
+  ctx.fillStyle = cellFillColor(sev, 0.38);
   ctx.fill();
-  ctx.strokeStyle =
+  const stroke =
     isSelected || isSoft
       ? focusStrokeColor(sev, state.palette)
-      : healthColor(sev, state.palette, "oklch(1 0 0 / 0.24)");
-  ctx.lineWidth = (isSelected ? 2.2 : isSoft ? 1.7 : 1.05) * invK;
-  ctx.stroke();
+      : cellMembraneColor(sev, sev === "ok" ? 0.55 : 0.85);
+  strokeCellMembrane(
+    ctx,
+    stroke,
+    (isSelected ? 2.2 : isSoft ? 1.7 : 1.1) * invK,
+    isSelected,
+    isSoft,
+  );
 }
 
 function drawFileHull(
@@ -287,18 +459,31 @@ function drawFileHull(
   state: DrawState,
 ): void {
   const invK = 1 / Math.max(0.15, state.view.k);
-  const fileSev = state.index.nodeById.get(hull.id)?.severity ?? "ok";
-  const calm = scale === "overview" && !isSelected && !isSoft && fileSev === "ok";
-  traceSmoothContainer(ctx, hull.points);
-  ctx.fillStyle = calm ? "oklch(0.24 0.009 260 / 0.48)" : "oklch(0.26 0.009 260 / 0.62)";
+  const sev = state.index.nodeById.get(hull.id)?.severity ?? "ok";
+  const jiggle = evaluateWaveForItem(hull.id, hull.parentId, hull.center, hull.bounds.width, state);
+  traceSmoothContainer(ctx, hull.points, hull.center, jiggle);
+  ctx.fillStyle = cellFillColor(sev, sev === "ok" ? 0.36 : 0.44);
   ctx.fill();
-  const baseStroke = calm ? "oklch(1 0 0 / 0.20)" : "oklch(1 0 0 / 0.28)";
-  ctx.strokeStyle =
+  const stroke =
     isSelected || isSoft
-      ? focusStrokeColor(fileSev, state.palette)
-      : healthColor(fileSev, state.palette, baseStroke);
-  ctx.lineWidth = (isSelected ? 2.2 : isSoft ? 1.7 : fileSev === "ok" ? 1.0 : 1.25) * invK;
-  ctx.stroke();
+      ? focusStrokeColor(sev, state.palette)
+      : cellMembraneColor(sev, sev === "ok" ? 0.62 : 0.9);
+  strokeCellMembrane(
+    ctx,
+    stroke,
+    (isSelected ? 2.2 : isSoft ? 1.4 : sev === "ok" ? 1.1 : 1.4) * invK,
+    isSelected,
+    isSoft,
+  );
+  if (scale === "overview" || scale === "mid") {
+    const r = Math.min(4.5, Math.max(2.2, hull.bounds.width * 0.08));
+    const nx = hull.center.x + (jiggle ? jiggle.dx * 1.35 : 0);
+    const ny = hull.center.y + (jiggle ? jiggle.dy * 1.35 : 0);
+    ctx.beginPath();
+    ctx.arc(nx, ny, r, 0, Math.PI * 2);
+    ctx.fillStyle = cellMembraneColor(sev, sev === "ok" ? 0.45 : 0.72);
+    ctx.fill();
+  }
 }
 
 function drawHulls(
@@ -333,8 +518,43 @@ function drawHulls(
   }
   ctx.globalAlpha = 1;
 }
+function drawEdgeRoleTag(
+  ctx: CanvasRenderingContext2D,
+  pt: Point,
+  text: string,
+  color: string,
+  bg: string,
+  invK: number,
+): void {
+  ctx.save();
+  ctx.translate(pt.x, pt.y);
+  ctx.scale(invK, invK);
+  ctx.font = "600 10px Inter, sans-serif";
+  const tw = ctx.measureText(text).width + 10;
+  ctx.fillStyle = bg;
+  ctx.beginPath();
+  ctx.roundRect(-tw / 2, -18, tw, 16, 4);
+  ctx.fill();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.fillStyle = color;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, 0, -10);
+  ctx.restore();
+}
+
 function drawDepEdges(ctx: CanvasRenderingContext2D, state: DrawState, vp: WorldViewport): void {
-  const { index, visibleEdges, selectedEdgeId, hoveredEdgeId, palette, view } = state;
+  const {
+    index,
+    visibleEdges,
+    selectedEdgeId,
+    hoveredEdgeId,
+    palette,
+    view,
+    pulsePhase = 0,
+  } = state;
   if (visibleEdges.length === 0) return;
   const edgeInvK = 1 / Math.max(0.25, view.k);
 
@@ -371,13 +591,25 @@ function drawDepEdges(ctx: CanvasRenderingContext2D, state: DrawState, vp: World
     const angle = Math.atan2(tip.y - prev.y, tip.x - prev.x);
     drawArrowhead(ctx, tip, angle, 7.5 * edgeInvK);
 
-    if (active && edge.label) {
+    if (active && pulsePhase > 0) {
+      const pulse = evalBezier(curve, pulsePhase % 1);
+      ctx.beginPath();
+      ctx.arc(pulse.x, pulse.y, 3.2 * edgeInvK, 0, Math.PI * 2);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+    }
+
+    if (active) {
+      const labelText = plainEdgeLabel(edge);
       const mid = evalBezier(curve, 0.5);
-      ctx.font = "500 10px JetBrains Mono, monospace";
-      const tw = ctx.measureText(edge.label).width + 10;
+      ctx.save();
+      ctx.translate(mid.x, mid.y);
+      ctx.scale(edgeInvK, edgeInvK);
+      ctx.font = "500 11px Inter, sans-serif";
+      const tw = ctx.measureText(labelText).width + 14;
       ctx.fillStyle = palette.surface1;
       ctx.beginPath();
-      ctx.roundRect(mid.x - tw / 2, mid.y - 9, tw, 18, 4);
+      ctx.roundRect(-tw / 2, -10, tw, 20, 6);
       ctx.fill();
       ctx.strokeStyle = style.color;
       ctx.lineWidth = 1;
@@ -385,15 +617,52 @@ function drawDepEdges(ctx: CanvasRenderingContext2D, state: DrawState, vp: World
       ctx.fillStyle = palette.text1;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(edge.label, mid.x, mid.y);
+      ctx.fillText(labelText, 0, 0);
+      ctx.restore();
+
+      const roles = edgeRoleTags(edge.kind);
+      drawEdgeRoleTag(
+        ctx,
+        evalBezier(curve, 0.14),
+        roles.from,
+        style.color,
+        palette.surface1,
+        edgeInvK,
+      );
+      drawEdgeRoleTag(
+        ctx,
+        evalBezier(curve, 0.84),
+        roles.to,
+        style.color,
+        palette.surface1,
+        edgeInvK,
+      );
     }
   }
   ctx.globalAlpha = 1;
 }
 
-function drawSymbolShape(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number): void {
+function drawSymbolShape(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r: number,
+  jiggle?: CellJiggle,
+): void {
   ctx.beginPath();
-  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  if (jiggle) {
+    ctx.ellipse(
+      cx + jiggle.dx,
+      cy + jiggle.dy,
+      Math.max(1, r * jiggle.sx),
+      Math.max(1, r * jiggle.sy),
+      0,
+      0,
+      Math.PI * 2,
+    );
+  } else {
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  }
 }
 
 function drawSymbols(
@@ -415,10 +684,11 @@ function drawSymbols(
     const isSelected = node.id === selectedNodeId;
     const isSoft = node.id === hoveredNodeId || (directMatchedNodes?.has(node.id) ?? false);
     const isActive = spotlight === null || spotlight.has(node.id);
+    const jiggle = evaluateWaveForItem(node.id, node.parentId, { x: cx, y: cy }, r * 2, state);
 
     ctx.globalAlpha = isActive ? 1 : 0.28;
 
-    drawSymbolShape(ctx, cx, cy, r);
+    drawSymbolShape(ctx, cx, cy, r, jiggle);
     ctx.fillStyle = NEUTRAL_FILL;
     ctx.fill();
 

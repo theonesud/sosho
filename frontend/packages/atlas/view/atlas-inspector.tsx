@@ -1,6 +1,18 @@
 import { Button } from "@ui-sdk/react/button";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { FloatingPanel } from "../../../shell/inspector/floating-panel";
+import {
+  edgeIssueKey,
+  edgeRoleTags,
+  formatEdgeFindingsForAgent,
+  formatIssueForAgent,
+  formatNodeFindingsForAgent,
+  healthVerdict,
+  ISSUE_BUSINESS_META,
+  plainEdgeLabel,
+  plainEdgeStory,
+  summarizeNodeIssues,
+} from "../model/business-copy";
 import {
   countBucketFindings,
   type FindingsBucket,
@@ -12,6 +24,7 @@ import {
 import { canonicalKindLabel, isRealTypeDrift, issueLabel } from "../model/labels";
 import type { AtlasSnapshot } from "../model/schema";
 import type { AtlasGraphEdge, AtlasGraphNode, AtlasIssueKey } from "../scene/types";
+import { CappedSection, CopyButton, IssueCard } from "./atlas-inspector-cards";
 
 interface AtlasInspectorProps {
   readonly snapshot: AtlasSnapshot;
@@ -23,88 +36,6 @@ interface AtlasInspectorProps {
   readonly onFocusNode: (id: string) => void;
   readonly onFrameNode: (id: string) => void;
   readonly onClose: () => void;
-}
-
-const DEFAULT_CAP = 12;
-
-function CopyButton({
-  value,
-  label = "Copy",
-}: {
-  readonly value: string;
-  readonly label?: string;
-}) {
-  const [copied, setCopied] = useState(false);
-  const handleCopy = () => {
-    void navigator.clipboard?.writeText(value).then(() => {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1400);
-    });
-  };
-  return (
-    <button
-      type="button"
-      className="atlas-copy-btn"
-      data-copied={copied ? "" : undefined}
-      onClick={handleCopy}
-    >
-      {copied ? "Copied" : label}
-    </button>
-  );
-}
-
-function Section({
-  title,
-  count,
-  children,
-}: {
-  readonly title: string;
-  readonly count?: number;
-  readonly children: React.ReactNode;
-}) {
-  return (
-    <section className="atlas-insp-section">
-      <div className="atlas-insp-head">
-        <span>{title}</span>
-        {count === undefined ? null : <span className="atlas-badge-count">{count}</span>}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-function CappedSection<T>({
-  title,
-  items,
-  renderItem,
-}: {
-  readonly title: string;
-  readonly items: readonly T[];
-  readonly renderItem: (item: T, idx: number) => React.ReactNode;
-}) {
-  const [expanded, setExpanded] = useState(false);
-  if (items.length === 0) return null;
-  const visible = expanded ? items : items.slice(0, DEFAULT_CAP);
-  const truncated = items.length > DEFAULT_CAP;
-  return (
-    <Section title={title} count={items.length}>
-      <ul className="atlas-finding-list">{visible.map(renderItem)}</ul>
-      {truncated ? (
-        <div className="atlas-insp-more">
-          <span className="atlas-insp-cap-note">
-            Showing {visible.length} of {items.length}
-          </span>
-          <button
-            type="button"
-            className="atlas-clear-btn"
-            onClick={() => setExpanded((prev) => !prev)}
-          >
-            {expanded ? "Show less" : "Show all"}
-          </button>
-        </div>
-      ) : null}
-    </Section>
-  );
 }
 
 interface SectionEntry {
@@ -129,40 +60,29 @@ function buildErrorSections(options: {
           title="API data mismatch"
           items={bucket.typeDrift}
           renderItem={(t) => {
-            const localLine = t.b_file === file ? t.b_line : t.f_line;
-            const localFile = t.b_file === file ? t.b_file : t.f_file;
             const otherFile = t.b_file === file ? t.f_file : t.b_file;
+            const tone = isRealTypeDrift(t.issue) ? "danger" : "warning";
             return (
-              <li
+              <IssueCard
                 key={`${t.issue}:${t.method ?? "ANY"}:${t.path_norm}:${t.field}:${t.b_file}:${t.b_line}:${t.f_file}:${t.f_line}`}
-                className="atlas-finding"
-              >
-                <div className="atlas-finding-top">
-                  <span
-                    className="atlas-pill"
-                    data-tone={isRealTypeDrift(t.issue) ? "danger" : "warning"}
-                  >
-                    {issueLabel(t.issue)}
-                  </span>
-                  <CopyButton value={`${localFile}:${localLine}`} />
-                </div>
-                <span className="mono">
-                  {t.method ?? "ANY"} {t.path_norm} · {t.field}
-                </span>
-                <span className="mono">
-                  {t.b_file}:{t.b_line} / {t.f_file}:{t.f_line}
-                </span>
-                <span>{t.detail}</span>
-                {otherFile && otherFile !== file ? (
-                  <button
-                    type="button"
-                    className="atlas-clear-btn atlas-finding-focus"
-                    onClick={() => onFocusNode(otherFile)}
-                  >
-                    Jump to {otherFile}
-                  </button>
-                ) : null}
-              </li>
+                issueKey="type_drift"
+                tone={tone}
+                pillLabel={issueLabel(t.issue)}
+                agentText={formatIssueForAgent({
+                  issueKey: "type_drift",
+                  title: issueLabel(t.issue),
+                  severity: tone === "danger" ? "Error" : "Warning",
+                  locations: [`${t.b_file}:${t.b_line}`, `${t.f_file}:${t.f_line}`],
+                  detail: `${t.method ?? "ANY"} ${t.path_norm} · ${t.field} (${t.detail})`,
+                })}
+                techLines={[
+                  `${t.method ?? "ANY"} ${t.path_norm} · ${t.field}`,
+                  `${t.b_file}:${t.b_line} / ${t.f_file}:${t.f_line}`,
+                  t.detail,
+                ]}
+                jumpTo={otherFile && otherFile !== file ? otherFile : undefined}
+                onFocusNode={onFocusNode}
+              />
             );
           }}
         />
@@ -179,17 +99,19 @@ function buildErrorSections(options: {
           title="Broken API calls"
           items={bucket.brokenCalls}
           renderItem={(b) => (
-            <li key={`${b.method}:${b.path_norm}:${b.file}:${b.line}`} className="atlas-finding">
-              <div className="atlas-finding-top">
-                <span className="atlas-pill" data-tone="danger">
-                  Broken API call
-                </span>
-                <CopyButton value={`${b.file}:${b.line}`} />
-              </div>
-              <span className="mono">
-                {b.method ?? "ANY"} {b.path_norm} at {b.file}:{b.line}
-              </span>
-            </li>
+            <IssueCard
+              key={`${b.method}:${b.path_norm}:${b.file}:${b.line}`}
+              issueKey="broken_call"
+              tone="danger"
+              pillLabel="Broken API call"
+              agentText={formatIssueForAgent({
+                issueKey: "broken_call",
+                severity: "Error",
+                locations: [`${b.file}:${b.line}`],
+                detail: `${b.method ?? "ANY"} ${b.path_norm}`,
+              })}
+              techLines={[`${b.method ?? "ANY"} ${b.path_norm} at ${b.file}:${b.line}`]}
+            />
           )}
         />
       ),
@@ -207,27 +129,22 @@ function buildErrorSections(options: {
           renderItem={(a) => {
             const other = a.src === file ? a.dst : a.src;
             return (
-              <li key={`${a.rule}:${a.src}:${a.line}:${a.dst}`} className="atlas-finding">
-                <div className="atlas-finding-top">
-                  <span className="atlas-pill" data-tone="danger">
-                    {issueLabel(a.rule)}
-                  </span>
-                  <CopyButton value={`${a.src}:${a.line}`} />
-                </div>
-                <span className="mono">
-                  {a.src}:{a.line} → {a.dst}
-                </span>
-                <span>{a.detail}</span>
-                {other && other !== file ? (
-                  <button
-                    type="button"
-                    className="atlas-clear-btn atlas-finding-focus"
-                    onClick={() => onFocusNode(other)}
-                  >
-                    Jump to {other}
-                  </button>
-                ) : null}
-              </li>
+              <IssueCard
+                key={`${a.rule}:${a.src}:${a.line}:${a.dst}`}
+                issueKey="arch_violations"
+                tone="danger"
+                pillLabel={issueLabel(a.rule)}
+                agentText={formatIssueForAgent({
+                  issueKey: "arch_violations",
+                  title: issueLabel(a.rule),
+                  severity: "Error",
+                  locations: [`${a.src}:${a.line}`, a.dst],
+                  detail: a.detail,
+                })}
+                techLines={[`${a.src}:${a.line} → ${a.dst}`, a.detail]}
+                jumpTo={other && other !== file ? other : undefined}
+                onFocusNode={onFocusNode}
+              />
             );
           }}
         />
@@ -244,15 +161,19 @@ function buildErrorSections(options: {
           title="Dependency cycles"
           items={bucket.cycles}
           renderItem={(c) => (
-            <li key={c.cycle} className="atlas-finding">
-              <div className="atlas-finding-top">
-                <span className="atlas-pill" data-tone="danger">
-                  Dependency cycle ({c.length})
-                </span>
-                {file ? <CopyButton value={file} /> : null}
-              </div>
-              <span className="mono">{c.cycle}</span>
-            </li>
+            <IssueCard
+              key={c.cycle}
+              issueKey="cycles"
+              tone="danger"
+              pillLabel={`Dependency cycle (${c.length})`}
+              agentText={formatIssueForAgent({
+                issueKey: "cycles",
+                severity: "Error",
+                locations: file ? [file] : [],
+                detail: c.cycle,
+              })}
+              techLines={[c.cycle]}
+            />
           )}
         />
       ),
@@ -268,17 +189,20 @@ function buildErrorSections(options: {
           title="High complexity"
           items={bucket.complexity}
           renderItem={(c) => (
-            <li key={`${c.issue}:${c.file}:${c.line}:${c.name}`} className="atlas-finding">
-              <div className="atlas-finding-top">
-                <span className="atlas-pill" data-tone="danger">
-                  {issueLabel(c.issue)} ({c.value})
-                </span>
-                <CopyButton value={`${c.file}:${c.line}`} />
-              </div>
-              <span className="mono">
-                {c.name} at {c.file}:{c.line}
-              </span>
-            </li>
+            <IssueCard
+              key={`${c.issue}:${c.file}:${c.line}:${c.name}`}
+              issueKey="complexity"
+              tone="danger"
+              pillLabel={`${issueLabel(c.issue)} (${c.value})`}
+              agentText={formatIssueForAgent({
+                issueKey: "complexity",
+                title: issueLabel(c.issue),
+                severity: "Error",
+                locations: [`${c.file}:${c.line}`],
+                detail: `${c.name} (${c.value})`,
+              })}
+              techLines={[`${c.name} at ${c.file}:${c.line}`]}
+            />
           )}
         />
       ),
@@ -306,17 +230,19 @@ function buildWarningSections(options: {
           title="Unused endpoints"
           items={bucket.orphanEndpoints}
           renderItem={(u) => (
-            <li key={`${u.method}:${u.path_norm}:${u.file}:${u.line}`} className="atlas-finding">
-              <div className="atlas-finding-top">
-                <span className="atlas-pill" data-tone="warning">
-                  Unused endpoint
-                </span>
-                <CopyButton value={`${u.file}:${u.line}`} />
-              </div>
-              <span className="mono">
-                {u.method ?? "ANY"} {u.path_norm} at {u.file}:{u.line}
-              </span>
-            </li>
+            <IssueCard
+              key={`${u.method}:${u.path_norm}:${u.file}:${u.line}`}
+              issueKey="orphan_endpoint"
+              tone="warning"
+              pillLabel="Unused endpoint"
+              agentText={formatIssueForAgent({
+                issueKey: "orphan_endpoint",
+                severity: "Warning",
+                locations: [`${u.file}:${u.line}`],
+                detail: `${u.method ?? "ANY"} ${u.path_norm}`,
+              })}
+              techLines={[`${u.method ?? "ANY"} ${u.path_norm} at ${u.file}:${u.line}`]}
+            />
           )}
         />
       ),
@@ -332,21 +258,21 @@ function buildWarningSections(options: {
           title="Hotspots"
           items={bucket.hotspots}
           renderItem={(h) => (
-            <li key={h.path} className="atlas-finding">
-              <div className="atlas-finding-top">
-                <span className="atlas-pill" data-tone="warning">
-                  Hotspot
-                </span>
-                <CopyButton value={h.path} />
-              </div>
-              <button
-                type="button"
-                className="atlas-finding-btn"
-                onClick={() => onFocusNode(h.path)}
-              >
-                {h.path} ({h.commits} commits)
-              </button>
-            </li>
+            <IssueCard
+              key={h.path}
+              issueKey="hotspots"
+              tone="warning"
+              pillLabel={`Hotspot (${h.commits} commits)`}
+              agentText={formatIssueForAgent({
+                issueKey: "hotspots",
+                severity: "Warning",
+                locations: [h.path],
+                detail: `${h.commits} commits, ${h.cov_hits} coverage hits`,
+              })}
+              techLines={[`${h.path} · ${h.commits} commits · ${h.cov_hits} coverage hits`]}
+              jumpTo={h.path}
+              onFocusNode={onFocusNode}
+            />
           )}
         />
       ),
@@ -362,30 +288,28 @@ function buildWarningSections(options: {
           title="Duplicate code"
           items={bucket.duplicates}
           renderItem={(d) => {
-            const localStart = d.file_a === file ? d.start_a : d.start_b;
-            const localFile = d.file_a === file ? d.file_a : d.file_b;
             const other = d.file_a === file ? d.file_b : d.file_a;
             return (
-              <li key={d.clone_id} className="atlas-finding">
-                <div className="atlas-finding-top">
-                  <span className="atlas-pill" data-tone="warning">
-                    Duplicate ({d.lines} lines)
-                  </span>
-                  <CopyButton value={`${localFile}:${localStart}`} />
-                </div>
-                <span className="mono">
-                  {d.file_a}:{d.start_a}-{d.end_a} ↔ {d.file_b}:{d.start_b}-{d.end_b}
-                </span>
-                {other && other !== file ? (
-                  <button
-                    type="button"
-                    className="atlas-clear-btn atlas-finding-focus"
-                    onClick={() => onFocusNode(other)}
-                  >
-                    Jump to {other}
-                  </button>
-                ) : null}
-              </li>
+              <IssueCard
+                key={d.clone_id}
+                issueKey="duplicates"
+                tone="warning"
+                pillLabel={`Duplicate (${d.lines} lines)`}
+                agentText={formatIssueForAgent({
+                  issueKey: "duplicates",
+                  severity: "Warning",
+                  locations: [
+                    `${d.file_a}:${d.start_a}-${d.end_a}`,
+                    `${d.file_b}:${d.start_b}-${d.end_b}`,
+                  ],
+                  detail: `${d.lines} duplicated lines`,
+                })}
+                techLines={[
+                  `${d.file_a}:${d.start_a}-${d.end_a} ↔ ${d.file_b}:${d.start_b}-${d.end_b}`,
+                ]}
+                jumpTo={other && other !== file ? other : undefined}
+                onFocusNode={onFocusNode}
+              />
             );
           }}
         />
@@ -410,20 +334,20 @@ function buildWarningSections(options: {
           title="Unused code"
           items={unusedItems}
           renderItem={(item) => (
-            <li
+            <IssueCard
               key={`${item.testOnly ? "test" : "dead"}:${item.symbol}:${item.file}:${item.line}`}
-              className="atlas-finding"
-            >
-              <div className="atlas-finding-top">
-                <span className="atlas-pill" data-tone="warning">
-                  {item.testOnly ? "tests only" : "Unused code"}
-                </span>
-                <CopyButton value={`${item.file}:${item.line}`} />
-              </div>
-              <span className="mono">
-                {item.kind} {item.name} at {item.file}:{item.line}
-              </span>
-            </li>
+              issueKey="unused_code"
+              tone="warning"
+              pillLabel={item.testOnly ? "Tests only" : "Unused code"}
+              agentText={formatIssueForAgent({
+                issueKey: "unused_code",
+                title: item.testOnly ? "Unused code (tests only)" : "Unused code",
+                severity: "Warning",
+                locations: [`${item.file}:${item.line}`],
+                detail: `${item.kind} ${item.name}`,
+              })}
+              techLines={[`${item.kind} ${item.name} at ${item.file}:${item.line}`]}
+            />
           )}
         />
       ),
@@ -439,17 +363,20 @@ function buildWarningSections(options: {
           title="Environment variable drift"
           items={bucket.envDrift}
           renderItem={(e) => (
-            <li key={`${e.issue}:${e.name}:${e.file}:${e.line}`} className="atlas-finding">
-              <div className="atlas-finding-top">
-                <span className="atlas-pill" data-tone="warning">
-                  {issueLabel(e.issue)}
-                </span>
-                <CopyButton value={`${e.file}:${e.line}`} />
-              </div>
-              <span className="mono">
-                {e.name} at {e.file}:{e.line}
-              </span>
-            </li>
+            <IssueCard
+              key={`${e.issue}:${e.name}:${e.file}:${e.line}`}
+              issueKey="env_drift"
+              tone="warning"
+              pillLabel={issueLabel(e.issue)}
+              agentText={formatIssueForAgent({
+                issueKey: "env_drift",
+                title: issueLabel(e.issue),
+                severity: "Warning",
+                locations: [`${e.file}:${e.line}`],
+                detail: e.name,
+              })}
+              techLines={[`${e.name} at ${e.file}:${e.line}`]}
+            />
           )}
         />
       ),
@@ -465,17 +392,19 @@ function buildWarningSections(options: {
           title="Untested code"
           items={bucket.untested}
           renderItem={(u) => (
-            <li key={`${u.file}:${u.line}:${u.name}`} className="atlas-finding">
-              <div className="atlas-finding-top">
-                <span className="atlas-pill" data-tone="warning">
-                  Untested code
-                </span>
-                <CopyButton value={`${u.file}:${u.line}`} />
-              </div>
-              <span className="mono">
-                {u.kind} {u.name} at {u.file}:{u.line}
-              </span>
-            </li>
+            <IssueCard
+              key={`${u.file}:${u.line}:${u.name}`}
+              issueKey="untested"
+              tone="warning"
+              pillLabel="Untested code"
+              agentText={formatIssueForAgent({
+                issueKey: "untested",
+                severity: "Warning",
+                locations: [`${u.file}:${u.line}`],
+                detail: `${u.kind} ${u.name}`,
+              })}
+              techLines={[`${u.kind} ${u.name} at ${u.file}:${u.line}`]}
+            />
           )}
         />
       ),
@@ -493,26 +422,21 @@ function buildWarningSections(options: {
           renderItem={(h) => {
             const other = h.file_a === file ? h.file_b : h.file_a;
             return (
-              <li key={`${h.file_a}:${h.file_b}`} className="atlas-finding">
-                <div className="atlas-finding-top">
-                  <span className="atlas-pill" data-tone="warning">
-                    {h.shared_commits} shared commits ({Math.round(h.coupling_score * 100)}%)
-                  </span>
-                  <CopyButton value={other} />
-                </div>
-                <span className="mono">
-                  {h.file_a} ↔ {h.file_b}
-                </span>
-                {other && other !== file ? (
-                  <button
-                    type="button"
-                    className="atlas-clear-btn atlas-finding-focus"
-                    onClick={() => onFocusNode(other)}
-                  >
-                    Jump to {other}
-                  </button>
-                ) : null}
-              </li>
+              <IssueCard
+                key={`${h.file_a}:${h.file_b}`}
+                issueKey="hidden_coupling"
+                tone="warning"
+                pillLabel={`${h.shared_commits} shared commits (${Math.round(h.coupling_score * 100)}%)`}
+                agentText={formatIssueForAgent({
+                  issueKey: "hidden_coupling",
+                  severity: "Warning",
+                  locations: [h.file_a, h.file_b],
+                  detail: `${h.shared_commits} shared commits (${Math.round(h.coupling_score * 100)}%)`,
+                })}
+                techLines={[`${h.file_a} ↔ ${h.file_b}`]}
+                jumpTo={other && other !== file ? other : undefined}
+                onFocusNode={onFocusNode}
+              />
             );
           }}
         />
@@ -529,17 +453,19 @@ function buildWarningSections(options: {
           title="Configuration drift"
           items={bucket.configDrift}
           renderItem={(c) => (
-            <li key={`${c.source}:${c.line}:${c.target}`} className="atlas-finding">
-              <div className="atlas-finding-top">
-                <span className="atlas-pill" data-tone="warning">
-                  {c.kind}
-                </span>
-                <CopyButton value={`${c.source}:${c.line}`} />
-              </div>
-              <span className="mono">
-                {c.source}:{c.line} → {c.target}
-              </span>
-            </li>
+            <IssueCard
+              key={`${c.source}:${c.line}:${c.target}`}
+              issueKey="config_drift"
+              tone="warning"
+              pillLabel={c.kind}
+              agentText={formatIssueForAgent({
+                issueKey: "config_drift",
+                severity: "Warning",
+                locations: [`${c.source}:${c.line}`],
+                detail: `${c.kind} -> ${c.target}`,
+              })}
+              techLines={[`${c.source}:${c.line} → ${c.target}`]}
+            />
           )}
         />
       ),
@@ -555,17 +481,19 @@ function buildWarningSections(options: {
           title="Documentation drift"
           items={bucket.docDrift}
           renderItem={(d) => (
-            <li key={`${d.doc}:${d.line}:${d.target}`} className="atlas-finding">
-              <div className="atlas-finding-top">
-                <span className="atlas-pill" data-tone="warning">
-                  {d.kind}
-                </span>
-                <CopyButton value={`${d.doc}:${d.line}`} />
-              </div>
-              <span className="mono">
-                {d.doc}:{d.line} → {d.target}
-              </span>
-            </li>
+            <IssueCard
+              key={`${d.doc}:${d.line}:${d.target}`}
+              issueKey="doc_drift"
+              tone="warning"
+              pillLabel={d.kind}
+              agentText={formatIssueForAgent({
+                issueKey: "doc_drift",
+                severity: "Warning",
+                locations: [`${d.doc}:${d.line}`],
+                detail: `${d.kind} -> ${d.target}`,
+              })}
+              techLines={[`${d.doc}:${d.line} → ${d.target}`]}
+            />
           )}
         />
       ),
@@ -617,48 +545,87 @@ function NodeDetails({
       : file
     : null;
 
+  const errorCount =
+    primary.typeDrift.filter((t) => isRealTypeDrift(t.issue)).length +
+    primary.brokenCalls.length +
+    primary.archViolations.length +
+    primary.cycles.length +
+    primary.complexity.length +
+    (mod?.god ? 1 : 0);
+  const warningCount = Math.max(0, countBucketFindings(primary) - errorCount);
+  const verdict = healthVerdict(errorCount, warningCount);
+  const summaryText = summarizeNodeIssues(primary, Boolean(mod?.god));
+  const startHereFile = isFolder
+    ? (primary.brokenCalls[0]?.file ??
+      primary.typeDrift[0]?.f_file ??
+      primary.archViolations[0]?.src ??
+      primary.complexity[0]?.file ??
+      primary.hotspots[0]?.path ??
+      null)
+    : null;
+
   return (
     <div className="atlas-insp-body">
-      <div className="atlas-insp-meta">
-        {node.parentId ? (
-          <button
-            type="button"
-            className="atlas-clear-btn atlas-insp-parent"
-            onClick={() => {
-              if (node.parentId) onFocusNode(node.parentId);
-            }}
-          >
-            ↑ {nodeTitles.get(node.parentId) ?? node.parentId}
-          </button>
-        ) : null}
+      <div className="atlas-overview-card">
         <div className="atlas-finding-top">
-          <span>{node.subtitle}</span>
-          {mod?.god ? (
-            <span className="atlas-pill" data-tone="danger">
-              Oversized file
-            </span>
+          <span className="atlas-pill" data-tone={verdict.tone}>
+            {verdict.label}
+          </span>
+          {node.parentId ? (
+            <button
+              type="button"
+              className="atlas-clear-btn"
+              onClick={() => {
+                if (node.parentId) onFocusNode(node.parentId);
+              }}
+            >
+              ↑ {nodeTitles.get(node.parentId) ?? node.parentId}
+            </button>
           ) : null}
         </div>
-        {file ? (
+        <p className="atlas-overview-text">{summaryText}</p>
+        {isFolder && startHereFile ? (
           <div className="atlas-finding-top">
-            <span className="mono">
-              {file}
-              {isSymbol && node.line !== undefined
-                ? `:${node.line}-${node.endLine ?? node.line}`
-                : ""}
+            <span className="atlas-meta">
+              {errorCount} {errorCount === 1 ? "error" : "errors"} · {warningCount}{" "}
+              {warningCount === 1 ? "warning" : "warnings"}
             </span>
-            {copyTarget ? <CopyButton value={copyTarget} /> : null}
+            <button
+              type="button"
+              className="atlas-clear-btn"
+              onClick={() => onFocusNode(startHereFile)}
+            >
+              Start here →
+            </button>
           </div>
         ) : null}
-        {mod?.god ? (
-          <div>
-            {mod.loc} lines · {mod.fan_in} inbound · {mod.fan_out} outbound
-          </div>
-        ) : null}
-        {spot && !isSymbol ? (
-          <div>
-            Hotspot · {spot.commits} commits · {spot.cov_hits} coverage hits
-          </div>
+        {file || mod?.god || (spot && !isSymbol) ? (
+          <details className="atlas-tech-details">
+            <summary>Technical details</summary>
+            <div className="atlas-tech-body">
+              {file ? (
+                <div className="atlas-finding-top">
+                  <span className="mono">
+                    {file}
+                    {isSymbol && node.line !== undefined
+                      ? `:${node.line}-${node.endLine ?? node.line}`
+                      : ""}
+                  </span>
+                  {copyTarget ? <CopyButton value={copyTarget} /> : null}
+                </div>
+              ) : null}
+              {mod?.god ? (
+                <span>
+                  Oversized file: {mod.loc} lines · {mod.fan_in} inbound · {mod.fan_out} outbound
+                </span>
+              ) : null}
+              {spot && !isSymbol ? (
+                <span>
+                  Hotspot: {spot.commits} commits · {spot.cov_hits} coverage hits
+                </span>
+              ) : null}
+            </div>
+          </details>
         ) : null}
       </div>
 
@@ -707,42 +674,54 @@ function EdgeDetails({
   );
   const matchingHidden = matchingHiddenCouplingForEdge(snapshot, fromFile, toFile);
 
+  const fromTitle = nodeTitles.get(edge.from) ?? edge.from;
+  const toTitle = nodeTitles.get(edge.to) ?? edge.to;
+  const roles = edgeRoleTags(edge.kind);
+  const edgeMeta = ISSUE_BUSINESS_META[edgeIssueKey(edge.kind)];
+
   return (
     <div className="atlas-insp-body">
-      <div className="atlas-insp-meta">
-        <button type="button" className="atlas-insp-link" onClick={() => onFocusNode(edge.from)}>
-          From: {nodeTitles.get(edge.from) ?? edge.from}
-        </button>
-        <button type="button" className="atlas-insp-link" onClick={() => onFocusNode(edge.to)}>
-          To: {nodeTitles.get(edge.to) ?? edge.to}
-        </button>
-        <div>{edge.detail}</div>
+      <div className="atlas-overview-card">
+        <div className="atlas-role-row">
+          <button type="button" className="atlas-insp-link" onClick={() => onFocusNode(edge.from)}>
+            <span className="atlas-meta">{roles.from}:</span> {fromTitle}
+          </button>
+          <button type="button" className="atlas-insp-link" onClick={() => onFocusNode(edge.to)}>
+            <span className="atlas-meta">{roles.to}:</span> {toTitle}
+          </button>
+        </div>
+        <p className="atlas-overview-text">{plainEdgeStory(edge, fromTitle, toTitle)}</p>
+        <div className="atlas-card-why">
+          <strong>Why it matters:</strong> {edgeMeta.whyItMatters}
+        </div>
+        <div className="atlas-card-fix">
+          <strong>How to solve it:</strong> {edgeMeta.howToSolve}
+        </div>
       </div>
 
       {matchingTypeDrift.length > 0 ? (
         <CappedSection
           title="API data mismatches"
           items={matchingTypeDrift}
-          renderItem={(t) => (
-            <li
-              key={`${t.issue}:${t.method ?? "ANY"}:${t.path_norm}:${t.field}:${t.b_line}:${t.f_line}`}
-              className="atlas-finding"
-            >
-              <div className="atlas-finding-top">
-                <span
-                  className="atlas-pill"
-                  data-tone={isRealTypeDrift(t.issue) ? "danger" : "warning"}
-                >
-                  {issueLabel(t.issue)}
-                </span>
-                <CopyButton value={`${t.f_file}:${t.f_line}`} />
-              </div>
-              <span className="mono">
-                {t.method ?? "ANY"} {t.path_norm} · {t.field}
-              </span>
-              <span>{t.detail}</span>
-            </li>
-          )}
+          renderItem={(t) => {
+            const tone = isRealTypeDrift(t.issue) ? "danger" : "warning";
+            return (
+              <IssueCard
+                key={`${t.issue}:${t.method ?? "ANY"}:${t.path_norm}:${t.field}:${t.b_line}:${t.f_line}`}
+                issueKey="type_drift"
+                tone={tone}
+                pillLabel={issueLabel(t.issue)}
+                agentText={formatIssueForAgent({
+                  issueKey: "type_drift",
+                  title: issueLabel(t.issue),
+                  severity: tone === "danger" ? "Error" : "Warning",
+                  locations: [`${t.b_file}:${t.b_line}`, `${t.f_file}:${t.f_line}`],
+                  detail: `${t.method ?? "ANY"} ${t.path_norm} · ${t.field} (${t.detail})`,
+                })}
+                techLines={[`${t.method ?? "ANY"} ${t.path_norm} · ${t.field}`, t.detail]}
+              />
+            );
+          }}
         />
       ) : null}
 
@@ -751,15 +730,20 @@ function EdgeDetails({
           title="Architecture violations"
           items={matchingArch}
           renderItem={(a) => (
-            <li key={`${a.rule}:${a.src}:${a.line}:${a.dst}`} className="atlas-finding">
-              <div className="atlas-finding-top">
-                <span className="atlas-pill" data-tone="danger">
-                  {issueLabel(a.rule)}
-                </span>
-                <CopyButton value={`${a.src}:${a.line}`} />
-              </div>
-              <span>{a.detail}</span>
-            </li>
+            <IssueCard
+              key={`${a.rule}:${a.src}:${a.line}:${a.dst}`}
+              issueKey="arch_violations"
+              tone="danger"
+              pillLabel={issueLabel(a.rule)}
+              agentText={formatIssueForAgent({
+                issueKey: "arch_violations",
+                title: issueLabel(a.rule),
+                severity: "Error",
+                locations: [`${a.src}:${a.line}`, a.dst],
+                detail: a.detail,
+              })}
+              techLines={[`${a.src}:${a.line} → ${a.dst}`, a.detail]}
+            />
           )}
         />
       ) : null}
@@ -769,15 +753,19 @@ function EdgeDetails({
           title="Dependency cycles"
           items={matchingCycles}
           renderItem={(c) => (
-            <li key={c.cycle} className="atlas-finding">
-              <div className="atlas-finding-top">
-                <span className="atlas-pill" data-tone="danger">
-                  Dependency cycle ({c.length})
-                </span>
-                <CopyButton value={fromFile} />
-              </div>
-              <span className="mono">{c.cycle}</span>
-            </li>
+            <IssueCard
+              key={c.cycle}
+              issueKey="cycles"
+              tone="danger"
+              pillLabel={`Dependency cycle (${c.length})`}
+              agentText={formatIssueForAgent({
+                issueKey: "cycles",
+                severity: "Error",
+                locations: [fromFile, toFile],
+                detail: c.cycle,
+              })}
+              techLines={[c.cycle]}
+            />
           )}
         />
       ) : null}
@@ -787,17 +775,24 @@ function EdgeDetails({
           title="Duplicate code"
           items={matchingDups}
           renderItem={(d) => (
-            <li key={d.clone_id} className="atlas-finding">
-              <div className="atlas-finding-top">
-                <span className="atlas-pill" data-tone="warning">
-                  Duplicate ({d.lines} lines)
-                </span>
-                <CopyButton value={`${d.file_a}:${d.start_a}`} />
-              </div>
-              <span className="mono">
-                {d.file_a}:{d.start_a}-{d.end_a} ↔ {d.file_b}:{d.start_b}-{d.end_b}
-              </span>
-            </li>
+            <IssueCard
+              key={d.clone_id}
+              issueKey="duplicates"
+              tone="warning"
+              pillLabel={`Duplicate (${d.lines} lines)`}
+              agentText={formatIssueForAgent({
+                issueKey: "duplicates",
+                severity: "Warning",
+                locations: [
+                  `${d.file_a}:${d.start_a}-${d.end_a}`,
+                  `${d.file_b}:${d.start_b}-${d.end_b}`,
+                ],
+                detail: `${d.lines} duplicated lines`,
+              })}
+              techLines={[
+                `${d.file_a}:${d.start_a}-${d.end_a} ↔ ${d.file_b}:${d.start_b}-${d.end_b}`,
+              ]}
+            />
           )}
         />
       ) : null}
@@ -807,17 +802,19 @@ function EdgeDetails({
           title="Hidden co-change"
           items={matchingHidden}
           renderItem={(h) => (
-            <li key={`${h.file_a}:${h.file_b}`} className="atlas-finding">
-              <div className="atlas-finding-top">
-                <span className="atlas-pill" data-tone="warning">
-                  {h.shared_commits} shared commits ({Math.round(h.coupling_score * 100)}%)
-                </span>
-                <CopyButton value={h.file_a} />
-              </div>
-              <span className="mono">
-                {h.file_a} ↔ {h.file_b}
-              </span>
-            </li>
+            <IssueCard
+              key={`${h.file_a}:${h.file_b}`}
+              issueKey="hidden_coupling"
+              tone="warning"
+              pillLabel={`${h.shared_commits} shared commits (${Math.round(h.coupling_score * 100)}%)`}
+              agentText={formatIssueForAgent({
+                issueKey: "hidden_coupling",
+                severity: "Warning",
+                locations: [h.file_a, h.file_b],
+                detail: `${h.shared_commits} shared commits (${Math.round(h.coupling_score * 100)}%)`,
+              })}
+              techLines={[`${h.file_a} ↔ ${h.file_b}`]}
+            />
           )}
         />
       ) : null}
@@ -836,8 +833,22 @@ export function AtlasInspector({
   onFrameNode,
   onClose,
 }: AtlasInspectorProps) {
+  const allAgentBrief = useMemo(() => {
+    if (node) {
+      const { primary } = findingsForNode(findingsIndex, node);
+      const mod = node.filePath ? findingsIndex.moduleByFile.get(node.filePath) : undefined;
+      return formatNodeFindingsForAgent(node, primary, Boolean(mod?.god));
+    }
+    if (edge) {
+      const fromTitle = nodeTitles.get(edge.from) ?? edge.from;
+      const toTitle = nodeTitles.get(edge.to) ?? edge.to;
+      return formatEdgeFindingsForAgent(edge, snapshot, fromTitle, toTitle);
+    }
+    return "";
+  }, [node, edge, findingsIndex, snapshot, nodeTitles]);
+
   if (!node && !edge) return null;
-  const title = node ? node.title : `${edge?.label ?? "Problem link"}`;
+  const title = node ? node.title : edge ? plainEdgeLabel(edge) : "Problem link";
   const badgeTone = node ? node.severity : (edge?.severity ?? "warning");
   const badgeLabel = node ? canonicalKindLabel(node.kind) : "Link";
 
@@ -851,11 +862,14 @@ export function AtlasInspector({
       }
       title={<span>{title}</span>}
       actions={
-        node ? (
-          <Button type="button" className="atlas-hud-btn" onClick={() => onFrameNode(node.id)}>
-            Frame on map
-          </Button>
-        ) : undefined
+        <div className="atlas-insp-actions">
+          <CopyButton value={allAgentBrief} label="Copy all for agent" />
+          {node ? (
+            <Button type="button" className="atlas-hud-btn" onClick={() => onFrameNode(node.id)}>
+              Frame on map
+            </Button>
+          ) : null}
+        </div>
       }
       onClose={onClose}
     >

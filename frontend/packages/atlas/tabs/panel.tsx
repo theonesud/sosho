@@ -1,80 +1,81 @@
 import { Button } from "@ui-sdk/react/button";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { navigate, useRoute } from "../../../shell/frame/router";
 import { formatTimestamp } from "../../../shell/lib/format-time";
 import { TextField } from "../../../shell/ui/controls";
+import {
+  BUSINESS_GROUPS,
+  type BusinessGroupDef,
+  FILTER_PRESETS,
+  formatFilteredIssuesForAgent,
+  healthVerdict,
+  ISSUE_BUSINESS_META,
+} from "../model/business-copy";
 import { isAtlasRoute } from "../model/route";
 import { collectIssueCounts } from "../scene/layout";
-import type { AtlasIssueKey, AtlasSeverity } from "../scene/types";
+import type { AtlasIssueKey } from "../scene/types";
 import { useAtlas } from "./atlas-context";
 
-interface IssueFilterItem {
-  readonly key: AtlasIssueKey;
-  readonly label: string;
-  readonly tone: AtlasSeverity;
+function ExportAgentButton({ text }: { readonly text: string }) {
+  const [copied, setCopied] = useState(false);
+  const handleCopy = () => {
+    void navigator.clipboard?.writeText(text).then(() => {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    });
+  };
+  return (
+    <button
+      type="button"
+      className="atlas-copy-btn"
+      data-copied={copied ? "" : undefined}
+      onClick={handleCopy}
+    >
+      {copied ? "Copied brief" : "Export for agent"}
+    </button>
+  );
 }
 
-const ERROR_FILTERS: readonly IssueFilterItem[] = [
-  { key: "type_drift", label: "API data mismatch", tone: "danger" },
-  { key: "broken_call", label: "Broken API call", tone: "danger" },
-  { key: "arch_violations", label: "Architecture violation", tone: "danger" },
-  { key: "cycles", label: "Dependency cycle", tone: "danger" },
-  { key: "god_modules", label: "Oversized file", tone: "danger" },
-  { key: "complexity", label: "High complexity", tone: "danger" },
-];
-
-const WARNING_FILTERS: readonly IssueFilterItem[] = [
-  { key: "orphan_endpoint", label: "Unused endpoint", tone: "warning" },
-  { key: "hotspots", label: "Hotspot", tone: "warning" },
-  { key: "duplicates", label: "Duplicate code", tone: "warning" },
-  { key: "unused_code", label: "Unused code", tone: "warning" },
-  { key: "config_drift", label: "Configuration drift", tone: "warning" },
-  { key: "doc_drift", label: "Documentation drift", tone: "warning" },
-  { key: "env_drift", label: "Environment variable drift", tone: "warning" },
-  { key: "untested", label: "Untested code", tone: "warning" },
-  { key: "hidden_coupling", label: "Hidden co-change", tone: "warning" },
-];
-
-function FilterGroup({
-  title,
-  tone,
-  items,
+function BusinessGroup({
+  group,
   counts,
   activeIssues,
   onToggle,
   action,
 }: {
-  readonly title: string;
-  readonly tone: "danger" | "warning";
-  readonly items: readonly IssueFilterItem[];
+  readonly group: BusinessGroupDef;
   readonly counts: Readonly<Record<AtlasIssueKey, number>>;
   readonly activeIssues: ReadonlySet<AtlasIssueKey>;
   readonly onToggle: (key: AtlasIssueKey) => void;
   readonly action?: React.ReactNode;
 }) {
-  const visible = items.filter((item) => counts[item.key] > 0 || activeIssues.has(item.key));
+  const visible = group.items.filter((key) => counts[key] > 0 || activeIssues.has(key));
   if (visible.length === 0 && !action) return null;
   return (
     <div className="atlas-issue-group">
-      <div className="atlas-section-label" data-tone={tone}>
-        <span>{title}</span>
+      <div className="atlas-section-label">
+        <span>{group.title}</span>
         {action}
       </div>
       <div className="atlas-view-list">
-        {visible.map((item) => {
-          const count = counts[item.key];
-          const isActive = activeIssues.has(item.key);
+        {visible.map((key) => {
+          const meta = ISSUE_BUSINESS_META[key];
+          const count = counts[key];
+          const isActive = activeIssues.has(key);
           return (
             <button
-              key={item.key}
+              key={key}
               type="button"
               className="atlas-nav-row"
               aria-pressed={isActive}
               data-active={isActive ? "" : undefined}
-              onClick={() => onToggle(item.key)}
+              onClick={() => onToggle(key)}
             >
-              <span className="atlas-unit-name">{item.label}</span>
-              <span className="atlas-badge-count" data-tone={count > 0 ? item.tone : undefined}>
+              <span className="atlas-issue-text">
+                <span className="atlas-unit-name">{meta.label}</span>
+                <span className="atlas-filter-sub">{meta.subtitle}</span>
+              </span>
+              <span className="atlas-badge-count" data-tone={count > 0 ? meta.tone : undefined}>
                 {count}
               </span>
             </button>
@@ -94,6 +95,7 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
     setQuery,
     activeIssues,
     toggleIssue,
+    setIssues,
     clearIssues,
     tourIndex,
     tourTotal,
@@ -108,9 +110,14 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
 
   const snapshot = state.kind === "ready" ? state.snapshot : null;
   const summary = useMemo(() => (snapshot ? collectIssueCounts(snapshot) : null), [snapshot]);
+  const exportText = useMemo(
+    () => (snapshot ? formatFilteredIssuesForAgent(snapshot, activeIssues, query) : ""),
+    [snapshot, activeIssues, query],
+  );
 
   if (!active) return null;
 
+  const verdict = summary ? healthVerdict(summary.errors, summary.warnings) : null;
   const clearButton =
     activeIssues.size > 0 ? (
       <button type="button" className="atlas-clear-btn" onClick={clearIssues}>
@@ -127,10 +134,43 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
         onChange={setQuery}
       />
 
-      {snapshot ? (
-        <div className="atlas-meta">
-          {snapshot.meta.deep ? "Deep scan" : "Fast scan"} ·{" "}
-          {formatTimestamp(snapshot.meta.generated_at)}
+      {snapshot && summary && verdict ? (
+        <div className="atlas-health-card">
+          <div className="atlas-finding-top">
+            <span className="atlas-pill" data-tone={verdict.tone}>
+              {verdict.label}
+            </span>
+          </div>
+          <div className="atlas-meta">
+            {summary.errors} {summary.errors === 1 ? "blocker" : "blockers"} · {summary.warnings}{" "}
+            {summary.warnings === 1 ? "warning" : "warnings"}
+          </div>
+          <div className="atlas-meta">
+            {snapshot.meta.deep ? "Deep scan" : "Fast scan"} ·{" "}
+            {formatTimestamp(snapshot.meta.generated_at)}
+          </div>
+          <ExportAgentButton text={exportText} />
+        </div>
+      ) : null}
+
+      {summary ? (
+        <div className="atlas-presets">
+          {FILTER_PRESETS.map((preset) => {
+            const isActive =
+              preset.keys.length === activeIssues.size &&
+              preset.keys.every((k) => activeIssues.has(k));
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                className="atlas-preset-btn"
+                data-active={isActive ? "" : undefined}
+                onClick={() => (isActive ? clearIssues() : setIssues(preset.keys))}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
         </div>
       ) : null}
 
@@ -152,23 +192,16 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
 
       {summary ? (
         <div className="atlas-unit-list">
-          <FilterGroup
-            title="Errors"
-            tone="danger"
-            items={ERROR_FILTERS}
-            counts={summary.counts}
-            activeIssues={activeIssues}
-            onToggle={toggleIssue}
-            action={clearButton}
-          />
-          <FilterGroup
-            title="Warnings"
-            tone="warning"
-            items={WARNING_FILTERS}
-            counts={summary.counts}
-            activeIssues={activeIssues}
-            onToggle={toggleIssue}
-          />
+          {BUSINESS_GROUPS.map((group, idx) => (
+            <BusinessGroup
+              key={group.key}
+              group={group}
+              counts={summary.counts}
+              activeIssues={activeIssues}
+              onToggle={toggleIssue}
+              action={idx === 0 ? clearButton : undefined}
+            />
+          ))}
         </div>
       ) : null}
     </div>

@@ -77,23 +77,148 @@ export function expandPointRing(
   return pts;
 }
 
+function minDistanceToPoints(pt: Point, points: readonly Point[]): number {
+  let minSq = Number.POSITIVE_INFINITY;
+  for (const p of points) {
+    const dx = pt.x - p.x;
+    const dy = pt.y - p.y;
+    const dSq = dx * dx + dy * dy;
+    if (dSq < minSq) minSq = dSq;
+  }
+  return Math.sqrt(minSq);
+}
+
+function smoothAndDownsample(points: readonly Point[], targetCount = 48): Point[] {
+  if (points.length < 3) return [...points];
+  let current = [...points];
+  for (let iter = 0; iter < 2; iter += 1) {
+    const next: Point[] = [];
+    for (let i = 0; i < current.length; i += 1) {
+      const a = current[i];
+      const b = current[(i + 1) % current.length];
+      if (!a || !b) continue;
+      next.push(
+        { x: a.x * 0.75 + b.x * 0.25, y: a.y * 0.75 + b.y * 0.25 },
+        { x: a.x * 0.25 + b.x * 0.75, y: a.y * 0.25 + b.y * 0.75 },
+      );
+    }
+    current = next;
+  }
+  if (current.length <= targetCount) return current;
+  const sampled: Point[] = [];
+  const step = current.length / targetCount;
+  for (let i = 0; i < targetCount; i += 1) {
+    const pt = current[Math.floor(i * step)];
+    if (pt) sampled.push(pt);
+  }
+  return sampled;
+}
+
+function organicizeHull(
+  hull: readonly Point[],
+  points: readonly Point[],
+  padding: number,
+): Point[] {
+  if (hull.length < 3 || points.length < 2) return smoothAndDownsample(hull, 36);
+  let cx = 0;
+  let cy = 0;
+  for (const p of points) {
+    cx += p.x;
+    cy += p.y;
+  }
+  cx /= points.length;
+  cy /= points.length;
+  const minEdge = Math.max(padding * 1.35, 34);
+  const minClear = padding * 0.95;
+  const out: Point[] = [];
+  for (let i = 0; i < hull.length; i += 1) {
+    const a = hull[i];
+    const b = hull[(i + 1) % hull.length];
+    if (!a || !b) continue;
+    out.push(a);
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len = Math.hypot(dx, dy);
+    if (len <= minEdge) continue;
+    const steps = Math.min(10, Math.max(2, Math.floor(len / (minEdge * 0.75))));
+    let nx = dy / len;
+    let ny = -dx / len;
+    const midX = (a.x + b.x) / 2;
+    const midY = (a.y + b.y) / 2;
+    if (nx * (cx - midX) + ny * (cy - midY) < 0) {
+      nx = -nx;
+      ny = -ny;
+    }
+    const maxPull = len * 0.4;
+    for (let s = 1; s < steps; s += 1) {
+      const t = s / steps;
+      const base = { x: a.x + dx * t, y: a.y + dy * t };
+      const dist = minDistanceToPoints(base, points);
+      const slack = Math.max(0, dist - minClear);
+      const bell = Math.sin(Math.PI * t);
+      const pull = Math.min(maxPull * bell, slack * 0.88);
+      out.push({ x: base.x + nx * pull, y: base.y + ny * pull });
+    }
+  }
+  return smoothAndDownsample(out, 48);
+}
+
+function hashSeed(text: string): number {
+  let h = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    h = (h * 31 + text.charCodeAt(i)) % 997;
+  }
+  return h * 0.017;
+}
+
+function organicBlobHull(
+  points: readonly Point[],
+  padding: number,
+  minHalf: number,
+  seed: number,
+): Point[] {
+  const bounds = boundsOfPoints(points);
+  const ratio =
+    Math.max(bounds.width, bounds.height, 1) / Math.max(1, Math.min(bounds.width, bounds.height));
+  if (points.length > 2 && ratio > 1.35) {
+    return paddedHull(points, padding, minHalf);
+  }
+  const cx = bounds.x + bounds.width / 2;
+  const cy = bounds.y + bounds.height / 2;
+  let maxDist = 0;
+  for (const p of points) {
+    const d = Math.hypot(p.x - cx, p.y - cy);
+    if (d > maxDist) maxDist = d;
+  }
+  const baseR = Math.max(minHalf, maxDist + padding * 0.92);
+  const steps = 28;
+  const pts: Point[] = [];
+  for (let i = 0; i < steps; i += 1) {
+    const theta = (i / steps) * Math.PI * 2;
+    const r =
+      baseR * (1.07 + 0.045 * Math.cos(2 * theta + seed) + 0.022 * Math.sin(3 * theta - seed));
+    pts.push({ x: cx + Math.cos(theta) * r, y: cy + Math.sin(theta) * r });
+  }
+  return pts;
+}
+
 export function paddedHull(points: readonly Point[], padding: number, minHalf = 28): Point[] {
   if (points.length === 0) return [];
   if (points.length === 1) {
     const p = points[0];
     if (!p) return [];
     const r = Math.max(minHalf, padding);
-    return expandPointRing(p.x, p.y, r, r * 0.85, 14);
+    return expandPointRing(p.x, p.y, r, r * 0.88, 18);
   }
   const ring: Point[] = [];
-  const corners = 8;
+  const corners = 16;
   for (const p of points) {
     for (let i = 0; i < corners; i += 1) {
       const a = (i / corners) * Math.PI * 2;
       ring.push({ x: p.x + Math.cos(a) * padding, y: p.y + Math.sin(a) * padding });
     }
   }
-  return convexHull(ring);
+  return organicizeHull(convexHull(ring), points, padding);
 }
 
 export function boundsOfPoints(points: readonly Point[]): Rect {
@@ -159,7 +284,7 @@ export function buildSymbolContainerHulls(
         issueCount += mRaw.issues.size;
       }
     }
-    const hullPts = paddedHull(pts, 14, 18);
+    const hullPts = organicBlobHull(pts, 14, 18, hashSeed(cid));
     const bounds = boundsOfPoints(hullPts);
     hulls.set(cid, {
       id: cid,
@@ -209,7 +334,7 @@ export function buildFileHulls(
       const fb = ctx.bodies[fIdx];
       if (fb) pts.push({ x: fb.x, y: fb.y });
     }
-    const hullPts = paddedHull(pts, 26, 30);
+    const hullPts = organicBlobHull(pts, 26, 30, hashSeed(raw.id));
     const bounds = boundsOfPoints(hullPts);
     fileHulls.set(raw.id, {
       id: raw.id,

@@ -731,6 +731,30 @@ export class PhysicsSimulation {
     this.settled = false;
   }
 
+  nudgeNode(id: string, vx: number, vy: number): boolean {
+    const group = this.groupByChildId.get(id);
+    if (!group) return false;
+    const body = group.byId.get(id);
+    if (!body) return false;
+    body.vx += vx;
+    body.vy += vy;
+    for (const sib of group.bodies) {
+      if (sib.id === id) continue;
+      const dx = sib.x - body.x;
+      const dy = sib.y - body.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      if (dist < group.radius * 0.9) {
+        const push = Math.min(2.4, 38 / dist);
+        sib.vx += (dx / dist) * push;
+        sib.vy += (dy / dist) * push;
+      }
+    }
+    this.alpha = Math.max(this.alpha, 0.24);
+    this.energy = Math.max(this.energy, 0.5);
+    this.settled = false;
+    return true;
+  }
+
   step(): boolean {
     if (this.settled && !this.pinned) return false;
     if (this.pinned) {

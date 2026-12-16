@@ -12,12 +12,14 @@ import { isTextTarget } from "../../../shell/canvas/camera-input";
 import { ZoomBar } from "../../../shell/canvas/canvas-host";
 import { HelpBox, type HelpRow } from "../../../shell/canvas/help-box";
 import type { Point, Rect } from "../../../shell/canvas/scene";
+import { plainEdgeLabel, plainEdgeStory, zoomStageLabel } from "../model/business-copy";
 import { canonicalKindLabel } from "../model/labels";
-import { type GraphRenderIndex, hitTestScene } from "../scene/hit-index";
+import { type GraphRenderIndex, hitTestScene, scaleForZoom } from "../scene/hit-index";
 import { ROOT_ID } from "../scene/layout";
 import type { PhysicsSimulation } from "../scene/physics";
 import type { AtlasGraph, AtlasGraphEdge, AtlasGraphNode } from "../scene/types";
 import {
+  type ActiveFluidWave,
   type CanvasPalette,
   type DrawState,
   drawAtlasScene,
@@ -110,68 +112,166 @@ function hitTestFolderLabel(
   return null;
 }
 
-function useAtlasDraw(
+interface RawFluidWave {
+  readonly targetId: string;
+  readonly parentId: string | null;
+  readonly ancestorIds: ReadonlySet<string>;
+  readonly originX: number;
+  readonly originY: number;
+  readonly start: number;
+  readonly amp: number;
+  readonly dirX: number;
+  readonly dirY: number;
+  stirX: number;
+  stirY: number;
+  targetStirX: number;
+  targetStirY: number;
+}
+
+function useJellyCanvas(
   canvasRef: RefObject<HTMLCanvasElement | null>,
   folderLabelsRef: RefObject<readonly PlacedFolderLabel[]>,
   palette: CanvasPalette | null,
   size: { readonly width: number; readonly height: number },
-  state: Omit<DrawState, "width" | "height" | "palette">,
-) {
-  const {
-    graph,
-    index,
-    view,
-    highlightedNodes,
-    directMatchedNodes,
-    selectedNodeId,
-    hoveredNodeId,
-    selectedEdgeId,
-    hoveredEdgeId,
-    visibleEdges,
-  } = state;
+  state: Omit<DrawState, "width" | "height" | "palette" | "waves" | "pulsePhase">,
+): {
+  readonly triggerJiggle: (nodeId: string, amp?: number, dirX?: number, dirY?: number) => void;
+  readonly stirCell: (nodeId: string, vx: number, vy: number) => void;
+} {
+  const wavesRef = useRef<RawFluidWave[]>([]);
+  const latestRef = useRef({ palette, size, state });
+  latestRef.current = { palette, size, state };
+  const animQueueRef = useRef<ReturnType<typeof frameQueue<number>> | null>(null);
+
+  const paintFrame = useCallback(
+    (now: number) => {
+      const canvas = canvasRef.current;
+      const { palette: pal, size: sz, state: st } = latestRef.current;
+      if (!canvas || !pal || sz.width <= 0 || sz.height <= 0) return;
+      const dpr = window.devicePixelRatio || 1;
+      const tw = Math.round(sz.width * dpr);
+      const th = Math.round(sz.height * dpr);
+      if (canvas.width !== tw) canvas.width = tw;
+      if (canvas.height !== th) canvas.height = th;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const invK = Math.min(3.0, 1 / Math.max(0.22, st.view.k));
+      const kept: RawFluidWave[] = [];
+      const activeWaves: ActiveFluidWave[] = [];
+      for (const w of wavesRef.current) {
+        w.stirX += (w.targetStirX - w.stirX) * 0.1;
+        w.stirY += (w.targetStirY - w.stirY) * 0.1;
+        w.targetStirX *= 0.82;
+        w.targetStirY *= 0.82;
+        const dt = Math.max(0, (now - w.start) / 1000);
+        if (w.amp * Math.exp(-dt * 3.6) < 0.004 && Math.hypot(w.stirX, w.stirY) < 0.05) continue;
+        kept.push(w);
+        activeWaves.push({
+          targetId: w.targetId,
+          parentId: w.parentId,
+          ancestorIds: w.ancestorIds,
+          originX: w.originX,
+          originY: w.originY,
+          dt,
+          amp: w.amp,
+          dirX: w.dirX,
+          dirY: w.dirY,
+          stirX: w.stirX,
+          stirY: w.stirY,
+          invK,
+        });
+      }
+      wavesRef.current = kept;
+
+      const edgeActive = st.hoveredEdgeId !== null || st.selectedEdgeId !== null;
+      const pulsePhase = edgeActive ? (now / 1000) * 0.45 : 0;
+
+      folderLabelsRef.current = drawAtlasScene(ctx, {
+        ...st,
+        width: sz.width,
+        height: sz.height,
+        palette: pal,
+        waves: activeWaves.length > 0 ? activeWaves : undefined,
+        pulsePhase,
+      });
+
+      if (activeWaves.length > 0 || edgeActive) {
+        animQueueRef.current?.push(performance.now());
+      }
+    },
+    [canvasRef, folderLabelsRef],
+  );
+
+  if (!animQueueRef.current) {
+    animQueueRef.current = frameQueue<number>((now) => paintFrame(now));
+  }
+
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas || !palette || size.width <= 0 || size.height <= 0) return;
-    const dpr = window.devicePixelRatio || 1;
-    const targetWidth = Math.round(size.width * dpr);
-    const targetHeight = Math.round(size.height * dpr);
-    if (canvas.width !== targetWidth) canvas.width = targetWidth;
-    if (canvas.height !== targetHeight) canvas.height = targetHeight;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    folderLabelsRef.current = drawAtlasScene(ctx, {
-      graph,
-      index,
-      view,
-      highlightedNodes,
-      directMatchedNodes,
-      selectedNodeId,
-      hoveredNodeId,
-      selectedEdgeId,
-      hoveredEdgeId,
-      visibleEdges,
-      width: size.width,
-      height: size.height,
-      palette,
-    });
-  }, [
-    canvasRef,
-    folderLabelsRef,
-    palette,
-    size.width,
-    size.height,
-    graph,
-    index,
-    view,
-    highlightedNodes,
-    directMatchedNodes,
-    selectedNodeId,
-    hoveredNodeId,
-    selectedEdgeId,
-    hoveredEdgeId,
-    visibleEdges,
-  ]);
+    paintFrame(performance.now());
+  });
+
+  useEffect(() => {
+    return () => animQueueRef.current?.cancel();
+  }, []);
+
+  const triggerJiggle = useCallback((nodeId: string, amp = 1, dirX = 0.65, dirY = -0.75) => {
+    if (typeof window === "undefined" || nodeId === ROOT_ID) return;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    const now = performance.now();
+    const { index } = latestRef.current.state;
+    const targetNode = index.nodeById.get(nodeId);
+    const targetHull = index.hullById.get(nodeId);
+    const ox = targetHull
+      ? targetHull.center.x
+      : targetNode
+        ? targetNode.rect.x + targetNode.rect.width / 2
+        : 0;
+    const oy = targetHull
+      ? targetHull.center.y
+      : targetNode
+        ? targetNode.rect.y + targetNode.rect.height / 2
+        : 0;
+    const ancestorIds = new Set<string>();
+    let cur = targetNode?.parentId ?? targetHull?.parentId ?? null;
+    while (cur && cur !== ROOT_ID) {
+      ancestorIds.add(cur);
+      cur = index.nodeById.get(cur)?.parentId ?? null;
+    }
+    const len = Math.hypot(dirX, dirY) || 1;
+    const wave: RawFluidWave = {
+      targetId: nodeId,
+      parentId: targetNode?.parentId ?? targetHull?.parentId ?? null,
+      ancestorIds,
+      originX: ox,
+      originY: oy,
+      start: now,
+      amp,
+      dirX: dirX / len,
+      dirY: dirY / len,
+      stirX: 0,
+      stirY: 0,
+      targetStirX: 0,
+      targetStirY: 0,
+    };
+    const next = wavesRef.current.filter((w) => w.targetId !== nodeId);
+    next.push(wave);
+    wavesRef.current = next.slice(-3);
+    animQueueRef.current?.push(now);
+  }, []);
+
+  const stirCell = useCallback((nodeId: string, vx: number, vy: number) => {
+    if (typeof window === "undefined" || nodeId === ROOT_ID) return;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    const w = wavesRef.current.find((item) => item.targetId === nodeId);
+    if (!w) return;
+    w.targetStirX = Math.max(-4.5, Math.min(4.5, w.targetStirX + vx * 0.16));
+    w.targetStirY = Math.max(-4.5, Math.min(4.5, w.targetStirY + vy * 0.16));
+    animQueueRef.current?.push(performance.now());
+  }, []);
+
+  return { triggerJiggle, stirCell };
 }
 
 function useAtlasPointer(options: {
@@ -184,6 +284,8 @@ function useAtlasPointer(options: {
   readonly index: GraphRenderIndex;
   readonly visibleEdges: readonly AtlasGraphEdge[];
   readonly onWakePhysics: () => void;
+  readonly onJiggle: (id: string, amp?: number, dirX?: number, dirY?: number) => void;
+  readonly onStir: (id: string, vx: number, vy: number) => void;
   readonly onSelectNode: (id: string) => void;
   readonly onSelectEdge: (id: string) => void;
   readonly onClear: () => void;
@@ -221,7 +323,39 @@ function useAtlasPointer(options: {
     return () => hoverQueue.cancel();
   }, [hoverQueue]);
 
+  const lastHoverRef = useRef<string | null>(null);
+  const lastScreenPtRef = useRef<Point | null>(null);
+  const pointerDirRef = useRef<Point>({ x: 0.65, y: -0.75 });
+
+  const setHoverNode = useCallback(
+    (node: AtlasGraphNode | null) => {
+      const nextId = node?.id ?? null;
+      if (nextId && nextId !== lastHoverRef.current && nextId !== ROOT_ID) {
+        lastHoverRef.current = nextId;
+        const dir = pointerDirRef.current;
+        options.onJiggle(nextId, 0.58, dir.x, dir.y);
+      } else if (!nextId) {
+        lastHoverRef.current = null;
+      }
+      setHoveredNodeId((prev) => (prev === nextId ? prev : nextId));
+      setHoveredEdgeId((prev) => (prev === null ? prev : null));
+      setTooltipNode((prev) => (prev?.id === nextId ? prev : node));
+      setTooltipEdge((prev) => (prev === null ? prev : null));
+    },
+    [options],
+  );
+
   applyHoverRef.current = (screenPt: Point) => {
+    const prevPt = lastScreenPtRef.current;
+    let moveVx = 0;
+    let moveVy = 0;
+    if (prevPt) {
+      moveVx = screenPt.x - prevPt.x;
+      moveVy = screenPt.y - prevPt.y;
+      const vLen = Math.hypot(moveVx, moveVy);
+      if (vLen > 1.5) pointerDirRef.current = { x: moveVx / vLen, y: moveVy / vLen };
+    }
+    lastScreenPtRef.current = screenPt;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
@@ -232,33 +366,31 @@ function useAtlasPointer(options: {
     );
     const labelNode = labelHit ? index.nodeById.get(labelHit.id) : undefined;
     if (labelNode) {
-      setHoveredNodeId((prev) => (prev === labelNode.id ? prev : labelNode.id));
-      setHoveredEdgeId((prev) => (prev === null ? prev : null));
-      setTooltipNode((prev) => (prev?.id === labelNode.id ? prev : labelNode));
-      setTooltipEdge((prev) => (prev === null ? prev : null));
+      if (lastHoverRef.current === labelNode.id && (moveVx !== 0 || moveVy !== 0)) {
+        options.onStir(labelNode.id, moveVx, moveVy);
+      }
+      setHoverNode(labelNode);
       return;
     }
     const view = liveView.current;
     const pt = toWorld(view, rect, screenPt.x, screenPt.y);
     const hit = hitTestScene(graph, index, visibleEdges, pt, view.k);
     if (hit?.kind === "node") {
-      setHoveredNodeId((prev) => (prev === hit.node.id ? prev : hit.node.id));
-      setHoveredEdgeId((prev) => (prev === null ? prev : null));
-      setTooltipNode((prev) => (prev?.id === hit.node.id ? prev : hit.node));
-      setTooltipEdge((prev) => (prev === null ? prev : null));
+      if (lastHoverRef.current === hit.node.id && (moveVx !== 0 || moveVy !== 0)) {
+        options.onStir(hit.node.id, moveVx, moveVy);
+      }
+      setHoverNode(hit.node);
       return;
     }
     if (hit?.kind === "edge") {
+      lastHoverRef.current = null;
       setHoveredNodeId((prev) => (prev === null ? prev : null));
       setHoveredEdgeId((prev) => (prev === hit.edge.id ? prev : hit.edge.id));
       setTooltipNode((prev) => (prev === null ? prev : null));
       setTooltipEdge((prev) => (prev?.id === hit.edge.id ? prev : hit.edge));
       return;
     }
-    setHoveredNodeId((prev) => (prev === null ? prev : null));
-    setHoveredEdgeId((prev) => (prev === null ? prev : null));
-    setTooltipNode((prev) => (prev === null ? prev : null));
-    setTooltipEdge((prev) => (prev === null ? prev : null));
+    setHoverNode(null);
   };
 
   const onPointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
@@ -350,6 +482,7 @@ function useAtlasPointer(options: {
       event.clientY - rect.top,
     );
     if (labelHit) {
+      options.onJiggle(labelHit.id, 0.8, pointerDirRef.current.x, pointerDirRef.current.y);
       options.onSelectNode(labelHit.id);
       return;
     }
@@ -357,6 +490,7 @@ function useAtlasPointer(options: {
     const pt = toWorld(view, rect, event.clientX, event.clientY);
     const hit = hitTestScene(graph, index, visibleEdges, pt, view.k);
     if (hit?.kind === "node") {
+      options.onJiggle(hit.node.id, 0.8, pointerDirRef.current.x, pointerDirRef.current.y);
       options.onSelectNode(hit.node.id);
       return;
     }
@@ -421,6 +555,10 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
   const palette = useCanvasPalette(wrapRef);
   const hooks = useRef<CameraHooks>({ onContext: () => undefined, onDismiss: () => undefined });
   const camera = useCamera(wrapRef, graph.scene, panelOpen, hooks, layoutKey, ATLAS_ZOOM);
+  const jellyRef = useRef<{
+    triggerJiggle: (id: string, amp?: number, dirX?: number, dirY?: number) => void;
+    stirCell: (id: string, vx: number, vy: number) => void;
+  }>({ triggerJiggle: () => undefined, stirCell: () => undefined });
 
   useEffect(() => {
     if (!probe) return;
@@ -460,12 +598,14 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
     index,
     visibleEdges: props.visibleEdges,
     onWakePhysics: props.onWakePhysics,
+    onJiggle: (id, amp, dirX, dirY) => jellyRef.current.triggerJiggle(id, amp, dirX, dirY),
+    onStir: (id, vx, vy) => jellyRef.current.stirCell(id, vx, vy),
     onSelectNode: props.onSelectNode,
     onSelectEdge: props.onSelectEdge,
     onClear: props.onClear,
   });
 
-  useAtlasDraw(canvasRef, folderLabelsRef, palette, size, {
+  jellyRef.current = useJellyCanvas(canvasRef, folderLabelsRef, palette, size, {
     graph,
     index,
     view: camera.view,
@@ -477,6 +617,13 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
     hoveredEdgeId: pointer.hoveredEdgeId,
     visibleEdges: props.visibleEdges,
   });
+
+  const activeBannerEdge = useMemo(() => {
+    const targetId = pointer.hoveredEdgeId ?? props.selectedEdgeId;
+    if (!targetId) return null;
+    return props.visibleEdges.find((e) => e.id === targetId) ?? null;
+  }, [pointer.hoveredEdgeId, props.selectedEdgeId, props.visibleEdges]);
+  const zoomStage = zoomStageLabel(scaleForZoom(camera.view.k));
 
   const handleDoubleClick = (event: React.MouseEvent<HTMLCanvasElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -561,7 +708,7 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
           }}
           role="status"
         >
-          <div className="atlas-tooltip-title">{pointer.tooltipEdge.label}</div>
+          <div className="atlas-tooltip-title">{plainEdgeLabel(pointer.tooltipEdge)}</div>
           <div className="atlas-tooltip-meta">
             <span>
               {index.nodeById.get(pointer.tooltipEdge.from)?.title ?? pointer.tooltipEdge.from} →{" "}
@@ -570,6 +717,31 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
           </div>
         </div>
       ) : null}
+      {activeBannerEdge ? (
+        <div
+          className="atlas-link-banner float"
+          data-tone={activeBannerEdge.severity}
+          role="status"
+        >
+          <span className="atlas-link-banner-tag">{plainEdgeLabel(activeBannerEdge)}</span>
+          <span>
+            {plainEdgeStory(
+              activeBannerEdge,
+              index.nodeById.get(activeBannerEdge.from)?.title ?? activeBannerEdge.from,
+              index.nodeById.get(activeBannerEdge.to)?.title ?? activeBannerEdge.to,
+            )}
+          </span>
+        </div>
+      ) : null}
+      <div className="atlas-stage-legend float" data-no-pan>
+        <span className="atlas-stage-pill">{zoomStage} view</span>
+        <span className="atlas-legend-item" data-tone="danger">
+          Red: error
+        </span>
+        <span className="atlas-legend-item" data-tone="warning">
+          Amber: warning
+        </span>
+      </div>
       <ZoomBar camera={camera} />
       <HelpBox rows={ATLAS_HELP_ROWS} />
     </div>

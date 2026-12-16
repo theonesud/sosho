@@ -15,6 +15,7 @@ interface AtlasContextValue {
   readonly refresh: () => void;
   readonly activeIssues: ReadonlySet<AtlasIssueKey>;
   readonly toggleIssue: (key: AtlasIssueKey) => void;
+  readonly setIssues: (keys: readonly AtlasIssueKey[]) => void;
   readonly clearIssues: () => void;
   readonly query: string;
   readonly setQuery: (value: string) => void;
@@ -87,6 +88,11 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
     setActiveIssues(new Set());
   }, []);
 
+  const setIssues = useCallback((keys: readonly AtlasIssueKey[]) => {
+    setTourIndex(0);
+    setActiveIssues(new Set(keys));
+  }, []);
+
   const setQueryReset = useCallback((value: string) => {
     setTourIndex(0);
     setQuery(value);
@@ -107,6 +113,7 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
         refresh,
         activeIssues,
         toggleIssue,
+        setIssues,
         clearIssues,
         query,
         setQuery: setQueryReset,

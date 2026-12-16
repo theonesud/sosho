@@ -1,0 +1,738 @@
+import type {
+  AtlasGraphEdge,
+  AtlasGraphNode,
+  AtlasIssueKey,
+  AtlasSeverity,
+  AtlasWireKind,
+  AtlasZoomScale,
+} from "../scene/types";
+import {
+  type FindingsBucket,
+  matchingCyclesForEdge,
+  matchingHiddenCouplingForEdge,
+} from "./findings-index";
+import { isRealTypeDrift, issueLabel } from "./labels";
+import type { AtlasSnapshot } from "./schema";
+
+export type BusinessGroupKey = "user_risk" | "change_risk" | "structure_risk" | "maintenance_waste";
+
+export type RealIssueKey = Exclude<AtlasIssueKey, "all_issues">;
+
+export interface IssueBusinessMeta {
+  readonly key: RealIssueKey;
+  readonly label: string;
+  readonly tone: AtlasSeverity;
+  readonly group: BusinessGroupKey;
+  readonly subtitle: string;
+  readonly whyItMatters: string;
+  readonly howToSolve: string;
+}
+
+export const ISSUE_BUSINESS_META: Readonly<Record<RealIssueKey, IssueBusinessMeta>> = {
+  broken_call: {
+    key: "broken_call",
+    label: "Broken API call",
+    tone: "danger",
+    group: "user_risk",
+    subtitle: "Screen calls a backend route that does not exist",
+    whyItMatters: "A screen action can fail for users.",
+    howToSolve: "Point the screen request to an active backend route, or restore the absent route.",
+  },
+  type_drift: {
+    key: "type_drift",
+    label: "API data mismatch",
+    tone: "danger",
+    group: "user_risk",
+    subtitle: "Frontend and backend disagree on field names or types",
+    whyItMatters: "A screen can show blank or wrong data.",
+    howToSolve: "Align the field name and type on both sides, then run the contract check.",
+  },
+  hotspots: {
+    key: "hotspots",
+    label: "Hotspot",
+    tone: "warning",
+    group: "change_risk",
+    subtitle: "Edited often with many links and low test coverage",
+    whyItMatters: "Frequent edits here carry high regression risk.",
+    howToSolve: "Split out one responsibility and add a test for the main user path.",
+  },
+  hidden_coupling: {
+    key: "hidden_coupling",
+    label: "Hidden co-change",
+    tone: "warning",
+    group: "change_risk",
+    subtitle: "Two separate files always change together",
+    whyItMatters: "An edit in one file can silently break the other file.",
+    howToSolve: "Share one contract or helper between both files, or document the link.",
+  },
+  untested: {
+    key: "untested",
+    label: "Untested code",
+    tone: "warning",
+    group: "change_risk",
+    subtitle: "Code has zero test reach and zero coverage hits",
+    whyItMatters: "Edits here have no automated safety check.",
+    howToSolve: "Add one user journey test for this flow before the next edit.",
+  },
+  arch_violations: {
+    key: "arch_violations",
+    label: "Architecture violation",
+    tone: "danger",
+    group: "structure_risk",
+    subtitle: "Import crosses a forbidden layer boundary",
+    whyItMatters: "Layers become tangled and harder to change safely.",
+    howToSolve: "Move the shared logic to a lower layer or pass data through the boundary.",
+  },
+  cycles: {
+    key: "cycles",
+    label: "Dependency cycle",
+    tone: "danger",
+    group: "structure_risk",
+    subtitle: "Files import each other in a loop",
+    whyItMatters: "Small edits can trigger ripple failures across modules.",
+    howToSolve: "Move the shared logic into a small third module that both sides import.",
+  },
+  god_modules: {
+    key: "god_modules",
+    label: "Oversized file",
+    tone: "danger",
+    group: "structure_risk",
+    subtitle: "One file holds too many lines and links",
+    whyItMatters: "Changes take longer and can break unrelated features.",
+    howToSolve: "Split one cohesive feature into its own smaller file.",
+  },
+  complexity: {
+    key: "complexity",
+    label: "High complexity",
+    tone: "danger",
+    group: "maintenance_waste",
+    subtitle: "Long or deeply nested logic that is hard to read",
+    whyItMatters: "Complex code slows down reviews and hides edge-case bugs.",
+    howToSolve: "Extract small helper functions and return early on invalid cases.",
+  },
+  duplicates: {
+    key: "duplicates",
+    label: "Duplicate code",
+    tone: "warning",
+    group: "maintenance_waste",
+    subtitle: "Same logic block copied across files",
+    whyItMatters: "A fix in one copy can miss the other copy.",
+    howToSolve: "Extract the shared logic into one helper and reuse it in both places.",
+  },
+  unused_code: {
+    key: "unused_code",
+    label: "Unused code",
+    tone: "warning",
+    group: "maintenance_waste",
+    subtitle: "Dead symbols or code used only in tests",
+    whyItMatters: "Unused code adds noise and slows down every scan and edit.",
+    howToSolve: "Delete dead code, or move test-only helpers into the test folder.",
+  },
+  orphan_endpoint: {
+    key: "orphan_endpoint",
+    label: "Unused endpoint",
+    tone: "warning",
+    group: "maintenance_waste",
+    subtitle: "Backend route has no frontend caller",
+    whyItMatters: "Unconnected routes expand the surface that the team must maintain.",
+    howToSolve: "Connect the intended caller or remove the unused route.",
+  },
+  config_drift: {
+    key: "config_drift",
+    label: "Configuration drift",
+    tone: "warning",
+    group: "maintenance_waste",
+    subtitle: "Config file points to a missing target",
+    whyItMatters: "Builds or deploys can fail when config paths fall out of date.",
+    howToSolve: "Update the config reference to match the current file or key.",
+  },
+  doc_drift: {
+    key: "doc_drift",
+    label: "Documentation drift",
+    tone: "warning",
+    group: "maintenance_waste",
+    subtitle: "Doc link or reference points to a missing target",
+    whyItMatters: "Outdated docs mislead engineers and agents.",
+    howToSolve: "Update or remove the broken reference in the markdown file.",
+  },
+  env_drift: {
+    key: "env_drift",
+    label: "Environment variable drift",
+    tone: "warning",
+    group: "maintenance_waste",
+    subtitle: "Env variable is missing, unused, or exposed to browser code",
+    whyItMatters: "Missing or leaked env values can break deploys or expose secrets.",
+    howToSolve: "Define missing variables in env config and keep secrets on the backend.",
+  },
+};
+
+export interface BusinessGroupDef {
+  readonly key: BusinessGroupKey;
+  readonly title: string;
+  readonly items: readonly RealIssueKey[];
+}
+
+export const BUSINESS_GROUPS: readonly BusinessGroupDef[] = [
+  { key: "user_risk", title: "User risk", items: ["broken_call", "type_drift"] },
+  { key: "change_risk", title: "Change risk", items: ["hotspots", "hidden_coupling", "untested"] },
+  {
+    key: "structure_risk",
+    title: "Structure risk",
+    items: ["arch_violations", "cycles", "god_modules"],
+  },
+  {
+    key: "maintenance_waste",
+    title: "Maintenance waste",
+    items: [
+      "complexity",
+      "duplicates",
+      "unused_code",
+      "orphan_endpoint",
+      "config_drift",
+      "doc_drift",
+      "env_drift",
+    ],
+  },
+];
+
+export interface FilterPreset {
+  readonly id: string;
+  readonly label: string;
+  readonly keys: readonly RealIssueKey[];
+}
+
+export const FILTER_PRESETS: readonly FilterPreset[] = [
+  {
+    id: "release_blockers",
+    label: "Release blockers",
+    keys: ["broken_call", "type_drift", "arch_violations", "cycles"],
+  },
+  {
+    id: "quick_cleanup",
+    label: "Quick cleanup",
+    keys: ["unused_code", "orphan_endpoint", "duplicates", "doc_drift", "config_drift"],
+  },
+];
+
+export function healthVerdict(
+  errors: number,
+  warnings: number,
+): { readonly label: string; readonly tone: AtlasSeverity } {
+  if (errors > 0) return { label: "Needs fix before release", tone: "danger" };
+  if (warnings > 0) return { label: "Watch closely", tone: "warning" };
+  return { label: "Healthy", tone: "ok" };
+}
+
+export function zoomStageLabel(scale: AtlasZoomScale): string {
+  if (scale === "overview") return "System";
+  if (scale === "mid") return "Modules";
+  if (scale === "close") return "Details";
+  return "Code";
+}
+
+export function summarizeNodeIssues(bucket: FindingsBucket, isGod: boolean): string {
+  const parts: string[] = [];
+  const broken = bucket.brokenCalls.length + bucket.typeDrift.length;
+  if (broken > 0) parts.push(`${broken} API contract ${broken === 1 ? "issue" : "issues"}`);
+  const struct = bucket.archViolations.length + bucket.cycles.length + (isGod ? 1 : 0);
+  if (struct > 0) parts.push(`${struct} structure ${struct === 1 ? "problem" : "problems"}`);
+  if (bucket.complexity.length > 0) {
+    parts.push(
+      `${bucket.complexity.length} complex ${bucket.complexity.length === 1 ? "block" : "blocks"}`,
+    );
+  }
+  const changeRisk = bucket.hotspots.length + bucket.hiddenCoupling.length + bucket.untested.length;
+  if (changeRisk > 0)
+    parts.push(`${changeRisk} change-risk ${changeRisk === 1 ? "flag" : "flags"}`);
+  const cleanup =
+    bucket.duplicates.length +
+    bucket.deadSymbols.length +
+    bucket.testOnly.length +
+    bucket.orphanEndpoints.length +
+    bucket.configDrift.length +
+    bucket.docDrift.length +
+    bucket.envDrift.length;
+  if (cleanup > 0) parts.push(`${cleanup} cleanup ${cleanup === 1 ? "item" : "items"}`);
+  if (parts.length === 0) return "No automatic issues detected in this area.";
+  return `This area has ${parts.join(", ")}.`;
+}
+
+export function plainEdgeLabel(edge: AtlasGraphEdge): string {
+  const n = edge.count ?? 1;
+  if (edge.kind === "api_drift") return n === 1 ? "1 data mismatch" : `${n} data mismatches`;
+  if (edge.kind === "violation") return n === 1 ? "1 rule break" : `${n} rule breaks`;
+  if (edge.kind === "cycle") return n === 1 ? "Dependency loop" : `${n} dependency loops`;
+  if (edge.kind === "duplicate") return n === 1 ? "Copied logic" : `${n} copied blocks`;
+  return n === 1 ? "Changes together" : `${n} co-changes`;
+}
+
+export function edgeRoleTags(kind: AtlasWireKind): { readonly from: string; readonly to: string } {
+  if (kind === "api_drift") return { from: "Caller", to: "Service" };
+  if (kind === "violation") return { from: "Source", to: "Target" };
+  if (kind === "cycle") return { from: "Loop start", to: "Loop next" };
+  if (kind === "duplicate") return { from: "Copy A", to: "Copy B" };
+  return { from: "File A", to: "File B" };
+}
+
+export function plainEdgeStory(edge: AtlasGraphEdge, fromTitle: string, toTitle: string): string {
+  if (edge.kind === "api_drift") {
+    return `${fromTitle} and ${toTitle} disagree on API fields or types.`;
+  }
+  if (edge.kind === "violation") {
+    return `${fromTitle} imports ${toTitle} across a forbidden layer rule.`;
+  }
+  if (edge.kind === "cycle") {
+    return `${fromTitle} and ${toTitle} are part of a circular import loop.`;
+  }
+  if (edge.kind === "duplicate") {
+    return `${fromTitle} and ${toTitle} share copied code blocks.`;
+  }
+  return `${fromTitle} and ${toTitle} frequently change together without a direct link.`;
+}
+
+export function edgeIssueKey(kind: AtlasWireKind): RealIssueKey {
+  if (kind === "api_drift") return "type_drift";
+  if (kind === "violation") return "arch_violations";
+  if (kind === "cycle") return "cycles";
+  if (kind === "duplicate") return "duplicates";
+  return "hidden_coupling";
+}
+
+export interface AgentIssueInput {
+  readonly issueKey: RealIssueKey;
+  readonly title?: string;
+  readonly severity: "Error" | "Warning";
+  readonly locations: readonly string[];
+  readonly detail: string;
+}
+
+export function formatIssueForAgent(input: AgentIssueInput): string {
+  const meta = ISSUE_BUSINESS_META[input.issueKey];
+  const heading = input.title ?? meta.label;
+  const locText = input.locations.length > 0 ? input.locations.join(", ") : "see snapshot";
+  return [
+    `### Fix: ${heading} (${input.severity})`,
+    `- Impact: ${meta.whyItMatters}`,
+    `- Locations: ${locText}`,
+    `- Detail: ${input.detail}`,
+    `- Suggested fix: ${meta.howToSolve}`,
+    "- Verify: make test FAST=1",
+  ].join("\n");
+}
+
+function collectBucketIssueBlocks(
+  bucket: FindingsBucket,
+  file: string | undefined,
+  isGod: boolean,
+  locCount: number | undefined,
+): string[] {
+  const blocks: string[] = [];
+  for (const t of bucket.typeDrift) {
+    blocks.push(
+      formatIssueForAgent({
+        issueKey: "type_drift",
+        title: issueLabel(t.issue),
+        severity: isRealTypeDrift(t.issue) ? "Error" : "Warning",
+        locations: [`${t.b_file}:${t.b_line}`, `${t.f_file}:${t.f_line}`],
+        detail: `${t.method ?? "ANY"} ${t.path_norm} · ${t.field} (${t.detail})`,
+      }),
+    );
+  }
+  for (const b of bucket.brokenCalls) {
+    blocks.push(
+      formatIssueForAgent({
+        issueKey: "broken_call",
+        severity: "Error",
+        locations: [`${b.file}:${b.line}`],
+        detail: `${b.method ?? "ANY"} ${b.path_norm}`,
+      }),
+    );
+  }
+  for (const a of bucket.archViolations) {
+    blocks.push(
+      formatIssueForAgent({
+        issueKey: "arch_violations",
+        title: issueLabel(a.rule),
+        severity: "Error",
+        locations: [`${a.src}:${a.line}`, a.dst],
+        detail: a.detail,
+      }),
+    );
+  }
+  for (const c of bucket.cycles) {
+    blocks.push(
+      formatIssueForAgent({
+        issueKey: "cycles",
+        severity: "Error",
+        locations: file ? [file] : [],
+        detail: c.cycle,
+      }),
+    );
+  }
+  if (isGod && file) {
+    blocks.push(
+      formatIssueForAgent({
+        issueKey: "god_modules",
+        severity: "Error",
+        locations: [file],
+        detail: `Oversized file (${locCount ?? 0} lines)`,
+      }),
+    );
+  }
+  for (const c of bucket.complexity) {
+    blocks.push(
+      formatIssueForAgent({
+        issueKey: "complexity",
+        title: issueLabel(c.issue),
+        severity: "Error",
+        locations: [`${c.file}:${c.line}`],
+        detail: `${c.name} (${c.value})`,
+      }),
+    );
+  }
+  for (const u of bucket.orphanEndpoints) {
+    blocks.push(
+      formatIssueForAgent({
+        issueKey: "orphan_endpoint",
+        severity: "Warning",
+        locations: [`${u.file}:${u.line}`],
+        detail: `${u.method ?? "ANY"} ${u.path_norm}`,
+      }),
+    );
+  }
+  for (const h of bucket.hotspots) {
+    blocks.push(
+      formatIssueForAgent({
+        issueKey: "hotspots",
+        severity: "Warning",
+        locations: [h.path],
+        detail: `${h.commits} commits, ${h.cov_hits} coverage hits`,
+      }),
+    );
+  }
+  for (const d of bucket.duplicates) {
+    blocks.push(
+      formatIssueForAgent({
+        issueKey: "duplicates",
+        severity: "Warning",
+        locations: [`${d.file_a}:${d.start_a}-${d.end_a}`, `${d.file_b}:${d.start_b}-${d.end_b}`],
+        detail: `${d.lines} duplicated lines`,
+      }),
+    );
+  }
+  for (const s of bucket.deadSymbols) {
+    blocks.push(
+      formatIssueForAgent({
+        issueKey: "unused_code",
+        severity: "Warning",
+        locations: [`${s.file}:${s.line}`],
+        detail: `${s.kind} ${s.name}`,
+      }),
+    );
+  }
+  for (const t of bucket.testOnly) {
+    blocks.push(
+      formatIssueForAgent({
+        issueKey: "unused_code",
+        title: "Unused code (tests only)",
+        severity: "Warning",
+        locations: [`${t.file}:${t.line}`],
+        detail: `${t.kind} ${t.name}`,
+      }),
+    );
+  }
+  return blocks;
+}
+
+function collectTailBucketBlocks(bucket: FindingsBucket): string[] {
+  const blocks: string[] = [];
+  for (const e of bucket.envDrift) {
+    blocks.push(
+      formatIssueForAgent({
+        issueKey: "env_drift",
+        title: issueLabel(e.issue),
+        severity: "Warning",
+        locations: [`${e.file}:${e.line}`],
+        detail: e.name,
+      }),
+    );
+  }
+  for (const u of bucket.untested) {
+    blocks.push(
+      formatIssueForAgent({
+        issueKey: "untested",
+        severity: "Warning",
+        locations: [`${u.file}:${u.line}`],
+        detail: `${u.kind} ${u.name}`,
+      }),
+    );
+  }
+  for (const h of bucket.hiddenCoupling) {
+    blocks.push(
+      formatIssueForAgent({
+        issueKey: "hidden_coupling",
+        severity: "Warning",
+        locations: [h.file_a, h.file_b],
+        detail: `${h.shared_commits} shared commits (${Math.round(h.coupling_score * 100)}%)`,
+      }),
+    );
+  }
+  for (const c of bucket.configDrift) {
+    blocks.push(
+      formatIssueForAgent({
+        issueKey: "config_drift",
+        severity: "Warning",
+        locations: [`${c.source}:${c.line}`],
+        detail: `${c.kind} -> ${c.target}`,
+      }),
+    );
+  }
+  for (const d of bucket.docDrift) {
+    blocks.push(
+      formatIssueForAgent({
+        issueKey: "doc_drift",
+        severity: "Warning",
+        locations: [`${d.doc}:${d.line}`],
+        detail: `${d.kind} -> ${d.target}`,
+      }),
+    );
+  }
+  return blocks;
+}
+
+export function formatNodeFindingsForAgent(
+  node: AtlasGraphNode,
+  bucket: FindingsBucket,
+  isGod: boolean,
+): string {
+  const blocks = [
+    ...collectBucketIssueBlocks(bucket, node.filePath, isGod, node.loc),
+    ...collectTailBucketBlocks(bucket),
+  ];
+  const header = `# Atlas Fix Brief: ${node.title}`;
+  if (blocks.length === 0) return `${header}\n\nNo issues in this item.`;
+  return `${header}\n\n${blocks.join("\n\n")}`;
+}
+
+export function formatEdgeFindingsForAgent(
+  edge: AtlasGraphEdge,
+  snapshot: AtlasSnapshot,
+  fromTitle: string,
+  toTitle: string,
+): string {
+  const fromFile = edge.from.startsWith("sym:")
+    ? (edge.from.split(":")[1] ?? edge.from)
+    : edge.from;
+  const toFile = edge.to.startsWith("sym:") ? (edge.to.split(":")[1] ?? edge.to) : edge.to;
+  const blocks: string[] = [];
+
+  for (const t of snapshot.type_drift) {
+    if (
+      (t.f_file === fromFile && t.b_file === toFile) ||
+      (t.b_file === fromFile && t.f_file === toFile)
+    ) {
+      blocks.push(
+        formatIssueForAgent({
+          issueKey: "type_drift",
+          title: issueLabel(t.issue),
+          severity: isRealTypeDrift(t.issue) ? "Error" : "Warning",
+          locations: [`${t.b_file}:${t.b_line}`, `${t.f_file}:${t.f_line}`],
+          detail: `${t.method ?? "ANY"} ${t.path_norm} · ${t.field} (${t.detail})`,
+        }),
+      );
+    }
+  }
+  for (const a of snapshot.arch_violations) {
+    if (a.src === fromFile && a.dst === toFile) {
+      blocks.push(
+        formatIssueForAgent({
+          issueKey: "arch_violations",
+          title: issueLabel(a.rule),
+          severity: "Error",
+          locations: [`${a.src}:${a.line}`, a.dst],
+          detail: a.detail,
+        }),
+      );
+    }
+  }
+  for (const c of matchingCyclesForEdge(snapshot, fromFile, toFile)) {
+    blocks.push(
+      formatIssueForAgent({
+        issueKey: "cycles",
+        severity: "Error",
+        locations: [fromFile, toFile],
+        detail: c.cycle,
+      }),
+    );
+  }
+  for (const d of snapshot.duplicates) {
+    if (
+      (d.file_a === fromFile && d.file_b === toFile) ||
+      (d.file_b === fromFile && d.file_a === toFile)
+    ) {
+      blocks.push(
+        formatIssueForAgent({
+          issueKey: "duplicates",
+          severity: "Warning",
+          locations: [`${d.file_a}:${d.start_a}-${d.end_a}`, `${d.file_b}:${d.start_b}-${d.end_b}`],
+          detail: `${d.lines} duplicated lines`,
+        }),
+      );
+    }
+  }
+  for (const h of matchingHiddenCouplingForEdge(snapshot, fromFile, toFile)) {
+    blocks.push(
+      formatIssueForAgent({
+        issueKey: "hidden_coupling",
+        severity: "Warning",
+        locations: [h.file_a, h.file_b],
+        detail: `${h.shared_commits} shared commits (${Math.round(h.coupling_score * 100)}%)`,
+      }),
+    );
+  }
+  if (blocks.length === 0) {
+    blocks.push(
+      formatIssueForAgent({
+        issueKey: edgeIssueKey(edge.kind),
+        severity: edge.severity === "danger" ? "Error" : "Warning",
+        locations: [fromFile, toFile],
+        detail: edge.detail,
+      }),
+    );
+  }
+  return `# Atlas Link Fix Brief: ${fromTitle} -> ${toTitle}\n\n${blocks.join("\n\n")}`;
+}
+
+const DEFAULT_EXPORT_KEYS: readonly RealIssueKey[] = [
+  "broken_call",
+  "type_drift",
+  "arch_violations",
+  "cycles",
+  "god_modules",
+  "complexity",
+];
+
+function includesQuery(needle: string, ...fields: readonly (string | null | undefined)[]): boolean {
+  if (!needle) return true;
+  return fields.some((f) => (f ? f.toLowerCase().includes(needle) : false));
+}
+
+export function formatFilteredIssuesForAgent(
+  snapshot: AtlasSnapshot,
+  activeIssues: ReadonlySet<AtlasIssueKey>,
+  query: string,
+): string {
+  const needle = query.trim().toLowerCase();
+  const keys: ReadonlySet<AtlasIssueKey> =
+    activeIssues.size > 0 && !activeIssues.has("all_issues")
+      ? activeIssues
+      : new Set(
+          activeIssues.has("all_issues")
+            ? (Object.keys(ISSUE_BUSINESS_META) as RealIssueKey[])
+            : DEFAULT_EXPORT_KEYS,
+        );
+
+  const blocks: string[] = [];
+  if (keys.has("type_drift")) {
+    for (const t of snapshot.type_drift) {
+      if (!includesQuery(needle, t.b_file, t.f_file, t.path_norm, t.field)) continue;
+      blocks.push(
+        formatIssueForAgent({
+          issueKey: "type_drift",
+          title: issueLabel(t.issue),
+          severity: isRealTypeDrift(t.issue) ? "Error" : "Warning",
+          locations: [`${t.b_file}:${t.b_line}`, `${t.f_file}:${t.f_line}`],
+          detail: `${t.method ?? "ANY"} ${t.path_norm} · ${t.field}`,
+        }),
+      );
+    }
+  }
+  if (keys.has("broken_call")) {
+    for (const b of snapshot.api_drift) {
+      if (b.issue !== "broken_call" || !includesQuery(needle, b.file, b.path_norm)) continue;
+      blocks.push(
+        formatIssueForAgent({
+          issueKey: "broken_call",
+          severity: "Error",
+          locations: [`${b.file}:${b.line}`],
+          detail: `${b.method ?? "ANY"} ${b.path_norm}`,
+        }),
+      );
+    }
+  }
+  if (keys.has("arch_violations")) {
+    for (const a of snapshot.arch_violations) {
+      if (!includesQuery(needle, a.src, a.dst, a.detail)) continue;
+      blocks.push(
+        formatIssueForAgent({
+          issueKey: "arch_violations",
+          title: issueLabel(a.rule),
+          severity: "Error",
+          locations: [`${a.src}:${a.line}`, a.dst],
+          detail: a.detail,
+        }),
+      );
+    }
+  }
+  if (keys.has("cycles")) {
+    for (const c of snapshot.cycles) {
+      if (!includesQuery(needle, c.cycle)) continue;
+      blocks.push(
+        formatIssueForAgent({
+          issueKey: "cycles",
+          severity: "Error",
+          locations: [],
+          detail: c.cycle,
+        }),
+      );
+    }
+  }
+  if (keys.has("god_modules")) {
+    for (const m of snapshot.modules) {
+      if (!m.god || !includesQuery(needle, m.path)) continue;
+      blocks.push(
+        formatIssueForAgent({
+          issueKey: "god_modules",
+          severity: "Error",
+          locations: [m.path],
+          detail: `${m.loc} lines`,
+        }),
+      );
+    }
+  }
+  if (keys.has("complexity")) {
+    for (const c of snapshot.complexity) {
+      if (!includesQuery(needle, c.file, c.name)) continue;
+      blocks.push(
+        formatIssueForAgent({
+          issueKey: "complexity",
+          title: issueLabel(c.issue),
+          severity: "Error",
+          locations: [`${c.file}:${c.line}`],
+          detail: `${c.name} (${c.value})`,
+        }),
+      );
+    }
+  }
+  if (keys.has("hotspots")) {
+    for (const h of snapshot.hotspots) {
+      if (!includesQuery(needle, h.path)) continue;
+      blocks.push(
+        formatIssueForAgent({
+          issueKey: "hotspots",
+          severity: "Warning",
+          locations: [h.path],
+          detail: `${h.commits} commits`,
+        }),
+      );
+    }
+  }
+  const shown = blocks.slice(0, 30);
+  const title = activeIssues.size > 0 ? "Filtered Atlas Fix Brief" : "Atlas Priority Fix Brief";
+  if (shown.length === 0) return `# ${title}\n\nNo matching issues.`;
+  const suffix =
+    blocks.length > shown.length
+      ? `\n\n_Showing first ${shown.length} of ${blocks.length} issues._`
+      : "";
+  return `# ${title}\n\n${shown.join("\n\n")}${suffix}`;
+}

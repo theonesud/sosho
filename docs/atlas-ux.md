@@ -33,10 +33,10 @@ Atlas uses five visual channels. Each channel maps to one primitive:
 
 | Visual channel | Primitive | Values and rules |
 | :--- | :--- | :--- |
-| **Shape** | Containment | Smooth translucent blob for a container. Simple dot for a leaf. |
+| **Shape** | Containment | Organic liquid membrane for a container. Simple dot for a leaf. |
 | **Size and thickness** | Volume | Larger leaf dot or thicker arrow means more connections. |
 | **Color** | Health | Neutral for healthy, amber for warning, and red for error. Containers inherit the worst health of their children. Merged arrows inherit the worst health of their links. |
-| **Light and glow** | Focus | Dim at low opacity outside the spotlight. Normal at default brightness. Soft glow on hover or direct match. Strong glow with a thicker border on selection. Glow uses white on healthy items, amber on warning items, and red on error items. Focus never overwrites health color. |
+| **Light and glow** | Focus | Dim at low opacity outside the spotlight. Normal at default brightness. Soft glow and gentle ripple on hover or direct match. Strong glow with a thicker border on selection. Glow uses white on healthy items, amber on warning items, and red on error items. Focus never overwrites health color. |
 | **Text tag** | Label | Dark rounded name tag shown by zoom level and focus. |
 
 ## 4 Automatic issues
@@ -81,13 +81,15 @@ Atlas excludes these items from the UI:
 - **Default view**: Show all folders and files at normal neutral contrast with red and amber problem borders. Keep problem arrows hidden until the user selects an item, activates a filter, or turns on the global link toggle.
 - **Uniform problem arrows**: Draw every visible problem link as one solid curved arrow with a filled arrowhead. Use red for errors and amber for warnings. Scale thickness with the count of merged links between those two endpoints. Do not draw healthy gray arrows. Do not split solid and dashed strokes.
 - **Container boundary rule**: When the user selects a container, show only problem arrows that cross the boundary of that container. Hide internal problem arrows inside that container.
-- **Hover tooltip**: Show item title, canonical kind, and issue count for an item. Show problem summary and endpoint names for an arrow.
+- **Hover tooltip**: Show item title, canonical kind, and issue count for an item. Show plain problem summary and endpoint names for an arrow.
+- **Active link overlays**: Show a plain-text curve pill, endpoint role tags, a flow pulse, and a top story banner when an arrow is hovered or selected.
+- **Stage and legend pill**: Show the active zoom stage name and color key at the bottom left of the canvas.
 
 ## 6 Camera and zoom
 
 Focus and camera stay separate:
 
-- **Single click**: Change focus only. Keep the camera still.
+- **Single click**: Change focus only. Keep the camera still. Apply a light water ripple to nearby sibling cells.
 - **Double click**: Change focus and glide the camera smoothly to frame the container or center on the leaf.
 - **Sidebar or panel jump**: Change focus and glide the camera smoothly to frame the target.
 - **Wheel or trackpad pinch**: Pan or zoom smoothly toward the pointer.
@@ -97,10 +99,10 @@ Atlas reveals detail across four zoom levels:
 
 | Zoom level | Visible items and labels |
 | :--- | :--- |
-| **Overview** | Folders, files, and top-level folder labels only. |
-| **Mid zoom** | File labels, types, and functions. |
-| **Close zoom** | Nested functions and type variables. |
-| **Deep zoom** | Local variables inside functions. |
+| **System** | Folders, files, and top-level folder labels only. |
+| **Modules** | File labels, types, and functions. |
+| **Details** | Nested functions and type variables. |
+| **Code** | Local variables inside functions. |
 
 ## 7 Surfaces
 
@@ -113,21 +115,21 @@ Atlas reveals detail across four zoom levels:
 ### Left panel
 
 - **Search**: Text input with placeholder `Search folder, file, type, function, or variable`.
-- **Freshness**: Scan mode and timestamp.
+- **Health card**: Overall health verdict, blocker and warning counts, scan timestamp, and `Export for agent` copy button.
+- **Presets**: One-click `Release blockers` and `Quick cleanup` filter buttons.
 - **Match tour**: `Prev` and `Next` buttons with match index when search or a filter is active.
-- **Issue filters**: Two multi-select groups named `Errors` in red and `Warnings` in amber. Hide categories with zero issues. Provide a `Clear` button when any filter is active.
+- **Business issue groups**: Four multi-select groups named `User risk`, `Change risk`, `Structure risk`, and `Maintenance waste`. Each row shows a plain one-line description. Hide categories with zero issues. Provide a `Clear` button when any filter is active.
 
 ### Right panel
 
 For a selected item:
 
-- **Header**: Item title, single canonical kind badge, health tone, `Frame on map` button, and close button.
-- **Location**: Parent jump button, file path with line range, and `Copy` button.
-- **Metrics**: Show non-IDE metrics only when relevant, such as line count for an oversized file or commit count for a hotspot.
-- **Issues**: One unified list with red errors first and amber warnings second. Each card shows issue type, plain explanation, file and line, a `Copy` button, and a jump button to the other file when two files apply.
+- **Header**: Item title, single canonical kind badge, health tone, `Copy all for agent` button, `Frame on map` button, and close button.
+- **Overview card**: Health verdict, plain summary without file paths, parent jump button, `Start here` button for folders, and collapsible `Technical details` with file path and metrics.
+- **Issues**: One unified list with errors first and warnings second. Each card shows severity, `Why it matters`, `How to solve it`, `Copy for agent` button, jump button when two files apply, and collapsible `Technical details`.
 
 For a selected problem arrow:
 
-- **Header**: Problem summary, `Link` badge, health tone, and close button.
-- **Endpoints**: Clickable `From` and `To` buttons to focus either item.
-- **Issues**: Cards for architecture violations, dependency cycles, API data mismatches, duplicates, and hidden git co-change, each with a `Copy` button.
+- **Header**: Plain problem summary, `Link` badge, health tone, `Copy all for agent` button, and close button.
+- **Link story card**: Clickable `From` and `To` buttons with role tags, plain impact, and suggested fix.
+- **Issues**: Cards for architecture violations, dependency cycles, API data mismatches, duplicates, and hidden co-change, each with `Copy for agent` and collapsible `Technical details`.
