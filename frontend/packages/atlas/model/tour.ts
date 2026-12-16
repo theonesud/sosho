@@ -509,9 +509,6 @@ function collectRawEntries(
   appendCoreAndWasteEntries(snapshot, titles, entries);
 
   const mappedPaths = new Set(snapshot.modules.map((m) => m.path));
-  if (graph) {
-    for (const node of graph.nodes) mappedPaths.add(node.id);
-  }
   return entries.map((entry) => {
     if (entry.nodeIds.length === 0 || entry.nodeIds.some((id) => mappedPaths.has(id))) {
       return entry;

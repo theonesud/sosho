@@ -8,7 +8,12 @@ import { categoryByKey, overviewByKey } from "../model/business-copy";
 import { buildFindingsIndex } from "../model/findings-index";
 import { type AtlasRoute, isAtlasRoute } from "../model/route";
 import type { AtlasSnapshot } from "../model/schema";
-import { buildIssueStories, countTourSeverities, type IssueStory } from "../model/tour";
+import {
+  buildIssueStories,
+  countOverviewIssues,
+  countTourSeverities,
+  type IssueStory,
+} from "../model/tour";
 import { buildGraphRenderIndex } from "../scene/hit-index";
 import { buildRawAtlasData } from "../scene/layout";
 import { buildAtlasGraphFromSim, type PhysicsSimulation } from "../scene/physics";
@@ -92,6 +97,7 @@ function AtlasReady({
   const rawData = useMemo(() => buildRawAtlasData(snapshot), [snapshot]);
   const findingsIndex = useMemo(() => buildFindingsIndex(snapshot), [snapshot]);
   const issueSummary = useMemo(() => countTourSeverities(snapshot), [snapshot]);
+  const overviewCounts = useMemo(() => countOverviewIssues(snapshot), [snapshot]);
   const matchResult = useMemo(
     () => matchingRawNodeIds(rawData.rawNodes, activeIssues, ""),
     [rawData.rawNodes, activeIssues],
@@ -304,6 +310,7 @@ function AtlasReady({
       <AtlasHud
         activeCategoryLabel={activeCategoryLabel}
         activeOverviewLabel={activeOverviewLabel}
+        activeOverviewCount={activeOverview ? overviewCounts[activeOverview] : null}
         tourIndex={tourIndex}
         tourTotal={stories.length}
         onStepTour={stepTour}

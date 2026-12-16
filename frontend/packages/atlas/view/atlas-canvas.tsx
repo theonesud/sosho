@@ -163,7 +163,7 @@ function useJellyCanvas(
       const canvas = canvasRef.current;
       const { palette: pal, size: sz, state: st } = latestRef.current;
       if (!canvas || !pal || sz.width <= 0 || sz.height <= 0) return;
-      const dpr = window.devicePixelRatio || 1;
+      const dpr = Math.min(window.devicePixelRatio || 1, st.graph.hulls.length > 600 ? 1.5 : 2);
       const tw = Math.round(sz.width * dpr);
       const th = Math.round(sz.height * dpr);
       if (canvas.width !== tw) canvas.width = tw;
@@ -203,12 +203,16 @@ function useJellyCanvas(
       const reduced =
         typeof window !== "undefined" &&
         window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      const largeGraph = st.graph.hulls.length > 400;
       const edgeActive =
-        st.hoveredEdgeId !== null || st.selectedEdgeId !== null || st.visibleEdges.length > 0;
+        st.hoveredEdgeId !== null ||
+        st.selectedEdgeId !== null ||
+        (!largeGraph && st.visibleEdges.length > 0);
       const cellPulse =
-        st.selectedNodeId !== null ||
-        (st.activeIssues?.size ?? 0) > 0 ||
-        (st.storyNodeIds?.size ?? 0) > 0;
+        !largeGraph &&
+        (st.selectedNodeId !== null ||
+          (st.activeIssues?.size ?? 0) > 0 ||
+          (st.storyNodeIds?.size ?? 0) > 0);
       const shouldAnimate = !reduced && (edgeActive || cellPulse);
       const pulsePhase = shouldAnimate ? (now / 1000) * 0.45 : 0;
 

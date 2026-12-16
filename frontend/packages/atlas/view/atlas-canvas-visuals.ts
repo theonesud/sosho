@@ -1,6 +1,6 @@
 import type { Point, Rect } from "../../../shell/canvas/scene";
 import { type edgeCurve, evalBezier } from "../scene/hit-index";
-import type { AtlasGraphEdge, AtlasGraphNode, AtlasIssueKey } from "../scene/types";
+import type { AtlasGraphEdge, AtlasGraphNode, AtlasIssueKey, AtlasSeverity } from "../scene/types";
 
 export type CellVisualKind =
   | "public_secret"
@@ -618,4 +618,55 @@ export function drawSymbolShape(
   } else {
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
   }
+}
+
+export class LabelPlacer {
+  private readonly placed: {
+    readonly x: number;
+    readonly y: number;
+    readonly w: number;
+    readonly h: number;
+  }[] = [];
+
+  tryPlace(x: number, y: number, w: number, h: number, pad = 4): boolean {
+    for (const box of this.placed) {
+      if (
+        x - pad < box.x + box.w &&
+        x + w + pad > box.x &&
+        y - pad < box.y + box.h &&
+        y + h + pad > box.y
+      ) {
+        return false;
+      }
+    }
+    this.placed.push({ x, y, w, h });
+    return true;
+  }
+}
+
+export function drawHullLod(
+  ctx: CanvasRenderingContext2D,
+  bounds: Rect,
+  node: AtlasGraphNode | undefined,
+  sev: AtlasSeverity,
+  isFolder: boolean,
+  isActive: boolean,
+  isSoft: boolean,
+  screenSize: number,
+  viewK: number,
+  activeIssues: ReadonlySet<AtlasIssueKey> | undefined,
+  showTechnical: boolean | undefined,
+  membraneStroke: string,
+): void {
+  if (!isFolder && screenSize < 2.5 && !isSoft && sev === "ok") return;
+  ctx.globalAlpha = isActive ? (isSoft ? 0.95 : sev === "ok" ? 0.55 : 0.85) : 0.2;
+  if (isFolder) {
+    ctx.strokeStyle = membraneStroke;
+    ctx.lineWidth = 1 / Math.max(0.15, viewK);
+    ctx.strokeRect(bounds.x, bounds.y, bounds.width, bounds.height);
+    return;
+  }
+  const visual = primaryCellVisual(node, activeIssues, showTechnical);
+  ctx.fillStyle = visual ? visualStrokeColor(visual) : membraneStroke;
+  ctx.fillRect(bounds.x, bounds.y, bounds.width, bounds.height);
 }

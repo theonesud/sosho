@@ -21,7 +21,9 @@ import {
   drawDiagonalHatch,
   drawEdgeRoleTag,
   drawEdgeVisual,
+  drawHullLod,
   drawSymbolShape,
+  LabelPlacer,
   paintFileCellVisual,
   primaryCellVisual,
   visualFillColor,
@@ -438,18 +440,23 @@ function drawFolderHull(
   const jiggle = evaluateWaveForItem(hull.id, hull.parentId, hull.center, hull.bounds.width, state);
   traceSmoothContainer(ctx, hull.points, hull.center, jiggle);
 
-  const fillAlpha = depth === 0 ? 0.14 : depth === 1 ? 0.22 : depth === 2 ? 0.28 : 0.34;
+  const fillAlpha = depth <= 1 ? 0.14 : 0.1;
   const filterVisual = isSoft || isSelected ? activeIssueAccent(state.activeIssues) : null;
-  ctx.fillStyle = filterVisual
-    ? visualFillColor(filterVisual, fillAlpha * 0.72)
-    : cellFillColor(sev, fillAlpha);
+  ctx.fillStyle = `oklch(0.15 0.008 255 / ${fillAlpha})`;
   ctx.fill();
+  const tintAlpha = isSelected ? 0.06 : isSoft ? 0.04 : sev === "danger" ? 0.03 : 0;
+  if (tintAlpha > 0) {
+    ctx.fillStyle = filterVisual
+      ? visualFillColor(filterVisual, tintAlpha)
+      : cellFillColor(sev, tintAlpha);
+    ctx.fill();
+  }
 
   const stroke = filterVisual
     ? visualStrokeColor(filterVisual)
     : isSelected || isSoft
       ? focusStrokeColor(sev, state.palette)
-      : cellMembraneColor(sev, sev === "ok" ? (depth <= 1 ? 0.52 : 0.38) : 0.78);
+      : cellMembraneColor(sev, sev === "ok" ? (depth <= 1 ? 0.42 : 0.3) : 0.55);
   const lw = (isSelected ? 2.3 : isSoft ? 1.45 : depth === 1 ? 1.3 : 1.05) * invK;
   strokeCellMembrane(ctx, stroke, lw, isSelected, isSoft);
 }
@@ -561,10 +568,33 @@ function drawHulls(
       if (hullNode && !isSymbolVisibleAtScale(hullNode, index, scale)) continue;
     }
 
-    const isActive =
-      spotlight === null || spotlight.has(hull.id) || hull.memberIds.some((m) => spotlight.has(m));
+    const isActive = spotlight === null || spotlight.has(hull.id);
     const isSelected = hull.id === selectedNodeId;
     const isSoft = hull.id === hoveredNodeId || (directMatchedNodes?.has(hull.id) ?? false);
+    const screenSize = Math.max(hull.bounds.width, hull.bounds.height) * state.view.k;
+
+    if (!isSelected && screenSize < (isFolder ? 18 : 14)) {
+      const node = index.nodeById.get(hull.id);
+      const sev = node?.severity ?? hull.severity;
+      const stroke = isFolder
+        ? cellMembraneColor(sev, sev === "ok" ? 0.32 : 0.55)
+        : cellMembraneColor(sev, sev === "ok" ? 0.45 : 0.85);
+      drawHullLod(
+        ctx,
+        hull.bounds,
+        node,
+        sev,
+        isFolder,
+        isActive,
+        isSoft,
+        screenSize,
+        state.view.k,
+        state.activeIssues,
+        state.showTechnical,
+        stroke,
+      );
+      continue;
+    }
 
     ctx.globalAlpha = isActive ? 1 : 0.28;
 
@@ -721,32 +751,6 @@ function drawSymbols(
   ctx.globalAlpha = 1;
 }
 
-interface LabelBox {
-  readonly x: number;
-  readonly y: number;
-  readonly w: number;
-  readonly h: number;
-}
-
-class LabelPlacer {
-  private readonly placed: LabelBox[] = [];
-
-  tryPlace(x: number, y: number, w: number, h: number, pad = 4): boolean {
-    for (const box of this.placed) {
-      if (
-        x - pad < box.x + box.w &&
-        x + w + pad > box.x &&
-        y - pad < box.y + box.h &&
-        y + h + pad > box.y
-      ) {
-        return false;
-      }
-    }
-    this.placed.push({ x, y, w, h });
-    return true;
-  }
-}
-
 export interface PlacedFolderLabel {
   readonly id: string;
   readonly rect: Rect;
@@ -808,8 +812,7 @@ function drawFolderLabels(
     const isFocused = hull.id === selectedNodeId;
     if (depth === 0 && scale === "overview" && !isFocused) continue;
     if (depth > maxDepth && !isFocused) continue;
-    const isActive =
-      spotlight === null || spotlight.has(hull.id) || hull.memberIds.some((m) => spotlight.has(m));
+    const isActive = spotlight === null || spotlight.has(hull.id);
     const faintDim = !isActive && !isFocused && depth === 1;
     if (!isActive && !isFocused && !faintDim) continue;
     const sx = view.x + (scale === "overview" ? hull.center.x : hull.bounds.x + 8) * view.k;
@@ -851,8 +854,7 @@ function drawFileLabels(
   for (const hull of index.fileHulls) {
     if (hull.id === hoveredNodeId) continue;
     const isFocused = hull.id === selectedNodeId;
-    const isActive =
-      spotlight === null || spotlight.has(hull.id) || hull.memberIds.some((m) => spotlight.has(m));
+    const isActive = spotlight === null || spotlight.has(hull.id);
     if (!isActive && !isFocused) continue;
     const sx = view.x + hull.center.x * view.k;
     const sy = view.y + hull.bounds.y * view.k - 8;

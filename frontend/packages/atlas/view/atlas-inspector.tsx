@@ -840,7 +840,8 @@ export function AtlasInspector({
         label="Issue tour"
         badge={
           <span className="atlas-pill" data-tone={activeStory.severity}>
-            {activeStory.categoryLabel}
+            {activeStory.categoryLabel} · {activeStory.items.length}{" "}
+            {activeStory.items.length === 1 ? "issue" : "issues"}
           </span>
         }
         title={<span>{activeStory.title}</span>}
