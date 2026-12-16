@@ -90,13 +90,13 @@ CAUTION: Destructive and outward-facing actions are hard to undo.
 4.6 Do work with more than one step one step at a time:
 
 - Finish, verify, and commit each step before you start the next step.
-- Before each commit, run `make test FAST=1`. It must exit 0. Section 9.5 lists one exception.
+- Before each commit, run the targeted tests that cover the step. Run `make test FAST=1` on important steps only, such as shared contracts, cross-package refactors, or the end of a milestone.
 - If a subagent did the step, evaluate the result yourself. Do not trust the subagent report.
 - To evaluate, read the diff, compare it with the plan item by item, and run the checks again.
 
 ## 5 Verification
 
-5.1 After a change, run the tests that cover the change. Run `make test FAST=1` at any time. Run `make test` only when the owner asks or at the end of a big task list. The pre-push hook runs `make test FAST=1`.
+5.1 After a change, run the targeted tests that cover the change. Run `make test FAST=1` on important steps only, not on every step. Run `make test` only when the owner asks or at the end of a big task list. The pre-push hook runs `make test FAST=1`.
 
 5.2 Use these commands. Make is the entry point.
 
@@ -189,7 +189,7 @@ CAUTION: Destructive and outward-facing actions are hard to undo.
 
 8.3 Tests:
 
-1. Run `make test FAST=1` at any time. Run `make test` only when the owner asks or at the end of a big task list.
+1. Run targeted tests after each step. Run `make test FAST=1` on important steps only. Run `make test` only when the owner asks or at the end of a big task list.
 2. Call only local models in a test. Do not call a cloud model in a test.
 3. Do not monkeypatch, mock, or fake a dependency. Use the real dependency.
    - Pass a real dependency as an argument.
