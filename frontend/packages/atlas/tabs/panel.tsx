@@ -10,6 +10,7 @@ import {
   formatFilteredIssuesForAgent,
   healthVerdict,
   ISSUE_BUSINESS_META,
+  TECHNICAL_ISSUE_KEYS,
 } from "../model/business-copy";
 import { isAtlasRoute } from "../model/route";
 import { collectIssueCounts } from "../scene/layout";
@@ -31,7 +32,7 @@ function ExportAgentButton({ text }: { readonly text: string }) {
       data-copied={copied ? "" : undefined}
       onClick={handleCopy}
     >
-      {copied ? "Copied brief" : "Export for agent"}
+      {copied ? "Copied prompt" : "Copy all in category"}
     </button>
   );
 }
@@ -97,9 +98,8 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
     toggleIssue,
     setIssues,
     clearIssues,
-    tourIndex,
-    tourTotal,
-    stepTour,
+    startTour,
+    setShowTechnical,
   } = useAtlas();
 
   useEffect(() => {
@@ -149,7 +149,12 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
             {snapshot.meta.deep ? "Deep scan" : "Fast scan"} ·{" "}
             {formatTimestamp(snapshot.meta.generated_at)}
           </div>
-          <ExportAgentButton text={exportText} />
+          <div className="atlas-health-actions">
+            <Button type="button" className="atlas-hud-btn" onClick={startTour}>
+              Start issue tour
+            </Button>
+            <ExportAgentButton text={exportText} />
+          </div>
         </div>
       ) : null}
 
@@ -174,22 +179,6 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
         </div>
       ) : null}
 
-      {(activeIssues.size > 0 || query.trim().length > 0) && tourTotal > 0 ? (
-        <div className="atlas-tour">
-          <span className="atlas-tour-count">
-            {tourIndex + 1} / {tourTotal}
-          </span>
-          <div className="atlas-tour-actions">
-            <Button type="button" className="atlas-hud-btn" onClick={() => stepTour(-1)}>
-              Prev
-            </Button>
-            <Button type="button" className="atlas-hud-btn" onClick={() => stepTour(1)}>
-              Next
-            </Button>
-          </div>
-        </div>
-      ) : null}
-
       {summary ? (
         <div className="atlas-unit-list">
           {BUSINESS_GROUPS.map((group, idx) => (
@@ -202,6 +191,35 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
               action={idx === 0 ? clearButton : undefined}
             />
           ))}
+          <details
+            className="atlas-tech-drawer"
+            onToggle={(e) => setShowTechnical(e.currentTarget.open)}
+          >
+            <summary>All technical checks</summary>
+            <div className="atlas-view-list">
+              {TECHNICAL_ISSUE_KEYS.map((key) => {
+                const meta = ISSUE_BUSINESS_META[key];
+                const count = summary.counts[key];
+                const isActive = activeIssues.has(key);
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    className="atlas-nav-row"
+                    aria-pressed={isActive}
+                    data-active={isActive ? "" : undefined}
+                    onClick={() => toggleIssue(key)}
+                  >
+                    <span className="atlas-issue-text">
+                      <span className="atlas-unit-name">{meta.label}</span>
+                      <span className="atlas-filter-sub">{meta.subtitle}</span>
+                    </span>
+                    <span className="atlas-badge-count">{count}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </details>
         </div>
       ) : null}
     </div>

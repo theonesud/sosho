@@ -612,26 +612,36 @@
     font-weight: var(--weight-semibold);
   }
 
-  .atlas-tech-details {
-    margin-top: 2px;
-    border-top: 1px solid var(--line-1);
-    padding-top: 4px;
-    font-size: 0.6875rem;
-    color: var(--text-3);
+  .atlas-health-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    margin-top: var(--space-1);
   }
 
-  .atlas-tech-details > summary {
+  .atlas-tech-drawer {
+    margin-top: var(--space-2);
+    border-top: 1px solid var(--line-1);
+    padding-top: var(--space-2);
+  }
+
+  .atlas-tech-drawer > summary {
     cursor: pointer;
     user-select: none;
+    font-size: 0.75rem;
+    font-weight: 600;
     color: var(--text-3);
+    margin-bottom: var(--space-1);
   }
 
-  .atlas-tech-body {
+  .atlas-story-card {
     display: flex;
     flex-direction: column;
-    gap: 2px;
-    margin-top: 4px;
-    color: var(--text-2);
+    gap: var(--space-2);
+    padding: var(--space-3);
+    border: 1px solid var(--line-2);
+    border-radius: var(--radius-md);
+    background: var(--surface-2);
   }
 
   .atlas-role-row {
@@ -651,7 +661,7 @@
     left: 50%;
     bottom: var(--space-3);
     transform: translateX(-50%);
-    z-index: 4;
+    z-index: 6;
     display: flex;
     align-items: center;
     gap: var(--space-2);
@@ -660,6 +670,16 @@
     border-radius: 999px;
     background: var(--surface-1);
     color: var(--text-1);
+  }
+
+  .atlas-stage:has(.panel-slot[data-open]) .atlas-presentation-bar {
+    left: calc(50% - 190px);
+  }
+
+  .atlas-stage:has(.panel-slot[data-open]) .atlas-link-banner {
+    max-width: calc(100% - 420px);
+    left: 24px;
+    transform: none;
   }
 
   .atlas-presentation-status {

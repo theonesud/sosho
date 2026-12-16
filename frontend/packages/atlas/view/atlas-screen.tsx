@@ -345,12 +345,14 @@ function AtlasReady({
           snapshot={snapshot}
           findingsIndex={findingsIndex}
           activeIssues={activeIssues}
+          activeStory={activeStory}
           node={activeNode}
           edge={activeEdge}
           nodeTitles={nodeTitles}
           onFocusNode={focusNode}
           onFrameNode={focusRectFor}
           onClose={() => {
+            exitTour();
             setSelectedNodeId(null);
             setSelectedEdgeId(null);
           }}

@@ -88,7 +88,7 @@ export function IssueCard({
   tone,
   pillLabel,
   agentText,
-  techLines,
+  whatIsWrong,
   jumpTo,
   onFocusNode,
 }: {
@@ -96,7 +96,7 @@ export function IssueCard({
   readonly tone: "danger" | "warning";
   readonly pillLabel: string;
   readonly agentText: string;
-  readonly techLines: readonly string[];
+  readonly whatIsWrong?: string | undefined;
   readonly jumpTo?: string | undefined;
   readonly onFocusNode?: ((id: string) => void) | undefined;
 }) {
@@ -107,13 +107,13 @@ export function IssueCard({
         <span className="atlas-pill" data-tone={tone}>
           {pillLabel}
         </span>
-        <CopyButton value={agentText} label="Copy for agent" />
+        <CopyButton value={agentText} label="Copy fix prompt for agent" />
       </div>
       <div className="atlas-card-why">
-        <strong>Why it matters:</strong> {meta.whyItMatters}
+        <strong>What is wrong:</strong> {whatIsWrong ?? meta.subtitle}
       </div>
       <div className="atlas-card-fix">
-        <strong>How to solve it:</strong> {meta.howToSolve}
+        <strong>Why it matters:</strong> {meta.whyItMatters}
       </div>
       {jumpTo && onFocusNode ? (
         <button
@@ -121,20 +121,8 @@ export function IssueCard({
           className="atlas-clear-btn atlas-finding-focus"
           onClick={() => onFocusNode(jumpTo)}
         >
-          Jump to {jumpTo}
+          Show connected area
         </button>
-      ) : null}
-      {techLines.length > 0 ? (
-        <details className="atlas-tech-details">
-          <summary>Technical details</summary>
-          <div className="atlas-tech-body">
-            {techLines.map((line) => (
-              <span key={line} className="mono">
-                {line}
-              </span>
-            ))}
-          </div>
-        </details>
       ) : null}
     </li>
   );

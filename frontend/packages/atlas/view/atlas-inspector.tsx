@@ -23,15 +23,17 @@ import {
 } from "../model/findings-index";
 import { canonicalKindLabel, isRealTypeDrift, issueLabel } from "../model/labels";
 import type { AtlasSnapshot } from "../model/schema";
+import type { IssueStory } from "../model/tour";
 import type { AtlasGraphEdge, AtlasGraphNode, AtlasIssueKey } from "../scene/types";
 import { CappedSection, CopyButton, IssueCard } from "./atlas-inspector-cards";
 
 interface AtlasInspectorProps {
   readonly snapshot: AtlasSnapshot;
-  readonly node: AtlasGraphNode | null;
-  readonly edge: AtlasGraphEdge | null;
   readonly findingsIndex: FindingsIndex;
   readonly activeIssues: ReadonlySet<AtlasIssueKey>;
+  readonly activeStory?: IssueStory | null | undefined;
+  readonly node: AtlasGraphNode | null;
+  readonly edge: AtlasGraphEdge | null;
   readonly nodeTitles: ReadonlyMap<string, string>;
   readonly onFocusNode: (id: string) => void;
   readonly onFrameNode: (id: string) => void;
@@ -75,11 +77,6 @@ function buildErrorSections(options: {
                   locations: [`${t.b_file}:${t.b_line}`, `${t.f_file}:${t.f_line}`],
                   detail: `${t.method ?? "ANY"} ${t.path_norm} · ${t.field} (${t.detail})`,
                 })}
-                techLines={[
-                  `${t.method ?? "ANY"} ${t.path_norm} · ${t.field}`,
-                  `${t.b_file}:${t.b_line} / ${t.f_file}:${t.f_line}`,
-                  t.detail,
-                ]}
                 jumpTo={otherFile && otherFile !== file ? otherFile : undefined}
                 onFocusNode={onFocusNode}
               />
@@ -110,7 +107,6 @@ function buildErrorSections(options: {
                 locations: [`${b.file}:${b.line}`],
                 detail: `${b.method ?? "ANY"} ${b.path_norm}`,
               })}
-              techLines={[`${b.method ?? "ANY"} ${b.path_norm} at ${b.file}:${b.line}`]}
             />
           )}
         />
@@ -141,7 +137,6 @@ function buildErrorSections(options: {
                   locations: [`${a.src}:${a.line}`, a.dst],
                   detail: a.detail,
                 })}
-                techLines={[`${a.src}:${a.line} → ${a.dst}`, a.detail]}
                 jumpTo={other && other !== file ? other : undefined}
                 onFocusNode={onFocusNode}
               />
@@ -172,7 +167,6 @@ function buildErrorSections(options: {
                 locations: file ? [file] : [],
                 detail: c.cycle,
               })}
-              techLines={[c.cycle]}
             />
           )}
         />
@@ -201,7 +195,6 @@ function buildErrorSections(options: {
                 locations: [`${c.file}:${c.line}`],
                 detail: `${c.name} (${c.value})`,
               })}
-              techLines={[`${c.name} at ${c.file}:${c.line}`]}
             />
           )}
         />
@@ -241,7 +234,6 @@ function buildWarningSections(options: {
                 locations: [`${u.file}:${u.line}`],
                 detail: `${u.method ?? "ANY"} ${u.path_norm}`,
               })}
-              techLines={[`${u.method ?? "ANY"} ${u.path_norm} at ${u.file}:${u.line}`]}
             />
           )}
         />
@@ -269,7 +261,6 @@ function buildWarningSections(options: {
                 locations: [h.path],
                 detail: `${h.commits} commits, ${h.cov_hits} coverage hits`,
               })}
-              techLines={[`${h.path} · ${h.commits} commits · ${h.cov_hits} coverage hits`]}
               jumpTo={h.path}
               onFocusNode={onFocusNode}
             />
@@ -304,9 +295,6 @@ function buildWarningSections(options: {
                   ],
                   detail: `${d.lines} duplicated lines`,
                 })}
-                techLines={[
-                  `${d.file_a}:${d.start_a}-${d.end_a} ↔ ${d.file_b}:${d.start_b}-${d.end_b}`,
-                ]}
                 jumpTo={other && other !== file ? other : undefined}
                 onFocusNode={onFocusNode}
               />
@@ -346,7 +334,6 @@ function buildWarningSections(options: {
                 locations: [`${item.file}:${item.line}`],
                 detail: `${item.kind} ${item.name}`,
               })}
-              techLines={[`${item.kind} ${item.name} at ${item.file}:${item.line}`]}
             />
           )}
         />
@@ -375,7 +362,6 @@ function buildWarningSections(options: {
                 locations: [`${e.file}:${e.line}`],
                 detail: e.name,
               })}
-              techLines={[`${e.name} at ${e.file}:${e.line}`]}
             />
           )}
         />
@@ -403,7 +389,6 @@ function buildWarningSections(options: {
                 locations: [`${u.file}:${u.line}`],
                 detail: `${u.kind} ${u.name}`,
               })}
-              techLines={[`${u.kind} ${u.name} at ${u.file}:${u.line}`]}
             />
           )}
         />
@@ -433,7 +418,6 @@ function buildWarningSections(options: {
                   locations: [h.file_a, h.file_b],
                   detail: `${h.shared_commits} shared commits (${Math.round(h.coupling_score * 100)}%)`,
                 })}
-                techLines={[`${h.file_a} ↔ ${h.file_b}`]}
                 jumpTo={other && other !== file ? other : undefined}
                 onFocusNode={onFocusNode}
               />
@@ -464,7 +448,6 @@ function buildWarningSections(options: {
                 locations: [`${c.source}:${c.line}`],
                 detail: `${c.kind} -> ${c.target}`,
               })}
-              techLines={[`${c.source}:${c.line} → ${c.target}`]}
             />
           )}
         />
@@ -492,7 +475,6 @@ function buildWarningSections(options: {
                 locations: [`${d.doc}:${d.line}`],
                 detail: `${d.kind} -> ${d.target}`,
               })}
-              techLines={[`${d.doc}:${d.line} → ${d.target}`]}
             />
           )}
         />
@@ -718,7 +700,6 @@ function EdgeDetails({
                   locations: [`${t.b_file}:${t.b_line}`, `${t.f_file}:${t.f_line}`],
                   detail: `${t.method ?? "ANY"} ${t.path_norm} · ${t.field} (${t.detail})`,
                 })}
-                techLines={[`${t.method ?? "ANY"} ${t.path_norm} · ${t.field}`, t.detail]}
               />
             );
           }}
@@ -742,7 +723,6 @@ function EdgeDetails({
                 locations: [`${a.src}:${a.line}`, a.dst],
                 detail: a.detail,
               })}
-              techLines={[`${a.src}:${a.line} → ${a.dst}`, a.detail]}
             />
           )}
         />
@@ -764,7 +744,6 @@ function EdgeDetails({
                 locations: [fromFile, toFile],
                 detail: c.cycle,
               })}
-              techLines={[c.cycle]}
             />
           )}
         />
@@ -789,9 +768,6 @@ function EdgeDetails({
                 ],
                 detail: `${d.lines} duplicated lines`,
               })}
-              techLines={[
-                `${d.file_a}:${d.start_a}-${d.end_a} ↔ ${d.file_b}:${d.start_b}-${d.end_b}`,
-              ]}
             />
           )}
         />
@@ -813,7 +789,6 @@ function EdgeDetails({
                 locations: [h.file_a, h.file_b],
                 detail: `${h.shared_commits} shared commits (${Math.round(h.coupling_score * 100)}%)`,
               })}
-              techLines={[`${h.file_a} ↔ ${h.file_b}`]}
             />
           )}
         />
@@ -826,6 +801,7 @@ export function AtlasInspector({
   snapshot,
   findingsIndex,
   activeIssues,
+  activeStory,
   node,
   edge,
   nodeTitles,
@@ -834,6 +810,7 @@ export function AtlasInspector({
   onClose,
 }: AtlasInspectorProps) {
   const allAgentBrief = useMemo(() => {
+    if (activeStory) return activeStory.agentPrompt;
     if (node) {
       const { primary } = findingsForNode(findingsIndex, node);
       const mod = node.filePath ? findingsIndex.moduleByFile.get(node.filePath) : undefined;
@@ -845,7 +822,35 @@ export function AtlasInspector({
       return formatEdgeFindingsForAgent(edge, snapshot, fromTitle, toTitle);
     }
     return "";
-  }, [node, edge, findingsIndex, snapshot, nodeTitles]);
+  }, [activeStory, node, edge, findingsIndex, snapshot, nodeTitles]);
+
+  if (activeStory) {
+    return (
+      <FloatingPanel
+        label="Issue tour"
+        badge={
+          <span className="atlas-pill" data-tone={activeStory.severity}>
+            {activeStory.severity === "danger" ? "High risk" : "Needs attention"}
+          </span>
+        }
+        title={<span>{activeStory.title}</span>}
+        onClose={onClose}
+      >
+        <div className="atlas-insp-body">
+          <div className="atlas-story-card">
+            <div className="atlas-meta">{activeStory.categoryLabel}</div>
+            <div className="atlas-card-why">
+              <strong>What is wrong:</strong> {activeStory.whatIsWrong}
+            </div>
+            <div className="atlas-card-fix">
+              <strong>Why it matters:</strong> {activeStory.whyItMatters}
+            </div>
+            <CopyButton value={activeStory.agentPrompt} label="Copy fix prompt for agent" />
+          </div>
+        </div>
+      </FloatingPanel>
+    );
+  }
 
   if (!node && !edge) return null;
   const title = node ? node.title : edge ? plainEdgeLabel(edge) : "Problem link";
