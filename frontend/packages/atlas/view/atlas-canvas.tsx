@@ -700,17 +700,26 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
           sx2 <= visibleW - marginX &&
           sy1 >= marginY &&
           sy2 <= size.height - marginY &&
-          view.k >= 0.1 &&
+          view.k >= 0.04 &&
           view.k <= 0.85
         ) {
           return;
         }
-        const pad = Math.max(950, Math.max(rect.width, rect.height) * 2.4);
+        const span = Math.max(rect.width, rect.height);
+        const pad = Math.max(480, span * 0.35);
+        const paddedW = rect.width + pad * 2;
+        const paddedH = rect.height + pad * 2;
+        const sceneW = graph.scene.bounds.width;
+        const sceneH = graph.scene.bounds.height;
+        if (sceneW > 0 && sceneH > 0 && paddedW >= sceneW * 0.95 && paddedH >= sceneH * 0.95) {
+          camera.fit();
+          return;
+        }
         camera.fitRect({
           x: rect.x - pad,
           y: rect.y - pad,
-          width: rect.width + pad * 2,
-          height: rect.height + pad * 2,
+          width: paddedW,
+          height: paddedH,
         });
       },
       fit: () => camera.fit(),
@@ -727,6 +736,8 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
     panelOpen,
     size.width,
     size.height,
+    graph.scene.bounds.width,
+    graph.scene.bounds.height,
   ]);
 
   const activateNode = useCallback(
