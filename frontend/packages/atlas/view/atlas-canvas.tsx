@@ -160,19 +160,18 @@ function refId(obj: object | null | undefined): number {
 function useJellyCanvas(
   canvasRef: RefObject<HTMLCanvasElement | null>,
   folderLabelsRef: RefObject<readonly PlacedFolderLabel[]>,
+  liveView: RefObject<View>,
   palette: CanvasPalette | null,
   size: { readonly width: number; readonly height: number },
-  state: Omit<DrawState, "width" | "height" | "palette" | "waves" | "pulsePhase">,
+  state: Omit<DrawState, "view" | "width" | "height" | "palette" | "waves" | "pulsePhase">,
 ): {
   readonly triggerJiggle: (nodeId: string, amp?: number, dirX?: number, dirY?: number) => void;
   readonly stirCell: (nodeId: string, vx: number, vy: number) => void;
-  readonly paintWithView: (nextView: View) => void;
+  readonly paintWithView: () => void;
 } {
   const wavesRef = useRef<RawFluidWave[]>([]);
   const staticCacheRef = useRef<StaticSceneCache | null>(null);
   if (!staticCacheRef.current) staticCacheRef.current = new StaticSceneCache();
-  const liveViewRef = useRef<View>(state.view);
-  liveViewRef.current = state.view;
   const cameraMovingRef = useRef(false);
   const settleTimerRef = useRef<number | null>(null);
   const latestRef = useRef({ palette, size, state });
@@ -183,6 +182,7 @@ function useJellyCanvas(
     (now: number) => {
       const canvas = canvasRef.current;
       const { palette: pal, size: sz, state: st } = latestRef.current;
+      const curView = liveView.current;
       if (!canvas || !pal || sz.width <= 0 || sz.height <= 0) return;
       const dpr = window.devicePixelRatio || 1;
       const tw = Math.round(sz.width * dpr);
@@ -193,7 +193,7 @@ function useJellyCanvas(
       if (!ctx) return;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      const invK = Math.min(3.0, 1 / Math.max(0.22, st.view.k));
+      const invK = Math.min(3.0, 1 / Math.max(0.22, curView.k));
       const kept: RawFluidWave[] = [];
       const activeWaves: ActiveFluidWave[] = [];
       for (const w of wavesRef.current) {
@@ -253,7 +253,7 @@ function useJellyCanvas(
 
       folderLabelsRef.current = drawAtlasScene(ctx, {
         ...st,
-        view: liveViewRef.current,
+        view: curView,
         width: sz.width,
         height: sz.height,
         palette: pal,
@@ -269,7 +269,7 @@ function useJellyCanvas(
         animQueueRef.current?.push(performance.now());
       }
     },
-    [canvasRef, folderLabelsRef],
+    [canvasRef, folderLabelsRef, liveView],
   );
 
   if (!animQueueRef.current) {
@@ -287,20 +287,16 @@ function useJellyCanvas(
     };
   }, []);
 
-  const paintWithView = useCallback(
-    (nextView: View) => {
-      liveViewRef.current = nextView;
-      cameraMovingRef.current = true;
-      if (settleTimerRef.current !== null) window.clearTimeout(settleTimerRef.current);
-      settleTimerRef.current = window.setTimeout(() => {
-        settleTimerRef.current = null;
-        cameraMovingRef.current = false;
-        paintFrame(performance.now());
-      }, 110);
+  const paintWithView = useCallback(() => {
+    cameraMovingRef.current = true;
+    if (settleTimerRef.current !== null) window.clearTimeout(settleTimerRef.current);
+    settleTimerRef.current = window.setTimeout(() => {
+      settleTimerRef.current = null;
+      cameraMovingRef.current = false;
       paintFrame(performance.now());
-    },
-    [paintFrame],
-  );
+    }, 110);
+    paintFrame(performance.now());
+  }, [paintFrame]);
 
   const triggerJiggle = useCallback((nodeId: string, amp = 1, dirX = 0.65, dirY = -0.75) => {
     if (typeof window === "undefined" || nodeId === ROOT_ID) return;
@@ -786,10 +782,9 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
     tipEl.style.transform = `translate3d(${pos.x}px, ${pos.y}px, 0)`;
   }, [tooltipKey, pointer.tooltipElRef, pointer.rawPointerRef, pointer.tooltipPosRef]);
 
-  jellyRef.current = useJellyCanvas(canvasRef, folderLabelsRef, palette, size, {
+  jellyRef.current = useJellyCanvas(canvasRef, folderLabelsRef, camera.live, palette, size, {
     graph,
     index,
-    view: camera.view,
     highlightedNodes: props.highlightedNodes,
     directMatchedNodes: props.directMatchedNodes,
     selectedNodeId: props.selectedNodeId,

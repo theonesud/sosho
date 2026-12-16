@@ -80,6 +80,7 @@ function AtlasReady({
   readonly route: AtlasRoute;
 }) {
   const {
+    activeRepoId,
     activeCategory,
     activeOverview,
     activeIssues,
@@ -324,7 +325,7 @@ function AtlasReady({
 
   const activeCategoryLabel = activeCategory ? categoryByKey(activeCategory).title : null;
   const activeOverviewLabel = activeOverview ? overviewByKey(activeOverview).title : null;
-  const layoutKey = `all:${tidyNonce}`;
+  const layoutKey = `${activeRepoId ?? "default"}:${tidyNonce}`;
 
   return (
     <div className="editor atlas-stage">
