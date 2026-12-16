@@ -241,7 +241,52 @@ describe("buildIssueStories", () => {
       new Set(["god_modules", "hotspots", "untested"]),
       "",
     );
-    expect(multiFragile[0]?.nodeIds[0]).toBe("frontend/shell/c.ts");
-    expect(multiFragile[0]?.items).toHaveLength(3);
+    expect(multiFragile[0]?.nodeIds[0]).toBe("backend/routes/a.py");
+    expect(multiFragile[0]?.severity).toBe("danger");
+    expect(multiFragile[1]?.nodeIds[0]).toBe("frontend/shell/c.ts");
+    expect(multiFragile[1]?.items).toHaveLength(3);
+  });
+
+  it("compresses noisy findings by folder and always ranks errors before warning rollups", () => {
+    const noisySnapshot: AtlasSnapshot = {
+      ...baseSnapshot,
+      hidden_coupling: [
+        {
+          file_a: "frontend/shell/b.ts",
+          file_b: "backend/routes/a.py",
+          shared_commits: 5,
+          coupling_score: 0.8,
+        },
+        {
+          file_a: "frontend/shell/c.ts",
+          file_b: "backend/routes/a.py",
+          shared_commits: 4,
+          coupling_score: 0.7,
+        },
+      ],
+      doc_drift: [
+        { doc: "docs/a.md", line: 1, kind: "path", target: "missing1.ts" },
+        { doc: "docs/b.md", line: 2, kind: "path", target: "missing2.ts" },
+        { doc: "docs/c.md", line: 3, kind: "path", target: "missing3.ts" },
+      ],
+    };
+    const stories = buildIssueStories(
+      noisySnapshot,
+      buildUnifiedGraph(noisySnapshot),
+      new Set(),
+      "",
+    );
+    const couplingStops = stories.filter((s) => s.issueKey === "hidden_coupling");
+    const docStops = stories.filter((s) => s.issueKey === "doc_drift");
+    expect(couplingStops).toHaveLength(1);
+    expect(couplingStops[0]?.items).toHaveLength(2);
+    expect(docStops).toHaveLength(1);
+    expect(docStops[0]?.frameKind).toBe("folder");
+    expect(docStops[0]?.items).toHaveLength(3);
+
+    const firstWarnIdx = stories.findIndex((s) => s.severity === "warning");
+    expect(firstWarnIdx).toBeGreaterThan(0);
+    expect(stories.slice(0, firstWarnIdx).every((s) => s.severity === "danger")).toBe(true);
+    expect(stories.slice(firstWarnIdx).every((s) => s.severity === "warning")).toBe(true);
   });
 });

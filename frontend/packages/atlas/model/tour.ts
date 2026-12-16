@@ -12,6 +12,7 @@ import {
   areaLabel,
   connGroupKey,
   findEdgeId,
+  folderOf,
   type IssueStory,
   type IssueStoryItem,
   type IssueVisual,
@@ -275,11 +276,16 @@ function appendStructureEntries(
   for (const h of snapshot.hidden_coupling) {
     const aArea = areaLabel(h.file_a, titles);
     const bArea = areaLabel(h.file_b, titles);
+    const aDir = folderOf(h.file_a);
+    const bDir = folderOf(h.file_b);
+    const aDirTitle = areaLabel(aDir, titles);
+    const bDirTitle = areaLabel(bDir, titles);
     const pct = Math.round(h.coupling_score * 100);
+    const dirKey = aDir < bDir ? `${aDir}<->${bDir}` : `${bDir}<->${aDir}`;
     entries.push({
-      groupKey: connGroupKey(h.file_a, h.file_b),
+      groupKey: `folderPair:${dirKey}`,
       singleTitle: `Hidden co-change: ${aArea} and ${bArea}`,
-      areaTitle: `${aArea} & ${bArea}`,
+      areaTitle: aDir === bDir ? aDirTitle : `${aDirTitle} & ${bDirTitle}`,
       whatIsWrong: `${aArea} and ${bArea} change together ${pct}% of the time without a direct link.`,
       nodeIds: [h.file_a, h.file_b],
       edgeId: findEdgeId(graph, "hidden_coupling", h.file_a, h.file_b),
@@ -414,18 +420,29 @@ function appendCoreAndWasteEntries(
     });
   }
 
+  const fragileFiles = new Set<string>();
+  for (const mod of snapshot.modules) {
+    if (mod.god) fragileFiles.add(mod.path);
+  }
+  for (const c of snapshot.complexity) fragileFiles.add(c.file);
+  for (const h of snapshot.hotspots) fragileFiles.add(h.path);
+  for (const p of snapshot.perf_issues) fragileFiles.add(p.file);
+  for (const a of snapshot.a11y_issues) fragileFiles.add(a.file);
+
   for (const u of snapshot.untested) {
     const symId = `sym:${u.file}:${u.line}:${u.name}`;
     const hasSym = graph ? graph.nodes.some((n) => n.id === symId) : false;
     const area = areaLabel(u.file, titles);
+    const dir = folderOf(u.file);
+    const mergeIntoFile = fragileFiles.has(u.file);
     entries.push({
-      groupKey: `file:${u.file}`,
+      groupKey: mergeIntoFile ? `file:${u.file}` : `folder:${dir}`,
       singleTitle: `Untested ${u.name} in ${area}`,
-      areaTitle: area,
+      areaTitle: mergeIntoFile ? area : `Untested code in ${areaLabel(dir, titles)}`,
       whatIsWrong: `${u.name} in ${area} has zero automated safety checks.`,
-      nodeIds: [hasSym ? symId : u.file],
+      nodeIds: mergeIntoFile ? [hasSym ? symId : u.file] : [dir],
       edgeId: null,
-      frameKind: hasSym ? "symbol" : "file",
+      frameKind: mergeIntoFile ? (hasSym ? "symbol" : "file") : "folder",
       impact: 400,
       item: makeItem({
         id: `untested:${symId}`,
@@ -518,19 +535,18 @@ function appendCoreAndWasteEntries(
     });
   }
 
-  const nodeSet = graph ? new Set(graph.nodes.map((n) => n.id)) : null;
   for (const s of snapshot.dead_symbols) {
     const symId = `sym:${s.file}:${s.line}:${s.name}`;
-    const hasSym = nodeSet ? nodeSet.has(symId) : false;
     const area = areaLabel(s.file, titles);
+    const dir = folderOf(s.file);
     entries.push({
-      groupKey: `file:${s.file}`,
+      groupKey: `folder:${dir}`,
       singleTitle: `Unused ${s.name} in ${area}`,
-      areaTitle: area,
+      areaTitle: `Unused code in ${areaLabel(dir, titles)}`,
       whatIsWrong: `${s.name} in ${area} is never used anywhere in the product.`,
-      nodeIds: [hasSym ? symId : s.file],
+      nodeIds: [dir],
       edgeId: null,
-      frameKind: hasSym ? "symbol" : "file",
+      frameKind: "folder",
       impact: 360,
       item: makeItem({
         id: `dead:${symId}`,
@@ -549,16 +565,16 @@ function appendCoreAndWasteEntries(
 
   for (const t of snapshot.test_only) {
     const symId = `sym:${t.file}:${t.line}:${t.name}`;
-    const hasSym = nodeSet ? nodeSet.has(symId) : false;
     const area = areaLabel(t.file, titles);
+    const dir = folderOf(t.file);
     entries.push({
-      groupKey: `file:${t.file}`,
+      groupKey: `folder:${dir}`,
       singleTitle: `Test-only ${t.name} in ${area}`,
-      areaTitle: area,
+      areaTitle: `Unused code in ${areaLabel(dir, titles)}`,
       whatIsWrong: `${t.name} in ${area} is only called by tests, not by the product.`,
-      nodeIds: [hasSym ? symId : t.file],
+      nodeIds: [dir],
       edgeId: null,
-      frameKind: hasSym ? "symbol" : "file",
+      frameKind: "folder",
       impact: 340,
       item: makeItem({
         id: `test_only:${symId}`,
@@ -642,14 +658,15 @@ function appendOutdatedEntries(
     if (seenCfg.has(dedupe)) continue;
     seenCfg.add(dedupe);
     const area = areaLabel(c.source, titles);
+    const dir = folderOf(c.source);
     entries.push({
-      groupKey: `file:${c.source}`,
+      groupKey: `folder:${dir}`,
       singleTitle: `Config drift in ${area}`,
-      areaTitle: area,
+      areaTitle: `Outdated setup in ${areaLabel(dir, titles)}`,
       whatIsWrong: `A configuration entry in ${area} points to a missing target.`,
-      nodeIds: [c.source],
+      nodeIds: [dir],
       edgeId: null,
-      frameKind: "file",
+      frameKind: "folder",
       impact: 250,
       item: makeItem({
         id: `cfg:${dedupe}`,
@@ -673,14 +690,15 @@ function appendOutdatedEntries(
     if (seenEnv.has(dedupe)) continue;
     seenEnv.add(dedupe);
     const area = areaLabel(e.file, titles);
+    const dir = folderOf(e.file);
     entries.push({
-      groupKey: `file:${e.file}`,
+      groupKey: `folder:${dir}`,
       singleTitle: `Env mismatch in ${area}`,
-      areaTitle: area,
+      areaTitle: `Outdated setup in ${areaLabel(dir, titles)}`,
       whatIsWrong: `${e.name} in ${area} is ${issueLabel(e.issue).toLowerCase()}.`,
-      nodeIds: [e.file],
+      nodeIds: [dir],
       edgeId: null,
-      frameKind: "file",
+      frameKind: "folder",
       impact: 300,
       item: makeItem({
         id: `env:${dedupe}`,
@@ -704,14 +722,15 @@ function appendOutdatedEntries(
     if (seenDoc.has(dedupe)) continue;
     seenDoc.add(dedupe);
     const area = areaLabel(d.doc, titles);
+    const dir = folderOf(d.doc);
     entries.push({
-      groupKey: `file:${d.doc}`,
+      groupKey: `folder:${dir}`,
       singleTitle: `Outdated doc in ${area}`,
-      areaTitle: area,
+      areaTitle: `Outdated setup in ${areaLabel(dir, titles)}`,
       whatIsWrong: `A reference in ${area} points to a missing target.`,
-      nodeIds: [d.doc],
+      nodeIds: [dir],
       edgeId: null,
-      frameKind: "file",
+      frameKind: "folder",
       impact: 200,
       item: makeItem({
         id: `doc:${dedupe}`,
@@ -777,7 +796,9 @@ function groupEntries(entries: readonly RawEntry[]): IssueStory[] {
       ? "connection"
       : list.some((e) => e.frameKind === "file")
         ? "file"
-        : "symbol";
+        : list.some((e) => e.frameKind === "folder")
+          ? "folder"
+          : "symbol";
     const severity = items.some((i) => i.severity === "danger") ? "danger" : "warning";
     let maxImpact = 0;
     let sumImpact = 0;
@@ -809,13 +830,10 @@ function groupEntries(entries: readonly RawEntry[]): IssueStory[] {
   }
 
   ranked.sort((a, b) => {
-    if (a.sumImpact !== b.sumImpact) return b.sumImpact - a.sumImpact;
-    if (a.story.items.length !== b.story.items.length) {
-      return b.story.items.length - a.story.items.length;
-    }
     const aSev = a.story.severity === "danger" ? 0 : 1;
     const bSev = b.story.severity === "danger" ? 0 : 1;
     if (aSev !== bSev) return aSev - bSev;
+    if (a.sumImpact !== b.sumImpact) return b.sumImpact - a.sumImpact;
     if (a.maxImpact !== b.maxImpact) return b.maxImpact - a.maxImpact;
     return a.story.title.localeCompare(b.story.title);
   });

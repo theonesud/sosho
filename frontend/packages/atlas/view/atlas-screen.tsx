@@ -201,10 +201,10 @@ function AtlasReady({
       for (const id of story.nodeIds) {
         const node = index.nodeById.get(id);
         if (!node) continue;
-        rects.push(node.rect);
-        if (story.frameKind === "file" && node.parentId) {
-          const parent = index.hullById.get(node.parentId);
-          if (parent) rects.push(parent.bounds);
+        if (story.frameKind === "folder") {
+          rects.push(index.hullById.get(id)?.bounds ?? node.rect);
+        } else {
+          rects.push(node.rect);
         }
       }
       if (rects.length === 0) return;
@@ -218,19 +218,23 @@ function AtlasReady({
         if (r.x + r.width > maxX) maxX = r.x + r.width;
         if (r.y + r.height > maxY) maxY = r.y + r.height;
       }
+      const w = maxX - minX;
+      const h = maxY - minY;
       if (story.frameKind === "symbol") {
-        probe.current?.centerOn(
-          { x: minX, y: minY, width: maxX - minX, height: maxY - minY },
-          2.35,
-        );
+        probe.current?.centerOn({ x: minX, y: minY, width: w, height: h }, 1.75);
         return;
       }
-      const pad = story.frameKind === "connection" ? 80 : 60;
+      const pad =
+        story.frameKind === "connection"
+          ? 80
+          : story.frameKind === "folder"
+            ? 56
+            : Math.max(48, Math.min(110, Math.max(w, h) * 0.45));
       probe.current?.fitRect({
         x: minX - pad,
         y: minY - pad,
-        width: maxX - minX + pad * 2,
-        height: maxY - minY + pad * 2,
+        width: w + pad * 2,
+        height: h + pad * 2,
       });
     },
     [index],
@@ -249,10 +253,12 @@ function AtlasReady({
     const key = `${activeStory.id}:${tourIndex}`;
     if (lastFramedRef.current === key) return;
     lastFramedRef.current = key;
-    setSelectedNodeId(activeStory.nodeIds[0] ?? null);
+    const firstVisible =
+      activeStory.nodeIds.find((id) => index.nodeById.has(id)) ?? activeStory.nodeIds[0] ?? null;
+    setSelectedNodeId(firstVisible);
     setSelectedEdgeId(activeStory.edgeId);
     frameStory(activeStory);
-  }, [activeStory, tourIndex, frameStory]);
+  }, [activeStory, tourIndex, frameStory, index]);
 
   useEffect(() => {
     if (!tourActive || stories.length === 0) return;

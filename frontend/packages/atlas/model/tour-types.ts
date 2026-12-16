@@ -64,7 +64,7 @@ export interface IssueStory {
   readonly items: readonly IssueStoryItem[];
   readonly nodeIds: readonly string[];
   readonly edgeId: string | null;
-  readonly frameKind: "connection" | "file" | "symbol";
+  readonly frameKind: "connection" | "file" | "symbol" | "folder";
   readonly agentPrompt: string;
 }
 
@@ -75,9 +75,14 @@ export interface RawEntry {
   readonly whatIsWrong: string;
   readonly nodeIds: readonly string[];
   readonly edgeId: string | null;
-  readonly frameKind: "connection" | "file" | "symbol";
+  readonly frameKind: "connection" | "file" | "symbol" | "folder";
   readonly impact: number;
   readonly item: IssueStoryItem;
+}
+
+export function folderOf(filePath: string): string {
+  const slash = filePath.lastIndexOf("/");
+  return slash >= 0 ? filePath.slice(0, slash) : "root";
 }
 
 export function areaLabel(pathOrId: string, titles: ReadonlyMap<string, string>): string {

@@ -22,7 +22,13 @@ export function primaryCellVisual(
   if (!node) return null;
   const issues = node.issues;
   if (activeIssues && activeIssues.size > 0 && !activeIssues.has("all_issues")) {
-    if (activeIssues.has("public_secret") && issues.has("public_secret")) return "public_secret";
+    if (
+      (activeIssues.has("public_secret") && issues.has("public_secret")) ||
+      (activeIssues.has("security_issues") && issues.has("security_issues")) ||
+      (activeIssues.has("prod_errors") && issues.has("prod_errors"))
+    ) {
+      return "public_secret";
+    }
     if (activeIssues.has("broken_call") && issues.has("broken_call")) return "broken_call";
     if (activeIssues.has("god_modules") && (node.isGod || issues.has("god_modules"))) {
       return "god_modules";
@@ -33,7 +39,9 @@ export function primaryCellVisual(
     if (
       (activeIssues.has("hotspots") && issues.has("hotspots")) ||
       (activeIssues.has("complexity") && issues.has("complexity")) ||
-      (activeIssues.has("untested") && issues.has("untested"))
+      (activeIssues.has("untested") && issues.has("untested")) ||
+      (activeIssues.has("perf_issues") && issues.has("perf_issues")) ||
+      (activeIssues.has("a11y_issues") && issues.has("a11y_issues"))
     ) {
       return "hotspots";
     }
@@ -46,11 +54,19 @@ export function primaryCellVisual(
     }
     return null;
   }
-  if (issues.has("public_secret")) return "public_secret";
+  if (issues.has("public_secret") || issues.has("prod_errors") || issues.has("security_issues")) {
+    return "public_secret";
+  }
   if (issues.has("broken_call")) return "broken_call";
   if (node.isGod || issues.has("god_modules")) return "god_modules";
   if (node.isDead || issues.has("unused_code")) return "unused_code";
-  if (issues.has("hotspots") || issues.has("complexity") || issues.has("untested")) {
+  if (
+    issues.has("hotspots") ||
+    issues.has("complexity") ||
+    issues.has("untested") ||
+    issues.has("perf_issues") ||
+    issues.has("a11y_issues")
+  ) {
     return "hotspots";
   }
   if (issues.has("orphan_endpoint")) return "orphan_endpoint";

@@ -164,23 +164,33 @@ function addFoldersAndFiles(snapshot: AtlasSnapshot, metaMap: Map<string, Mutabl
     );
   }
 
-  for (const doc of snapshot.doc_drift) {
-    if (metaMap.has(doc.doc)) continue;
-    const parentId = dirOf(doc.doc);
+  const ensureExtraFile = (filePath: string, subtitle: string, lang: string) => {
+    if (!filePath || metaMap.has(filePath)) return;
+    const parentId = dirOf(filePath);
     ensureFolderChain(parentId, metaMap, true);
     metaMap.set(
-      doc.doc,
+      filePath,
       createMeta({
-        id: doc.doc,
+        id: filePath,
         kind: "file",
-        title: shortPath(doc.doc),
-        subtitle: "markdown doc",
+        title: shortPath(filePath),
+        subtitle,
         parentId,
-        lang: "md",
-        filePath: doc.doc,
+        lang,
+        filePath,
       }),
     );
+  };
+
+  for (const doc of snapshot.doc_drift) ensureExtraFile(doc.doc, "markdown doc", "md");
+  for (const cfg of snapshot.config_drift) ensureExtraFile(cfg.source, "config file", "cfg");
+  for (const env of snapshot.env_drift) ensureExtraFile(env.file, "env config", "env");
+  for (const sec of snapshot.security_issues) {
+    ensureExtraFile(sec.file, "project file", "cfg");
   }
+  for (const perf of snapshot.perf_issues) ensureExtraFile(perf.file, "asset file", "asset");
+  for (const a11y of snapshot.a11y_issues) ensureExtraFile(a11y.file, "markup file", "html");
+  for (const prod of snapshot.prod_errors) ensureExtraFile(prod.file, "source file", "log");
 }
 
 interface FileSymbolRef {
