@@ -452,10 +452,6 @@ function annotateCodeHealthIssues(
     markNodeIssue(metaMap, u.file, "untested", "warning");
     markNodeIssue(metaMap, `sym:${u.file}:${u.line}:${u.name}`, "untested", "warning");
   }
-  for (const h of snapshot.hidden_coupling) {
-    markNodeIssue(metaMap, h.file_a, "hidden_coupling", "warning");
-    markNodeIssue(metaMap, h.file_b, "hidden_coupling", "warning");
-  }
   for (const c of snapshot.config_drift)
     markNodeIssue(metaMap, c.source, "config_drift", "warning");
   for (const d of snapshot.doc_drift) markNodeIssue(metaMap, d.doc, "doc_drift", "warning");
@@ -629,19 +625,6 @@ function buildDependencyEdges(
       label: `${d.lines} lines`,
       severity: "warning",
       detail: `${d.file_a}:${d.start_a}-${d.end_a} <-> ${d.file_b}:${d.start_b}-${d.end_b}`,
-    });
-  }
-
-  for (const h of snapshot.hidden_coupling) {
-    if (!metaMap.has(h.file_a) || !metaMap.has(h.file_b)) continue;
-    depEdges.push({
-      id: `hc:${h.file_a}->${h.file_b}`,
-      kind: "hidden_coupling",
-      from: h.file_a,
-      to: h.file_b,
-      label: `${h.shared_commits} co-changes`,
-      severity: "warning",
-      detail: `${h.file_a} <-> ${h.file_b} (${h.shared_commits} shared commits)`,
     });
   }
 

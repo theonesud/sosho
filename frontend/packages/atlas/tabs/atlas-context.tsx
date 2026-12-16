@@ -16,7 +16,12 @@ import {
   refreshAtlasSnapshot,
   removeAtlasRepo,
 } from "../api/client";
-import { type BusinessGroupKey, issueKeysForCategory } from "../model/business-copy";
+import {
+  type BusinessGroupKey,
+  issueKeysForCategory,
+  issueKeysForOverview,
+  type OverviewGroupKey,
+} from "../model/business-copy";
 import type { AtlasRepo, AtlasSnapshot } from "../model/schema";
 import type { AtlasIssueKey } from "../scene/types";
 
@@ -38,9 +43,12 @@ interface AtlasContextValue {
   readonly pickAndAddRepo: () => Promise<void>;
   readonly removeRepo: (id: string) => Promise<void>;
   readonly activeCategory: BusinessGroupKey | null;
+  readonly activeOverview: OverviewGroupKey | null;
   readonly activeIssues: ReadonlySet<AtlasIssueKey>;
   readonly selectCategory: (key: BusinessGroupKey) => void;
+  readonly selectOverview: (key: OverviewGroupKey) => void;
   readonly clearCategory: () => void;
+  readonly clearOverview: () => void;
   readonly tourActive: boolean;
   readonly tourIndex: number;
   readonly tourTotal: number;
@@ -61,6 +69,7 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
   const [refreshing, setRefreshing] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [activeCategory, setActiveCategory] = useState<BusinessGroupKey | null>(null);
+  const [activeOverview, setActiveOverview] = useState<OverviewGroupKey | null>(null);
   const [tourIndex, setTourIndex] = useState(0);
   const [tourTotal, setTourTotal] = useState(0);
   const [nonce, setNonce] = useState(0);
@@ -99,7 +108,11 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
     };
   }, [activeRepoId, nonce]);
 
-  const activeIssues = useMemo(() => issueKeysForCategory(activeCategory), [activeCategory]);
+  const activeIssues = useMemo(
+    () =>
+      activeCategory ? issueKeysForCategory(activeCategory) : issueKeysForOverview(activeOverview),
+    [activeCategory, activeOverview],
+  );
   const tourActive = activeCategory !== null;
 
   const refresh = useCallback(() => {
@@ -119,6 +132,7 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
   const selectRepo = useCallback((id: string) => {
     setTourIndex(0);
     setActiveCategory(null);
+    setActiveOverview(null);
     setActionError(null);
     setActiveRepoId(id);
   }, []);
@@ -173,12 +187,23 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
 
   const selectCategory = useCallback((key: BusinessGroupKey) => {
     setTourIndex(0);
+    setActiveOverview(null);
     setActiveCategory((prev) => (prev === key ? null : key));
+  }, []);
+
+  const selectOverview = useCallback((key: OverviewGroupKey) => {
+    setTourIndex(0);
+    setActiveCategory(null);
+    setActiveOverview((prev) => (prev === key ? null : key));
   }, []);
 
   const clearCategory = useCallback(() => {
     setTourIndex(0);
     setActiveCategory(null);
+  }, []);
+
+  const clearOverview = useCallback(() => {
+    setActiveOverview(null);
   }, []);
 
   const stepTour = useCallback(
@@ -203,9 +228,12 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
         pickAndAddRepo,
         removeRepo,
         activeCategory,
+        activeOverview,
         activeIssues,
         selectCategory,
+        selectOverview,
         clearCategory,
+        clearOverview,
         tourActive,
         tourIndex,
         tourTotal,

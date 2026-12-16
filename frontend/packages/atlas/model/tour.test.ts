@@ -3,6 +3,7 @@ import { buildUnifiedGraph } from "../scene/layout";
 import type { AtlasSnapshot } from "./schema";
 import {
   buildIssueStories,
+  countOverviewIssues,
   countTourSeverities,
   countTourStopsByCategory,
   formatTourPromptForAgent,
@@ -186,7 +187,6 @@ describe("buildIssueStories", () => {
       tangled: 0,
       fragile_core: 3,
       waste: 0,
-      outdated: 0,
     });
     expect(countTourSeverities(baseSnapshot)).toEqual({ errors: 3, warnings: 2 });
 
@@ -234,22 +234,34 @@ describe("buildIssueStories", () => {
         { lang: "ts", kind: "function", name: "u1", file: "frontend/shell/c.ts", line: 1 },
         { lang: "ts", kind: "function", name: "u2", file: "frontend/shell/c.ts", line: 2 },
       ],
+      doc_drift: [
+        { doc: "docs/a.md", line: 1, kind: "path", target: "missing1.ts" },
+        { doc: "docs/b.md", line: 2, kind: "path", target: "missing2.ts" },
+      ],
     };
-    const multiFragile = buildIssueStories(
-      multiIssueSnapshot,
-      buildUnifiedGraph(multiIssueSnapshot),
-      new Set(["god_modules", "hotspots", "untested"]),
-      "",
-    );
-    expect(multiFragile[0]?.nodeIds[0]).toBe("backend/routes/a.py");
-    expect(multiFragile[0]?.severity).toBe("danger");
-    expect(multiFragile[1]?.nodeIds[0]).toBe("frontend/shell/c.ts");
-    expect(multiFragile[1]?.items).toHaveLength(3);
+    const overview = countOverviewIssues(multiIssueSnapshot);
+    expect(overview).toEqual({
+      complexity: 0,
+      untested: 2,
+      unused_code: 0,
+      outdated: 2,
+    });
   });
 
-  it("compresses noisy findings by folder and always ranks errors before warning rollups", () => {
+  it("excludes hidden coupling and caps hotspots at 10 in the guided tour", () => {
+    const manyHotspots = Array.from({ length: 15 }, (_, idx) => ({
+      path: `frontend/shell/f${idx}.ts`,
+      unit: "frontend/shell",
+      commits: 10 + idx,
+      fan_in: 1,
+      fan_out: 1,
+      violations: 0,
+      cov_hits: 0,
+      score: 10 + idx,
+    }));
     const noisySnapshot: AtlasSnapshot = {
       ...baseSnapshot,
+      hotspots: manyHotspots,
       hidden_coupling: [
         {
           file_a: "frontend/shell/b.ts",
@@ -257,18 +269,8 @@ describe("buildIssueStories", () => {
           shared_commits: 5,
           coupling_score: 0.8,
         },
-        {
-          file_a: "frontend/shell/c.ts",
-          file_b: "backend/routes/a.py",
-          shared_commits: 4,
-          coupling_score: 0.7,
-        },
       ],
-      doc_drift: [
-        { doc: "docs/a.md", line: 1, kind: "path", target: "missing1.ts" },
-        { doc: "docs/b.md", line: 2, kind: "path", target: "missing2.ts" },
-        { doc: "docs/c.md", line: 3, kind: "path", target: "missing3.ts" },
-      ],
+      doc_drift: [{ doc: "docs/a.md", line: 1, kind: "path", target: "missing1.ts" }],
     };
     const stories = buildIssueStories(
       noisySnapshot,
@@ -276,13 +278,9 @@ describe("buildIssueStories", () => {
       new Set(),
       "",
     );
-    const couplingStops = stories.filter((s) => s.issueKey === "hidden_coupling");
-    const docStops = stories.filter((s) => s.issueKey === "doc_drift");
-    expect(couplingStops).toHaveLength(1);
-    expect(couplingStops[0]?.items).toHaveLength(2);
-    expect(docStops).toHaveLength(1);
-    expect(docStops[0]?.frameKind).toBe("folder");
-    expect(docStops[0]?.items).toHaveLength(3);
+    expect(stories.filter((s) => s.issueKey === "hidden_coupling")).toHaveLength(0);
+    expect(stories.filter((s) => s.issueKey === "doc_drift")).toHaveLength(0);
+    expect(stories.filter((s) => s.issueKey === "hotspots")).toHaveLength(10);
 
     const firstWarnIdx = stories.findIndex((s) => s.severity === "warning");
     expect(firstWarnIdx).toBeGreaterThan(0);

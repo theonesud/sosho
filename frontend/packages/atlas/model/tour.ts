@@ -5,6 +5,7 @@ import {
   formatIssueForAgent,
   ISSUE_BUSINESS_META,
   issueKeysForCategory,
+  type OverviewGroupKey,
 } from "./business-copy";
 import { isBusinessOrphanEndpoint, isRealTypeDrift, issueLabel } from "./labels";
 import type { AtlasSnapshot } from "./schema";
@@ -12,7 +13,6 @@ import {
   areaLabel,
   connGroupKey,
   findEdgeId,
-  folderOf,
   type IssueStory,
   type IssueStoryItem,
   type IssueVisual,
@@ -273,49 +273,10 @@ function appendStructureEntries(
       }),
     });
   }
-  for (const h of snapshot.hidden_coupling) {
-    const aArea = areaLabel(h.file_a, titles);
-    const bArea = areaLabel(h.file_b, titles);
-    const aDir = folderOf(h.file_a);
-    const bDir = folderOf(h.file_b);
-    const aDirTitle = areaLabel(aDir, titles);
-    const bDirTitle = areaLabel(bDir, titles);
-    const pct = Math.round(h.coupling_score * 100);
-    const dirKey = aDir < bDir ? `${aDir}<->${bDir}` : `${bDir}<->${aDir}`;
-    entries.push({
-      groupKey: `folderPair:${dirKey}`,
-      singleTitle: `Hidden co-change: ${aArea} and ${bArea}`,
-      areaTitle: aDir === bDir ? aDirTitle : `${aDirTitle} & ${bDirTitle}`,
-      whatIsWrong: `${aArea} and ${bArea} change together ${pct}% of the time without a direct link.`,
-      nodeIds: [h.file_a, h.file_b],
-      edgeId: findEdgeId(graph, "hidden_coupling", h.file_a, h.file_b),
-      frameKind: "connection",
-      impact: 550 + pct,
-      item: makeItem({
-        id: `coupling:${h.file_a}:${h.file_b}`,
-        issueKey: "hidden_coupling",
-        severity: "warning",
-        visual: {
-          kind: "pair",
-          left: aArea,
-          right: bArea,
-          badge: `${pct}% edited together`,
-          symbol: "⇄",
-        },
-        agentPrompt: formatIssueForAgent({
-          issueKey: "hidden_coupling",
-          severity: "Warning",
-          locations: [h.file_a, h.file_b],
-          detail: `${h.shared_commits} shared commits (${pct}%)`,
-        }),
-      }),
-    });
-  }
 }
 
 function appendCoreAndWasteEntries(
   snapshot: AtlasSnapshot,
-  graph: AtlasGraph | null,
   titles: ReadonlyMap<string, string>,
   entries: RawEntry[],
 ): void {
@@ -353,40 +314,7 @@ function appendCoreAndWasteEntries(
     });
   }
 
-  for (const c of snapshot.complexity) {
-    const area = areaLabel(c.file, titles);
-    entries.push({
-      groupKey: `file:${c.file}`,
-      singleTitle: `Complex ${c.name} in ${area}`,
-      areaTitle: area,
-      whatIsWrong: `${c.name} in ${area} has high branching or length.`,
-      nodeIds: [c.file],
-      edgeId: null,
-      frameKind: "file",
-      impact: 650 + c.value,
-      item: makeItem({
-        id: `cx:${c.issue}:${c.file}:${c.line}:${c.name}`,
-        issueKey: "complexity",
-        severity: "danger",
-        visual: {
-          kind: "stats",
-          stats: [
-            { label: "Item", value: c.name },
-            { label: issueLabel(c.issue), value: `${c.value}`, risky: true },
-          ],
-        },
-        agentPrompt: formatIssueForAgent({
-          issueKey: "complexity",
-          title: issueLabel(c.issue),
-          severity: "Error",
-          locations: [`${c.file}:${c.line}`],
-          detail: `${c.name} (${c.value})`,
-        }),
-      }),
-    });
-  }
-
-  const sortedSpots = [...snapshot.hotspots].sort((a, b) => b.score - a.score);
+  const sortedSpots = [...snapshot.hotspots].sort((a, b) => b.score - a.score).slice(0, 10);
   for (const h of sortedSpots) {
     const area = areaLabel(h.path, titles);
     entries.push({
@@ -415,51 +343,6 @@ function appendCoreAndWasteEntries(
           severity: "Warning",
           locations: [h.path],
           detail: `Score ${Math.round(h.score)}, ${h.commits} commits, ${h.cov_hits} coverage hits`,
-        }),
-      }),
-    });
-  }
-
-  const fragileFiles = new Set<string>();
-  for (const mod of snapshot.modules) {
-    if (mod.god) fragileFiles.add(mod.path);
-  }
-  for (const c of snapshot.complexity) fragileFiles.add(c.file);
-  for (const h of snapshot.hotspots) fragileFiles.add(h.path);
-  for (const p of snapshot.perf_issues) fragileFiles.add(p.file);
-  for (const a of snapshot.a11y_issues) fragileFiles.add(a.file);
-
-  for (const u of snapshot.untested) {
-    const symId = `sym:${u.file}:${u.line}:${u.name}`;
-    const hasSym = graph ? graph.nodes.some((n) => n.id === symId) : false;
-    const area = areaLabel(u.file, titles);
-    const dir = folderOf(u.file);
-    const mergeIntoFile = fragileFiles.has(u.file);
-    entries.push({
-      groupKey: mergeIntoFile ? `file:${u.file}` : `folder:${dir}`,
-      singleTitle: `Untested ${u.name} in ${area}`,
-      areaTitle: mergeIntoFile ? area : `Untested code in ${areaLabel(dir, titles)}`,
-      whatIsWrong: `${u.name} in ${area} has zero automated safety checks.`,
-      nodeIds: mergeIntoFile ? [hasSym ? symId : u.file] : [dir],
-      edgeId: null,
-      frameKind: mergeIntoFile ? (hasSym ? "symbol" : "file") : "folder",
-      impact: 400,
-      item: makeItem({
-        id: `untested:${symId}`,
-        issueKey: "untested",
-        severity: "warning",
-        visual: {
-          kind: "stats",
-          stats: [
-            { label: "Target", value: u.name },
-            { label: "Tests", value: "0", risky: true },
-          ],
-        },
-        agentPrompt: formatIssueForAgent({
-          issueKey: "untested",
-          severity: "Warning",
-          locations: [`${u.file}:${u.line}`],
-          detail: `${u.kind} ${u.name}`,
         }),
       }),
     });
@@ -535,63 +418,6 @@ function appendCoreAndWasteEntries(
     });
   }
 
-  for (const s of snapshot.dead_symbols) {
-    const symId = `sym:${s.file}:${s.line}:${s.name}`;
-    const area = areaLabel(s.file, titles);
-    const dir = folderOf(s.file);
-    entries.push({
-      groupKey: `folder:${dir}`,
-      singleTitle: `Unused ${s.name} in ${area}`,
-      areaTitle: `Unused code in ${areaLabel(dir, titles)}`,
-      whatIsWrong: `${s.name} in ${area} is never used anywhere in the product.`,
-      nodeIds: [dir],
-      edgeId: null,
-      frameKind: "folder",
-      impact: 360,
-      item: makeItem({
-        id: `dead:${symId}`,
-        issueKey: "unused_code",
-        severity: "warning",
-        visual: { kind: "status", item: s.name, badge: "0 callers", tone: "warning" },
-        agentPrompt: formatIssueForAgent({
-          issueKey: "unused_code",
-          severity: "Warning",
-          locations: [`${s.file}:${s.line}`],
-          detail: `${s.kind} ${s.name}`,
-        }),
-      }),
-    });
-  }
-
-  for (const t of snapshot.test_only) {
-    const symId = `sym:${t.file}:${t.line}:${t.name}`;
-    const area = areaLabel(t.file, titles);
-    const dir = folderOf(t.file);
-    entries.push({
-      groupKey: `folder:${dir}`,
-      singleTitle: `Test-only ${t.name} in ${area}`,
-      areaTitle: `Unused code in ${areaLabel(dir, titles)}`,
-      whatIsWrong: `${t.name} in ${area} is only called by tests, not by the product.`,
-      nodeIds: [dir],
-      edgeId: null,
-      frameKind: "folder",
-      impact: 340,
-      item: makeItem({
-        id: `test_only:${symId}`,
-        issueKey: "unused_code",
-        severity: "warning",
-        visual: { kind: "status", item: t.name, badge: "Tests only", tone: "warning" },
-        agentPrompt: formatIssueForAgent({
-          issueKey: "unused_code",
-          title: "Unused code (tests only)",
-          severity: "Warning",
-          locations: [`${t.file}:${t.line}`],
-          detail: `${t.kind} ${t.name}`,
-        }),
-      }),
-    });
-  }
-
   for (const p of snapshot.perf_issues) {
     const area = areaLabel(p.file, titles);
     entries.push({
@@ -647,107 +473,6 @@ function appendCoreAndWasteEntries(
   }
 }
 
-function appendOutdatedEntries(
-  snapshot: AtlasSnapshot,
-  titles: ReadonlyMap<string, string>,
-  entries: RawEntry[],
-): void {
-  const seenCfg = new Set<string>();
-  for (const c of snapshot.config_drift) {
-    const dedupe = `${c.source}:${c.kind}:${c.target}`;
-    if (seenCfg.has(dedupe)) continue;
-    seenCfg.add(dedupe);
-    const area = areaLabel(c.source, titles);
-    const dir = folderOf(c.source);
-    entries.push({
-      groupKey: `folder:${dir}`,
-      singleTitle: `Config drift in ${area}`,
-      areaTitle: `Outdated setup in ${areaLabel(dir, titles)}`,
-      whatIsWrong: `A configuration entry in ${area} points to a missing target.`,
-      nodeIds: [dir],
-      edgeId: null,
-      frameKind: "folder",
-      impact: 250,
-      item: makeItem({
-        id: `cfg:${dedupe}`,
-        issueKey: "config_drift",
-        severity: "warning",
-        visual: { kind: "broken_link", left: area, right: c.target, tag: c.kind },
-        agentPrompt: formatIssueForAgent({
-          issueKey: "config_drift",
-          severity: "Warning",
-          locations: [`${c.source}:${c.line}`],
-          detail: `${c.kind} -> ${c.target}`,
-        }),
-      }),
-    });
-  }
-
-  const seenEnv = new Set<string>();
-  for (const e of snapshot.env_drift) {
-    if (e.issue === "public_secret") continue;
-    const dedupe = `${e.file}:${e.issue}:${e.name}`;
-    if (seenEnv.has(dedupe)) continue;
-    seenEnv.add(dedupe);
-    const area = areaLabel(e.file, titles);
-    const dir = folderOf(e.file);
-    entries.push({
-      groupKey: `folder:${dir}`,
-      singleTitle: `Env mismatch in ${area}`,
-      areaTitle: `Outdated setup in ${areaLabel(dir, titles)}`,
-      whatIsWrong: `${e.name} in ${area} is ${issueLabel(e.issue).toLowerCase()}.`,
-      nodeIds: [dir],
-      edgeId: null,
-      frameKind: "folder",
-      impact: 300,
-      item: makeItem({
-        id: `env:${dedupe}`,
-        issueKey: "env_drift",
-        severity: "warning",
-        visual: { kind: "status", item: e.name, badge: issueLabel(e.issue), tone: "warning" },
-        agentPrompt: formatIssueForAgent({
-          issueKey: "env_drift",
-          title: issueLabel(e.issue),
-          severity: "Warning",
-          locations: [`${e.file}:${e.line}`],
-          detail: e.name,
-        }),
-      }),
-    });
-  }
-
-  const seenDoc = new Set<string>();
-  for (const d of snapshot.doc_drift) {
-    const dedupe = `${d.doc}:${d.kind}:${d.target}`;
-    if (seenDoc.has(dedupe)) continue;
-    seenDoc.add(dedupe);
-    const area = areaLabel(d.doc, titles);
-    const dir = folderOf(d.doc);
-    entries.push({
-      groupKey: `folder:${dir}`,
-      singleTitle: `Outdated doc in ${area}`,
-      areaTitle: `Outdated setup in ${areaLabel(dir, titles)}`,
-      whatIsWrong: `A reference in ${area} points to a missing target.`,
-      nodeIds: [dir],
-      edgeId: null,
-      frameKind: "folder",
-      impact: 200,
-      item: makeItem({
-        id: `doc:${dedupe}`,
-        issueKey: "doc_drift",
-        severity: "warning",
-        visual: { kind: "broken_link", left: area, right: d.target, tag: d.kind },
-        agentPrompt: formatIssueForAgent({
-          issueKey: "doc_drift",
-          severity: "Warning",
-          locations: [`${d.doc}:${d.line}`],
-          detail: `${d.kind} -> ${d.target}`,
-        }),
-      }),
-    });
-  }
-}
-
 function collectRawEntries(
   snapshot: AtlasSnapshot,
   graph: AtlasGraph | null,
@@ -756,8 +481,7 @@ function collectRawEntries(
   const entries: RawEntry[] = [];
   appendUserRiskEntries(snapshot, graph, titles, entries);
   appendStructureEntries(snapshot, graph, titles, entries);
-  appendCoreAndWasteEntries(snapshot, graph, titles, entries);
-  appendOutdatedEntries(snapshot, titles, entries);
+  appendCoreAndWasteEntries(snapshot, titles, entries);
   return entries;
 }
 
@@ -872,12 +596,23 @@ export function countTourStopsByCategory(
     tangled: 0,
     fragile_core: 0,
     waste: 0,
-    outdated: 0,
   };
   for (const story of groupEntries(collectRawEntries(snapshot, null, EMPTY_TITLES))) {
     counts[story.categoryKey] += 1;
   }
   return counts;
+}
+
+export function countOverviewIssues(
+  snapshot: AtlasSnapshot,
+): Readonly<Record<OverviewGroupKey, number>> {
+  const nonSecretEnv = snapshot.env_drift.filter((e) => e.issue !== "public_secret").length;
+  return {
+    complexity: snapshot.complexity.length,
+    untested: snapshot.untested.length,
+    unused_code: snapshot.dead_symbols.length + snapshot.test_only.length,
+    outdated: snapshot.config_drift.length + nonSecretEnv + snapshot.doc_drift.length,
+  };
 }
 
 export function countTourSeverities(snapshot: AtlasSnapshot): {

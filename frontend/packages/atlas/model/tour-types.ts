@@ -1,5 +1,10 @@
 import type { AtlasGraph } from "../scene/types";
-import { type BusinessGroupKey, ISSUE_BUSINESS_META, type RealIssueKey } from "./business-copy";
+import {
+  type BusinessGroupKey,
+  categoryForIssueKey,
+  ISSUE_BUSINESS_META,
+  type RealIssueKey,
+} from "./business-copy";
 
 export type IssueVisual =
   | {
@@ -127,7 +132,7 @@ export function makeItem(input: {
   return {
     id: input.id,
     issueKey: input.issueKey,
-    categoryKey: meta.group,
+    categoryKey: categoryForIssueKey(input.issueKey).key,
     label: meta.label,
     severity: input.severity,
     visual: input.visual,

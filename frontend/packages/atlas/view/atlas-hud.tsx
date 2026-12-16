@@ -2,6 +2,7 @@ import { Button } from "@ui-sdk/react/button";
 
 interface AtlasHudProps {
   readonly activeCategoryLabel: string | null;
+  readonly activeOverviewLabel?: string | null | undefined;
   readonly tourIndex: number;
   readonly tourTotal: number;
   readonly onStepTour: (delta: 1 | -1) => void;
@@ -15,6 +16,7 @@ interface AtlasHudProps {
 export function AtlasHud(props: AtlasHudProps) {
   const {
     activeCategoryLabel,
+    activeOverviewLabel,
     tourIndex,
     tourTotal,
     onStepTour,
@@ -58,6 +60,10 @@ export function AtlasHud(props: AtlasHudProps) {
               <span className="atlas-hud-stats">0 issues · {activeCategoryLabel}</span>
             )}
           </div>
+        ) : activeOverviewLabel ? (
+          <span className="atlas-hud-stats">
+            {highlightedCount ?? 0} highlighted · {activeOverviewLabel}
+          </span>
         ) : highlightedCount !== null ? (
           <span className="atlas-hud-stats">
             {highlightedCount} {highlightedCount === 1 ? "match" : "matches"}

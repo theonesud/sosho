@@ -1,8 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { navigate, useRoute } from "../../../shell/frame/router";
-import { BUSINESS_GROUPS } from "../model/business-copy";
+import { BUSINESS_GROUPS, OVERVIEW_GROUPS } from "../model/business-copy";
 import { isAtlasRoute } from "../model/route";
-import { countTourStopsByCategory, formatTourPromptForAgent } from "../model/tour";
+import {
+  countOverviewIssues,
+  countTourStopsByCategory,
+  formatTourPromptForAgent,
+} from "../model/tour";
 import { useAtlas } from "./atlas-context";
 
 export function AtlasPane({ active }: { readonly active: boolean }) {
@@ -20,6 +24,8 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
     removeRepo,
     activeCategory,
     selectCategory,
+    activeOverview,
+    selectOverview,
   } = useAtlas();
   const [copied, setCopied] = useState(false);
 
@@ -31,6 +37,10 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
 
   const snapshot = state.kind === "ready" ? state.snapshot : null;
   const counts = useMemo(() => (snapshot ? countTourStopsByCategory(snapshot) : null), [snapshot]);
+  const overviewCounts = useMemo(
+    () => (snapshot ? countOverviewIssues(snapshot) : null),
+    [snapshot],
+  );
   const promptText = useMemo(
     () => (snapshot ? formatTourPromptForAgent(snapshot, activeCategory) : ""),
     [snapshot, activeCategory],
@@ -141,6 +151,32 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
           >
             {copied ? "Copied prompt" : "Copy prompt"}
           </button>
+          {overviewCounts ? (
+            <div className="atlas-view-list">
+              {OVERVIEW_GROUPS.map((group) => {
+                const count = overviewCounts[group.key];
+                const isActive = activeOverview === group.key;
+                return (
+                  <button
+                    key={group.key}
+                    type="button"
+                    className="atlas-nav-row"
+                    aria-pressed={isActive}
+                    data-active={isActive ? "" : undefined}
+                    onClick={() => selectOverview(group.key)}
+                  >
+                    <span className="atlas-unit-name">{group.title}</span>
+                    <span
+                      className="atlas-badge-count"
+                      data-tone={count > 0 ? group.tone : undefined}
+                    >
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
         </>
       ) : null}
     </div>

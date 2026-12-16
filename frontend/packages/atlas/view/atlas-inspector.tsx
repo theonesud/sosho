@@ -1,7 +1,13 @@
 import { Button } from "@ui-sdk/react/button";
 import { useMemo } from "react";
 import { FloatingPanel } from "../../../shell/inspector/floating-panel";
-import { formatIssueForAgent, healthVerdict, plainEdgeLabel } from "../model/business-copy";
+import {
+  formatIssueForAgent,
+  healthVerdict,
+  type OverviewGroupKey,
+  overviewByKey,
+  plainEdgeLabel,
+} from "../model/business-copy";
 import {
   countBucketErrors,
   countBucketFindings,
@@ -15,12 +21,14 @@ import type { IssueStory } from "../model/tour";
 import type { AtlasGraphEdge, AtlasGraphNode, AtlasIssueKey } from "../scene/types";
 import { CappedSection, IssueCard, IssueVisualBlock } from "./atlas-inspector-cards";
 import { EdgeDetails } from "./atlas-inspector-edge";
+import { OverviewIssuesPanel } from "./atlas-inspector-overview";
 
 interface AtlasInspectorProps {
   readonly snapshot: AtlasSnapshot;
   readonly findingsIndex: FindingsIndex;
   readonly activeIssues: ReadonlySet<AtlasIssueKey>;
   readonly activeStory?: IssueStory | null | undefined;
+  readonly activeOverview?: OverviewGroupKey | null | undefined;
   readonly node: AtlasGraphNode | null;
   readonly edge: AtlasGraphEdge | null;
   readonly nodeTitles: ReadonlyMap<string, string>;
@@ -816,6 +824,7 @@ export function AtlasInspector({
   findingsIndex,
   activeIssues,
   activeStory,
+  activeOverview,
   node,
   edge,
   nodeTitles,
@@ -848,6 +857,28 @@ export function AtlasInspector({
             </div>
           ))}
         </div>
+      </FloatingPanel>
+    );
+  }
+
+  if (activeOverview && !node && !edge) {
+    const meta = overviewByKey(activeOverview);
+    return (
+      <FloatingPanel
+        label="Overview checks"
+        badge={
+          <span className="atlas-pill" data-tone={meta.tone}>
+            Overview
+          </span>
+        }
+        title={<span>{meta.title}</span>}
+        onClose={onClose}
+      >
+        <OverviewIssuesPanel
+          snapshot={snapshot}
+          overviewKey={activeOverview}
+          onFocusNode={onFocusNode}
+        />
       </FloatingPanel>
     );
   }

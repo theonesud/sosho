@@ -255,12 +255,18 @@ describe("view graph filtering and matching", () => {
           f_line: 10,
         },
       ],
-      hidden_coupling: [
+      duplicates: [
         {
+          clone_id: 99,
+          lang: "ts",
+          tokens: 80,
+          lines: 12,
           file_a: "frontend/packages/workflow/b.ts",
+          start_a: 1,
+          end_a: 12,
           file_b: "backend/routes/workflow/a.py",
-          shared_commits: 4,
-          coupling_score: 0.7,
+          start_b: 1,
+          end_b: 12,
         },
       ],
     };

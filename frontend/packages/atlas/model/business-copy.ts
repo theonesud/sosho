@@ -14,7 +14,8 @@ import {
 import { isRealTypeDrift, issueLabel } from "./labels";
 import type { AtlasSnapshot } from "./schema";
 
-export type BusinessGroupKey = "live_risk" | "tangled" | "fragile_core" | "waste" | "outdated";
+export type BusinessGroupKey = "live_risk" | "tangled" | "fragile_core" | "waste";
+export type OverviewGroupKey = "complexity" | "untested" | "unused_code" | "outdated";
 
 export type RealIssueKey = Exclude<AtlasIssueKey, "all_issues">;
 
@@ -22,7 +23,7 @@ export interface IssueBusinessMeta {
   readonly key: RealIssueKey;
   readonly label: string;
   readonly tone: AtlasSeverity;
-  readonly group: BusinessGroupKey;
+  readonly group: BusinessGroupKey | OverviewGroupKey;
   readonly subtitle: string;
   readonly whyItMatters: string;
   readonly howToSolve: string;
@@ -250,19 +251,47 @@ export const BUSINESS_GROUPS: readonly BusinessGroupDef[] = [
     key: "tangled",
     title: "Tangled connections",
     tone: "danger",
-    items: ["arch_violations", "cycles", "hidden_coupling"],
+    items: ["arch_violations", "cycles"],
   },
   {
     key: "fragile_core",
     title: "Fragile core",
     tone: "warning",
-    items: ["god_modules", "complexity", "hotspots", "untested", "perf_issues", "a11y_issues"],
+    items: ["god_modules", "hotspots", "perf_issues", "a11y_issues"],
   },
   {
     key: "waste",
     title: "Waste and duplication",
     tone: "warning",
-    items: ["duplicates", "orphan_endpoint", "unused_code"],
+    items: ["duplicates", "orphan_endpoint"],
+  },
+];
+
+export interface OverviewGroupDef {
+  readonly key: OverviewGroupKey;
+  readonly title: string;
+  readonly tone: AtlasSeverity;
+  readonly items: readonly RealIssueKey[];
+}
+
+export const OVERVIEW_GROUPS: readonly OverviewGroupDef[] = [
+  {
+    key: "complexity",
+    title: "High complexity",
+    tone: "danger",
+    items: ["complexity"],
+  },
+  {
+    key: "untested",
+    title: "Untested code",
+    tone: "warning",
+    items: ["untested"],
+  },
+  {
+    key: "unused_code",
+    title: "Unused code",
+    tone: "warning",
+    items: ["unused_code"],
   },
   {
     key: "outdated",
@@ -280,6 +309,10 @@ const GROUP_BY_KEY = new Map<BusinessGroupKey, BusinessGroupDef>(
   BUSINESS_GROUPS.map((g) => [g.key, g]),
 );
 
+const OVERVIEW_BY_KEY = new Map<OverviewGroupKey, OverviewGroupDef>(
+  OVERVIEW_GROUPS.map((g) => [g.key, g]),
+);
+
 export function categoryByKey(key: BusinessGroupKey): BusinessGroupDef {
   return (
     GROUP_BY_KEY.get(key) ??
@@ -292,8 +325,30 @@ export function categoryByKey(key: BusinessGroupKey): BusinessGroupDef {
   );
 }
 
+export function overviewByKey(key: OverviewGroupKey): OverviewGroupDef {
+  return (
+    OVERVIEW_BY_KEY.get(key) ??
+    OVERVIEW_GROUPS[0] ?? {
+      key: "complexity",
+      title: "High complexity",
+      tone: "danger",
+      items: ["complexity"],
+    }
+  );
+}
+
+export function issueKeysForOverview(key: OverviewGroupKey | null): ReadonlySet<AtlasIssueKey> {
+  if (!key) return new Set();
+  return new Set(overviewByKey(key).items);
+}
+
 export function categoryForIssueKey(key: RealIssueKey): BusinessGroupDef {
-  return categoryByKey(ISSUE_BUSINESS_META[key].group);
+  const grp = ISSUE_BUSINESS_META[key].group;
+  return categoryByKey(
+    grp === "complexity" || grp === "untested" || grp === "unused_code" || grp === "outdated"
+      ? "fragile_core"
+      : grp,
+  );
 }
 
 export function issueKeysForCategory(key: BusinessGroupKey | null): ReadonlySet<AtlasIssueKey> {
@@ -311,17 +366,9 @@ export function categoryIssueCounts(
       counts.public_secret +
       counts.security_issues +
       counts.prod_errors,
-    tangled: counts.arch_violations + counts.cycles + counts.hidden_coupling,
-    fragile_core:
-      counts.god_modules +
-      counts.complexity +
-      counts.hotspots +
-      counts.untested +
-      counts.perf_issues +
-      counts.a11y_issues,
-    waste: counts.duplicates + counts.orphan_endpoint + counts.unused_code,
-    outdated:
-      counts.config_drift + Math.max(0, counts.env_drift - counts.public_secret) + counts.doc_drift,
+    tangled: counts.arch_violations + counts.cycles,
+    fragile_core: counts.god_modules + counts.hotspots + counts.perf_issues + counts.a11y_issues,
+    waste: counts.duplicates + counts.orphan_endpoint,
   };
 }
 

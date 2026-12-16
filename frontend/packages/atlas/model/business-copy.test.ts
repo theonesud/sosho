@@ -137,10 +137,9 @@ describe("atlas business copy and agent export", () => {
     expect(filtered).toContain("# Filtered Atlas Fix Brief");
     expect(filtered).toContain("GET /api/missing");
 
-    expect(BUSINESS_GROUPS).toHaveLength(5);
-    expect(PRIMARY_BUSINESS_KEYS).toHaveLength(20);
+    expect(BUSINESS_GROUPS).toHaveLength(4);
+    expect(PRIMARY_BUSINESS_KEYS).toHaveLength(13);
     expect(PRIMARY_BUSINESS_KEYS).toContain("public_secret");
-    expect(PRIMARY_BUSINESS_KEYS).toContain("complexity");
     expect(PRIMARY_BUSINESS_KEYS).toContain("security_issues");
     expect(PRIMARY_BUSINESS_KEYS).toContain("prod_errors");
     expect(issueKeysForCategory("live_risk")).toEqual(
@@ -173,10 +172,9 @@ describe("atlas business copy and agent export", () => {
     });
     expect(catCounts).toEqual({
       live_risk: 7,
-      tangled: 3,
-      fragile_core: 10,
-      waste: 4,
-      outdated: 4,
+      tangled: 1,
+      fragile_core: 5,
+      waste: 2,
     });
   });
 });

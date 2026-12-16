@@ -4,7 +4,7 @@ import { frameQueue } from "../../../shell/canvas/camera";
 import { isTextTarget } from "../../../shell/canvas/camera-input";
 import type { Rect } from "../../../shell/canvas/scene";
 import type { RouteBase } from "../../../shell/package";
-import { categoryByKey } from "../model/business-copy";
+import { categoryByKey, overviewByKey } from "../model/business-copy";
 import { buildFindingsIndex } from "../model/findings-index";
 import { type AtlasRoute, isAtlasRoute } from "../model/route";
 import type { AtlasSnapshot } from "../model/schema";
@@ -67,8 +67,10 @@ function AtlasReady({
 }) {
   const {
     activeCategory,
+    activeOverview,
     activeIssues,
     clearCategory,
+    clearOverview,
     tourActive,
     tourIndex,
     setTourTotal,
@@ -189,7 +191,8 @@ function AtlasReady({
     return [];
   }, [activeStory, visibleEdges, edgeById]);
 
-  const panelOpen = activeStory !== null || activeNode !== null || activeEdge !== null;
+  const panelOpen =
+    activeStory !== null || activeOverview !== null || activeNode !== null || activeEdge !== null;
 
   useEffect(() => {
     setTourTotal(stories.length);
@@ -261,6 +264,13 @@ function AtlasReady({
   }, [activeStory, tourIndex, frameStory, index]);
 
   useEffect(() => {
+    if (!activeOverview) return;
+    setSelectedNodeId(null);
+    setSelectedEdgeId(null);
+    probe.current?.fit();
+  }, [activeOverview]);
+
+  useEffect(() => {
     if (!tourActive || stories.length === 0) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (isTextTarget(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
@@ -284,18 +294,21 @@ function AtlasReady({
   }, [tourActive, stories.length, stepTour, clearCategory]);
 
   const focusNode = (id: string) => {
+    clearOverview();
     setSelectedNodeId(id);
     setSelectedEdgeId(null);
     focusRectFor(id);
   };
 
   const activeCategoryLabel = activeCategory ? categoryByKey(activeCategory).title : null;
+  const activeOverviewLabel = activeOverview ? overviewByKey(activeOverview).title : null;
   const layoutKey = `all:${tidyNonce}`;
 
   return (
     <div className="editor atlas-stage">
       <AtlasHud
         activeCategoryLabel={activeCategoryLabel}
+        activeOverviewLabel={activeOverviewLabel}
         tourIndex={tourIndex}
         tourTotal={stories.length}
         onStepTour={stepTour}
@@ -324,16 +337,19 @@ function AtlasReady({
         onTidy={() => setTidyNonce((n) => n + 1)}
         onSelectNode={(id) => {
           clearCategory();
+          clearOverview();
           setSelectedNodeId(id);
           setSelectedEdgeId(null);
         }}
         onSelectEdge={(id) => {
           clearCategory();
+          clearOverview();
           setSelectedEdgeId(id);
           setSelectedNodeId(null);
         }}
         onClear={() => {
           clearCategory();
+          clearOverview();
           setSelectedNodeId(null);
           setSelectedEdgeId(null);
         }}
@@ -344,6 +360,7 @@ function AtlasReady({
           findingsIndex={findingsIndex}
           activeIssues={activeIssues}
           activeStory={activeStory}
+          activeOverview={activeOverview}
           node={activeNode}
           edge={activeEdge}
           nodeTitles={nodeTitles}
@@ -351,6 +368,7 @@ function AtlasReady({
           onFrameNode={focusRectFor}
           onClose={() => {
             clearCategory();
+            clearOverview();
             setSelectedNodeId(null);
             setSelectedEdgeId(null);
           }}
