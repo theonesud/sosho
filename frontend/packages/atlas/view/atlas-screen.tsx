@@ -14,7 +14,11 @@ import {
   countTourSeverities,
   type IssueStory,
 } from "../model/tour";
-import { buildGraphRenderIndex } from "../scene/hit-index";
+import {
+  buildGraphRenderIndex,
+  type GraphRenderIndex,
+  refreshGraphRenderIndex,
+} from "../scene/hit-index";
 import { buildRawAtlasData } from "../scene/layout";
 import { buildAtlasGraphFromSim, type PhysicsSimulation } from "../scene/physics";
 import type { AtlasGraph } from "../scene/types";
@@ -32,8 +36,9 @@ import { AtlasInspector } from "./atlas-inspector";
 function useLivePhysics(
   sim: PhysicsSimulation,
   settledGraph: AtlasGraph,
-): { readonly graph: AtlasGraph; readonly wake: () => void } {
+): { readonly graph: AtlasGraph; readonly settled: boolean; readonly wake: () => void } {
   const [graph, setGraph] = useState<AtlasGraph>(settledGraph);
+  const [settled, setSettled] = useState(true);
   const simRef = useRef(sim);
   simRef.current = sim;
   const queueRef = useRef<ReturnType<typeof frameQueue<number>> | null>(null);
@@ -42,25 +47,29 @@ function useLivePhysics(
     queueRef.current = frameQueue<number>(() => {
       const current = simRef.current;
       const active = current.step();
+      const isIdle = !active && !current.isPinned();
       setGraph(buildAtlasGraphFromSim(current));
-      if (active || current.isPinned()) {
+      setSettled(isIdle);
+      if (!isIdle) {
         queueRef.current?.push(0);
       }
     });
   }
 
   const startLoop = useCallback(() => {
+    setSettled(false);
     queueRef.current?.push(0);
   }, []);
 
   useEffect(() => {
     setGraph(settledGraph);
+    setSettled(true);
     return () => {
       queueRef.current?.cancel();
     };
   }, [settledGraph]);
 
-  return { graph, wake: startLoop };
+  return { graph, settled, wake: startLoop };
 }
 
 function AtlasReady({
@@ -124,9 +133,21 @@ function AtlasReady({
     return entry;
   }, [rawData, tidyNonce]);
 
-  const { graph, wake: wakePhysics } = useLivePhysics(sim, settledGraph);
+  const { graph, settled, wake: wakePhysics } = useLivePhysics(sim, settledGraph);
 
-  const index = useMemo(() => buildGraphRenderIndex(graph), [graph]);
+  const prevIndexRef = useRef<{
+    readonly sim: PhysicsSimulation;
+    readonly index: GraphRenderIndex;
+  } | null>(null);
+  const index = useMemo(() => {
+    const cached = prevIndexRef.current;
+    const next =
+      cached && cached.sim === sim
+        ? refreshGraphRenderIndex(cached.index, graph, settled)
+        : buildGraphRenderIndex(graph);
+    prevIndexRef.current = { sim, index: next };
+    return next;
+  }, [sim, graph, settled]);
   const nodeTitles = useMemo(() => new Map(graph.nodes.map((n) => [n.id, n.title])), [graph.nodes]);
 
   const focusRectFor = useCallback(

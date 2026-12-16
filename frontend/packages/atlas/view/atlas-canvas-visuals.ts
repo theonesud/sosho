@@ -620,6 +620,59 @@ export function drawSymbolShape(
   }
 }
 
+export function healthColor(
+  severity: AtlasSeverity,
+  palette: { readonly statusFailed: string; readonly statusWaiting: string },
+  fallback: string,
+): string {
+  if (severity === "danger") return palette.statusFailed;
+  if (severity === "warning") return palette.statusWaiting;
+  return fallback;
+}
+
+export function focusStrokeColor(
+  severity: AtlasSeverity,
+  palette: { readonly statusFailed: string; readonly statusWaiting: string },
+): string {
+  if (severity === "danger") return palette.statusFailed;
+  if (severity === "warning") return palette.statusWaiting;
+  return "oklch(0.76 0.05 210 / 0.48)";
+}
+
+export interface CanvasPalette {
+  readonly canvasBg: string;
+  readonly surface1: string;
+  readonly surface2: string;
+  readonly line2: string;
+  readonly text1: string;
+  readonly text2: string;
+  readonly text3: string;
+  readonly statusRunning: string;
+  readonly statusWaiting: string;
+  readonly statusFailed: string;
+}
+
+function cssVar(styles: CSSStyleDeclaration, name: string, fallback: string): string {
+  const val = styles.getPropertyValue(name).trim();
+  return val || fallback;
+}
+
+export function readCanvasPalette(element: HTMLElement): CanvasPalette {
+  const styles = getComputedStyle(element);
+  return {
+    canvasBg: cssVar(styles, "--canvas-bg", "#14161a"),
+    surface1: cssVar(styles, "--surface-1", "#1c1f26"),
+    surface2: cssVar(styles, "--surface-2", "#242832"),
+    line2: cssVar(styles, "--line-2", "rgba(255,255,255,0.12)"),
+    text1: cssVar(styles, "--text-1", "#f3f4f6"),
+    text2: cssVar(styles, "--text-2", "#c4c9d4"),
+    text3: cssVar(styles, "--text-3", "#8b93a6"),
+    statusRunning: cssVar(styles, "--status-running", "#5eb8ff"),
+    statusWaiting: cssVar(styles, "--status-waiting", "#e5b84b"),
+    statusFailed: cssVar(styles, "--status-failed", "#f06a5a"),
+  };
+}
+
 export class LabelPlacer {
   private readonly placed: {
     readonly x: number;

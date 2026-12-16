@@ -27,6 +27,7 @@ import { type GraphRenderIndex, hitTestScene } from "../scene/hit-index";
 import { ROOT_ID } from "../scene/layout";
 import type { PhysicsSimulation } from "../scene/physics";
 import type { AtlasGraph, AtlasGraphEdge, AtlasGraphNode, AtlasIssueKey } from "../scene/types";
+import { StaticSceneCache } from "./atlas-canvas-cache";
 import {
   type ActiveFluidWave,
   type CanvasPalette,
@@ -143,6 +144,19 @@ interface RawFluidWave {
   targetStirY: number;
 }
 
+const objIds = new WeakMap<object, number>();
+let nextObjId = 1;
+function refId(obj: object | null | undefined): number {
+  if (!obj) return 0;
+  let id = objIds.get(obj);
+  if (!id) {
+    id = nextObjId;
+    nextObjId += 1;
+    objIds.set(obj, id);
+  }
+  return id;
+}
+
 function useJellyCanvas(
   canvasRef: RefObject<HTMLCanvasElement | null>,
   folderLabelsRef: RefObject<readonly PlacedFolderLabel[]>,
@@ -152,8 +166,15 @@ function useJellyCanvas(
 ): {
   readonly triggerJiggle: (nodeId: string, amp?: number, dirX?: number, dirY?: number) => void;
   readonly stirCell: (nodeId: string, vx: number, vy: number) => void;
+  readonly paintWithView: (nextView: View) => void;
 } {
   const wavesRef = useRef<RawFluidWave[]>([]);
+  const staticCacheRef = useRef<StaticSceneCache | null>(null);
+  if (!staticCacheRef.current) staticCacheRef.current = new StaticSceneCache();
+  const liveViewRef = useRef<View>(state.view);
+  liveViewRef.current = state.view;
+  const cameraMovingRef = useRef(false);
+  const settleTimerRef = useRef<number | null>(null);
   const latestRef = useRef({ palette, size, state });
   latestRef.current = { palette, size, state };
   const animQueueRef = useRef<ReturnType<typeof frameQueue<number>> | null>(null);
@@ -216,13 +237,32 @@ function useJellyCanvas(
       const shouldAnimate = !reduced && (edgeActive || cellPulse);
       const pulsePhase = shouldAnimate ? (now / 1000) * 0.45 : 0;
 
+      const cacheKey = [
+        refId(st.graph),
+        refId(pal),
+        st.selectedNodeId ?? "",
+        st.hoveredNodeId ?? "",
+        st.selectedEdgeId ?? "",
+        st.hoveredEdgeId ?? "",
+        refId(st.activeIssues),
+        refId(st.storyNodeIds),
+        refId(st.directMatchedNodes),
+        refId(st.highlightedNodes),
+        refId(st.visibleEdges),
+      ].join(":");
+
       folderLabelsRef.current = drawAtlasScene(ctx, {
         ...st,
+        view: liveViewRef.current,
         width: sz.width,
         height: sz.height,
         palette: pal,
         waves: activeWaves.length > 0 ? activeWaves : undefined,
         pulsePhase,
+        staticCache: activeWaves.length === 0 ? (staticCacheRef.current ?? undefined) : undefined,
+        cacheKey,
+        cameraMoving: cameraMovingRef.current,
+        dpr,
       });
 
       if (activeWaves.length > 0 || shouldAnimate) {
@@ -241,8 +281,26 @@ function useJellyCanvas(
   });
 
   useEffect(() => {
-    return () => animQueueRef.current?.cancel();
+    return () => {
+      animQueueRef.current?.cancel();
+      if (settleTimerRef.current !== null) window.clearTimeout(settleTimerRef.current);
+    };
   }, []);
+
+  const paintWithView = useCallback(
+    (nextView: View) => {
+      liveViewRef.current = nextView;
+      cameraMovingRef.current = true;
+      if (settleTimerRef.current !== null) window.clearTimeout(settleTimerRef.current);
+      settleTimerRef.current = window.setTimeout(() => {
+        settleTimerRef.current = null;
+        cameraMovingRef.current = false;
+        paintFrame(performance.now());
+      }, 110);
+      paintFrame(performance.now());
+    },
+    [paintFrame],
+  );
 
   const triggerJiggle = useCallback((nodeId: string, amp = 1, dirX = 0.65, dirY = -0.75) => {
     if (typeof window === "undefined" || nodeId === ROOT_ID) return;
@@ -299,7 +357,7 @@ function useJellyCanvas(
     animQueueRef.current?.push(performance.now());
   }, []);
 
-  return { triggerJiggle, stirCell };
+  return { triggerJiggle, stirCell, paintWithView };
 }
 
 function clampTooltipPos(
@@ -606,12 +664,21 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
   const folderLabelsRef = useRef<readonly PlacedFolderLabel[]>([]);
   const size = useCanvasSize(wrapRef);
   const palette = useCanvasPalette(wrapRef);
-  const hooks = useRef<CameraHooks>({ onContext: () => undefined, onDismiss: () => undefined });
+  const hooks = useRef<CameraHooks>({
+    onContext: () => undefined,
+    onDismiss: () => undefined,
+    onViewChange: (nextView) => jellyRef.current.paintWithView(nextView),
+  });
   const camera = useCamera(wrapRef, graph.scene, panelOpen, hooks, layoutKey, ATLAS_ZOOM);
   const jellyRef = useRef<{
     triggerJiggle: (id: string, amp?: number, dirX?: number, dirY?: number) => void;
     stirCell: (id: string, vx: number, vy: number) => void;
-  }>({ triggerJiggle: () => undefined, stirCell: () => undefined });
+    paintWithView: (nextView: View) => void;
+  }>({
+    triggerJiggle: () => undefined,
+    stirCell: () => undefined,
+    paintWithView: () => undefined,
+  });
 
   useEffect(() => {
     if (!probe) return;

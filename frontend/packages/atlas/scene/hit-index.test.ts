@@ -5,6 +5,7 @@ import {
   hitTestHullIndexed,
   hitTestScene,
   hitTestSymbol,
+  refreshGraphRenderIndex,
 } from "./hit-index";
 import { buildRawAtlasData, buildUnifiedGraph, ROOT_ID } from "./layout";
 import type { AtlasGraph, AtlasGraphNode, AtlasHull } from "./types";
@@ -267,5 +268,21 @@ describe("hitTestScene and spatial index", () => {
     const edgePt = { x: shellHull.bounds.x + 8, y: shellHull.center.y };
     const hit = hitTestHullIndexed(index, edgePt);
     expect(hit?.id).toBe("frontend/shell");
+
+    const movedNodes = graph.nodes.map((n) =>
+      n.id === "frontend/shell/cam.ts"
+        ? { ...n, rect: { ...n.rect, x: n.rect.x + 40, y: n.rect.y + 40 } }
+        : n,
+    );
+    const movedGraph: AtlasGraph = { ...graph, nodes: movedNodes };
+    const dragIndex = refreshGraphRenderIndex(index, movedGraph, false);
+    expect(dragIndex.neighborsById).toBe(index.neighborsById);
+    expect(dragIndex.fileHullGrid).toBe(index.fileHullGrid);
+    expect(dragIndex.nodeById.get("frontend/shell/cam.ts")?.rect.x).toBe(
+      (index.nodeById.get("frontend/shell/cam.ts")?.rect.x ?? 0) + 40,
+    );
+
+    const settledIndex = refreshGraphRenderIndex(dragIndex, movedGraph, true);
+    expect(settledIndex.fileHullGrid).not.toBe(index.fileHullGrid);
   });
 });

@@ -16,34 +16,26 @@ import type {
   AtlasSeverity,
   AtlasZoomScale,
 } from "../scene/types";
+import { getHullPath, type StaticSceneCache } from "./atlas-canvas-cache";
 import {
   activeIssueAccent,
+  type CanvasPalette,
   drawDiagonalHatch,
   drawEdgeRoleTag,
   drawEdgeVisual,
   drawHullLod,
   drawSymbolShape,
+  focusStrokeColor,
+  healthColor,
   LabelPlacer,
   paintFileCellVisual,
   primaryCellVisual,
+  readCanvasPalette,
   visualFillColor,
   visualStrokeColor,
 } from "./atlas-canvas-visuals";
 
-export { scaleForZoom };
-
-export interface CanvasPalette {
-  readonly canvasBg: string;
-  readonly surface1: string;
-  readonly surface2: string;
-  readonly line2: string;
-  readonly text1: string;
-  readonly text2: string;
-  readonly text3: string;
-  readonly statusRunning: string;
-  readonly statusWaiting: string;
-  readonly statusFailed: string;
-}
+export { type CanvasPalette, readCanvasPalette, scaleForZoom };
 
 export interface CellJiggle {
   readonly dx: number;
@@ -87,43 +79,14 @@ export interface DrawState {
   readonly storyNodeIds?: ReadonlySet<string> | null | undefined;
   readonly pulsePhase?: number | undefined;
   readonly waves?: readonly ActiveFluidWave[] | undefined;
+  readonly staticCache?: StaticSceneCache | undefined;
+  readonly cacheKey?: string | undefined;
+  readonly cameraMoving?: boolean | undefined;
+  readonly dpr?: number | undefined;
 }
 
 const NEUTRAL_STROKE = "oklch(0.72 0.01 260)";
 const NEUTRAL_FILL = "oklch(0.30 0.01 260)";
-
-function cssVar(styles: CSSStyleDeclaration, name: string, fallback: string): string {
-  const val = styles.getPropertyValue(name).trim();
-  return val || fallback;
-}
-
-export function readCanvasPalette(element: HTMLElement): CanvasPalette {
-  const styles = getComputedStyle(element);
-  return {
-    canvasBg: cssVar(styles, "--canvas-bg", "#14161a"),
-    surface1: cssVar(styles, "--surface-1", "#1c1f26"),
-    surface2: cssVar(styles, "--surface-2", "#242832"),
-    line2: cssVar(styles, "--line-2", "rgba(255,255,255,0.12)"),
-    text1: cssVar(styles, "--text-1", "#f3f4f6"),
-    text2: cssVar(styles, "--text-2", "#c4c9d4"),
-    text3: cssVar(styles, "--text-3", "#8b93a6"),
-    statusRunning: cssVar(styles, "--status-running", "#5eb8ff"),
-    statusWaiting: cssVar(styles, "--status-waiting", "#e5b84b"),
-    statusFailed: cssVar(styles, "--status-failed", "#f06a5a"),
-  };
-}
-
-function healthColor(severity: AtlasSeverity, palette: CanvasPalette, fallback: string): string {
-  if (severity === "danger") return palette.statusFailed;
-  if (severity === "warning") return palette.statusWaiting;
-  return fallback;
-}
-
-function focusStrokeColor(severity: AtlasSeverity, palette: CanvasPalette): string {
-  if (severity === "danger") return palette.statusFailed;
-  if (severity === "warning") return palette.statusWaiting;
-  return "oklch(0.76 0.05 210 / 0.48)";
-}
 interface WorldViewport {
   readonly minX: number;
   readonly minY: number;
@@ -299,18 +262,21 @@ function strokeCellMembrane(
   lineWidth: number,
   isSelected: boolean,
   isSoft: boolean,
+  path?: Path2D | null,
 ): void {
   if (isSelected || isSoft) {
     const prevAlpha = ctx.globalAlpha;
     ctx.globalAlpha = prevAlpha * (isSelected ? 0.18 : 0.06);
     ctx.strokeStyle = stroke;
     ctx.lineWidth = lineWidth * 2.8;
-    ctx.stroke();
+    if (path) ctx.stroke(path);
+    else ctx.stroke();
     ctx.globalAlpha = prevAlpha;
   }
   ctx.strokeStyle = stroke;
   ctx.lineWidth = lineWidth;
-  ctx.stroke();
+  if (path) ctx.stroke(path);
+  else ctx.stroke();
 }
 
 function viscousWave(amp: number, dt: number, massDrag: number): number {
@@ -438,18 +404,21 @@ function drawFolderHull(
   const invK = 1 / Math.max(0.15, state.view.k);
   const sev = state.index.nodeById.get(hull.id)?.severity ?? hull.severity;
   const jiggle = evaluateWaveForItem(hull.id, hull.parentId, hull.center, hull.bounds.width, state);
-  traceSmoothContainer(ctx, hull.points, hull.center, jiggle);
+  const path = jiggle ? null : getHullPath(hull);
+  if (!path) traceSmoothContainer(ctx, hull.points, hull.center, jiggle);
 
   const fillAlpha = depth <= 1 ? 0.14 : 0.1;
   const filterVisual = isSoft || isSelected ? activeIssueAccent(state.activeIssues) : null;
   ctx.fillStyle = `oklch(0.15 0.008 255 / ${fillAlpha})`;
-  ctx.fill();
+  if (path) ctx.fill(path);
+  else ctx.fill();
   const tintAlpha = isSelected ? 0.06 : isSoft ? 0.04 : sev === "danger" ? 0.03 : 0;
   if (tintAlpha > 0) {
     ctx.fillStyle = filterVisual
       ? visualFillColor(filterVisual, tintAlpha)
       : cellFillColor(sev, tintAlpha);
-    ctx.fill();
+    if (path) ctx.fill(path);
+    else ctx.fill();
   }
 
   const stroke = filterVisual
@@ -458,7 +427,7 @@ function drawFolderHull(
       ? focusStrokeColor(sev, state.palette)
       : cellMembraneColor(sev, sev === "ok" ? (depth <= 1 ? 0.42 : 0.3) : 0.55);
   const lw = (isSelected ? 2.3 : isSoft ? 1.45 : depth === 1 ? 1.3 : 1.05) * invK;
-  strokeCellMembrane(ctx, stroke, lw, isSelected, isSoft);
+  strokeCellMembrane(ctx, stroke, lw, isSelected, isSoft, path);
 }
 
 function drawSymbolContainerHull(
@@ -471,9 +440,11 @@ function drawSymbolContainerHull(
   const invK = 1 / Math.max(0.25, state.view.k);
   const sev = state.index.nodeById.get(hull.id)?.severity ?? "ok";
   const jiggle = evaluateWaveForItem(hull.id, hull.parentId, hull.center, hull.bounds.width, state);
-  traceSmoothContainer(ctx, hull.points, hull.center, jiggle);
+  const path = jiggle ? null : getHullPath(hull);
+  if (!path) traceSmoothContainer(ctx, hull.points, hull.center, jiggle);
   ctx.fillStyle = cellFillColor(sev, 0.38);
-  ctx.fill();
+  if (path) ctx.fill(path);
+  else ctx.fill();
   const stroke =
     isSelected || isSoft
       ? focusStrokeColor(sev, state.palette)
@@ -484,6 +455,7 @@ function drawSymbolContainerHull(
     (isSelected ? 2.2 : isSoft ? 1.7 : 1.1) * invK,
     isSelected,
     isSoft,
+    path,
   );
 }
 
@@ -966,26 +938,61 @@ function drawScreenLabels(
   return folderLabels;
 }
 
+function drawWorldLayer(
+  ctx: CanvasRenderingContext2D,
+  state: DrawState,
+  spotlight: ReadonlySet<string> | null,
+  scale: AtlasZoomScale,
+  view: View,
+  width: number,
+  height: number,
+): void {
+  const vp = worldViewport(view, width, height, 60 / Math.max(0.1, view.k));
+  const localState = view === state.view ? state : { ...state, view };
+  ctx.save();
+  ctx.fillStyle = state.palette.canvasBg;
+  ctx.fillRect(0, 0, width, height);
+  ctx.translate(view.x, view.y);
+  ctx.scale(view.k, view.k);
+  drawHulls(ctx, localState, spotlight, scale, vp);
+  drawDepEdges(ctx, localState, vp);
+  drawSymbols(ctx, localState, spotlight, scale, vp);
+  ctx.restore();
+}
+
 export function drawAtlasScene(
   ctx: CanvasRenderingContext2D,
   state: DrawState,
 ): readonly PlacedFolderLabel[] {
-  const { view, width, height, palette } = state;
+  const { view, width, height, palette, staticCache, cacheKey, cameraMoving, dpr } = state;
   const scale = scaleForZoom(view.k);
   const spotlight = computeSpotlightSet(state);
-  const vp = worldViewport(view, width, height, 60 / Math.max(0.1, view.k));
+
+  if (staticCache && cacheKey && state.graph.hulls.length > 300) {
+    if (cameraMoving && staticCache.tryBlit(ctx, view, width, height, cacheKey)) {
+      return drawScreenLabels(ctx, state, spotlight, scale);
+    }
+    if (!cameraMoving) {
+      staticCache.capture(
+        view,
+        width,
+        height,
+        dpr ?? 1,
+        cacheKey,
+        (offCtx, offView, offW, offH) => {
+          drawWorldLayer(offCtx, state, spotlight, scaleForZoom(offView.k), offView, offW, offH);
+        },
+      );
+    }
+  } else if (staticCache) {
+    staticCache.clear();
+  }
 
   ctx.save();
   ctx.fillStyle = palette.canvasBg;
   ctx.fillRect(0, 0, width, height);
-
-  ctx.translate(view.x, view.y);
-  ctx.scale(view.k, view.k);
-
-  drawHulls(ctx, state, spotlight, scale, vp);
-  drawDepEdges(ctx, state, vp);
-  drawSymbols(ctx, state, spotlight, scale, vp);
   ctx.restore();
+  drawWorldLayer(ctx, state, spotlight, scale, view, width, height);
 
   return drawScreenLabels(ctx, state, spotlight, scale);
 }

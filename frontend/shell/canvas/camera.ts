@@ -209,6 +209,7 @@ export interface CameraHooks {
     target: EventTarget | null,
   ) => void;
   readonly onDismiss: () => void;
+  readonly onViewChange?: (view: View) => void;
 }
 
 export type EdgeScroll = (pointer: () => Point | null, onTick: () => void) => () => void;
@@ -491,7 +492,30 @@ export function useCamera(
 ): Camera {
   const [view, setView] = useState<View>({ x: 0, y: 0, k: 1 });
   const [panning, setPanning] = useState(false);
-  const motion = useMotion(setView);
+  const settleTimer = useRef<number | null>(null);
+  const applyView = useCallback(
+    (next: View) => {
+      const onViewChange = hooks.current.onViewChange;
+      if (!onViewChange) {
+        setView(next);
+        return;
+      }
+      onViewChange(next);
+      if (settleTimer.current !== null) window.clearTimeout(settleTimer.current);
+      settleTimer.current = window.setTimeout(() => {
+        settleTimer.current = null;
+        setView(next);
+      }, 140);
+    },
+    [hooks],
+  );
+  useEffect(
+    () => () => {
+      if (settleTimer.current !== null) window.clearTimeout(settleTimer.current);
+    },
+    [],
+  );
+  const motion = useMotion(applyView);
   const moved = useRef(false);
   const fitted = useRef(false);
   const latest = useRef({ scene, panelOpen });

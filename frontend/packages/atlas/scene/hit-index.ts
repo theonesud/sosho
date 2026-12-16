@@ -237,6 +237,74 @@ export function buildGraphRenderIndex(graph: AtlasGraph): GraphRenderIndex {
   };
 }
 
+export function refreshGraphRenderIndex(
+  prev: GraphRenderIndex,
+  graph: AtlasGraph,
+  rebuildSpatial: boolean,
+): GraphRenderIndex {
+  const hullById = new Map<string, AtlasHull>();
+  const folderHulls: AtlasHull[] = [];
+  const fileHulls: AtlasHull[] = [];
+  const symbolContainerHulls: AtlasHull[] = [];
+  const fileHullGrid = rebuildSpatial ? new Map<string, AtlasHull[]>() : null;
+
+  for (const hull of graph.hulls) {
+    hullById.set(hull.id, hull);
+    if (hull.kind === "folder") {
+      folderHulls.push(hull);
+    } else if (hull.kind === "file") {
+      fileHulls.push(hull);
+      if (fileHullGrid) insertRectCells(fileHullGrid, hull.bounds, HULL_CELL, hull);
+    } else {
+      symbolContainerHulls.push(hull);
+    }
+  }
+  folderHulls.sort((a, b) => {
+    const da = a.depth ?? 0;
+    const db = b.depth ?? 0;
+    if (da !== db) return da - db;
+    return b.bounds.width * b.bounds.height - a.bounds.width * a.bounds.height;
+  });
+  fileHulls.sort((a, b) => b.bounds.width * b.bounds.height - a.bounds.width * a.bounds.height);
+  symbolContainerHulls.sort(
+    (a, b) => b.bounds.width * b.bounds.height - a.bounds.width * a.bounds.height,
+  );
+
+  const nodeById = new Map<string, AtlasGraphNode>();
+  const symbolNodes: AtlasGraphNode[] = [];
+  const symbolGrid = rebuildSpatial ? new Map<string, AtlasGraphNode[]>() : null;
+  for (const node of graph.nodes) {
+    nodeById.set(node.id, node);
+    if (node.kind !== "folder" && node.kind !== "file" && !hullById.has(node.id)) {
+      symbolNodes.push(node);
+      if (symbolGrid) insertRectCells(symbolGrid, node.rect, SYMBOL_CELL, node);
+    }
+  }
+
+  const curveByEdgeId = new Map<string, CurvePoints>();
+  for (const edge of graph.depEdges) {
+    const fn = nodeById.get(edge.from);
+    const tn = nodeById.get(edge.to);
+    if (fn && tn) curveByEdgeId.set(edge.id, edgeCurve(fn.rect, tn.rect));
+  }
+
+  return {
+    nodeById,
+    hullById,
+    folderHulls,
+    fileHulls,
+    symbolContainerHulls,
+    symbolNodes,
+    neighborsById: prev.neighborsById,
+    edgesByNodeId: prev.edgesByNodeId,
+    edgesByContainerId: prev.edgesByContainerId,
+    memberSetByHullId: prev.memberSetByHullId,
+    curveByEdgeId,
+    symbolGrid: symbolGrid ?? prev.symbolGrid,
+    fileHullGrid: fileHullGrid ?? prev.fileHullGrid,
+  };
+}
+
 export function hitTestSymbol(
   index: GraphRenderIndex,
   point: Point,
