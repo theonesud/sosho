@@ -573,7 +573,7 @@ function drawHulls(
     const isSoft = hull.id === hoveredNodeId || (directMatchedNodes?.has(hull.id) ?? false);
     const screenSize = Math.max(hull.bounds.width, hull.bounds.height) * state.view.k;
 
-    if (!isSelected && screenSize < (isFolder ? 18 : 14)) {
+    if (!isSelected && screenSize < (isFolder ? 8 : 9)) {
       const node = index.nodeById.get(hull.id);
       const sev = node?.severity ?? hull.severity;
       const stroke = isFolder

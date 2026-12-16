@@ -163,7 +163,7 @@ function useJellyCanvas(
       const canvas = canvasRef.current;
       const { palette: pal, size: sz, state: st } = latestRef.current;
       if (!canvas || !pal || sz.width <= 0 || sz.height <= 0) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, st.graph.hulls.length > 600 ? 1.5 : 2);
+      const dpr = window.devicePixelRatio || 1;
       const tw = Math.round(sz.width * dpr);
       const th = Math.round(sz.height * dpr);
       if (canvas.width !== tw) canvas.width = tw;

@@ -660,13 +660,18 @@ export function drawHullLod(
 ): void {
   if (!isFolder && screenSize < 2.5 && !isSoft && sev === "ok") return;
   ctx.globalAlpha = isActive ? (isSoft ? 0.95 : sev === "ok" ? 0.55 : 0.85) : 0.2;
+  const cx = bounds.x + bounds.width / 2;
+  const cy = bounds.y + bounds.height / 2;
+  const r = Math.max(1.5, Math.min(bounds.width, bounds.height) * 0.44);
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
   if (isFolder) {
     ctx.strokeStyle = membraneStroke;
     ctx.lineWidth = 1 / Math.max(0.15, viewK);
-    ctx.strokeRect(bounds.x, bounds.y, bounds.width, bounds.height);
+    ctx.stroke();
     return;
   }
   const visual = primaryCellVisual(node, activeIssues, showTechnical);
   ctx.fillStyle = visual ? visualStrokeColor(visual) : membraneStroke;
-  ctx.fillRect(bounds.x, bounds.y, bounds.width, bounds.height);
+  ctx.fill();
 }
