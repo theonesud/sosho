@@ -127,8 +127,18 @@ function AtlasReady({
     (id: string) => {
       const target = index.nodeById.get(id);
       if (!target) return;
-      if (index.hullById.has(id)) probe.current?.fitRect(target.rect);
-      else probe.current?.centerOn(target.rect, 1.15);
+      if (index.hullById.has(id)) {
+        const r = target.rect;
+        const pad = Math.max(180, Math.max(r.width, r.height) * 0.55);
+        probe.current?.fitRect({
+          x: r.x - pad,
+          y: r.y - pad,
+          width: r.width + pad * 2,
+          height: r.height + pad * 2,
+        });
+      } else {
+        probe.current?.centerOn(target.rect, 0.85);
+      }
     },
     [index],
   );
@@ -224,15 +234,16 @@ function AtlasReady({
       const w = maxX - minX;
       const h = maxY - minY;
       if (story.frameKind === "symbol") {
-        probe.current?.centerOn({ x: minX, y: minY, width: w, height: h }, 1.75);
+        probe.current?.centerOn({ x: minX, y: minY, width: w, height: h }, 0.95);
         return;
       }
+      const span = Math.max(w, h);
       const pad =
         story.frameKind === "connection"
-          ? 80
+          ? Math.max(200, span * 0.55)
           : story.frameKind === "folder"
-            ? 56
-            : Math.max(48, Math.min(110, Math.max(w, h) * 0.45));
+            ? Math.max(180, span * 0.45)
+            : Math.max(260, span * 1.35);
       probe.current?.fitRect({
         x: minX - pad,
         y: minY - pad,
