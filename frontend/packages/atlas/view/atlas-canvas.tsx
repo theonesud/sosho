@@ -39,6 +39,7 @@ import {
 export interface AtlasCanvasProbe {
   readonly centerOn: (rect: Rect, minZoom?: number) => void;
   readonly fitRect: (rect: Rect) => void;
+  readonly frameTourRect: (rect: Rect) => void;
   readonly fit: () => void;
 }
 
@@ -613,12 +614,49 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
     probe.current = {
       centerOn: (rect, minZoom = CENTER_MIN_ZOOM) => camera.centerOn(rect, minZoom),
       fitRect: (rect) => camera.fitRect(rect),
+      frameTourRect: (rect) => {
+        const view = camera.live.current;
+        const panelW = panelOpen ? 360 : 0;
+        const visibleW = Math.max(200, size.width - panelW);
+        const marginX = visibleW * 0.1;
+        const marginY = size.height * 0.1;
+        const sx1 = view.x + rect.x * view.k;
+        const sy1 = view.y + rect.y * view.k;
+        const sx2 = view.x + (rect.x + rect.width) * view.k;
+        const sy2 = view.y + (rect.y + rect.height) * view.k;
+        if (
+          sx1 >= marginX &&
+          sx2 <= visibleW - marginX &&
+          sy1 >= marginY &&
+          sy2 <= size.height - marginY &&
+          view.k >= 0.1 &&
+          view.k <= 0.85
+        ) {
+          return;
+        }
+        const pad = Math.max(950, Math.max(rect.width, rect.height) * 2.4);
+        camera.fitRect({
+          x: rect.x - pad,
+          y: rect.y - pad,
+          width: rect.width + pad * 2,
+          height: rect.height + pad * 2,
+        });
+      },
       fit: () => camera.fit(),
     };
     return () => {
       probe.current = null;
     };
-  }, [probe, camera.centerOn, camera.fitRect, camera.fit]);
+  }, [
+    probe,
+    camera.centerOn,
+    camera.fitRect,
+    camera.fit,
+    camera.live,
+    panelOpen,
+    size.width,
+    size.height,
+  ]);
 
   const activateNode = useCallback(
     (id: string, rect: Rect) => {

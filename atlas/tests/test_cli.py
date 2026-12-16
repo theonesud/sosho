@@ -51,6 +51,7 @@ def test_cli_journey(tmp_path: Path) -> None:
     res = runner.invoke(app, ["compare", *opts])
     assert res.exit_code == 0, res.output
     assert res.output.splitlines() == [
+        "a11y_issues: 0 -> 0",
         "api_drift: 3 -> 3",
         "arch_violations: 4 -> 4",
         "complexity: 2 -> 2",
@@ -61,6 +62,9 @@ def test_cli_journey(tmp_path: Path) -> None:
         "duplicates: 1 -> 1",
         "env_drift: 9 -> 9",
         "god_modules: 0 -> 0",
+        "perf_issues: 0 -> 0",
+        "prod_errors: 0 -> 0",
+        "security_issues: 0 -> 0",
         "type_drift: 0 -> 0",
     ]
 

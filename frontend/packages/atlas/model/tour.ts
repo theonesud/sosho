@@ -24,6 +24,14 @@ import {
 export type { IssueStory, IssueStoryItem, IssueVisual };
 
 const EMPTY_TITLES: ReadonlyMap<string, string> = new Map();
+const MAX_STOPS_PER_CATEGORY = 10;
+
+function folderBucket(filePath: string): string {
+  const parts = filePath.split("/").filter(Boolean);
+  if (parts.length >= 3) return `${parts[0]}/${parts[1]}`;
+  if (parts.length === 2) return parts[0] ?? filePath;
+  return filePath;
+}
 
 function appendUserRiskEntries(
   snapshot: AtlasSnapshot,
@@ -38,10 +46,11 @@ function appendUserRiskEntries(
     if (seenBroken.has(dedupe)) continue;
     seenBroken.add(dedupe);
     const area = areaLabel(d.file, titles);
+    const bucket = folderBucket(d.file);
     entries.push({
-      groupKey: `file:${d.file}`,
+      groupKey: `area:${bucket}`,
       singleTitle: `Broken action in ${area}`,
-      areaTitle: area,
+      areaTitle: bucket,
       whatIsWrong: `The ${area} area calls a server action that does not exist.`,
       nodeIds: [d.file],
       edgeId: null,
@@ -75,10 +84,12 @@ function appendUserRiskEntries(
     seenType.add(key);
     const feArea = areaLabel(t.f_file, titles);
     const beArea = areaLabel(t.b_file, titles);
+    const feBucket = folderBucket(t.f_file);
+    const beBucket = folderBucket(t.b_file);
     entries.push({
-      groupKey: connGroupKey(t.f_file, t.b_file),
+      groupKey: connGroupKey(feBucket, beBucket),
       singleTitle: `Data mismatch: ${feArea} and ${beArea}`,
-      areaTitle: `${feArea} & ${beArea}`,
+      areaTitle: `${feBucket} & ${beBucket}`,
       whatIsWrong: `The ${feArea} screen and ${beArea} service disagree on required data fields.`,
       nodeIds: [t.f_file, t.b_file],
       edgeId: findEdgeId(graph, "api_drift", t.f_file, t.b_file),
@@ -113,10 +124,11 @@ function appendUserRiskEntries(
     if (seenSecret.has(dedupe)) continue;
     seenSecret.add(dedupe);
     const area = areaLabel(e.file, titles);
+    const bucket = folderBucket(e.file);
     entries.push({
-      groupKey: `file:${e.file}`,
+      groupKey: `area:${bucket}`,
       singleTitle: `Exposed secret in ${area}`,
-      areaTitle: area,
+      areaTitle: bucket,
       whatIsWrong: `The ${area} area exposes a private secret setting to browser code.`,
       nodeIds: [e.file],
       edgeId: null,
@@ -139,11 +151,12 @@ function appendUserRiskEntries(
 
   for (const s of snapshot.security_issues) {
     const area = areaLabel(s.file, titles);
+    const bucket = folderBucket(s.file);
     const tone = s.severity === "danger" ? "danger" : "warning";
     entries.push({
-      groupKey: `file:${s.file}`,
+      groupKey: `area:${bucket}`,
       singleTitle: `${issueLabel(s.rule)} in ${area}`,
-      areaTitle: area,
+      areaTitle: bucket,
       whatIsWrong: `${area} has a ${issueLabel(s.rule).toLowerCase()} (${s.detail}).`,
       nodeIds: [s.file],
       edgeId: null,
@@ -167,10 +180,11 @@ function appendUserRiskEntries(
 
   for (const pe of snapshot.prod_errors) {
     const area = areaLabel(pe.file, titles);
+    const bucket = folderBucket(pe.file);
     entries.push({
-      groupKey: `file:${pe.file}`,
+      groupKey: `area:${bucket}`,
       singleTitle: `Live error in ${area}`,
-      areaTitle: area,
+      areaTitle: bucket,
       whatIsWrong: `${area} reported ${pe.count} production errors: ${pe.message}.`,
       nodeIds: [pe.file],
       edgeId: null,
@@ -211,10 +225,12 @@ function appendStructureEntries(
     seenArch.add(key);
     const srcArea = areaLabel(a.src, titles);
     const dstArea = areaLabel(a.dst, titles);
+    const srcBucket = folderBucket(a.src);
+    const dstBucket = folderBucket(a.dst);
     entries.push({
-      groupKey: connGroupKey(a.src, a.dst),
+      groupKey: connGroupKey(srcBucket, dstBucket),
       singleTitle: `Layer breach: ${srcArea} to ${dstArea}`,
-      areaTitle: `${srcArea} & ${dstArea}`,
+      areaTitle: `${srcBucket} & ${dstBucket}`,
       whatIsWrong: `${srcArea} reaches directly into ${dstArea} across a forbidden boundary.`,
       nodeIds: [a.src, a.dst],
       edgeId: findEdgeId(graph, "violation", a.src, a.dst),
@@ -284,10 +300,11 @@ function appendCoreAndWasteEntries(
   for (const mod of snapshot.modules) {
     if (!mod.god) continue;
     const area = areaLabel(mod.path, titles);
+    const bucket = folderBucket(mod.path);
     entries.push({
-      groupKey: `file:${mod.path}`,
+      groupKey: `area:${bucket}`,
       singleTitle: `Oversized core in ${area}`,
-      areaTitle: area,
+      areaTitle: bucket,
       whatIsWrong: `${area} has grown too large and carries too many connections across the app.`,
       nodeIds: [mod.path],
       edgeId: null,
@@ -318,10 +335,11 @@ function appendCoreAndWasteEntries(
   const sortedSpots = [...snapshot.hotspots].sort((a, b) => b.score - a.score).slice(0, 10);
   for (const h of sortedSpots) {
     const area = areaLabel(h.path, titles);
+    const bucket = folderBucket(h.path);
     entries.push({
-      groupKey: `file:${h.path}`,
+      groupKey: `area:${bucket}`,
       singleTitle: `Fragile hotspot in ${area}`,
-      areaTitle: area,
+      areaTitle: bucket,
       whatIsWrong: `${area} changes often and has low automated test coverage.`,
       nodeIds: [h.path],
       edgeId: null,
@@ -352,11 +370,14 @@ function appendCoreAndWasteEntries(
   for (const d of snapshot.duplicates) {
     const aArea = areaLabel(d.file_a, titles);
     const bArea = areaLabel(d.file_b, titles);
+    const aBucket = folderBucket(d.file_a);
+    const bBucket = folderBucket(d.file_b);
     const sameFile = d.file_a === d.file_b;
+    const sameBucket = aBucket === bBucket;
     entries.push({
-      groupKey: sameFile ? `file:${d.file_a}` : connGroupKey(d.file_a, d.file_b),
+      groupKey: sameBucket ? `area:${aBucket}` : connGroupKey(aBucket, bBucket),
       singleTitle: `Copied logic: ${aArea} and ${bArea}`,
-      areaTitle: sameFile ? aArea : `${aArea} & ${bArea}`,
+      areaTitle: sameBucket ? aBucket : `${aBucket} & ${bBucket}`,
       whatIsWrong: `${aArea} and ${bArea} repeat the same logic block.`,
       nodeIds: sameFile ? [d.file_a] : [d.file_a, d.file_b],
       edgeId: `dup:${d.clone_id}`,
@@ -390,10 +411,11 @@ function appendCoreAndWasteEntries(
     if (seenOrphan.has(dedupe)) continue;
     seenOrphan.add(dedupe);
     const area = areaLabel(d.file, titles);
+    const bucket = folderBucket(d.file);
     entries.push({
-      groupKey: `file:${d.file}`,
+      groupKey: `area:${bucket}`,
       singleTitle: `Unused endpoint in ${area}`,
-      areaTitle: area,
+      areaTitle: bucket,
       whatIsWrong: `${area} exposes a server route that no screen calls.`,
       nodeIds: [d.file],
       edgeId: null,
@@ -421,10 +443,11 @@ function appendCoreAndWasteEntries(
 
   for (const p of snapshot.perf_issues) {
     const area = areaLabel(p.file, titles);
+    const bucket = folderBucket(p.file);
     entries.push({
-      groupKey: `file:${p.file}`,
+      groupKey: `area:${bucket}`,
       singleTitle: `${issueLabel(p.rule)} in ${area}`,
-      areaTitle: area,
+      areaTitle: bucket,
       whatIsWrong: `${area} has a performance or size issue: ${p.detail}.`,
       nodeIds: [p.file],
       edgeId: null,
@@ -448,10 +471,11 @@ function appendCoreAndWasteEntries(
 
   for (const a of snapshot.a11y_issues) {
     const area = areaLabel(a.file, titles);
+    const bucket = folderBucket(a.file);
     entries.push({
-      groupKey: `file:${a.file}`,
+      groupKey: `area:${bucket}`,
       singleTitle: `${issueLabel(a.rule)} in ${area}`,
-      areaTitle: area,
+      areaTitle: bucket,
       whatIsWrong: `${area} has an accessibility gap: ${a.detail}.`,
       nodeIds: [a.file],
       edgeId: null,
@@ -483,7 +507,23 @@ function collectRawEntries(
   appendUserRiskEntries(snapshot, graph, titles, entries);
   appendStructureEntries(snapshot, graph, titles, entries);
   appendCoreAndWasteEntries(snapshot, titles, entries);
-  return entries;
+
+  const mappedPaths = new Set(snapshot.modules.map((m) => m.path));
+  if (graph) {
+    for (const node of graph.nodes) mappedPaths.add(node.id);
+  }
+  return entries.map((entry) => {
+    if (entry.nodeIds.length === 0 || entry.nodeIds.some((id) => mappedPaths.has(id))) {
+      return entry;
+    }
+    const label = `Off-map ${ISSUE_BUSINESS_META[entry.item.issueKey].label.toLowerCase()}`;
+    return {
+      ...entry,
+      groupKey: `offmap:${entry.item.issueKey}`,
+      singleTitle: label,
+      areaTitle: label,
+    };
+  });
 }
 
 function compareEntries(a: RawEntry, b: RawEntry): number {
@@ -519,10 +559,10 @@ function groupEntries(entries: readonly RawEntry[]): IssueStory[] {
     const edgeId = list.find((e) => e.edgeId !== null)?.edgeId ?? null;
     const frameKind = list.some((e) => e.frameKind === "connection")
       ? "connection"
-      : list.some((e) => e.frameKind === "file")
-        ? "file"
-        : list.some((e) => e.frameKind === "folder")
-          ? "folder"
+      : nodeIds.length > 1 || list.some((e) => e.frameKind === "folder")
+        ? "folder"
+        : list.some((e) => e.frameKind === "file")
+          ? "file"
           : "symbol";
     const severity = items.some((i) => i.severity === "danger") ? "danger" : "warning";
     let maxImpact = 0;
@@ -563,7 +603,15 @@ function groupEntries(entries: readonly RawEntry[]): IssueStory[] {
     return a.story.title.localeCompare(b.story.title);
   });
 
-  return ranked.map((r) => r.story);
+  const perCategory = new Map<BusinessGroupKey, number>();
+  const capped: IssueStory[] = [];
+  for (const r of ranked) {
+    const count = perCategory.get(r.story.categoryKey) ?? 0;
+    if (count >= MAX_STOPS_PER_CATEGORY) continue;
+    perCategory.set(r.story.categoryKey, count + 1);
+    capped.push(r.story);
+  }
+  return capped;
 }
 
 export function buildIssueStories(

@@ -233,23 +233,7 @@ function AtlasReady({
       }
       const w = maxX - minX;
       const h = maxY - minY;
-      if (story.frameKind === "symbol") {
-        probe.current?.centerOn({ x: minX, y: minY, width: w, height: h }, 0.5);
-        return;
-      }
-      const span = Math.max(w, h);
-      const pad =
-        story.frameKind === "connection"
-          ? Math.max(460, span * 1.15)
-          : story.frameKind === "folder"
-            ? Math.max(420, span * 1.0)
-            : Math.max(600, span * 2.8);
-      probe.current?.fitRect({
-        x: minX - pad,
-        y: minY - pad,
-        width: w + pad * 2,
-        height: h + pad * 2,
-      });
+      probe.current?.frameTourRect({ x: minX, y: minY, width: w, height: h });
     },
     [index],
   );

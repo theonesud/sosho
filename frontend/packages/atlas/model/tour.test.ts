@@ -155,12 +155,12 @@ describe("buildIssueStories", () => {
       "broken_call",
       "god_modules",
       "hotspots",
-      "hotspots",
     ]);
 
     const hotspots = stories.filter((s) => s.issueKey === "hotspots");
-    expect(hotspots[0]?.nodeIds).toEqual(["frontend/shell/c.ts"]);
-    expect(hotspots[1]?.nodeIds).toEqual(["frontend/shell/b.ts"]);
+    expect(hotspots).toHaveLength(1);
+    expect(hotspots[0]?.nodeIds).toEqual(["frontend/shell/c.ts", "frontend/shell/b.ts"]);
+    expect(hotspots[0]?.items).toHaveLength(2);
 
     const typeStory = stories.find((s) => s.issueKey === "type_drift");
     expect(typeStory?.categoryKey).toBe("live_risk");
@@ -185,10 +185,10 @@ describe("buildIssueStories", () => {
     expect(stopCounts).toEqual({
       live_risk: 2,
       tangled: 0,
-      fragile_core: 3,
+      fragile_core: 2,
       waste: 0,
     });
-    expect(countTourSeverities(baseSnapshot)).toEqual({ errors: 3, warnings: 2 });
+    expect(countTourSeverities(baseSnapshot)).toEqual({ errors: 3, warnings: 1 });
 
     const combined = formatTourPromptForAgent(baseSnapshot, "live_risk");
     expect(combined).toContain("# Atlas Fix Brief: Live user and security risks");
@@ -221,11 +221,10 @@ describe("buildIssueStories", () => {
     expect(dedupedType[0]?.items).toHaveLength(2);
 
     const fragileStories = stories.filter((s) => s.categoryKey === "fragile_core");
-    expect(fragileStories.map((s) => s.severity)).toEqual(["danger", "warning", "warning"]);
+    expect(fragileStories.map((s) => s.severity)).toEqual(["danger", "warning"]);
     expect(fragileStories.map((s) => s.nodeIds[0])).toEqual([
       "backend/routes/a.py",
       "frontend/shell/c.ts",
-      "frontend/shell/b.ts",
     ]);
 
     const multiIssueSnapshot: AtlasSnapshot = {
@@ -296,11 +295,60 @@ describe("buildIssueStories", () => {
     );
     expect(stories.filter((s) => s.issueKey === "hidden_coupling")).toHaveLength(0);
     expect(stories.filter((s) => s.issueKey === "doc_drift")).toHaveLength(0);
-    expect(stories.filter((s) => s.issueKey === "hotspots")).toHaveLength(10);
+    expect(stories.filter((s) => s.issueKey === "hotspots")).toHaveLength(1);
+    expect(stories.find((s) => s.issueKey === "hotspots")?.items).toHaveLength(10);
 
     const firstWarnIdx = stories.findIndex((s) => s.severity === "warning");
     expect(firstWarnIdx).toBeGreaterThan(0);
     expect(stories.slice(0, firstWarnIdx).every((s) => s.severity === "danger")).toBe(true);
     expect(stories.slice(firstWarnIdx).every((s) => s.severity === "warning")).toBe(true);
+  });
+
+  it("collapses off-map issues into one stop and caps each category at 10 stops", () => {
+    const offmapBroken = Array.from({ length: 5 }, (_, idx) => ({
+      issue: "broken_call" as const,
+      method: "GET",
+      path_norm: `/unmapped/${idx}`,
+      file: `external/app${idx}/client.ts`,
+      line: idx + 1,
+    }));
+    const distinctFolderHotspots = Array.from({ length: 10 }, (_, idx) => ({
+      path: `services/svc${idx}/mod/file.py`,
+      unit: `services/svc${idx}`,
+      commits: 20 + idx,
+      fan_in: 1,
+      fan_out: 1,
+      violations: 0,
+      cov_hits: 0,
+      score: 20 + idx,
+    }));
+    const clusteredSnapshot: AtlasSnapshot = {
+      ...baseSnapshot,
+      modules: [
+        ...baseSnapshot.modules,
+        ...distinctFolderHotspots.map((h) => ({
+          path: h.path,
+          unit: h.unit,
+          lang: "py",
+          loc: 20,
+          fan_in: 1,
+          fan_out: 1,
+          instability: 0.5,
+          god: false,
+        })),
+      ],
+      api_drift: [...baseSnapshot.api_drift, ...offmapBroken],
+      hotspots: [...baseSnapshot.hotspots, ...distinctFolderHotspots],
+    };
+    const stories = buildIssueStories(
+      clusteredSnapshot,
+      buildUnifiedGraph(clusteredSnapshot),
+      new Set(),
+      "",
+    );
+    const offmapStops = stories.filter((s) => s.id.includes("offmap:broken_call"));
+    expect(offmapStops).toHaveLength(1);
+    expect(offmapStops[0]?.items).toHaveLength(5);
+    expect(stories.filter((s) => s.categoryKey === "fragile_core")).toHaveLength(10);
   });
 });
