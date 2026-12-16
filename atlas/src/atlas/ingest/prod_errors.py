@@ -1,7 +1,7 @@
 import json
 import re
 from pathlib import Path
-from typing import Any
+from typing import cast
 
 import duckdb
 
@@ -24,16 +24,19 @@ def _parse_jsonl(path: Path, known: set[str]) -> list[tuple[str, str, int, int, 
         if not line:
             continue
         try:
-            item: Any = json.loads(line)
+            raw_item: object = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if not isinstance(item, dict):
+        if not isinstance(raw_item, dict):
             continue
+        item = cast("dict[str, object]", raw_item)
         file_val = str(item.get("file", "")).lstrip("./")
         if not file_val or (known and file_val not in known):
             continue
-        line_no = int(item.get("line") or 1)
-        count = max(1, int(item.get("count") or 1))
+        raw_line = item.get("line")
+        line_no = raw_line if isinstance(raw_line, int) else int(str(raw_line or 1))
+        raw_count = item.get("count")
+        count = max(1, raw_count if isinstance(raw_count, int) else int(str(raw_count or 1)))
         message = str(item.get("message") or "Production error")[:200]
         source = str(item.get("source") or "log")
         last_seen = str(item.get("timestamp") or item.get("last_seen") or "")

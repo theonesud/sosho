@@ -2,7 +2,7 @@ import json
 import re
 import tomllib
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import duckdb
 
@@ -76,16 +76,18 @@ def _scan_manifests(rel: str, text: str) -> list[Row]:
     base = rel.rsplit("/", 1)[-1]
     if base == "package.json":
         try:
-            data = json.loads(text)
+            raw_data: object = json.loads(text)
         except json.JSONDecodeError:
             return rows
-        if not isinstance(data, dict):
+        if not isinstance(raw_data, dict):
             return rows
+        data = cast("dict[str, object]", raw_data)
         lines = text.splitlines()
         for section in ("dependencies", "devDependencies"):
-            deps = data.get(section)
-            if not isinstance(deps, dict):
+            raw_deps = data.get(section)
+            if not isinstance(raw_deps, dict):
                 continue
+            deps = cast("dict[str, object]", raw_deps)
             for pkg, ver in deps.items():
                 if ver in ("*", "latest"):
                     line_no = next(
@@ -98,10 +100,15 @@ def _scan_manifests(rel: str, text: str) -> list[Row]:
             parsed: dict[str, Any] = tomllib.loads(text)
         except tomllib.TOMLDecodeError:
             return rows
-        deps = parsed.get("project", {}).get("dependencies", [])
-        if isinstance(deps, list):
+        project = parsed.get("project")
+        raw_deps: object = (
+            cast("dict[str, object]", project).get("dependencies", [])
+            if isinstance(project, dict)
+            else []
+        )
+        if isinstance(raw_deps, list):
             lines = text.splitlines()
-            for dep in deps:
+            for dep in cast("list[object]", raw_deps):
                 if isinstance(dep, str) and "*" in dep:
                     line_no = next((i for i, ln in enumerate(lines, 1) if dep in ln), 1)
                     rows.append(("unpinned_dependency", "warning", rel, line_no, dep))
