@@ -40,10 +40,3 @@ domain_roots = [
   "frontend/packages/*",
 ]
 ruff_config = "backend/pyproject.toml"
-ignore_routes = [
-  "/health",
-  "/workflow/human/requests/{param}",
-  "/workflow/library/code",
-  "/workflow/library/code/{param}",
-  "/workflow/library/code/{param}/versions",
-]

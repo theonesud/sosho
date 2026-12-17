@@ -26,23 +26,8 @@ export const DEFAULT_ATLAS_THRESHOLDS: AtlasThresholds = {
   outdated_threshold: 40,
 };
 
-export function resolveAtlasThresholds(snapshot: AtlasSnapshot): AtlasThresholds {
-  const o = snapshot.meta.thresholds;
-  if (!o) return DEFAULT_ATLAS_THRESHOLDS;
-  return {
-    large_file_loc: o.large_file_loc ?? DEFAULT_ATLAS_THRESHOLDS.large_file_loc,
-    long_function_loc: o.long_function_loc ?? DEFAULT_ATLAS_THRESHOLDS.long_function_loc,
-    complex_function_branches:
-      o.complex_function_branches ?? DEFAULT_ATLAS_THRESHOLDS.complex_function_branches,
-    deep_nesting_depth: o.deep_nesting_depth ?? DEFAULT_ATLAS_THRESHOLDS.deep_nesting_depth,
-    many_params_count: o.many_params_count ?? DEFAULT_ATLAS_THRESHOLDS.many_params_count,
-    hotspot_min_score: o.hotspot_min_score ?? DEFAULT_ATLAS_THRESHOLDS.hotspot_min_score,
-    ignore_routes: o.ignore_routes ?? DEFAULT_ATLAS_THRESHOLDS.ignore_routes,
-    untested_threshold: o.untested_threshold ?? DEFAULT_ATLAS_THRESHOLDS.untested_threshold,
-    unused_code_threshold:
-      o.unused_code_threshold ?? DEFAULT_ATLAS_THRESHOLDS.unused_code_threshold,
-    outdated_threshold: o.outdated_threshold ?? DEFAULT_ATLAS_THRESHOLDS.outdated_threshold,
-  };
+export function resolveAtlasThresholds(): AtlasThresholds {
+  return DEFAULT_ATLAS_THRESHOLDS;
 }
 
 function complexityLimit(issue: string, t: AtlasThresholds): number | null {
@@ -63,7 +48,7 @@ function complexityLimit(issue: string, t: AtlasThresholds): number | null {
 }
 
 export function applyAtlasThresholds(snapshot: AtlasSnapshot): AtlasSnapshot {
-  const t = resolveAtlasThresholds(snapshot);
+  const t = resolveAtlasThresholds();
   const ignoredRoutes = new Set(t.ignore_routes);
 
   const complexity = snapshot.complexity.filter((c) => {

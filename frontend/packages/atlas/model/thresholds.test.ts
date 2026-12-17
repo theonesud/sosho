@@ -132,7 +132,7 @@ describe("applyAtlasThresholds", () => {
     expect(filtered.test_only).toHaveLength(15);
   });
 
-  it("respects per-repo overrides in meta.thresholds", () => {
+  it("ignores per-repo overrides in meta.thresholds and uses defaults", () => {
     const raw = makeSnapshot({
       meta: {
         generated_at: "2026-01-01T00:00:00Z",
@@ -140,7 +140,7 @@ describe("applyAtlasThresholds", () => {
         counts: {},
         thresholds: {
           large_file_loc: 500,
-          hotspot_min_score: 100,
+          hotspot_min_score: 50,
           ignore_routes: ["/health", "/internal"],
           untested_threshold: 2,
           outdated_threshold: 1,
@@ -158,7 +158,7 @@ describe("applyAtlasThresholds", () => {
           fan_out: 1,
           violations: 0,
           cov_hits: 0,
-          score: 150,
+          score: 80,
         },
       ],
       api_drift: [
@@ -172,10 +172,10 @@ describe("applyAtlasThresholds", () => {
     });
 
     const filtered = applyAtlasThresholds(raw);
-    expect(filtered.complexity).toHaveLength(1);
-    expect(filtered.hotspots).toHaveLength(1);
-    expect(filtered.api_drift).toHaveLength(0);
-    expect(filtered.untested).toHaveLength(2);
-    expect(filtered.doc_drift).toHaveLength(1);
+    expect(filtered.complexity).toHaveLength(0);
+    expect(filtered.hotspots).toHaveLength(0);
+    expect(filtered.api_drift).toHaveLength(1);
+    expect(filtered.untested).toHaveLength(0);
+    expect(filtered.doc_drift).toHaveLength(0);
   });
 });
