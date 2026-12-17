@@ -113,7 +113,7 @@ services:
       - --kv
       - q8
       - --auto-unload
-      - "900"
+      - "300"
       - --temp
       - "0.6"
       - --top-p
@@ -141,7 +141,7 @@ services:
       phoenix:
         condition: service_started
     ports:
-      - "127.0.0.1:4000:4000"
+      - "127.0.0.1:${SOSHO_LITELLM_INTERNAL_PORT:-14000}:4000"
     networks: [sosho-net]
     volumes:
       - ./docker/litellm.yaml:/app/config.yaml:ro
@@ -209,7 +209,7 @@ services:
       phoenix-db-init:
         condition: service_completed_successfully
     ports:
-      - "127.0.0.1:6006:6006"
+      - "127.0.0.1:${SOSHO_PHOENIX_INTERNAL_PORT:-16006}:6006"
     networks: [sosho-net]
     environment:
       PHOENIX_ENABLE_AUTH: "false"

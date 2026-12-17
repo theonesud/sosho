@@ -42,7 +42,7 @@ STRATA_FLAGS = {
     "--min-p": "0",
     "--presence-penalty": "0",
     "--repeat-penalty": "1",
-    "--auto-unload": "900",
+    "--auto-unload": "300",
     "--kv": "q8",
     "--ctx": "65536",
 }

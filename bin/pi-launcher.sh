@@ -285,6 +285,8 @@ if [ -t 0 ] && [ -t 1 ]; then
   DOCKER_INTERACTIVE_FLAGS+=("-it")
 fi
 
+curl -fsS --max-time 60 -o /dev/null http://127.0.0.1:4000/health/liveliness || true
+
 exec docker run "${DOCKER_INTERACTIVE_FLAGS[@]}" --rm \
   --network "$COMPOSE_NETWORK" \
   --add-host host.docker.internal:host-gateway \

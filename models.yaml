@@ -15,7 +15,7 @@ strata:
   vram_margin: 512
   ctx: 65536
   kv: q8
-  auto_unload: 900
+  auto_unload: 300
   temp: 0.6
   top_p: 0.95
   top_k: 20
@@ -34,7 +34,7 @@ llama:
       model_file: /models/Qwen3-1.7B/Qwen3-1.7B-Q4_K_M.gguf
       device: none
       n_gpu_layers: 0
-      sleep_idle_seconds: 900
+      sleep_idle_seconds: 300
       ctx_size: 16384
       parallel: 4
       threads: 8
@@ -45,7 +45,7 @@ llama:
       model_file: /models/embeddinggemma-300M/embeddinggemma-300M-Q8_0.gguf
       device: none
       n_gpu_layers: 0
-      sleep_idle_seconds: 900
+      sleep_idle_seconds: 300
       embedding: true
       pooling: mean
       ctx_size: 2048

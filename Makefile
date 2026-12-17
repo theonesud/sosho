@@ -106,6 +106,7 @@ endif
 	@$(MAKE) --no-print-directory fix || exit 1
 ifeq ($(FAST),)
 	@$(MAKE) --no-print-directory up RELOAD=1 || exit 1
+	@$(RUN) $(COMPOSE) up -d --wait || exit 1
 endif
 	@rc=0; \
 	echo "== agent docs"; ./bin/check-agent-docs.sh || rc=1; \
@@ -155,25 +156,37 @@ fix:
 
 up:
 	@if [ "$(RELOAD)" = "1" ]; then \
-		export SOSHO_ENGINE_PORT=3001; export SOSHO_WEB_PORT=3000; \
+		export SOSHO_ENGINE_PORT=3001; export SOSHO_WEB_PORT=13000; \
+		SOSHO_WEB_PORT=3000 ./run.sh stop || true; \
 		$(RUN) $(COMPOSE) --profile tools build || exit 1; \
-		$(RUN) $(COMPOSE) up -d --wait || exit 1; \
+		$(RUN) $(COMPOSE) up -d --wait postgres workflow-api || exit 1; \
+		$(RUN) $(COMPOSE) up --no-deps phoenix-db-init || exit 1; \
+		$(RUN) $(COMPOSE) up --no-start --no-deps litellm phoenix || exit 1; \
 		./bin/workflow-seed.sh || exit 1; \
 		if [ -f "$$HOME/.config/systemd/user/sosho-workflow-worker.service" ]; then ./bin/workflow-worker-service.sh restart; else ./bin/workflow-worker-service.sh install; fi; \
-		if [ "$$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://127.0.0.1:3000/)" != 200 ]; then SOSHO_ENGINE_PORT=3001 SOSHO_WEB_PORT=3000 PATH="$(NODE_BIN):$$PATH" $(RUN) ./run.sh start; else echo "Web dev server already running: http://127.0.0.1:3000/"; fi; \
+		if [ "$$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://127.0.0.1:13000/)" != 200 ]; then SOSHO_ENGINE_PORT=3001 SOSHO_WEB_PORT=13000 PATH="$(NODE_BIN):$$PATH" $(RUN) ./run.sh start; else echo "Web dev server already running: http://127.0.0.1:13000/"; fi; \
+		PATH="$(NODE_BIN):$$PATH" $(RUN) ./bin/idle-proxy-service.sh restart --with-vite || exit 1; \
 		echo "Sosho UI:    http://127.0.0.1:3000"; \
 	else \
+		./bin/idle-proxy-service.sh stop || true; \
+		SOSHO_WEB_PORT=13000 ./run.sh stop || true; \
 		if ! curl -s --max-time 2 http://127.0.0.1:3000/health | grep -q '"status"'; then SOSHO_WEB_PORT=3000 ./run.sh stop || true; fi; \
 		$(RUN) $(COMPOSE) --profile tools build || exit 1; \
-		$(RUN) $(COMPOSE) up -d --wait || exit 1; \
+		$(RUN) $(COMPOSE) up -d --wait postgres workflow-api || exit 1; \
+		$(RUN) $(COMPOSE) up --no-deps phoenix-db-init || exit 1; \
+		$(RUN) $(COMPOSE) up --no-start --no-deps litellm phoenix || exit 1; \
 		./bin/workflow-seed.sh || exit 1; \
 		if [ -f "$$HOME/.config/systemd/user/sosho-workflow-worker.service" ]; then ./bin/workflow-worker-service.sh restart; else ./bin/workflow-worker-service.sh install; fi; \
+		$(RUN) ./bin/idle-proxy-service.sh restart || exit 1; \
 		echo "Sosho UI:    http://127.0.0.1:$(or $(SOSHO_ENGINE_PORT),3000)"; \
 	fi
 	@echo "Phoenix:     http://127.0.0.1:6006"
 	@echo "LiteLLM:     http://127.0.0.1:4000"
 
 down:
+	@./bin/idle-proxy-service.sh stop || true
+	@SOSHO_WEB_PORT=13000 ./run.sh stop || true
+	@SOSHO_WEB_PORT=3000 ./run.sh stop || true
 	@./bin/workflow-worker-service.sh stop
 	$(RUN) $(COMPOSE) --profile music down
 
