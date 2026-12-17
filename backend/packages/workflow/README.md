@@ -4,9 +4,9 @@ The target workflow model is in [docs/workflow-ux.md](../../../docs/workflow-ux.
 
 The package `backend/packages/workflow` is the workflow core of sosho. It holds typed values, nodes, wires, the save-time check, and the dataflow runner. A workflow is a graph of nodes. Each node runs when its inputs have values.
 
-For the system design, see [docs/architecture.md](../../../../docs/architecture.md). For the product goals, see [docs/product.md](../../../../docs/product.md). For open work, see [docs/todo.md](../../../../docs/todo.md).
+For the system design, see [docs/architecture.md](../../../docs/architecture.md). For the product goals, see [docs/product.md](../../../docs/product.md). For open work, see [docs/todo.md](../../../docs/todo.md).
 
-The file [frontend/README.md](../../../../frontend/README.md) describes the browser editor.
+The file [frontend/README.md](../../../frontend/README.md) describes the browser editor.
 
 ## Run and test
 
@@ -179,7 +179,7 @@ Start and End make a workflow a function with its own inputs and outputs.
 - Each Agent node with a role other than `decision` starts a new pi session. The session runs in the run folder.
 - The role `decision` calls the LiteLLM proxy directly. It does not run in pi. It requires output fields. The error text is `The decision role needs output fields.`
 
-Each role in [models.yaml](../../../../models.yaml) has a `label` and a `node` flag:
+Each role in [models.yaml](../../../models.yaml) has a `label` and a `node` flag:
 
 | Role | Label | `node` |
 | :--- | :--- | :--- |
@@ -193,7 +193,7 @@ Each role in [models.yaml](../../../../models.yaml) has a `label` and a `node` f
 
 `bin/generate-model-config.py` fails when a role has no `label` or no boolean `node`. `read_roles` in `library/roles.py` reads both keys. `GET /api/workflow/catalog/roles` returns them with each role. An Agent node can use only a role with `node` set to `true`. The editor offers only these roles and shows the label. An Agent node has no prompt template.
 
-Each model role has a concurrency limit from [models.yaml](../../../../models.yaml). A node waits for its role limit before it runs.
+Each model role has a concurrency limit from [models.yaml](../../../models.yaml). A node waits for its role limit before it runs.
 
 The run stores each progress event from pi. The events show each step of the agent.
 
@@ -267,7 +267,7 @@ A custom code item is one Python function. The function item is `code:<id>` for 
 | `list[...]` | `list` |
 | `TypedDict` | `object` |
 
-- The code runs in a Docker container. The limits are in [docs/architecture.md](../../../../docs/architecture.md#code-sandbox).
+- The code runs in a Docker container. The limits are in [docs/architecture.md](../../../docs/architecture.md#code-sandbox).
 
 ## Triggers
 
@@ -433,4 +433,4 @@ Add a feature as a later addition to the core.
 
 ## Tests
 
-The tests of this package are in `tests/`. Tests marked `live` call a local model or need the running stack from `make up`. `make test FAST=1` does not run them. The test standard is in [docs/standards/testing.md](../../../../docs/standards/testing.md).
+The tests of this package are in `tests/`. Tests marked `live` call a local model or need the running stack from `make up`. `make test FAST=1` does not run them. The test standard is in [docs/standards/testing.md](../../../docs/standards/testing.md).
