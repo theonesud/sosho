@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { AtlasSnapshot } from "../model/schema";
 import {
   buildGraphRenderIndex,
+  edgeCurve,
+  evalBezier,
   hitTestHullIndexed,
   hitTestScene,
   hitTestSymbol,
@@ -284,5 +286,40 @@ describe("hitTestScene and spatial index", () => {
 
     const settledIndex = refreshGraphRenderIndex(dragIndex, movedGraph, true);
     expect(settledIndex.fileHullGrid).not.toBe(index.fileHullGrid);
+  });
+
+  it("hits long connection curves smoothly at overview zoom", () => {
+    const fileA = makeFileNodeAndHull("file:a", 0, 0, 40, 40);
+    const fileB = makeFileNodeAndHull("file:b", 2000, 1200, 40, 40);
+    const edge = {
+      id: "edge:long",
+      kind: "violation" as const,
+      from: "file:a",
+      to: "file:b",
+      label: "Bad import",
+      severity: "danger" as const,
+      detail: "Bad import",
+    };
+    const graph: AtlasGraph = {
+      scene: {
+        nodes: new Map(),
+        edges: [],
+        anchors: [],
+        bounds: { x: 0, y: 0, width: 2040, height: 1240 },
+      },
+      nodes: [fileA.node, fileB.node],
+      hulls: [fileA.hull, fileB.hull],
+      edges: [edge],
+      depEdges: [edge],
+      markedEdges: new Set(),
+    };
+    const index = buildGraphRenderIndex(graph);
+    const curve = edgeCurve(fileA.node.rect, fileB.node.rect);
+    const pt = evalBezier(curve, 0.53);
+    const hit = hitTestScene(graph, index, [edge], { x: pt.x + 12, y: pt.y - 12 }, 0.1);
+    expect(hit?.kind).toBe("edge");
+    if (hit?.kind === "edge") {
+      expect(hit.edge.id).toBe("edge:long");
+    }
   });
 });

@@ -145,6 +145,30 @@ function traceBezierPoints(
     ctx.lineTo(pt.x, pt.y);
   }
 }
+function strokeCurrentGlow(
+  ctx: CanvasRenderingContext2D,
+  hex: string,
+  rgb: string,
+  lineWidth: number,
+): void {
+  const prevAlpha = ctx.globalAlpha;
+  const prevOp = ctx.globalCompositeOperation;
+  ctx.globalCompositeOperation = "screen";
+  ctx.strokeStyle = `rgba(${rgb}, 1)`;
+  ctx.globalAlpha = prevAlpha * 0.16;
+  ctx.lineWidth = lineWidth * 4.4;
+  ctx.stroke();
+  ctx.globalAlpha = prevAlpha * 0.34;
+  ctx.lineWidth = lineWidth * 2.2;
+  ctx.stroke();
+  ctx.globalCompositeOperation = prevOp;
+  ctx.globalAlpha = prevAlpha * 0.9;
+  ctx.strokeStyle = hex;
+  ctx.lineWidth = lineWidth * 0.95;
+  ctx.stroke();
+  ctx.globalAlpha = prevAlpha;
+}
+
 function strokeFilament(
   ctx: CanvasRenderingContext2D,
   curve: ReturnType<typeof edgeCurve>,
@@ -152,19 +176,10 @@ function strokeFilament(
   rgb: string,
   lineWidth: number,
 ): void {
-  const prevAlpha = ctx.globalAlpha;
   ctx.beginPath();
   ctx.moveTo(curve.from.x, curve.from.y);
   ctx.bezierCurveTo(curve.cp1.x, curve.cp1.y, curve.cp2.x, curve.cp2.y, curve.to.x, curve.to.y);
-  ctx.globalAlpha = prevAlpha * 0.2;
-  ctx.strokeStyle = `rgba(${rgb}, 1)`;
-  ctx.lineWidth = lineWidth * 2.5;
-  ctx.stroke();
-  ctx.globalAlpha = prevAlpha * 0.85;
-  ctx.strokeStyle = hex;
-  ctx.lineWidth = lineWidth * 0.95;
-  ctx.stroke();
-  ctx.globalAlpha = prevAlpha;
+  strokeCurrentGlow(ctx, hex, rgb, lineWidth);
 }
 
 function drawApiDriftEdge(
@@ -176,20 +191,14 @@ function drawApiDriftEdge(
 ): string {
   const palette = wireIssueRgb("api_drift");
   ctx.save();
-  ctx.lineWidth = lineWidth * 0.95;
   ctx.setLineDash([5 * edgeInvK, 3 * edgeInvK]);
-  ctx.strokeStyle = "rgba(75, 227, 255, 0.85)";
   traceBezierPoints(ctx, curve, 0, 0.48);
-  ctx.stroke();
-  ctx.strokeStyle = `rgba(${palette.rgb}, 0.85)`;
+  strokeCurrentGlow(ctx, "#4be3ff", "75, 227, 255", lineWidth);
   traceBezierPoints(ctx, curve, 0.52, 1);
-  ctx.stroke();
+  strokeCurrentGlow(ctx, palette.hex, palette.rgb, lineWidth);
   ctx.restore();
 
   const mid = evalBezier(curve, 0.5);
-  const meet = pulsePhase > 0 ? Math.max(0, 1 - Math.abs(((pulsePhase % 1) - 0.92) * 8)) : 0;
-  stampConnectionGlow(ctx, palette.rgb, mid.x, mid.y, 32 * edgeInvK, 0.65 + meet * 0.28);
-
   const s = 4.0 * edgeInvK;
   ctx.save();
   ctx.fillStyle = palette.hex;
@@ -233,8 +242,6 @@ function drawViolationEdge(
   const palette = wireIssueRgb("violation");
   const prevAlpha = ctx.globalAlpha;
   strokeFilament(ctx, curve, palette.hex, palette.rgb, lineWidth);
-  const mid = evalBezier(curve, 0.5);
-  stampConnectionGlow(ctx, palette.rgb, mid.x, mid.y, 32 * edgeInvK, 0.65);
 
   const prev = evalBezier(curve, 0.88);
   const tip = evalBezier(curve, 0.94);
@@ -266,8 +273,6 @@ function drawCycleEdge(
 ): string {
   const palette = wireIssueRgb("cycle");
   strokeFilament(ctx, curve, palette.hex, palette.rgb, lineWidth);
-  const mid = evalBezier(curve, 0.5);
-  stampConnectionGlow(ctx, palette.rgb, mid.x, mid.y, 32 * edgeInvK, 0.65);
   const prev = evalBezier(curve, 0.88);
   const tip = evalBezier(curve, 0.94);
   ctx.fillStyle = palette.hex;
@@ -298,10 +303,6 @@ function drawDuplicateEdge(
   const len = Math.hypot(dx, dy) || 1;
   const nx = (-dy / len) * 2.8 * edgeInvK;
   const ny = (dx / len) * 2.8 * edgeInvK;
-  const prevAlpha = ctx.globalAlpha;
-  ctx.globalAlpha = prevAlpha * 0.85;
-  ctx.strokeStyle = palette.hex;
-  ctx.lineWidth = lineWidth * 0.88;
   for (const sign of [-1, 1]) {
     ctx.beginPath();
     ctx.moveTo(curve.from.x + nx * sign, curve.from.y + ny * sign);
@@ -313,11 +314,8 @@ function drawDuplicateEdge(
       curve.to.x + nx * sign,
       curve.to.y + ny * sign,
     );
-    ctx.stroke();
+    strokeCurrentGlow(ctx, palette.hex, palette.rgb, lineWidth * 0.85);
   }
-  ctx.globalAlpha = prevAlpha;
-  const mid = evalBezier(curve, 0.5);
-  stampConnectionGlow(ctx, palette.rgb, mid.x, mid.y, 32 * edgeInvK, 0.65);
   if (pulsePhase > 0) {
     const t = pulsePhase % 1;
     for (const pos of [0.5 - t * 0.48, 0.5 + t * 0.48]) {
@@ -355,9 +353,6 @@ export function drawEdgeVisual(
   ctx.setLineDash([3 * edgeInvK, 4 * edgeInvK]);
   strokeFilament(ctx, curve, palette.hex, palette.rgb, lineWidth * 0.9);
   ctx.restore();
-  const mid = evalBezier(curve, 0.5);
-  const breath = pulsePhase > 0 ? 0.55 + 0.2 * Math.sin(pulsePhase * Math.PI * 2) : 0.65;
-  stampConnectionGlow(ctx, palette.rgb, mid.x, mid.y, 32 * edgeInvK, breath);
   if (pulsePhase > 0) {
     const t = (pulsePhase * 0.85) % 1;
     for (const pos of [0.5 - t * 0.46, 0.5 + t * 0.46]) {

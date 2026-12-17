@@ -379,6 +379,21 @@ export function hitTestHullIndexed(
   return null;
 }
 
+function distToSegmentSq(pt: Point, a: Point, b: Point): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq <= 1e-6) {
+    const ex = pt.x - a.x;
+    const ey = pt.y - a.y;
+    return ex * ex + ey * ey;
+  }
+  const t = Math.max(0, Math.min(1, ((pt.x - a.x) * dx + (pt.y - a.y) * dy) / lenSq));
+  const px = pt.x - (a.x + dx * t);
+  const py = pt.y - (a.y + dy * t);
+  return px * px + py * py;
+}
+
 export function hitTestEdgeIndexed(
   index: GraphRenderIndex,
   visibleEdges: readonly AtlasGraphEdge[],
@@ -386,9 +401,11 @@ export function hitTestEdgeIndexed(
   zoom: number,
 ): AtlasGraphEdge | null {
   if (visibleEdges.length === 0) return null;
-  const tolerance = Math.min(12, 6 / Math.max(0.2, zoom));
+  const tolerance = Math.max(8, 10 / Math.max(0.05, zoom));
   const tolSq = tolerance * tolerance;
   const pad = 90 + tolerance;
+  let bestEdge: AtlasGraphEdge | null = null;
+  let bestDistSq = tolSq;
   for (const edge of visibleEdges) {
     const fromNode = index.nodeById.get(edge.from);
     const toNode = index.nodeById.get(edge.to);
@@ -401,14 +418,18 @@ export function hitTestEdgeIndexed(
       Math.max(fromNode.rect.y + fromNode.rect.height, toNode.rect.y + toNode.rect.height) + pad;
     if (point.x < minX || point.x > maxX || point.y < minY || point.y > maxY) continue;
     const curve = index.curveByEdgeId.get(edge.id) ?? edgeCurve(fromNode.rect, toNode.rect);
-    for (let step = 0; step <= 16; step += 1) {
-      const sample = evalBezier(curve, step / 16);
-      const dx = sample.x - point.x;
-      const dy = sample.y - point.y;
-      if (dx * dx + dy * dy <= tolSq) return edge;
+    let prev = evalBezier(curve, 0);
+    for (let step = 1; step <= 20; step += 1) {
+      const sample = evalBezier(curve, step / 20);
+      const dSq = distToSegmentSq(point, prev, sample);
+      if (dSq <= bestDistSq) {
+        bestDistSq = dSq;
+        bestEdge = edge;
+      }
+      prev = sample;
     }
   }
-  return null;
+  return bestEdge;
 }
 
 export function hitTestScene(

@@ -145,13 +145,25 @@ function addAncestors(id: string, index: GraphRenderIndex, active: Set<string>):
   }
 }
 
+function addEdgeEndpoints(edgeId: string | null, state: DrawState, active: Set<string>): void {
+  if (!edgeId) return;
+  const edge =
+    state.visibleEdges.find((e) => e.id === edgeId) ??
+    state.graph.depEdges.find((e) => e.id === edgeId);
+  if (!edge) return;
+  active.add(edge.from);
+  active.add(edge.to);
+  addAncestors(edge.from, state.index, active);
+  addAncestors(edge.to, state.index, active);
+}
+
 function computeSpotlightSet(state: DrawState): ReadonlySet<string> | null {
   const {
     selectedNodeId,
     selectedEdgeId,
+    hoveredEdgeId,
     highlightedNodes,
     visibleEdges,
-    graph,
     index,
     storyNodeIds,
   } = state;
@@ -169,23 +181,16 @@ function computeSpotlightSet(state: DrawState): ReadonlySet<string> | null {
     }
     return active;
   }
-  if (!selectedNodeId && !selectedEdgeId && highlightedNodes === null) return null;
+  if (!selectedNodeId && !selectedEdgeId && !hoveredEdgeId && highlightedNodes === null) {
+    return null;
+  }
 
   const active = new Set<string>();
   if (highlightedNodes) {
     for (const id of highlightedNodes) active.add(id);
   }
-  if (selectedEdgeId) {
-    const edge =
-      visibleEdges.find((e) => e.id === selectedEdgeId) ??
-      graph.depEdges.find((e) => e.id === selectedEdgeId);
-    if (edge) {
-      active.add(edge.from);
-      active.add(edge.to);
-      addAncestors(edge.from, index, active);
-      addAncestors(edge.to, index, active);
-    }
-  }
+  addEdgeEndpoints(selectedEdgeId, state, active);
+  addEdgeEndpoints(hoveredEdgeId, state, active);
   if (selectedNodeId) {
     active.add(selectedNodeId);
     addAncestors(selectedNodeId, index, active);
