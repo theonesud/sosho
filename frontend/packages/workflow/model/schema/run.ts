@@ -3,6 +3,7 @@ import { type JsonValue, jsonValue } from "./json";
 import { valueTypeSchema, workflowSchema } from "./workflow";
 
 const values = z.record(z.string(), jsonValue).default({});
+const requiredValues = z.record(z.string(), jsonValue);
 
 export const runStatusSchema = z.enum(["running", "done", "failed", "stopped", "cancelled"]);
 
@@ -18,9 +19,9 @@ export const eventStatusSchema = z.enum([
 export type EventStatus = z.infer<typeof eventStatusSchema>;
 
 export const usageSchema = z.object({
-  input_tokens: z.number().default(0),
-  output_tokens: z.number().default(0),
-  total_tokens: z.number().default(0),
+  input_tokens: z.number(),
+  output_tokens: z.number(),
+  total_tokens: z.number(),
   cost: z.number().nullable().default(null),
 });
 export type Usage = z.infer<typeof usageSchema>;
@@ -31,8 +32,8 @@ export const nodeRunSchema = z.object({
   node_id: z.string(),
   attempt: z.number(),
   status: eventStatusSchema,
-  inputs: values,
-  outputs: values,
+  inputs: requiredValues,
+  outputs: requiredValues,
   error: z.string().nullable().default(null),
   usage: usageSchema.nullable().default(null),
   sub_run_id: z.string().nullable().default(null),
@@ -46,8 +47,8 @@ export const runRecordSchema = z.object({
   workflow_id: z.string(),
   version: z.number(),
   status: runStatusSchema,
-  inputs: values,
-  outputs: values,
+  inputs: requiredValues,
+  outputs: requiredValues,
   error: z.string().nullable().default(null),
   failed_node: z.string().nullable().default(null),
   parent_run_id: z.string().nullable().default(null),
@@ -68,7 +69,7 @@ export type StopReason = z.infer<typeof stopReasonSchema>;
 
 export const tokensSchema = z.object({
   total: usageSchema,
-  nodes: z.record(z.string(), usageSchema).default({}),
+  nodes: z.record(z.string(), usageSchema),
 });
 export type Tokens = z.infer<typeof tokensSchema>;
 
@@ -83,13 +84,13 @@ export type RunFile = z.infer<typeof runFileSchema>;
 
 export const runDetailSchema = z.object({
   run: runRecordSchema,
-  outputs: values,
+  outputs: requiredValues,
   failed_node: z.string().nullable().default(null),
   stop_reason: stopReasonSchema.nullable().default(null),
-  tokens: tokensSchema.nullable().default(null),
-  workflow: workflowSchema.nullable().default(null),
+  tokens: tokensSchema.nullable(),
+  workflow: workflowSchema.nullable(),
   node_runs: z.array(nodeRunSchema),
-  history: z.array(nodeRunSchema).default([]),
+  history: z.array(nodeRunSchema),
   dbos_status: z.string().nullable().default(null),
 });
 export type RunDetail = z.infer<typeof runDetailSchema>;
@@ -128,7 +129,7 @@ export const humanRequestSchema = z.object({
   node_id: z.string(),
   attempt: z.number(),
   message: z.string(),
-  fields: z.array(requestFieldSchema).default([]),
+  fields: z.array(requestFieldSchema),
   status: z.enum(["pending", "replied", "rejected", "cancelled"]),
   created_at: z.string(),
 });

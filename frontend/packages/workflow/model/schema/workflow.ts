@@ -167,8 +167,8 @@ export const valueSourceSchema = z.enum(["wired", "typed", "default", "missing"]
 export type ValueSource = z.infer<typeof valueSourceSchema>;
 
 export const checkResultSchema = z.object({
-  problems: z.array(problemSchema).default([]),
-  derived: z.record(z.string(), derivedSchema).default({}),
+  problems: z.array(problemSchema),
+  derived: z.record(z.string(), derivedSchema),
   updates: z.record(z.string(), updateSchema).default({}),
   sources: z.record(z.string(), z.record(z.string(), valueSourceSchema)).default({}),
 });
@@ -188,7 +188,7 @@ export const summarySchema = z.object({
   description: z.string(),
   created_at: z.string(),
   latest_version: z.number().nullable(),
-  waiting_runs: z.number().default(0),
+  waiting_runs: z.number(),
 });
 export type WorkflowSummary = z.infer<typeof summarySchema>;
 
