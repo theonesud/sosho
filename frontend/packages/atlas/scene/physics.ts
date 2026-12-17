@@ -1,7 +1,9 @@
-import type { Point, Rect, Scene, SceneEdge, SceneNode } from "../../../shell/canvas/scene";
+import type { Point } from "../../../shell/canvas/scene";
 import { buildFolderTree, type FolderTree, type PackItem } from "./hierarchy";
-import { buildFileHulls, buildFolderHulls, buildSymbolContainerHulls } from "./hulls";
-import type { AtlasGraph, AtlasGraphEdge, AtlasGraphNode, AtlasHull, AtlasNodeKind } from "./types";
+import { buildAtlasGraphFromSim } from "./physics-graph";
+import type { AtlasGraph, AtlasGraphEdge, AtlasNodeKind } from "./types";
+
+export { buildAtlasGraphFromSim };
 
 export type RawNode = Omit<AtlasGraphNode, "rect">;
 
@@ -56,6 +58,18 @@ interface PinnedState {
   readonly group: SiblingGroupState;
   targetX: number;
   targetY: number;
+  lastX: number;
+  lastY: number;
+  dragVx: number;
+  dragVy: number;
+}
+
+function clampVal(v: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, v));
+}
+
+function bodyInvMass(r: number): number {
+  return 1 / Math.max(0.7, Math.sqrt(Math.max(6, r) / 18));
 }
 
 function nodeRadius(node: RawNode): number {
@@ -235,29 +249,49 @@ function seedSiblingBodies(items: readonly PackItem[], gap: number): SiblingBody
   return bodies;
 }
 
+function applyImpulse(
+  a: SiblingBody,
+  b: SiblingBody,
+  nx: number,
+  ny: number,
+  mag: number,
+  wa: number,
+  wb: number,
+): void {
+  a.vx -= nx * mag * wa;
+  a.vy -= ny * mag * wa;
+  b.vx += nx * mag * wb;
+  b.vy += ny * mag * wb;
+}
+
 function applyPairForces(bodies: readonly SiblingBody[], gap: number, alpha: number): void {
   for (let i = 0; i < bodies.length; i += 1) {
     const a = bodies[i];
     if (!a) continue;
+    const invA = bodyInvMass(a.r);
     for (let j = i + 1; j < bodies.length; j += 1) {
       const b = bodies[j];
       if (!b) continue;
+      const invB = bodyInvMass(b.r);
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       const dist = Math.hypot(dx, dy) || 1;
+      const nx = dx / dist;
+      const ny = dy / dist;
       const minDist = a.r + b.r + gap;
       if (dist < minDist) {
-        const push = ((minDist - dist) / dist) * 0.42;
-        a.vx -= dx * push;
-        a.vy -= dy * push;
-        b.vx += dx * push;
-        b.vy += dy * push;
+        const totalInv = invA + invB || 1;
+        const wa = invA / totalInv;
+        const wb = invB / totalInv;
+        applyImpulse(a, b, nx, ny, (minDist - dist) * 0.44, wa, wb);
+        const relVn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+        if (relVn < 0) applyImpulse(a, b, nx, ny, clampVal(-relVn * 0.36, 0, 5.5), wa, wb);
       } else if (dist < minDist * 2.4) {
         const repel = ((minDist * 0.14) / (dist + 18)) * alpha;
-        a.vx -= (dx / dist) * repel;
-        a.vy -= (dy / dist) * repel;
-        b.vx += (dx / dist) * repel;
-        b.vy += (dy / dist) * repel;
+        a.vx -= nx * repel;
+        a.vy -= ny * repel;
+        b.vx += nx * repel;
+        b.vy += ny * repel;
       }
     }
   }
@@ -278,7 +312,8 @@ function stepSiblingGroup(
   for (const b of bodies) {
     if (b.id === pinnedId) continue;
     const normImpact = maxImpact > 0 ? b.impact / maxImpact : 0;
-    const gravity = (0.025 + normImpact * 0.14) * Math.max(4, b.r) ** 0.3 * alpha;
+    const invScale = Math.min(1.35, bodyInvMass(b.r));
+    const gravity = (0.025 + normImpact * 0.14) * Math.max(4, b.r) ** 0.3 * alpha * invScale;
     b.vx += -b.x * gravity * 0.28;
     b.vy += -b.y * gravity * 0.28;
   }
@@ -293,12 +328,14 @@ function stepSiblingGroup(
     const rest = a.r + b.r + gap * 1.25;
     const delta = ((dist - rest) / dist) * s.weight * alpha;
     if (a.id !== pinnedId) {
-      a.vx += dx * delta;
-      a.vy += dy * delta;
+      const scaleA = Math.min(1.35, bodyInvMass(a.r));
+      a.vx += dx * delta * scaleA;
+      a.vy += dy * delta * scaleA;
     }
     if (b.id !== pinnedId) {
-      b.vx -= dx * delta;
-      b.vy -= dy * delta;
+      const scaleB = Math.min(1.35, bodyInvMass(b.r));
+      b.vx -= dx * delta * scaleB;
+      b.vy -= dy * delta * scaleB;
     }
   }
 
@@ -311,8 +348,8 @@ function stepSiblingGroup(
       b.vy = 0;
       continue;
     }
-    b.vx *= 0.84;
-    b.vy *= 0.84;
+    b.vx *= 0.875;
+    b.vy *= 0.875;
     b.x += b.vx;
     b.y += b.vy;
     energy += b.vx * b.vx + b.vy * b.vy;
@@ -757,7 +794,16 @@ export class PhysicsSimulation {
     body.vx = 0;
     body.vy = 0;
     group.offsets.set(id, { x: body.x, y: body.y });
-    this.pinned = { id, group, targetX: worldX, targetY: worldY };
+    this.pinned = {
+      id,
+      group,
+      targetX: worldX,
+      targetY: worldY,
+      lastX: worldX,
+      lastY: worldY,
+      dragVx: 0,
+      dragVy: 0,
+    };
     this.alpha = Math.max(this.alpha, 0.45);
     this.energy = Math.max(this.energy, 1);
     this.settled = false;
@@ -765,10 +811,40 @@ export class PhysicsSimulation {
     return true;
   }
 
+  private pushSiblingsAway(
+    group: SiblingGroupState,
+    origin: SiblingBody,
+    strength: number,
+    maxPush: number,
+  ): void {
+    for (const sib of group.bodies) {
+      if (sib.id === origin.id) continue;
+      const dx = sib.x - origin.x;
+      const dy = sib.y - origin.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      if (dist < group.radius * 0.9) {
+        const push = Math.min(maxPush, strength / (dist + 12)) * Math.min(1.25, bodyInvMass(sib.r));
+        sib.vx += (dx / dist) * push;
+        sib.vy += (dy / dist) * push;
+      }
+    }
+  }
+
   movePinnedNode(worldX: number, worldY: number): void {
     if (!this.pinned) return;
+    const dx = worldX - this.pinned.lastX;
+    const dy = worldY - this.pinned.lastY;
+    this.pinned.dragVx = this.pinned.dragVx * 0.55 + clampVal(dx * 0.48, -16, 16) * 0.45;
+    this.pinned.dragVy = this.pinned.dragVy * 0.55 + clampVal(dy * 0.48, -16, 16) * 0.45;
+    this.pinned.lastX = worldX;
+    this.pinned.lastY = worldY;
     this.pinned.targetX = worldX;
     this.pinned.targetY = worldY;
+    const body = this.pinned.group.byId.get(this.pinned.id);
+    const speed = Math.hypot(dx, dy);
+    if (body && speed > 0.5) {
+      this.pushSiblingsAway(this.pinned.group, body, clampVal(speed * 0.88, 0, 30), 1.6);
+    }
     this.alpha = Math.max(this.alpha, 0.45);
     this.energy = Math.max(this.energy, 1);
     this.settled = false;
@@ -776,9 +852,14 @@ export class PhysicsSimulation {
 
   releasePinnedNode(): void {
     if (!this.pinned) return;
+    const body = this.pinned.group.byId.get(this.pinned.id);
+    if (body) {
+      body.vx = clampVal(this.pinned.dragVx * 0.8, -14, 14);
+      body.vy = clampVal(this.pinned.dragVy * 0.8, -14, 14);
+    }
     this.pinned = null;
-    this.alpha = Math.max(this.alpha, 0.35);
-    this.energy = Math.max(this.energy, 0.5);
+    this.alpha = Math.max(this.alpha, 0.42);
+    this.energy = Math.max(this.energy, 0.6);
     this.settled = false;
   }
 
@@ -787,20 +868,19 @@ export class PhysicsSimulation {
     if (!group) return false;
     const body = group.byId.get(id);
     if (!body) return false;
-    body.vx += vx;
-    body.vy += vy;
-    for (const sib of group.bodies) {
-      if (sib.id === id) continue;
-      const dx = sib.x - body.x;
-      const dy = sib.y - body.y;
-      const dist = Math.hypot(dx, dy) || 1;
-      if (dist < group.radius * 0.9) {
-        const push = Math.min(2.4, 38 / dist);
-        sib.vx += (dx / dist) * push;
-        sib.vy += (dy / dist) * push;
+    const invMass = Math.min(1.4, bodyInvMass(body.r));
+    body.vx += vx * invMass;
+    body.vy += vy * invMass;
+    this.pushSiblingsAway(group, body, 42, 2.6);
+    for (const edge of this.depEdges) {
+      const otherId = edge.from === id ? edge.to : edge.to === id ? edge.from : null;
+      const otherBody = otherId ? this.groupByChildId.get(otherId)?.byId.get(otherId) : undefined;
+      if (otherBody) {
+        otherBody.vx += vx * 0.22;
+        otherBody.vy += vy * 0.22;
       }
     }
-    this.alpha = Math.max(this.alpha, 0.24);
+    this.alpha = Math.max(this.alpha, 0.28);
     this.energy = Math.max(this.energy, 0.5);
     this.settled = false;
     return true;
@@ -854,88 +934,6 @@ export class PhysicsSimulation {
     }
     this.settled = true;
   }
-}
-
-export function buildAtlasGraphFromSim(sim: PhysicsSimulation): AtlasGraph {
-  const bodies = sim.bodies;
-  const rawNodes = sim.rawNodes;
-  const rawById = new Map(rawNodes.map((n) => [n.id, n]));
-  const symbolContainerHulls = buildSymbolContainerHulls(sim, rawById);
-  const fileHulls = buildFileHulls(sim, symbolContainerHulls);
-  const folderHulls = buildFolderHulls(sim, rawById, fileHulls);
-  const hulls: AtlasHull[] = [
-    ...folderHulls,
-    ...fileHulls.values(),
-    ...symbolContainerHulls.values(),
-  ];
-
-  const hullById = new Map(hulls.map((h) => [h.id, h]));
-  const nodes: AtlasGraphNode[] = [];
-  const sceneNodes = new Map<string, SceneNode>();
-  let minX = Number.POSITIVE_INFINITY;
-  let minY = Number.POSITIVE_INFINITY;
-  let maxX = Number.NEGATIVE_INFINITY;
-  let maxY = Number.NEGATIVE_INFINITY;
-
-  for (let i = 0; i < rawNodes.length; i += 1) {
-    const raw = rawNodes[i];
-    const b = bodies[i];
-    if (!raw || !b) continue;
-    const hull = hullById.get(raw.id);
-    const rect: Rect = hull
-      ? hull.bounds
-      : {
-          x: b.x - b.radius,
-          y: b.y - b.radius,
-          width: b.radius * 2,
-          height: b.radius * 2,
-        };
-    if (rect.x < minX) minX = rect.x;
-    if (rect.y < minY) minY = rect.y;
-    if (rect.x + rect.width > maxX) maxX = rect.x + rect.width;
-    if (rect.y + rect.height > maxY) maxY = rect.y + rect.height;
-    nodes.push({ ...raw, rect, radius: b.radius });
-    sceneNodes.set(raw.id, { id: raw.id, rect, boxable: raw.kind !== "folder" });
-  }
-
-  const rects = new Map(nodes.map((n) => [n.id, n.rect]));
-  const sceneEdges: SceneEdge[] = [];
-  for (const e of sim.depEdges) {
-    const fb = rects.get(e.from);
-    const tb = rects.get(e.to);
-    if (!fb || !tb) continue;
-    sceneEdges.push({
-      id: e.id,
-      from: { x: fb.x + fb.width / 2, y: fb.y + fb.height / 2 },
-      to: { x: tb.x + tb.width / 2, y: tb.y + tb.height / 2 },
-      via: [],
-      fromBox: fb,
-      toBox: tb,
-      selectable: true,
-      inner: false,
-      blend: 0,
-      dangling: false,
-    });
-  }
-
-  const width = Number.isFinite(minX) ? Math.max(400, maxX - minX + 160) : 800;
-  const height = Number.isFinite(minY) ? Math.max(300, maxY - minY + 160) : 600;
-  const originX = Number.isFinite(minX) ? minX - 80 : 0;
-  const originY = Number.isFinite(minY) ? minY - 80 : 0;
-  const scene: Scene = {
-    nodes: sceneNodes,
-    edges: sceneEdges,
-    anchors: [],
-    bounds: { x: originX, y: originY, width, height },
-  };
-  return {
-    scene,
-    nodes,
-    hulls,
-    edges: [],
-    depEdges: sim.depEdges,
-    markedEdges: new Set<string>(),
-  };
 }
 
 export function layoutPhysicsGraph(

@@ -390,4 +390,79 @@ describe("compound physics simulation", () => {
     );
     expect(distCore).toBeLessThan(distLeaf);
   });
+
+  it("imparts release momentum after drag and settles cleanly without overlap", () => {
+    const rawNodes: RawNode[] = [
+      makeNode({ id: "root", kind: "folder", title: "Repository" }),
+      makeNode({ id: "src", kind: "folder", title: "src", parentId: "root" }),
+      makeNode({ id: "src/a.ts", kind: "file", title: "a.ts", parentId: "src", loc: 40 }),
+      makeNode({ id: "src/b.ts", kind: "file", title: "b.ts", parentId: "src", loc: 40 }),
+      makeNode({ id: "src/c.ts", kind: "file", title: "c.ts", parentId: "src", loc: 40 }),
+    ];
+    const sim = new PhysicsSimulation(rawNodes, []);
+    sim.settle();
+    const startCenter = sim.fileCenters.get("src/a.ts");
+    expect(startCenter).toBeDefined();
+    if (!startCenter) return;
+
+    sim.pinNode("src/a.ts", startCenter.x, startCenter.y);
+    sim.movePinnedNode(startCenter.x + 18, startCenter.y - 8);
+    sim.movePinnedNode(startCenter.x + 42, startCenter.y - 16);
+    sim.step();
+    const atReleaseA = sim.fileCenters.get("src/a.ts");
+    const atReleaseB = sim.fileCenters.get("src/b.ts");
+    sim.releasePinnedNode();
+    sim.step();
+    const afterGlideA = sim.fileCenters.get("src/a.ts");
+    const afterGlideB = sim.fileCenters.get("src/b.ts");
+    expect(atReleaseA).toBeDefined();
+    expect(atReleaseB).toBeDefined();
+    expect(afterGlideA).toBeDefined();
+    expect(afterGlideB).toBeDefined();
+    if (!atReleaseA || !atReleaseB || !afterGlideA || !afterGlideB) return;
+    expect(afterGlideA.x - afterGlideB.x).toBeGreaterThan(atReleaseA.x - atReleaseB.x);
+
+    let steps = 0;
+    while (sim.step() && steps < 200) steps += 1;
+    expect(steps).toBeLessThan(200);
+    expect(sim.settled).toBe(true);
+  });
+
+  it("nudges target and nearby siblings while preserving containment after settle", () => {
+    const rawNodes: RawNode[] = [
+      makeNode({ id: "root", kind: "folder", title: "Repository" }),
+      makeNode({ id: "src", kind: "folder", title: "src", parentId: "root" }),
+      makeNode({ id: "src/a.ts", kind: "file", title: "a.ts", parentId: "src", loc: 40 }),
+      makeNode({ id: "src/b.ts", kind: "file", title: "b.ts", parentId: "src", loc: 40 }),
+    ];
+    const sim = new PhysicsSimulation(rawNodes, []);
+    sim.settle();
+    const beforeA = sim.fileCenters.get("src/a.ts");
+    const beforeB = sim.fileCenters.get("src/b.ts");
+    expect(beforeA).toBeDefined();
+    expect(beforeB).toBeDefined();
+    if (!beforeA || !beforeB) return;
+
+    expect(sim.nudgeNode("src/a.ts", 4, -2)).toBe(true);
+    expect(sim.settled).toBe(false);
+    sim.step();
+    const afterA = sim.fileCenters.get("src/a.ts");
+    expect(afterA).toBeDefined();
+    if (!afterA) return;
+    expect(Math.hypot(afterA.x - beforeA.x, afterA.y - beforeA.y)).toBeGreaterThan(0.5);
+
+    sim.settle();
+    expect(sim.settled).toBe(true);
+    const graph = buildAtlasGraphFromSim(sim);
+    const srcHull = graph.hulls.find((h) => h.id === "src");
+    const aHull = graph.hulls.find((h) => h.id === "src/a.ts");
+    const bHull = graph.hulls.find((h) => h.id === "src/b.ts");
+    expect(srcHull).toBeDefined();
+    expect(aHull).toBeDefined();
+    expect(bHull).toBeDefined();
+    if (!srcHull || !aHull || !bHull) return;
+    expect(pointInPolygon(aHull.center, srcHull.points)).toBe(true);
+    expect(pointInPolygon(bHull.center, srcHull.points)).toBe(true);
+    expect(pointInPolygon(aHull.center, bHull.points)).toBe(false);
+  });
 });
