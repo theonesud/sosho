@@ -134,6 +134,8 @@ interface RawFluidWave {
   readonly ancestorIds: ReadonlySet<string>;
   readonly originX: number;
   readonly originY: number;
+  readonly impactX: number;
+  readonly impactY: number;
   readonly start: number;
   readonly amp: number;
   readonly dirX: number;
@@ -163,9 +165,19 @@ function useJellyCanvas(
   liveView: RefObject<View>,
   palette: CanvasPalette | null,
   size: { readonly width: number; readonly height: number },
-  state: Omit<DrawState, "view" | "width" | "height" | "palette" | "waves" | "pulsePhase">,
+  state: Omit<
+    DrawState,
+    "view" | "width" | "height" | "palette" | "waves" | "pulsePhase" | "motionTime"
+  >,
 ): {
-  readonly triggerJiggle: (nodeId: string, amp?: number, dirX?: number, dirY?: number) => void;
+  readonly triggerJiggle: (
+    nodeId: string,
+    amp?: number,
+    dirX?: number,
+    dirY?: number,
+    impactX?: number,
+    impactY?: number,
+  ) => void;
   readonly stirCell: (nodeId: string, vx: number, vy: number) => void;
   readonly paintWithView: () => void;
 } {
@@ -202,7 +214,7 @@ function useJellyCanvas(
         w.targetStirX *= 0.82;
         w.targetStirY *= 0.82;
         const dt = Math.max(0, (now - w.start) / 1000);
-        if (w.amp * Math.exp(-dt * 3.6) < 0.004 && Math.hypot(w.stirX, w.stirY) < 0.05) continue;
+        if (w.amp * Math.exp(-dt * 2.2) < 0.005 && Math.hypot(w.stirX, w.stirY) < 0.05) continue;
         kept.push(w);
         activeWaves.push({
           targetId: w.targetId,
@@ -210,6 +222,8 @@ function useJellyCanvas(
           ancestorIds: w.ancestorIds,
           originX: w.originX,
           originY: w.originY,
+          impactX: w.impactX,
+          impactY: w.impactY,
           dt,
           amp: w.amp,
           dirX: w.dirX,
@@ -224,18 +238,10 @@ function useJellyCanvas(
       const reduced =
         typeof window !== "undefined" &&
         window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-      const largeGraph = st.graph.hulls.length > 400;
-      const edgeActive =
-        st.hoveredEdgeId !== null ||
-        st.selectedEdgeId !== null ||
-        (!largeGraph && st.visibleEdges.length > 0);
-      const cellPulse =
-        !largeGraph &&
-        (st.selectedNodeId !== null ||
-          (st.activeIssues?.size ?? 0) > 0 ||
-          (st.storyNodeIds?.size ?? 0) > 0);
-      const shouldAnimate = !reduced && (edgeActive || cellPulse);
-      const pulsePhase = shouldAnimate ? (now / 1000) * 0.45 : 0;
+      const visible = typeof document === "undefined" || document.visibilityState === "visible";
+      const liveMotion = !reduced && visible;
+      const pulsePhase = liveMotion ? (now / 1000) * 0.45 : 0;
+      const motionTime = liveMotion ? now / 1000 : undefined;
 
       const cacheKey = [
         refId(st.graph),
@@ -259,13 +265,17 @@ function useJellyCanvas(
         palette: pal,
         waves: activeWaves.length > 0 ? activeWaves : undefined,
         pulsePhase,
-        staticCache: activeWaves.length === 0 ? (staticCacheRef.current ?? undefined) : undefined,
+        motionTime,
+        staticCache:
+          cameraMovingRef.current && activeWaves.length === 0
+            ? (staticCacheRef.current ?? undefined)
+            : undefined,
         cacheKey,
         cameraMoving: cameraMovingRef.current,
         dpr,
       });
 
-      if (activeWaves.length > 0 || shouldAnimate) {
+      if (activeWaves.length > 0 || liveMotion) {
         animQueueRef.current?.push(performance.now());
       }
     },
@@ -281,11 +291,16 @@ function useJellyCanvas(
   });
 
   useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") paintFrame(performance.now());
+    };
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
       animQueueRef.current?.cancel();
       if (settleTimerRef.current !== null) window.clearTimeout(settleTimerRef.current);
     };
-  }, []);
+  }, [paintFrame]);
 
   const paintWithView = useCallback(() => {
     cameraMovingRef.current = true;
@@ -298,50 +313,55 @@ function useJellyCanvas(
     paintFrame(performance.now());
   }, [paintFrame]);
 
-  const triggerJiggle = useCallback((nodeId: string, amp = 1, dirX = 0.65, dirY = -0.75) => {
-    if (typeof window === "undefined" || nodeId === ROOT_ID) return;
-    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
-    const now = performance.now();
-    const { index } = latestRef.current.state;
-    const targetNode = index.nodeById.get(nodeId);
-    const targetHull = index.hullById.get(nodeId);
-    const ox = targetHull
-      ? targetHull.center.x
-      : targetNode
-        ? targetNode.rect.x + targetNode.rect.width / 2
-        : 0;
-    const oy = targetHull
-      ? targetHull.center.y
-      : targetNode
-        ? targetNode.rect.y + targetNode.rect.height / 2
-        : 0;
-    const ancestorIds = new Set<string>();
-    let cur = targetNode?.parentId ?? targetHull?.parentId ?? null;
-    while (cur && cur !== ROOT_ID) {
-      ancestorIds.add(cur);
-      cur = index.nodeById.get(cur)?.parentId ?? null;
-    }
-    const len = Math.hypot(dirX, dirY) || 1;
-    const wave: RawFluidWave = {
-      targetId: nodeId,
-      parentId: targetNode?.parentId ?? targetHull?.parentId ?? null,
-      ancestorIds,
-      originX: ox,
-      originY: oy,
-      start: now,
-      amp,
-      dirX: dirX / len,
-      dirY: dirY / len,
-      stirX: 0,
-      stirY: 0,
-      targetStirX: 0,
-      targetStirY: 0,
-    };
-    const next = wavesRef.current.filter((w) => w.targetId !== nodeId);
-    next.push(wave);
-    wavesRef.current = next.slice(-3);
-    animQueueRef.current?.push(now);
-  }, []);
+  const triggerJiggle = useCallback(
+    (nodeId: string, amp = 1, dirX = 0.65, dirY = -0.75, impactX?: number, impactY?: number) => {
+      if (typeof window === "undefined" || nodeId === ROOT_ID) return;
+      if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+      const now = performance.now();
+      const { index } = latestRef.current.state;
+      const targetNode = index.nodeById.get(nodeId);
+      const targetHull = index.hullById.get(nodeId);
+      const ox = targetHull
+        ? targetHull.center.x
+        : targetNode
+          ? targetNode.rect.x + targetNode.rect.width / 2
+          : 0;
+      const oy = targetHull
+        ? targetHull.center.y
+        : targetNode
+          ? targetNode.rect.y + targetNode.rect.height / 2
+          : 0;
+      const ancestorIds = new Set<string>();
+      let cur = targetNode?.parentId ?? targetHull?.parentId ?? null;
+      while (cur && cur !== ROOT_ID) {
+        ancestorIds.add(cur);
+        cur = index.nodeById.get(cur)?.parentId ?? null;
+      }
+      const len = Math.hypot(dirX, dirY) || 1;
+      const wave: RawFluidWave = {
+        targetId: nodeId,
+        parentId: targetNode?.parentId ?? targetHull?.parentId ?? null,
+        ancestorIds,
+        originX: ox,
+        originY: oy,
+        impactX: impactX ?? ox,
+        impactY: impactY ?? oy,
+        start: now,
+        amp,
+        dirX: dirX / len,
+        dirY: dirY / len,
+        stirX: 0,
+        stirY: 0,
+        targetStirX: 0,
+        targetStirY: 0,
+      };
+      const next = wavesRef.current.filter((w) => w.targetId !== nodeId);
+      next.push(wave);
+      wavesRef.current = next.slice(-5);
+      animQueueRef.current?.push(now);
+    },
+    [],
+  );
 
   const stirCell = useCallback((nodeId: string, vx: number, vy: number) => {
     if (typeof window === "undefined" || nodeId === ROOT_ID) return;
@@ -387,7 +407,14 @@ function useAtlasPointer(options: {
   readonly index: GraphRenderIndex;
   readonly visibleEdges: readonly AtlasGraphEdge[];
   readonly onWakePhysics: () => void;
-  readonly onJiggle: (id: string, amp?: number, dirX?: number, dirY?: number) => void;
+  readonly onJiggle: (
+    id: string,
+    amp?: number,
+    dirX?: number,
+    dirY?: number,
+    impactX?: number,
+    impactY?: number,
+  ) => void;
   readonly onStir: (id: string, vx: number, vy: number) => void;
   readonly onSelectNode: (id: string) => void;
   readonly onSelectEdge: (id: string) => void;
@@ -429,15 +456,16 @@ function useAtlasPointer(options: {
 
   const lastHoverRef = useRef<string | null>(null);
   const lastScreenPtRef = useRef<Point | null>(null);
+  const lastSweepNudgeRef = useRef<Map<string, number>>(new Map());
   const pointerDirRef = useRef<Point>({ x: 0.65, y: -0.75 });
 
   const setHoverNode = useCallback(
-    (node: AtlasGraphNode | null) => {
+    (node: AtlasGraphNode | null, worldPt?: Point) => {
       const nextId = node?.id ?? null;
       if (nextId && nextId !== lastHoverRef.current && nextId !== ROOT_ID) {
         lastHoverRef.current = nextId;
         const dir = pointerDirRef.current;
-        options.onJiggle(nextId, 0.58, dir.x, dir.y);
+        options.onJiggle(nextId, 0.68, dir.x, dir.y, worldPt?.x, worldPt?.y);
       } else if (!nextId) {
         lastHoverRef.current = null;
       }
@@ -463,6 +491,8 @@ function useAtlasPointer(options: {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
+    const view = liveView.current;
+    const pt = toWorld(view, rect, screenPt.x, screenPt.y);
     const labelHit = hitTestFolderLabel(
       folderLabelsRef.current,
       screenPt.x - rect.left,
@@ -473,17 +503,32 @@ function useAtlasPointer(options: {
       if (lastHoverRef.current === labelNode.id && (moveVx !== 0 || moveVy !== 0)) {
         options.onStir(labelNode.id, moveVx, moveVy);
       }
-      setHoverNode(labelNode);
+      setHoverNode(labelNode, pt);
       return;
     }
-    const view = liveView.current;
-    const pt = toWorld(view, rect, screenPt.x, screenPt.y);
     const hit = hitTestScene(graph, index, visibleEdges, pt, view.k);
     if (hit?.kind === "node") {
       if (lastHoverRef.current === hit.node.id && (moveVx !== 0 || moveVy !== 0)) {
         options.onStir(hit.node.id, moveVx, moveVy);
+        const vLen = Math.hypot(moveVx, moveVy);
+        const now = performance.now();
+        const prevNudge = lastSweepNudgeRef.current.get(hit.node.id) ?? 0;
+        if (vLen > 14 && now - prevNudge > 180) {
+          lastSweepNudgeRef.current.set(hit.node.id, now);
+          const dir = pointerDirRef.current;
+          options.onJiggle(
+            hit.node.id,
+            Math.min(0.95, 0.5 + vLen * 0.022),
+            dir.x,
+            dir.y,
+            pt.x,
+            pt.y,
+          );
+          sim.nudgeNode(hit.node.id, moveVx * 0.09, moveVy * 0.09);
+          options.onWakePhysics();
+        }
       }
-      setHoverNode(hit.node);
+      setHoverNode(hit.node, pt);
       return;
     }
     if (hit?.kind === "edge") {
@@ -536,15 +581,28 @@ function useAtlasPointer(options: {
       const rect = event.currentTarget.getBoundingClientRect();
       const view = liveView.current;
       const pt = toWorld(view, rect, event.clientX, event.clientY);
+      const prevPt = lastScreenPtRef.current;
+      const moveVx = prevPt ? event.clientX - prevPt.x : 0;
+      const moveVy = prevPt ? event.clientY - prevPt.y : 0;
+      lastScreenPtRef.current = { x: event.clientX, y: event.clientY };
       if (!drag.active && panStarted(event.clientX - drag.startX, event.clientY - drag.startY)) {
         drag.active = true;
         setDragging(true);
         clearHover();
         event.currentTarget.setPointerCapture(event.pointerId);
         sim.pinNode(drag.id, pt.x, pt.y);
+        options.onJiggle(
+          drag.id,
+          0.55,
+          pointerDirRef.current.x,
+          pointerDirRef.current.y,
+          pt.x,
+          pt.y,
+        );
         options.onWakePhysics();
       } else if (drag.active) {
         sim.movePinnedNode(pt.x, pt.y);
+        options.onStir(drag.id, moveVx * 0.6, moveVy * 0.6);
         options.onWakePhysics();
       }
       return;
@@ -576,27 +634,36 @@ function useAtlasPointer(options: {
         event.currentTarget.releasePointerCapture(event.pointerId);
       }
       sim.releasePinnedNode();
+      const rect = event.currentTarget.getBoundingClientRect();
+      const pt = toWorld(liveView.current, rect, event.clientX, event.clientY);
+      options.onJiggle(drag.id, 0.9, pointerDirRef.current.x, pointerDirRef.current.y, pt.x, pt.y);
       options.onWakePhysics();
       return;
     }
     if (event.button !== 0 || !origin) return;
     if (panStarted(event.clientX - origin.x, event.clientY - origin.y)) return;
     const rect = event.currentTarget.getBoundingClientRect();
+    const view = liveView.current;
+    const pt = toWorld(view, rect, event.clientX, event.clientY);
     const labelHit = hitTestFolderLabel(
       folderLabelsRef.current,
       event.clientX - rect.left,
       event.clientY - rect.top,
     );
     if (labelHit) {
-      options.onJiggle(labelHit.id, 0.8, pointerDirRef.current.x, pointerDirRef.current.y);
+      const dir = pointerDirRef.current;
+      options.onJiggle(labelHit.id, 1.0, dir.x, dir.y, pt.x, pt.y);
+      sim.nudgeNode(labelHit.id, dir.x * 1.9, dir.y * 1.9);
+      options.onWakePhysics();
       options.onSelectNode(labelHit.id);
       return;
     }
-    const view = liveView.current;
-    const pt = toWorld(view, rect, event.clientX, event.clientY);
     const hit = hitTestScene(graph, index, visibleEdges, pt, view.k);
     if (hit?.kind === "node") {
-      options.onJiggle(hit.node.id, 0.8, pointerDirRef.current.x, pointerDirRef.current.y);
+      const dir = pointerDirRef.current;
+      options.onJiggle(hit.node.id, 1.05, dir.x, dir.y, pt.x, pt.y);
+      sim.nudgeNode(hit.node.id, dir.x * 1.9, dir.y * 1.9);
+      options.onWakePhysics();
       options.onSelectNode(hit.node.id);
       return;
     }
@@ -667,7 +734,14 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
   });
   const camera = useCamera(wrapRef, graph.scene, panelOpen, hooks, layoutKey, ATLAS_ZOOM);
   const jellyRef = useRef<{
-    triggerJiggle: (id: string, amp?: number, dirX?: number, dirY?: number) => void;
+    triggerJiggle: (
+      id: string,
+      amp?: number,
+      dirX?: number,
+      dirY?: number,
+      impactX?: number,
+      impactY?: number,
+    ) => void;
     stirCell: (id: string, vx: number, vy: number) => void;
     paintWithView: (nextView: View) => void;
   }>({
@@ -763,7 +837,8 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
     index,
     visibleEdges: props.visibleEdges,
     onWakePhysics: props.onWakePhysics,
-    onJiggle: (id, amp, dirX, dirY) => jellyRef.current.triggerJiggle(id, amp, dirX, dirY),
+    onJiggle: (id, amp, dirX, dirY, impactX, impactY) =>
+      jellyRef.current.triggerJiggle(id, amp, dirX, dirY, impactX, impactY),
     onStir: (id, vx, vy) => jellyRef.current.stirCell(id, vx, vy),
     onSelectNode: props.onSelectNode,
     onSelectEdge: props.onSelectEdge,
