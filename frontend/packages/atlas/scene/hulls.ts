@@ -200,8 +200,8 @@ function organicizeHull(
   }
   cx /= points.length;
   cy /= points.length;
-  const minEdge = Math.max(padding * 1.35, 34);
-  const minClear = padding * 1.0;
+  const minEdge = Math.max(padding * 1.15, 28);
+  const minClear = padding * 0.88;
   const out: Point[] = [];
   for (let i = 0; i < hull.length; i += 1) {
     const a = hull[i];
@@ -221,7 +221,7 @@ function organicizeHull(
       nx = -nx;
       ny = -ny;
     }
-    const maxPull = Math.min(len * 0.22, padding * 2.2);
+    const maxPull = Math.min(len * 0.34, padding * 3.6);
     for (let s = 1; s < steps; s += 1) {
       const t = s / steps;
       const base = { x: a.x + dx * t, y: a.y + dy * t };
@@ -268,7 +268,11 @@ function organicBlobHull(
   for (let i = 0; i < steps; i += 1) {
     const theta = (i / steps) * Math.PI * 2;
     const r =
-      baseR * (1.07 + 0.045 * Math.cos(2 * theta + seed) + 0.022 * Math.sin(3 * theta - seed));
+      baseR *
+      (1.06 +
+        0.072 * Math.cos(2 * theta + seed) +
+        0.042 * Math.sin(3 * theta - seed * 1.3) +
+        0.02 * Math.cos(4 * theta + seed * 2.1));
     pts.push({ x: cx + Math.cos(theta) * r, y: cy + Math.sin(theta) * r });
   }
   return enforceContainment(pts, points, padding * 0.65);
