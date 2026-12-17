@@ -36,6 +36,8 @@ class Config:
     deep_nesting_depth: int = 4
     many_params_count: int = 5
     large_file_loc: int = 400
+    hotspot_min_score: float = 0.0
+    ignore_routes: tuple[str, ...] = ()
     ruff_config: str | None = None
     openapi_app: str | None = None
     openapi_out: str | None = None
@@ -59,6 +61,8 @@ class ConfigFile(BaseModel):
     deep_nesting_depth: int | None = None
     many_params_count: int | None = None
     large_file_loc: int | None = None
+    hotspot_min_score: float | None = None
+    ignore_routes: tuple[str, ...] | None = None
     ruff_config: str | None = None
     openapi_app: str | None = None
     openapi_out: str | None = None

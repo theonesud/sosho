@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 
 from atlas.db import connect, reset
-from atlas.export_ui import export_ui_snapshot
+from atlas.export_ui import UiExportOptions, export_ui_snapshot
 
 
 def test_export_ui_snapshot_writes_atomic_json(tmp_path: Path) -> None:
@@ -34,8 +34,19 @@ def test_export_ui_snapshot_writes_atomic_json(tmp_path: Path) -> None:
         )
         con.execute("INSERT INTO symbol_refs VALUES ('py', 's2', 'backend/app.py', 9, 'ref', 's1')")
         out = export_ui_snapshot(con, data, deep=True)
+        filtered = export_ui_snapshot(
+            con,
+            tmp_path / ".atlas-filtered",
+            deep=True,
+            options=UiExportOptions(hotspot_min_score=50.0, ignore_routes=("/health",)),
+        )
     finally:
         con.close()
+
+    filtered_payload = json.loads(filtered.read_text(encoding="utf-8"))
+    assert filtered_payload["meta"]["counts"]["orphan_endpoints"] == 0
+    assert filtered_payload["api_drift"] == []
+    assert filtered_payload["hotspots"] == []
 
     assert out == data / "ui.json"
     assert out.is_file()

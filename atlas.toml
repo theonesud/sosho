@@ -26,6 +26,9 @@ exclude_paths = [
   "docker/Dockerfile.yue2-gateway",
   ".pi",
   ".agents/skills",
+  ".claude/agents",
+  "docs/atlas-redesign-plan.md",
+  "docker/workflow_code_runner.py",
   "models",
 ]
 ts_projects = ["frontend"]
@@ -35,4 +38,17 @@ domain_roots = [
   "backend/packages/*",
   "backend/database/*",
   "frontend/packages/*",
+]
+ruff_config = "backend/pyproject.toml"
+large_file_loc = 1000
+long_function_loc = 350
+complex_function_branches = 55
+many_params_count = 6
+hotspot_min_score = 100.0
+ignore_routes = [
+  "/health",
+  "/workflow/human/requests/{param}",
+  "/workflow/library/code",
+  "/workflow/library/code/{param}",
+  "/workflow/library/code/{param}/versions",
 ]

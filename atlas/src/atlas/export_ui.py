@@ -1,5 +1,6 @@
 import json
 import os
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -7,6 +8,13 @@ from typing import Any
 import duckdb
 
 from atlas.report import scalar
+
+
+@dataclass(frozen=True)
+class UiExportOptions:
+    git: dict[str, object] | None = None
+    hotspot_min_score: float = 0.0
+    ignore_routes: tuple[str, ...] = ()
 
 
 def _rows(con: duckdb.DuckDBPyConnection, sql: str, keys: tuple[str, ...]) -> list[dict[str, Any]]:
@@ -101,12 +109,61 @@ def _counts(con: duckdb.DuckDBPyConnection, deep: bool) -> dict[str, int]:
     }
 
 
+def _filtered_api_drift(
+    con: duckdb.DuckDBPyConnection,
+    ignore_routes: tuple[str, ...],
+) -> list[dict[str, Any]]:
+    rows = _rows(
+        con,
+        (
+            "SELECT issue, method, path_norm, file, line FROM v_api_drift "
+            "ORDER BY issue, path_norm, file, line"
+        ),
+        ("issue", "method", "path_norm", "file", "line"),
+    )
+    if not ignore_routes:
+        return rows
+    ignored = set(ignore_routes)
+    return [
+        row
+        for row in rows
+        if not (row["issue"] == "orphan_endpoint" and row["path_norm"] in ignored)
+    ]
+
+
+def _filtered_hotspots(
+    con: duckdb.DuckDBPyConnection,
+    hotspot_min_score: float,
+) -> list[dict[str, Any]]:
+    rows = _rows(
+        con,
+        """
+        SELECT
+            path,
+            unit,
+            commits,
+            fan_in::INTEGER AS fan_in,
+            fan_out::INTEGER AS fan_out,
+            violations::INTEGER AS violations,
+            cov_hits::INTEGER AS cov_hits,
+            score
+        FROM v_untested_hotspots
+        LIMIT 60
+        """,
+        ("path", "unit", "commits", "fan_in", "fan_out", "violations", "cov_hits", "score"),
+    )
+    if hotspot_min_score <= 0:
+        return rows
+    return [row for row in rows if float(row["score"]) >= hotspot_min_score]
+
+
 def build_ui_snapshot(
     con: duckdb.DuckDBPyConnection,
     deep: bool,
     repo_name: str | None = None,
-    git: dict[str, object] | None = None,
+    options: UiExportOptions | None = None,
 ) -> dict[str, Any]:
+    opts = options or UiExportOptions()
     if deep:
         symbols = _rows(
             con,
@@ -218,15 +275,18 @@ def build_ui_snapshot(
         symbols = []
         symbol_edges = []
 
+    api_drift = _filtered_api_drift(con, opts.ignore_routes)
+    counts = _counts(con, deep)
+    counts["orphan_endpoints"] = sum(1 for row in api_drift if row["issue"] == "orphan_endpoint")
     meta: dict[str, Any] = {
         "generated_at": datetime.now(UTC).isoformat(),
         "deep": deep,
-        "counts": _counts(con, deep),
+        "counts": counts,
     }
     if repo_name:
         meta["repo_name"] = repo_name
-    if git is not None:
-        meta["git"] = git
+    if opts.git is not None:
+        meta["git"] = opts.git
     return {
         "meta": meta,
         "units": _units(con),
@@ -295,14 +355,7 @@ def build_ui_snapshot(
                 "strict",
             ),
         ),
-        "api_drift": _rows(
-            con,
-            (
-                "SELECT issue, method, path_norm, file, line FROM v_api_drift "
-                "ORDER BY issue, path_norm, file, line"
-            ),
-            ("issue", "method", "path_norm", "file", "line"),
-        ),
+        "api_drift": api_drift,
         "type_drift": _rows(
             con,
             """
@@ -322,23 +375,7 @@ def build_ui_snapshot(
                 "f_line",
             ),
         ),
-        "hotspots": _rows(
-            con,
-            """
-            SELECT
-                path,
-                unit,
-                commits,
-                fan_in::INTEGER AS fan_in,
-                fan_out::INTEGER AS fan_out,
-                violations::INTEGER AS violations,
-                cov_hits::INTEGER AS cov_hits,
-                score
-            FROM v_untested_hotspots
-            LIMIT 60
-            """,
-            ("path", "unit", "commits", "fan_in", "fan_out", "violations", "cov_hits", "score"),
-        ),
+        "hotspots": _filtered_hotspots(con, opts.hotspot_min_score),
         "complexity": _rows(
             con,
             (
@@ -466,12 +503,12 @@ def export_ui_snapshot(
     data: Path,
     deep: bool,
     repo_name: str | None = None,
-    git: dict[str, object] | None = None,
+    options: UiExportOptions | None = None,
 ) -> Path:
     data.mkdir(parents=True, exist_ok=True)
     target = data / "ui.json"
     temp = data / "ui.json.tmp"
-    payload = build_ui_snapshot(con, deep, repo_name=repo_name, git=git)
+    payload = build_ui_snapshot(con, deep, repo_name=repo_name, options=options)
     with temp.open("w", encoding="utf-8") as handle:
         json.dump(payload, handle, separators=(",", ":"))
         handle.flush()

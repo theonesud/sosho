@@ -6,7 +6,7 @@ import typer
 
 from atlas.config import load_config
 from atlas.db import connect, reset
-from atlas.export_ui import export_ui_snapshot
+from atlas.export_ui import UiExportOptions, export_ui_snapshot
 from atlas.ingest import (
     accessibility,
     backend,
@@ -82,7 +82,11 @@ def sync_db(
         data,
         deep,
         repo_name=root.name,
-        git=git_info.model_dump() if git_info is not None else None,
+        options=UiExportOptions(
+            git=git_info.model_dump() if git_info is not None else None,
+            hotspot_min_score=config.hotspot_min_score,
+            ignore_routes=config.ignore_routes,
+        ),
     )
     if echo:
         _echo_summary(
