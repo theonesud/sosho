@@ -105,6 +105,7 @@ def build_ui_snapshot(
     con: duckdb.DuckDBPyConnection,
     deep: bool,
     repo_name: str | None = None,
+    git: dict[str, object] | None = None,
 ) -> dict[str, Any]:
     if deep:
         symbols = _rows(
@@ -224,6 +225,8 @@ def build_ui_snapshot(
     }
     if repo_name:
         meta["repo_name"] = repo_name
+    if git is not None:
+        meta["git"] = git
     return {
         "meta": meta,
         "units": _units(con),
@@ -463,11 +466,12 @@ def export_ui_snapshot(
     data: Path,
     deep: bool,
     repo_name: str | None = None,
+    git: dict[str, object] | None = None,
 ) -> Path:
     data.mkdir(parents=True, exist_ok=True)
     target = data / "ui.json"
     temp = data / "ui.json.tmp"
-    payload = build_ui_snapshot(con, deep, repo_name=repo_name)
+    payload = build_ui_snapshot(con, deep, repo_name=repo_name, git=git)
     with temp.open("w", encoding="utf-8") as handle:
         json.dump(payload, handle, separators=(",", ":"))
         handle.flush()

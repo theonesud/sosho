@@ -28,6 +28,7 @@ from atlas.ingest import (
     scip,
     security,
 )
+from atlas.snapshots import collect_git_info
 
 TABLE_COUNTS = (
     "SELECT 'api_edges', count(*) FROM api_edges UNION ALL "
@@ -75,7 +76,14 @@ def sync_db(
     perf_rows = performance.ingest(con, root, config)
     a11y_rows = accessibility.ingest(con, root, config)
     prod_rows = prod_errors.ingest(con, root, config, data)
-    export_ui_snapshot(con, data, deep, repo_name=root.name)
+    git_info = collect_git_info(root)
+    export_ui_snapshot(
+        con,
+        data,
+        deep,
+        repo_name=root.name,
+        git=git_info.model_dump() if git_info is not None else None,
+    )
     if echo:
         _echo_summary(
             con,

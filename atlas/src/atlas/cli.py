@@ -16,6 +16,7 @@ from atlas import (
     mcp_server,
     openapi_sync,
     report,
+    snapshots,
     syncer,
     vcs,
 )
@@ -570,3 +571,72 @@ def gate_mod(repo: Path, data_dir: Path, baseline: str, deep: bool) -> gate.Gate
         lambda r, d, is_deep: sync_db(r, d, echo=False, deep=is_deep),
         deep=deep,
     )
+
+
+snapshot_app = typer.Typer(
+    help="Save, list, and compare Atlas UI snapshots linked to Git.",
+    no_args_is_help=True,
+)
+app.add_typer(snapshot_app, name="snapshot")
+
+
+@snapshot_app.command("save", help="Save a timestamped UI snapshot linked to Git.")
+def snapshot_save(
+    label: Annotated[str, typer.Option("--label", help="Optional snapshot label.")] = "",
+    sync: Annotated[bool, typer.Option("--sync", help="Run atlas sync before saving.")] = False,
+    deep: Annotated[bool, typer.Option(help="Include SCIP symbol graph when syncing.")] = True,
+    root: RootOpt = None,
+    data: DataOpt = Path(".atlas"),
+) -> None:
+    repo = (root or default_root()).resolve()
+    resolved_data = data.resolve()
+    if sync:
+        con = sync_db(repo, resolved_data, echo=False, deep=deep)
+        con.close()
+    try:
+        meta = snapshots.save_snapshot(repo, resolved_data, label=label)
+    except snapshots.SnapshotError as error:
+        raise fail(str(error)) from error
+    sha = meta.git.short_sha if meta.git else "nogit"
+    suffix = f" {meta.label}" if meta.label else ""
+    typer.echo(f"{meta.id} {sha}{suffix}")
+
+
+@snapshot_app.command("list", help="List saved UI snapshots.")
+def snapshot_list(data: DataOpt = Path(".atlas")) -> None:
+    try:
+        items = snapshots.list_snapshots(data.resolve())
+    except snapshots.SnapshotError as error:
+        raise fail(str(error)) from error
+    for item in items:
+        sha = item.git.short_sha if item.git else "nogit"
+        suffix = f" {item.label}" if item.label else ""
+        typer.echo(f"{item.id} {sha} {item.created_at}{suffix}")
+
+
+@snapshot_app.command("diff", help="Compare metric counts between two saved snapshots.")
+def snapshot_diff(
+    before_id: Annotated[str, typer.Argument(help="Baseline snapshot id.")],
+    after_id: Annotated[str, typer.Argument(help="Target snapshot id.")],
+    data: DataOpt = Path(".atlas"),
+) -> None:
+    try:
+        deltas = snapshots.diff_snapshots(data.resolve(), before_id, after_id)
+    except snapshots.SnapshotError as error:
+        raise fail(str(error)) from error
+    for row in deltas:
+        if row.delta != 0:
+            sign = "+" if row.delta > 0 else ""
+            typer.echo(f"{row.key}: {row.before} -> {row.after} ({sign}{row.delta})")
+
+
+@snapshot_app.command("delete", help="Delete a saved UI snapshot.")
+def snapshot_delete(
+    snap_id: Annotated[str, typer.Argument(help="Snapshot id to delete.")],
+    data: DataOpt = Path(".atlas"),
+) -> None:
+    try:
+        snapshots.delete_snapshot(data.resolve(), snap_id)
+    except snapshots.SnapshotError as error:
+        raise fail(str(error)) from error
+    typer.echo(f"deleted: {snap_id}")
