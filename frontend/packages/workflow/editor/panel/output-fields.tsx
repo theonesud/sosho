@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from "react";
-import { Field, TextField } from "../../../../shell/ui/controls";
-import { Icon, IconTip } from "../../../../shell/ui/primitives";
-import { freshNamedType, TypeKindSelect, TypeNested } from "../../forms/type-editor";
+import { useState } from "react";
+import { IconTip } from "../../../../shell/ui/primitives";
+import { freshNamedType } from "../../forms/type-editor";
 import { fieldProblem } from "../../model/problems";
 import type { NamedType, Problem } from "../../model/schema/workflow";
-import { cleanName, TEXT, typeLabel } from "../../model/value-type";
+import { TEXT } from "../../model/value-type";
 import { Section } from "../../view/section";
+import { TypedFieldRow } from "./typed-field-row";
 
 interface Props {
   readonly nodeId: string;
@@ -39,56 +39,24 @@ function FieldRow({
   onChange,
   onRemove,
 }: RowProps) {
-  const nameRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (open && focusName) nameRef.current?.querySelector("input")?.focus();
-  }, [open, focusName]);
   const label = `Output ${at + 1}`;
   const issue = (key: string) =>
     fieldProblem(problems, nodeId, ["settings", "output_fields", at, key]);
   return (
-    <div className="summary-item" data-open={open ? "" : undefined}>
-      <div className="summary-head">
-        <button type="button" className="summary-row" aria-expanded={open} onClick={onToggle}>
-          <Icon
-            name="chevronRight"
-            size={14}
-            className="summary-chevron"
-            data-open={open ? "" : undefined}
-          />
-          <span className="summary-name">{field.name}</span>
-          <span className="summary-meta">{typeLabel(field.type)}</span>
-        </button>
-        <IconTip icon="x" label="Remove output field" onClick={onRemove} />
-      </div>
-      {open ? (
-        <div className="summary-body">
-          <div className="card-grid">
-            <div ref={nameRef}>
-              <Field label="Name" problem={issue("name")}>
-                <TextField
-                  label={`${label} name`}
-                  value={field.name}
-                  onChange={(name) => onChange({ ...field, name: cleanName(name) })}
-                />
-              </Field>
-            </div>
-            <Field label="Type" problem={issue("type")}>
-              <TypeKindSelect
-                type={field.type}
-                label={label}
-                onChange={(type) => onChange({ ...field, type })}
-              />
-            </Field>
-          </div>
-          <TypeNested
-            type={field.type}
-            label={label}
-            onChange={(type) => onChange({ ...field, type })}
-          />
-        </div>
-      ) : null}
-    </div>
+    <TypedFieldRow
+      name={field.name}
+      type={field.type}
+      label={label}
+      open={open}
+      focusName={focusName}
+      removeLabel="Remove output field"
+      nameProblem={issue("name")}
+      typeProblem={issue("type")}
+      onToggle={onToggle}
+      onRemove={onRemove}
+      onNameChange={(name) => onChange({ ...field, name })}
+      onTypeChange={(type) => onChange({ ...field, type })}
+    />
   );
 }
 

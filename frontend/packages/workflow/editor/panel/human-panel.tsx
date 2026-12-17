@@ -1,8 +1,6 @@
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
-import { Field, TextField } from "../../../../shell/ui/controls";
-import { Icon, IconTip } from "../../../../shell/ui/primitives";
-import { TypeKindSelect, TypeNested } from "../../forms/type-editor";
+import { IconTip } from "../../../../shell/ui/primitives";
 import { fieldProblem } from "../../model/problems";
 import type {
   DerivedPorts,
@@ -12,12 +10,12 @@ import type {
   ValueSource,
   Wire,
 } from "../../model/schema/workflow";
-import { cleanName, typeLabel } from "../../model/value-type";
 import { Section } from "../../view/section";
 import { missingNames, wiredNames } from "./agent-logic";
 import { freshQuestion, questionNameTaken, reviewRows } from "./human-logic";
 import { PromptEditor } from "./prompt-editor";
 import { ExpandableText, WiredRows } from "./sections";
+import { TypedFieldRow } from "./typed-field-row";
 
 type Props = {
   readonly node: NodeOf<"human">;
@@ -49,47 +47,19 @@ function QuestionRow({
 }) {
   const label = `Question ${at + 1}`;
   return (
-    <div className="summary-item" data-open={open ? "" : undefined}>
-      <div className="summary-head">
-        <button type="button" className="summary-row" aria-expanded={open} onClick={onToggle}>
-          <Icon
-            name="chevronRight"
-            size={14}
-            className="summary-chevron"
-            data-open={open ? "" : undefined}
-          />
-          <span className="summary-name">{question.name}</span>
-          <span className="summary-meta">{typeLabel(question.type)}</span>
-        </button>
-        <IconTip icon="x" label={`Remove ${label}`} onClick={onRemove} />
-      </div>
-      {open ? (
-        <div className="summary-body">
-          <Field
-            label="Name"
-            problem={taken ? { severity: "error", message: "This name is already in use." } : null}
-          >
-            <TextField
-              label={`${label} name`}
-              value={question.name}
-              onChange={(name) => onChange({ ...question, name: cleanName(name) })}
-            />
-          </Field>
-          <Field label="Type">
-            <TypeKindSelect
-              type={question.type}
-              label={label}
-              onChange={(type) => onChange({ ...question, type })}
-            />
-          </Field>
-          <TypeNested
-            type={question.type}
-            label={label}
-            onChange={(type) => onChange({ ...question, type })}
-          />
-        </div>
-      ) : null}
-    </div>
+    <TypedFieldRow
+      name={question.name}
+      type={question.type}
+      label={label}
+      open={open}
+      grid={false}
+      removeLabel={`Remove ${label}`}
+      nameProblem={taken ? { severity: "error", message: "This name is already in use." } : null}
+      onToggle={onToggle}
+      onRemove={onRemove}
+      onNameChange={(name) => onChange({ ...question, name })}
+      onTypeChange={(type) => onChange({ ...question, type })}
+    />
   );
 }
 

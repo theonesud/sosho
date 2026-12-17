@@ -1,12 +1,11 @@
-import { useEffect, useRef, useState } from "react";
-import { Field, TextField } from "../../../../shell/ui/controls";
-import { Icon, IconTip } from "../../../../shell/ui/primitives";
-import { TypeKindSelect, TypeNested } from "../../forms/type-editor";
+import { useState } from "react";
+import { Field } from "../../../../shell/ui/controls";
+import { IconTip } from "../../../../shell/ui/primitives";
 import { ValueField } from "../../forms/value-field";
 import { fieldProblem } from "../../model/problems";
 import type { Port, Problem } from "../../model/schema/workflow";
 import { scheduledState } from "../../model/trigger";
-import { cleanName, TEXT, typeLabel } from "../../model/value-type";
+import { TEXT, typeLabel } from "../../model/value-type";
 import { valueText } from "../../parts/values";
 import { PortState } from "../../view/port-state";
 import { Section } from "../../view/section";
@@ -45,6 +44,8 @@ interface RowProps {
   readonly onRemove: () => void;
 }
 
+import { TypedFieldRow } from "./typed-field-row";
+
 function InputRow({
   nodeId,
   port,
@@ -57,68 +58,35 @@ function InputRow({
   onChange,
   onRemove,
 }: RowProps) {
-  const nameRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (open && focusName) nameRef.current?.querySelector("input")?.focus();
-  }, [open, focusName]);
   const label = `Input ${at + 1}`;
   const issue = (key: string) => fieldProblem(problems, nodeId, ["settings", "inputs", at, key]);
   const shown = defaultText(port);
   return (
-    <div className="summary-item" data-open={open ? "" : undefined}>
-      <div className="summary-head">
-        <button type="button" className="summary-row" aria-expanded={open} onClick={onToggle}>
-          <Icon
-            name="chevronRight"
-            size={14}
-            className="summary-chevron"
-            data-open={open ? "" : undefined}
-          />
-          <span className="summary-name">{port.name}</span>
-          <span className="summary-meta">
-            {typeLabel(port.type)}
-            {shown === null ? "" : `, default: ${shown}`}
-          </span>
-          {scheduled ? <PortState state={scheduledState(port)} /> : null}
-        </button>
-        <IconTip icon="x" label="Remove input" onClick={onRemove} />
-      </div>
-      {open ? (
-        <div className="summary-body">
-          <div className="card-grid">
-            <div ref={nameRef}>
-              <Field label="Name" problem={issue("name")}>
-                <TextField
-                  label={`${label} name`}
-                  value={port.name}
-                  onChange={(name) => onChange({ ...port, name: cleanName(name) })}
-                />
-              </Field>
-            </div>
-            <Field label="Type" problem={issue("type")}>
-              <TypeKindSelect
-                type={port.type}
-                label={label}
-                onChange={(type) => onChange({ ...port, type, default: null })}
-              />
-            </Field>
-          </div>
-          <TypeNested
-            type={port.type}
-            label={label}
-            onChange={(type) => onChange({ ...port, type, default: null })}
-          />
-          <Field label="Default" problem={issue("default")}>
-            <ValueField
-              type={port.type}
-              value={port.default ?? undefined}
-              label={`${label} default`}
-              onChange={(value) => onChange({ ...port, default: value ?? null })}
-            />
-          </Field>
-        </div>
-      ) : null}
-    </div>
+    <TypedFieldRow
+      name={port.name}
+      type={port.type}
+      label={label}
+      meta={shown === null ? typeLabel(port.type) : `${typeLabel(port.type)}, default: ${shown}`}
+      open={open}
+      focusName={focusName}
+      removeLabel="Remove input"
+      nameProblem={issue("name")}
+      typeProblem={issue("type")}
+      headExtra={scheduled ? <PortState state={scheduledState(port)} /> : null}
+      onToggle={onToggle}
+      onRemove={onRemove}
+      onNameChange={(name) => onChange({ ...port, name })}
+      onTypeChange={(type) => onChange({ ...port, type, default: null })}
+    >
+      <Field label="Default" problem={issue("default")}>
+        <ValueField
+          type={port.type}
+          value={port.default ?? undefined}
+          label={`${label} default`}
+          onChange={(value) => onChange({ ...port, default: value ?? null })}
+        />
+      </Field>
+    </TypedFieldRow>
   );
 }
 
