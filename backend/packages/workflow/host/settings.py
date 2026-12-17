@@ -74,12 +74,6 @@ class HostSettings(BaseSettings):
         root = self.repo_root / ".pi" / "extensions"
         return [root / name / "src" / "index.ts" for name in self.pi_extensions]
 
-    def sqlite_path(self) -> Path | None:
-        prefix = "sqlite:///"
-        if self.db_url.startswith(prefix):
-            return Path(self.db_url.removeprefix(prefix))
-        return None
-
 
 def worker_settings() -> HostSettings:
     base = HostSettings()

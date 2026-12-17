@@ -1,11 +1,4 @@
 from collections.abc import Sequence
-from dataclasses import dataclass
-
-
-@dataclass(frozen=True)
-class Problem:
-    code: str
-    message: str
 
 
 class AppError(Exception):

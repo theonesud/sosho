@@ -1,5 +1,5 @@
 import logging
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -19,7 +19,6 @@ HTTP_CODES = {
     413: "payload_too_large",
 }
 LOCATION: TypeAdapter[list[str | int]] = TypeAdapter(list[str | int])
-Handler = Callable[[Request, Exception], Awaitable[JSONResponse]]
 
 
 def envelope(code: str, message: str, **extra: JsonValue) -> dict[str, JsonValue]:

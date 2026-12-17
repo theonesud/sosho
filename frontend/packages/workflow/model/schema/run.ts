@@ -5,7 +5,6 @@ import { valueTypeSchema, workflowSchema } from "./workflow";
 const values = z.record(z.string(), jsonValue).default({});
 
 export const runStatusSchema = z.enum(["running", "done", "failed", "stopped", "cancelled"]);
-export type RunStatus = z.infer<typeof runStatusSchema>;
 
 export const eventStatusSchema = z.enum([
   "waiting",
@@ -121,7 +120,6 @@ export const requestFieldSchema = z.object({
   type: valueTypeSchema,
   value: jsonValue.nullable().default(null),
 });
-export type RequestField = z.infer<typeof requestFieldSchema>;
 
 export const humanRequestSchema = z.object({
   id: z.string(),

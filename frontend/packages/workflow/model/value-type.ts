@@ -3,7 +3,6 @@ import type { NamedType, ValueType } from "./schema/workflow";
 
 export const TEXT: ValueType = { kind: "text" };
 export const NUMBER: ValueType = { kind: "number" };
-export const YES_NO: ValueType = { kind: "yes_no" };
 
 export type TypeKind = ValueType["kind"];
 

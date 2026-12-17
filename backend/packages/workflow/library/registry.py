@@ -27,10 +27,6 @@ HOST_SPECS: dict[str, ItemSpec] = {
 LIBRARY: dict[str, ItemSpec] = {**ENGINE_ITEMS, **HOST_SPECS}
 
 
-def spec_for(item_id: str) -> ItemSpec | None:
-    return LIBRARY.get(item_id)
-
-
 def placement_of(item_id: str) -> Placement:
     if is_code_item(item_id):
         return "host"
