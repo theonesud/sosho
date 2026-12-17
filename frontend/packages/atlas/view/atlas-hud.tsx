@@ -10,6 +10,7 @@ interface AtlasHudProps {
   readonly errorCount: number;
   readonly warningCount: number;
   readonly highlightedCount: number | null;
+  readonly switchingCommit: boolean;
   readonly refreshing: boolean;
   readonly onRefresh: () => void;
   readonly activeCommitLabel: string | null;
@@ -28,6 +29,7 @@ export function AtlasHud(props: AtlasHudProps) {
     errorCount,
     warningCount,
     highlightedCount,
+    switchingCommit,
     refreshing,
     onRefresh,
     activeCommitLabel,
@@ -97,6 +99,11 @@ export function AtlasHud(props: AtlasHudProps) {
             </span>
           </div>
         )}
+        {switchingCommit ? (
+          <span className="atlas-pill" data-tone="info">
+            Loading...
+          </span>
+        ) : null}
         {activeCommitLabel !== null ? (
           <div className="atlas-hud-group">
             <span className="atlas-pill" data-tone="info">

@@ -5,6 +5,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { ApiError } from "../../../shell/api/http";
@@ -41,6 +42,7 @@ interface AtlasContextValue {
   readonly activeCommitSha: string | null;
   readonly compareCommitSha: string | null;
   readonly compareSnapshot: AtlasSnapshot | null;
+  readonly switchingCommit: boolean;
   readonly refreshing: boolean;
   readonly actionError: string | null;
   readonly refresh: () => void;
@@ -78,6 +80,7 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
   const [activeCommitSha, setActiveCommitSha] = useState<string | null>(null);
   const [compareCommitSha, setCompareCommitSha] = useState<string | null>(null);
   const [compareSnapshot, setCompareSnapshot] = useState<AtlasSnapshot | null>(null);
+  const [switchingCommit, setSwitchingCommit] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [activeCategory, setActiveCategory] = useState<BusinessGroupKey | null>(null);
@@ -85,6 +88,10 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
   const [tourIndex, setTourIndex] = useState(0);
   const [tourTotal, setTourTotal] = useState(0);
   const [nonce, setNonce] = useState(0);
+  const snapshotCacheRef = useRef(new Map<string, AtlasSnapshot>());
+  const loadedRepoRef = useRef<string | null>(activeRepoId);
+  const stateKindRef = useRef<AtlasLoadState["kind"]>(state.kind);
+  stateKindRef.current = state.kind;
 
   const loadReposList = useCallback(() => {
     void fetchAtlasRepos()
@@ -109,20 +116,39 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
   useEffect(() => {
     let active = true;
     void nonce;
-    setState({ kind: "loading" });
+    const cacheKey = `${activeRepoId ?? "default"}:${activeCommitSha ?? "head"}`;
+    const cached = snapshotCacheRef.current.get(cacheKey);
+    if (cached) {
+      loadedRepoRef.current = activeRepoId;
+      setActionError(null);
+      setSwitchingCommit(false);
+      setState({ kind: "ready", snapshot: cached });
+      return () => {
+        active = false;
+      };
+    }
+    const repoChanged = loadedRepoRef.current !== activeRepoId;
+    loadedRepoRef.current = activeRepoId;
+    if (repoChanged || stateKindRef.current !== "ready") {
+      setState({ kind: "loading" });
+    } else {
+      setSwitchingCommit(true);
+    }
     const loader = activeCommitSha
       ? fetchAtlasCommitSnapshot(activeCommitSha, activeRepoId)
       : fetchAtlasSnapshot(activeRepoId);
     loader
       .then((snapshot) => {
-        if (active) {
-          setActionError(null);
-          setState({ kind: "ready", snapshot });
-          if (activeCommitSha) loadCommitsList();
-        }
+        if (!active) return;
+        snapshotCacheRef.current.set(cacheKey, snapshot);
+        setActionError(null);
+        setSwitchingCommit(false);
+        setState({ kind: "ready", snapshot });
+        if (activeCommitSha) loadCommitsList();
       })
       .catch((error: unknown) => {
         if (!active) return;
+        setSwitchingCommit(false);
         if (error instanceof ApiError && error.code === "atlas_snapshot_missing") {
           setState({ kind: "missing", message: error.message });
           return;
@@ -139,10 +165,18 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
       setCompareSnapshot(null);
       return;
     }
+    const cacheKey = `${activeRepoId ?? "default"}:${compareCommitSha}`;
+    const cached = snapshotCacheRef.current.get(cacheKey);
+    if (cached) {
+      setCompareSnapshot(cached);
+      return;
+    }
     let active = true;
     fetchAtlasCommitSnapshot(compareCommitSha, activeRepoId)
       .then((snap) => {
-        if (active) setCompareSnapshot(snap);
+        if (!active) return;
+        snapshotCacheRef.current.set(cacheKey, snap);
+        setCompareSnapshot(snap);
       })
       .catch((error: unknown) => {
         if (active) {
@@ -167,6 +201,7 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
     setActionError(null);
     void refreshAtlasSnapshot(activeRepoId)
       .then((snapshot) => {
+        snapshotCacheRef.current.set(`${activeRepoId ?? "default"}:head`, snapshot);
         setActiveCommitSha(null);
         setState({ kind: "ready", snapshot });
         loadReposList();
@@ -287,6 +322,7 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
         activeCommitSha,
         compareCommitSha,
         compareSnapshot,
+        switchingCommit,
         refreshing,
         actionError,
         refresh,

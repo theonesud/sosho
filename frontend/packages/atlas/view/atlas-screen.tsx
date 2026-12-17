@@ -20,6 +20,7 @@ import {
   type GraphRenderIndex,
   refreshGraphRenderIndex,
 } from "../scene/hit-index";
+import { patchAtlasGraph } from "../scene/incremental-patch";
 import { buildRawAtlasData } from "../scene/layout";
 import { buildAtlasGraphFromSim, type PhysicsSimulation } from "../scene/physics";
 import type { AtlasGraph } from "../scene/types";
@@ -33,6 +34,25 @@ import { useAtlas } from "../tabs/atlas-context";
 import { AtlasCanvas, type AtlasCanvasProbe } from "./atlas-canvas";
 import { AtlasHud } from "./atlas-hud";
 import { AtlasInspector } from "./atlas-inspector";
+
+const snapshotDerivedCache = new WeakMap<
+  AtlasSnapshot,
+  {
+    readonly raw: ReturnType<typeof buildRawAtlasData>;
+    readonly findingsIndex: ReturnType<typeof buildFindingsIndex>;
+  }
+>();
+
+function getDerivedSnapshotData(snapshot: AtlasSnapshot) {
+  const cached = snapshotDerivedCache.get(snapshot);
+  if (cached) return cached;
+  const created = {
+    raw: buildRawAtlasData(snapshot),
+    findingsIndex: buildFindingsIndex(snapshot),
+  };
+  snapshotDerivedCache.set(snapshot, created);
+  return created;
+}
 
 function useLivePhysics(
   sim: PhysicsSimulation,
@@ -96,6 +116,7 @@ function AtlasReady({
     commits,
     activeCommitSha,
     compareSnapshot,
+    switchingCommit,
     selectCommit,
   } = useAtlas();
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(route.node);
@@ -103,14 +124,27 @@ function AtlasReady({
   const [tidyNonce, setTidyNonce] = useState(0);
   const probe = useRef<AtlasCanvasProbe | null>(null);
   const layoutCacheRef = useRef<{
+    repoId: string | null;
     raw: ReturnType<typeof buildRawAtlasData>;
     tidy: number;
     sim: PhysicsSimulation;
     settledGraph: AtlasGraph;
   } | null>(null);
+  const layoutBySnapshotRef = useRef(
+    new WeakMap<
+      AtlasSnapshot,
+      {
+        readonly tidy: number;
+        readonly sim: PhysicsSimulation;
+        readonly settledGraph: AtlasGraph;
+      }
+    >(),
+  );
 
-  const rawData = useMemo(() => buildRawAtlasData(snapshot), [snapshot]);
-  const findingsIndex = useMemo(() => buildFindingsIndex(snapshot), [snapshot]);
+  const { raw: rawData, findingsIndex } = useMemo(
+    () => getDerivedSnapshotData(snapshot),
+    [snapshot],
+  );
   const issueSummary = useMemo(() => countTourSeverities(snapshot), [snapshot]);
   const overviewCounts = useMemo(() => countOverviewIssues(snapshot), [snapshot]);
   const matchResult = useMemo(
@@ -121,39 +155,64 @@ function AtlasReady({
   const directMatchedNodes = matchResult?.direct ?? null;
 
   const { sim, settledGraph } = useMemo(() => {
-    if (
-      layoutCacheRef.current &&
-      layoutCacheRef.current.raw === rawData &&
-      layoutCacheRef.current.tidy === tidyNonce
-    ) {
-      return layoutCacheRef.current;
+    const bySnapshot = layoutBySnapshotRef.current.get(snapshot);
+    if (bySnapshot && bySnapshot.tidy === tidyNonce) {
+      const entry = {
+        repoId: activeRepoId,
+        raw: rawData,
+        tidy: tidyNonce,
+        sim: bySnapshot.sim,
+        settledGraph: bySnapshot.settledGraph,
+      };
+      layoutCacheRef.current = entry;
+      return entry;
+    }
+    const prev = layoutCacheRef.current;
+    if (prev && prev.repoId === activeRepoId && prev.tidy === tidyNonce) {
+      if (prev.raw === rawData) return prev;
+      const patched = patchAtlasGraph(prev.settledGraph, rawData);
+      if (patched !== null) {
+        const nextEntry = {
+          repoId: activeRepoId,
+          raw: rawData,
+          tidy: tidyNonce,
+          sim: prev.sim,
+          settledGraph: patched,
+        };
+        layoutCacheRef.current = nextEntry;
+        layoutBySnapshotRef.current.set(snapshot, nextEntry);
+        return nextEntry;
+      }
     }
     const createdSim = createViewPhysicsSim(rawData, { hideTests: false });
     const entry = {
+      repoId: activeRepoId,
       raw: rawData,
       tidy: tidyNonce,
       sim: createdSim,
       settledGraph: buildAtlasGraphFromSim(createdSim),
     };
     layoutCacheRef.current = entry;
+    layoutBySnapshotRef.current.set(snapshot, entry);
     return entry;
-  }, [rawData, tidyNonce]);
+  }, [activeRepoId, snapshot, rawData, tidyNonce]);
 
   const { graph, settled, wake: wakePhysics } = useLivePhysics(sim, settledGraph);
 
   const prevIndexRef = useRef<{
     readonly sim: PhysicsSimulation;
+    readonly settledGraph: AtlasGraph;
     readonly index: GraphRenderIndex;
   } | null>(null);
   const index = useMemo(() => {
     const cached = prevIndexRef.current;
     const next =
-      cached && cached.sim === sim
+      cached && cached.sim === sim && cached.settledGraph === settledGraph
         ? refreshGraphRenderIndex(cached.index, graph, settled)
         : buildGraphRenderIndex(graph);
-    prevIndexRef.current = { sim, index: next };
+    prevIndexRef.current = { sim, settledGraph, index: next };
     return next;
-  }, [sim, graph, settled]);
+  }, [sim, settledGraph, graph, settled]);
   const nodeTitles = useMemo(
     () => new Map(settledGraph.nodes.map((n) => [n.id, n.title])),
     [settledGraph.nodes],
@@ -345,7 +404,7 @@ function AtlasReady({
     () => (compareSnapshot ? compareAtlasSnapshots(snapshot, compareSnapshot).totalDelta : null),
     [snapshot, compareSnapshot],
   );
-  const layoutKey = `${activeRepoId ?? "default"}:${activeCommitSha ?? "head"}:${tidyNonce}`;
+  const layoutKey = `${activeRepoId ?? "default"}:${tidyNonce}`;
 
   return (
     <div className="editor atlas-stage">
@@ -359,6 +418,7 @@ function AtlasReady({
         errorCount={issueSummary.errors}
         warningCount={issueSummary.warnings}
         highlightedCount={directMatchedNodes ? directMatchedNodes.size : null}
+        switchingCommit={switchingCommit}
         refreshing={refreshing}
         onRefresh={refresh}
         activeCommitLabel={activeCommitLabel}
