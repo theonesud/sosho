@@ -3,6 +3,7 @@ import { buildGraphRenderIndex } from "../scene/hit-index";
 import { buildAtlasGraphFromSim, PhysicsSimulation, type RawNode } from "../scene/physics";
 import type { AtlasGraphEdge, AtlasIssueKey } from "../scene/types";
 import {
+  buildWaveLookup,
   evaluateWaveForItem,
   jiggledPoint,
   massDragForSize,
@@ -147,6 +148,14 @@ describe("atlas membrane motion", () => {
     expect(Math.abs(targetJiggle?.nucleusLagX ?? 0)).toBeGreaterThan(0.1);
     expect(siblingJiggle).toBeDefined();
     expect(linkedJiggle).toBeDefined();
+
+    expect(buildWaveLookup(undefined, index)).toBeNull();
+    expect(buildWaveLookup([], index)).toBeNull();
+    const lookup = buildWaveLookup(waves, index);
+    expect(lookup).not.toBeNull();
+    expect(lookup?.get("src/a.ts")).toEqual(targetJiggle);
+    expect(lookup?.get("src/b.ts")).toEqual(siblingJiggle);
+    expect(lookup?.get("other/c.ts")).toEqual(linkedJiggle);
   });
 
   it("computes smoothstep zoom alpha across thresholds", () => {

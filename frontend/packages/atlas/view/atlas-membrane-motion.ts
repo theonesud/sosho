@@ -494,7 +494,83 @@ function deformRingToScratch(
   }
 }
 
-export function traceSmoothContainer(
+function collectAffectedWaveIds(
+  waves: readonly ActiveFluidWave[],
+  index: GraphRenderIndex,
+): Set<string> {
+  const ids = new Set<string>();
+  for (const wave of waves) {
+    ids.add(wave.targetId);
+    for (const aid of wave.ancestorIds) ids.add(aid);
+    const targetHull = index.hullById.get(wave.targetId);
+    if (targetHull) {
+      for (const mid of targetHull.memberIds) ids.add(mid);
+    }
+    if (wave.parentId) {
+      const parentHull = index.hullById.get(wave.parentId);
+      if (parentHull) {
+        for (const sid of parentHull.memberIds) ids.add(sid);
+      }
+    }
+    const neighbors = index.neighborsById.get(wave.targetId);
+    if (neighbors) {
+      for (const nid of neighbors) ids.add(nid);
+    }
+  }
+  return ids;
+}
+
+export function buildWaveLookup(
+  waves: readonly ActiveFluidWave[] | undefined,
+  index: GraphRenderIndex,
+): ReadonlyMap<string, CellJiggle> | null {
+  if (!waves || waves.length === 0) return null;
+  const ids = collectAffectedWaveIds(waves, index);
+  const map = new Map<string, CellJiggle>();
+  const ctx: WaveEvalContext = { index, waves };
+  for (const id of ids) {
+    const hull = index.hullById.get(id);
+    const node = index.nodeById.get(id);
+    const center = hull
+      ? hull.center
+      : node
+        ? { x: node.rect.x + node.rect.width * 0.5, y: node.rect.y + node.rect.height * 0.5 }
+        : null;
+    if (!center) continue;
+    const size = hull ? hull.bounds.width : (node?.rect.width ?? 20);
+    const parentId = hull ? hull.parentId : (node?.parentId ?? null);
+    const jiggle = evaluateWaveForItem(id, parentId, center, size, ctx);
+    if (jiggle) map.set(id, jiggle);
+  }
+  return map;
+}
+
+function appendScratchPath(ctx: CanvasRenderingContext2D, len: number): void {
+  if (len >= 16) {
+    ctx.moveTo(scratchX[0] ?? 0, scratchY[0] ?? 0);
+    for (let i = 1; i < len; i += 1) {
+      ctx.lineTo(scratchX[i] ?? 0, scratchY[i] ?? 0);
+    }
+    ctx.closePath();
+    return;
+  }
+  const fx = scratchX[0] ?? 0;
+  const fy = scratchY[0] ?? 0;
+  const lx = scratchX[len - 1] ?? 0;
+  const ly = scratchY[len - 1] ?? 0;
+  ctx.moveTo((lx + fx) * 0.5, (ly + fy) * 0.5);
+  for (let i = 0; i < len; i += 1) {
+    const nextIdx = i + 1 === len ? 0 : i + 1;
+    const cx = scratchX[i] ?? 0;
+    const cy = scratchY[i] ?? 0;
+    const nx = scratchX[nextIdx] ?? 0;
+    const ny = scratchY[nextIdx] ?? 0;
+    ctx.quadraticCurveTo(cx, cy, (cx + nx) * 0.5, (cy + ny) * 0.5);
+  }
+  ctx.closePath();
+}
+
+export function appendSmoothContainer(
   ctx: CanvasRenderingContext2D,
   points: readonly Point[],
   center?: Point,
@@ -506,27 +582,21 @@ export function traceSmoothContainer(
   if (center && (jiggle || breath)) {
     const ring = getPrecomputedRing(points, center);
     deformRingToScratch(ring, center, jiggle, breath);
-    const fx = scratchX[0] ?? 0;
-    const fy = scratchY[0] ?? 0;
-    const lx = scratchX[len - 1] ?? 0;
-    const ly = scratchY[len - 1] ?? 0;
-    ctx.beginPath();
-    ctx.moveTo((lx + fx) * 0.5, (ly + fy) * 0.5);
-    for (let i = 0; i < len; i += 1) {
-      const nextIdx = i + 1 === len ? 0 : i + 1;
-      const cx = scratchX[i] ?? 0;
-      const cy = scratchY[i] ?? 0;
-      const nx = scratchX[nextIdx] ?? 0;
-      const ny = scratchY[nextIdx] ?? 0;
-      ctx.quadraticCurveTo(cx, cy, (cx + nx) * 0.5, (cy + ny) * 0.5);
-    }
-    ctx.closePath();
+    appendScratchPath(ctx, len);
     return;
   }
   const first = points[0];
   const last = points[len - 1];
   if (!first || !last) return;
-  ctx.beginPath();
+  if (len >= 16) {
+    ctx.moveTo(first.x, first.y);
+    for (let i = 1; i < len; i += 1) {
+      const p = points[i];
+      if (p) ctx.lineTo(p.x, p.y);
+    }
+    ctx.closePath();
+    return;
+  }
   ctx.moveTo((last.x + first.x) * 0.5, (last.y + first.y) * 0.5);
   for (let i = 0; i < len; i += 1) {
     const curr = points[i];
@@ -535,4 +605,15 @@ export function traceSmoothContainer(
     ctx.quadraticCurveTo(curr.x, curr.y, (curr.x + next.x) * 0.5, (curr.y + next.y) * 0.5);
   }
   ctx.closePath();
+}
+
+export function traceSmoothContainer(
+  ctx: CanvasRenderingContext2D,
+  points: readonly Point[],
+  center?: Point,
+  jiggle?: CellJiggle,
+  breath?: MembraneBreath,
+): void {
+  ctx.beginPath();
+  appendSmoothContainer(ctx, points, center, jiggle, breath);
 }
