@@ -27,7 +27,7 @@ import { type GraphRenderIndex, hitTestScene } from "../scene/hit-index";
 import { ROOT_ID } from "../scene/layout";
 import type { PhysicsSimulation } from "../scene/physics";
 import type { AtlasGraph, AtlasGraphEdge, AtlasGraphNode, AtlasIssueKey } from "../scene/types";
-import { StaticSceneCache } from "./atlas-canvas-cache";
+import { LabelLayerCache, StaticSceneCache } from "./atlas-canvas-cache";
 import {
   type ActiveFluidWave,
   type CanvasPalette,
@@ -184,6 +184,8 @@ function useJellyCanvas(
   const wavesRef = useRef<RawFluidWave[]>([]);
   const staticCacheRef = useRef<StaticSceneCache | null>(null);
   if (!staticCacheRef.current) staticCacheRef.current = new StaticSceneCache();
+  const labelCacheRef = useRef<LabelLayerCache<PlacedFolderLabel> | null>(null);
+  if (!labelCacheRef.current) labelCacheRef.current = new LabelLayerCache<PlacedFolderLabel>();
   const cameraMovingRef = useRef(false);
   const settleTimerRef = useRef<number | null>(null);
   const latestRef = useRef({ palette, size, state });
@@ -270,6 +272,7 @@ function useJellyCanvas(
           cameraMovingRef.current && activeWaves.length === 0
             ? (staticCacheRef.current ?? undefined)
             : undefined,
+        labelCache: labelCacheRef.current ?? undefined,
         cacheKey,
         cameraMoving: cameraMovingRef.current,
         dpr,
@@ -518,14 +521,12 @@ function useAtlasPointer(options: {
           const dir = pointerDirRef.current;
           options.onJiggle(
             hit.node.id,
-            Math.min(0.95, 0.5 + vLen * 0.022),
+            Math.min(1.05, 0.55 + vLen * 0.025),
             dir.x,
             dir.y,
             pt.x,
             pt.y,
           );
-          sim.nudgeNode(hit.node.id, moveVx * 0.09, moveVy * 0.09);
-          options.onWakePhysics();
         }
       }
       setHoverNode(hit.node, pt);
@@ -652,18 +653,14 @@ function useAtlasPointer(options: {
     );
     if (labelHit) {
       const dir = pointerDirRef.current;
-      options.onJiggle(labelHit.id, 1.0, dir.x, dir.y, pt.x, pt.y);
-      sim.nudgeNode(labelHit.id, dir.x * 1.9, dir.y * 1.9);
-      options.onWakePhysics();
+      options.onJiggle(labelHit.id, 1.15, dir.x, dir.y, pt.x, pt.y);
       options.onSelectNode(labelHit.id);
       return;
     }
     const hit = hitTestScene(graph, index, visibleEdges, pt, view.k);
     if (hit?.kind === "node") {
       const dir = pointerDirRef.current;
-      options.onJiggle(hit.node.id, 1.05, dir.x, dir.y, pt.x, pt.y);
-      sim.nudgeNode(hit.node.id, dir.x * 1.9, dir.y * 1.9);
-      options.onWakePhysics();
+      options.onJiggle(hit.node.id, 1.15, dir.x, dir.y, pt.x, pt.y);
       options.onSelectNode(hit.node.id);
       return;
     }

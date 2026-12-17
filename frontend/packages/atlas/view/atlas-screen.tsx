@@ -149,7 +149,10 @@ function AtlasReady({
     prevIndexRef.current = { sim, index: next };
     return next;
   }, [sim, graph, settled]);
-  const nodeTitles = useMemo(() => new Map(graph.nodes.map((n) => [n.id, n.title])), [graph.nodes]);
+  const nodeTitles = useMemo(
+    () => new Map(settledGraph.nodes.map((n) => [n.id, n.title])),
+    [settledGraph.nodes],
+  );
 
   const focusRectFor = useCallback(
     (id: string) => {
@@ -203,8 +206,8 @@ function AtlasReady({
   const activeEdge = selectedEdgeId ? (edgeById.get(selectedEdgeId) ?? null) : null;
 
   const stories = useMemo(
-    () => buildIssueStories(snapshot, graph, activeIssues, ""),
-    [snapshot, graph, activeIssues],
+    () => buildIssueStories(snapshot, settledGraph, activeIssues, ""),
+    [snapshot, settledGraph, activeIssues],
   );
   const activeStory =
     tourActive && stories.length > 0 ? (stories[tourIndex % stories.length] ?? null) : null;

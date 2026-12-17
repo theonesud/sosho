@@ -92,3 +92,44 @@ export class StaticSceneCache {
     this.key = "";
   }
 }
+
+export class LabelLayerCache<T> {
+  private canvas: HTMLCanvasElement | null = null;
+  private key = "";
+  private labels: readonly T[] = [];
+
+  draw(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    dpr: number,
+    key: string,
+    render: (offCtx: CanvasRenderingContext2D) => readonly T[],
+  ): readonly T[] {
+    if (typeof document === "undefined" || width <= 0 || height <= 0) {
+      return render(ctx);
+    }
+    const pw = Math.max(1, Math.round(width * dpr));
+    const ph = Math.max(1, Math.round(height * dpr));
+    if (this.canvas && this.key === key && this.canvas.width === pw && this.canvas.height === ph) {
+      ctx.drawImage(this.canvas, 0, 0, pw, ph, 0, 0, width, height);
+      return this.labels;
+    }
+    if (!this.canvas) this.canvas = document.createElement("canvas");
+    if (this.canvas.width !== pw) this.canvas.width = pw;
+    if (this.canvas.height !== ph) this.canvas.height = ph;
+    const offCtx = this.canvas.getContext("2d");
+    if (!offCtx) return render(ctx);
+    offCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    offCtx.clearRect(0, 0, width, height);
+    this.labels = render(offCtx);
+    this.key = key;
+    ctx.drawImage(this.canvas, 0, 0, pw, ph, 0, 0, width, height);
+    return this.labels;
+  }
+
+  clear(): void {
+    this.key = "";
+    this.labels = [];
+  }
+}

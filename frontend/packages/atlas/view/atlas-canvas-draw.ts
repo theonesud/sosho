@@ -12,10 +12,11 @@ import type {
   AtlasGraph,
   AtlasGraphEdge,
   AtlasGraphNode,
+  AtlasHull,
   AtlasIssueKey,
   AtlasZoomScale,
 } from "../scene/types";
-import { getHullPath, type StaticSceneCache } from "./atlas-canvas-cache";
+import { getHullPath, type LabelLayerCache, type StaticSceneCache } from "./atlas-canvas-cache";
 import {
   type CanvasPalette,
   drawEdgeRoleTag,
@@ -29,8 +30,9 @@ import {
 } from "./atlas-canvas-visuals";
 import {
   type ActiveFluidWave,
+  appendSmoothContainer,
+  buildWaveLookup,
   type CellJiggle,
-  evaluateWaveForItem,
   type MembraneBreath,
   seedFromId,
   traceSmoothContainer,
@@ -66,6 +68,7 @@ export interface DrawState {
   readonly motionTime?: number | undefined;
   readonly waves?: readonly ActiveFluidWave[] | undefined;
   readonly staticCache?: StaticSceneCache | undefined;
+  readonly labelCache?: LabelLayerCache<PlacedFolderLabel> | undefined;
   readonly cacheKey?: string | undefined;
   readonly cameraMoving?: boolean | undefined;
   readonly dpr?: number | undefined;
@@ -203,12 +206,25 @@ function strokeCellMembrane(
   else ctx.stroke();
 }
 
+const MAX_BREATHING_HULLS = 40;
+
+interface HullEntry {
+  readonly hull: AtlasHull;
+  readonly jiggle: CellJiggle | undefined;
+  readonly breath: MembraneBreath | undefined;
+  readonly isSelected: boolean;
+  readonly isSoft: boolean;
+  readonly isActive: boolean;
+  readonly zoomFade: number;
+  readonly depth: number;
+}
+
 function breathForHull(
-  hull: AtlasGraph["hulls"][number],
+  hull: AtlasHull,
   screenSize: number,
   state: DrawState,
 ): MembraneBreath | undefined {
-  if (state.motionTime === undefined || screenSize < 24) return undefined;
+  if (state.motionTime === undefined || state.cameraMoving || screenSize < 42) return undefined;
   const minSpan = Math.min(hull.bounds.width, hull.bounds.height);
   return {
     time: state.motionTime,
@@ -219,102 +235,133 @@ function breathForHull(
   };
 }
 
-function drawFolderHull(
+function drawHullBatch(
   ctx: CanvasRenderingContext2D,
-  hull: AtlasGraph["hulls"][number],
-  isSelected: boolean,
-  isSoft: boolean,
-  screenSize: number,
-  state: DrawState,
+  entries: readonly HullEntry[],
+  fillStyle: string,
+  strokeStyle: string,
+  lineWidth: number,
 ): void {
-  const depth = hull.depth ?? 1;
-  if (depth === 0 && !isSelected && !isSoft) return;
-  const invK = 1 / Math.max(0.15, state.view.k);
-  const jiggle = evaluateWaveForItem(hull.id, hull.parentId, hull.center, hull.bounds.width, {
-    index: state.index,
-    waves: state.waves,
-  });
-  const breath = breathForHull(hull, screenSize, state);
+  if (entries.length === 0) return;
+  ctx.beginPath();
+  for (const e of entries) {
+    appendSmoothContainer(ctx, e.hull.points, e.hull.center, e.jiggle, e.breath);
+  }
+  ctx.fillStyle = fillStyle;
+  ctx.fill();
+  ctx.strokeStyle = strokeStyle;
+  ctx.lineWidth = lineWidth;
+  ctx.stroke();
+}
+
+function drawSingleHull(ctx: CanvasRenderingContext2D, entry: HullEntry, viewK: number): void {
+  const { hull, jiggle, breath, isSelected, isSoft, isActive, zoomFade, depth } = entry;
+  const invK = 1 / Math.max(hull.kind === "type" || hull.kind === "function" ? 0.25 : 0.15, viewK);
+  ctx.globalAlpha = (isActive ? 1 : 0.28) * zoomFade;
   const path = jiggle || breath ? null : getHullPath(hull);
   if (!path) traceSmoothContainer(ctx, hull.points, hull.center, jiggle, breath);
-
-  const fillAlpha = isSelected ? 0.075 : isSoft ? 0.055 : depth <= 1 ? 0.035 : 0.025;
+  const fillAlpha =
+    hull.kind === "folder"
+      ? isSelected
+        ? 0.075
+        : isSoft
+          ? 0.055
+          : depth <= 1
+            ? 0.035
+            : 0.025
+      : isSelected
+        ? 0.1
+        : isSoft
+          ? 0.075
+          : 0.05;
   ctx.fillStyle = `rgba(255, 255, 255, ${fillAlpha})`;
   if (path) ctx.fill(path);
   else ctx.fill();
-
-  const strokeAlpha = isSelected ? 0.78 : isSoft ? 0.52 : depth <= 1 ? 0.24 : 0.16;
-  const lw = (isSelected ? 2.1 : isSoft ? 1.45 : depth === 1 ? 1.25 : 1.0) * invK;
+  const strokeAlpha =
+    hull.kind === "folder"
+      ? isSelected
+        ? 0.78
+        : isSoft
+          ? 0.52
+          : depth <= 1
+            ? 0.24
+            : 0.16
+      : isSelected
+        ? 0.88
+        : isSoft
+          ? 0.65
+          : 0.32;
+  const lw = (isSelected ? 2.0 : isSoft ? 1.5 : depth === 1 ? 1.25 : 1.05) * invK;
   strokeCellMembrane(ctx, `rgba(255, 255, 255, ${strokeAlpha})`, lw, path);
+  if (hull.kind === "file") {
+    const nucleusAlpha = 1 - zoomAlpha(viewK, 0.55, 0.85);
+    drawFileNucleus(
+      ctx,
+      hull.center,
+      hull.bounds.width,
+      `rgba(255, 255, 255, ${isSelected ? 0.72 : 0.36})`,
+      jiggle,
+      nucleusAlpha,
+    );
+  }
 }
 
-function drawSymbolContainerHull(
+function drawBatchedLod(
   ctx: CanvasRenderingContext2D,
-  hull: AtlasGraph["hulls"][number],
-  isSelected: boolean,
-  isSoft: boolean,
-  screenSize: number,
-  state: DrawState,
+  lodFolders: readonly AtlasHull[],
+  lodFiles: readonly AtlasHull[],
+  viewK: number,
 ): void {
-  const invK = 1 / Math.max(0.25, state.view.k);
-  const jiggle = evaluateWaveForItem(hull.id, hull.parentId, hull.center, hull.bounds.width, {
-    index: state.index,
-    waves: state.waves,
-  });
-  const breath = breathForHull(hull, screenSize, state);
-  const path = jiggle || breath ? null : getHullPath(hull);
-  if (!path) traceSmoothContainer(ctx, hull.points, hull.center, jiggle, breath);
-  ctx.fillStyle = isSelected
-    ? "rgba(255, 255, 255, 0.1)"
-    : isSoft
-      ? "rgba(255, 255, 255, 0.08)"
-      : "rgba(255, 255, 255, 0.06)";
-  if (path) ctx.fill(path);
-  else ctx.fill();
-  const strokeAlpha = isSelected ? 0.85 : isSoft ? 0.62 : 0.34;
-  strokeCellMembrane(
-    ctx,
-    `rgba(255, 255, 255, ${strokeAlpha})`,
-    (isSelected ? 2.0 : isSoft ? 1.6 : 1.05) * invK,
-    path,
-  );
+  if (lodFolders.length > 0) {
+    ctx.globalAlpha = 0.55;
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.22)";
+    ctx.lineWidth = 1 / Math.max(0.15, viewK);
+    ctx.beginPath();
+    for (const h of lodFolders) {
+      const cx = h.bounds.x + h.bounds.width * 0.5;
+      const cy = h.bounds.y + h.bounds.height * 0.5;
+      const r = Math.max(1.5, Math.min(h.bounds.width, h.bounds.height) * 0.44);
+      ctx.moveTo(cx + r, cy);
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    }
+    ctx.stroke();
+  }
+  if (lodFiles.length > 0) {
+    ctx.globalAlpha = 0.55;
+    ctx.fillStyle = "rgba(255, 255, 255, 0.28)";
+    ctx.beginPath();
+    for (const h of lodFiles) {
+      const cx = h.bounds.x + h.bounds.width * 0.5;
+      const cy = h.bounds.y + h.bounds.height * 0.5;
+      const r = Math.max(1.5, Math.min(h.bounds.width, h.bounds.height) * 0.44);
+      ctx.moveTo(cx + r, cy);
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    }
+    ctx.fill();
+  }
 }
 
-function drawFileHull(
+function drawBatchedNuclei(
   ctx: CanvasRenderingContext2D,
-  hull: AtlasGraph["hulls"][number],
-  isSelected: boolean,
-  isSoft: boolean,
-  screenSize: number,
-  state: DrawState,
+  filesNormal: readonly HullEntry[],
+  viewK: number,
 ): void {
-  const invK = 1 / Math.max(0.15, state.view.k);
-  const jiggle = evaluateWaveForItem(hull.id, hull.parentId, hull.center, hull.bounds.width, {
-    index: state.index,
-    waves: state.waves,
-  });
-  const breath = breathForHull(hull, screenSize, state);
-  const path = jiggle || breath ? null : getHullPath(hull);
-  if (!path) traceSmoothContainer(ctx, hull.points, hull.center, jiggle, breath);
-
-  ctx.fillStyle = `rgba(255, 255, 255, ${isSelected ? 0.1 : isSoft ? 0.075 : 0.045})`;
-  if (path) ctx.fill(path);
-  else ctx.fill();
-
-  const strokeAlpha = isSelected ? 0.88 : isSoft ? 0.65 : 0.32;
-  const lw = (isSelected ? 2.0 : isSoft ? 1.45 : 1.1) * invK;
-  strokeCellMembrane(ctx, `rgba(255, 255, 255, ${strokeAlpha})`, lw, path);
-
-  const nucleusAlpha = 1 - zoomAlpha(state.view.k, 0.55, 0.85);
-  const nucleusColor = `rgba(255, 255, 255, ${isSelected ? 0.72 : 0.36})`;
-  drawFileNucleus(ctx, hull.center, hull.bounds.width, nucleusColor, jiggle, nucleusAlpha);
+  const nucleusAlpha = 1 - zoomAlpha(viewK, 0.55, 0.85);
+  if (nucleusAlpha <= 0.02 || filesNormal.length === 0) return;
+  ctx.globalAlpha = nucleusAlpha;
+  ctx.fillStyle = "rgba(255, 255, 255, 0.36)";
+  ctx.beginPath();
+  for (const e of filesNormal) {
+    const r = Math.min(4.2, Math.max(2.0, e.hull.bounds.width * 0.075));
+    const nx = e.hull.center.x + (e.jiggle ? e.jiggle.dx * 1.4 + e.jiggle.nucleusLagX : 0);
+    const ny = e.hull.center.y + (e.jiggle ? e.jiggle.dy * 1.4 + e.jiggle.nucleusLagY : 0);
+    ctx.moveTo(nx + r, ny);
+    ctx.arc(nx, ny, r, 0, Math.PI * 2);
+  }
+  ctx.fill();
 }
 
-function hullVisibilityAlpha(
-  hull: AtlasGraph["hulls"][number],
-  state: DrawState,
-  scale: AtlasZoomScale,
-): number {
+function hullVisibilityAlpha(hull: AtlasHull, state: DrawState, scale: AtlasZoomScale): number {
   const isSymbolContainer = hull.kind === "type" || hull.kind === "function";
   if (!isSymbolContainer) return 1;
   const hullNode = state.index.nodeById.get(hull.id);
@@ -331,33 +378,99 @@ function drawHulls(
   spotlight: ReadonlySet<string> | null,
   scale: AtlasZoomScale,
   vp: WorldViewport,
+  waveMap: ReadonlyMap<string, CellJiggle> | null,
 ): void {
   const { graph, selectedNodeId, hoveredNodeId, directMatchedNodes } = state;
+  const lodFolders: AtlasHull[] = [];
+  const lodFiles: AtlasHull[] = [];
+  const folderD1: HullEntry[] = [];
+  const folderDeep: HullEntry[] = [];
+  const filesNormal: HullEntry[] = [];
+  const symNormal: HullEntry[] = [];
+  const special: HullEntry[] = [];
+  let breathCount = 0;
 
   for (const hull of graph.hulls) {
     if (!rectInViewport(hull.bounds, vp)) continue;
     const isFolder = hull.kind === "folder";
-    const isSymbolContainer = hull.kind === "type" || hull.kind === "function";
-    const zoomFade = hullVisibilityAlpha(hull, state, scale);
-    if (zoomFade <= 0.01) continue;
-
-    const isActive = spotlight === null || spotlight.has(hull.id);
+    const depth = hull.depth ?? 1;
     const isSelected = hull.id === selectedNodeId;
     const isSoft = hull.id === hoveredNodeId || (directMatchedNodes?.has(hull.id) ?? false);
+    if (isFolder && depth === 0 && !isSelected && !isSoft) continue;
+    const zoomFade = hullVisibilityAlpha(hull, state, scale);
+    if (zoomFade <= 0.01) continue;
+    const isActive = spotlight === null || spotlight.has(hull.id);
     const screenSize = Math.max(hull.bounds.width, hull.bounds.height) * state.view.k;
-
     if (!isSelected && screenSize < (isFolder ? 8 : 9)) {
-      drawHullLod(ctx, hull.bounds, isFolder, isActive, isSoft, screenSize, state.view.k);
+      if (isActive && !isSoft && (isFolder || screenSize >= 2.5)) {
+        if (isFolder) lodFolders.push(hull);
+        else lodFiles.push(hull);
+      } else {
+        drawHullLod(ctx, hull.bounds, isFolder, isActive, isSoft, screenSize, state.view.k);
+      }
       continue;
     }
-
-    ctx.globalAlpha = (isActive ? 1 : 0.28) * zoomFade;
-
-    if (isFolder) drawFolderHull(ctx, hull, isSelected, isSoft, screenSize, state);
-    else if (isSymbolContainer)
-      drawSymbolContainerHull(ctx, hull, isSelected, isSoft, screenSize, state);
-    else drawFileHull(ctx, hull, isSelected, isSoft, screenSize, state);
+    const jiggle = waveMap?.get(hull.id);
+    let breath: MembraneBreath | undefined;
+    if (breathCount < MAX_BREATHING_HULLS) {
+      breath = breathForHull(hull, screenSize, state);
+      if (breath) breathCount += 1;
+    }
+    const entry: HullEntry = {
+      hull,
+      jiggle,
+      breath,
+      isSelected,
+      isSoft,
+      isActive,
+      zoomFade,
+      depth,
+    };
+    if (isSelected || isSoft || !isActive || zoomFade < 0.99) {
+      special.push(entry);
+    } else if (isFolder) {
+      if (depth <= 1) folderD1.push(entry);
+      else folderDeep.push(entry);
+    } else if (hull.kind === "file") {
+      filesNormal.push(entry);
+    } else {
+      symNormal.push(entry);
+    }
   }
+
+  drawBatchedLod(ctx, lodFolders, lodFiles, state.view.k);
+  ctx.globalAlpha = 1;
+  const invK = 1 / Math.max(0.15, state.view.k);
+  drawHullBatch(
+    ctx,
+    folderD1,
+    "rgba(255, 255, 255, 0.035)",
+    "rgba(255, 255, 255, 0.24)",
+    1.25 * invK,
+  );
+  drawHullBatch(
+    ctx,
+    folderDeep,
+    "rgba(255, 255, 255, 0.025)",
+    "rgba(255, 255, 255, 0.16)",
+    1.0 * invK,
+  );
+  drawHullBatch(
+    ctx,
+    filesNormal,
+    "rgba(255, 255, 255, 0.045)",
+    "rgba(255, 255, 255, 0.32)",
+    1.1 * invK,
+  );
+  drawBatchedNuclei(ctx, filesNormal, state.view.k);
+  drawHullBatch(
+    ctx,
+    symNormal,
+    "rgba(255, 255, 255, 0.06)",
+    "rgba(255, 255, 255, 0.34)",
+    1.05 / Math.max(0.25, state.view.k),
+  );
+  for (const entry of special) drawSingleHull(ctx, entry, state.view.k);
   ctx.globalAlpha = 1;
 }
 function drawDepEdges(ctx: CanvasRenderingContext2D, state: DrawState, vp: WorldViewport): void {
@@ -455,42 +568,118 @@ function symbolZoomFade(node: AtlasGraphNode, index: GraphRenderIndex, k: number
   return isTop ? zoomAlpha(k, 0.36, 0.52) : zoomAlpha(k, 0.76, 0.92);
 }
 
+interface SymbolDrawEntry {
+  readonly node: AtlasGraphNode;
+  readonly cx: number;
+  readonly cy: number;
+  readonly r: number;
+  readonly jiggle: CellJiggle | undefined;
+  readonly isSelected: boolean;
+  readonly isSoft: boolean;
+  readonly isActive: boolean;
+  readonly fade: number;
+}
+
+function drawBatchedSymbols(
+  ctx: CanvasRenderingContext2D,
+  entries: readonly SymbolDrawEntry[],
+  viewK: number,
+  invK: number,
+): void {
+  if (entries.length === 0) return;
+  ctx.globalAlpha = 1;
+  ctx.beginPath();
+  for (const e of entries) {
+    const cx = e.cx + (e.jiggle ? e.jiggle.dx : 0);
+    const cy = e.cy + (e.jiggle ? e.jiggle.dy : 0);
+    const rx = e.jiggle ? Math.max(1, e.r * e.jiggle.sx) : e.r;
+    const ry = e.jiggle ? Math.max(1, e.r * e.jiggle.sy) : e.r;
+    ctx.moveTo(cx + rx, cy);
+    if (e.jiggle) ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+    else ctx.arc(cx, cy, rx, 0, Math.PI * 2);
+  }
+  ctx.fillStyle = NEUTRAL_FILL;
+  ctx.fill();
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.42)";
+  ctx.lineWidth = 1.25;
+  ctx.stroke();
+
+  ctx.globalAlpha = 0.23;
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.9)";
+  ctx.lineWidth = Math.max(0.8, 0.95 * invK);
+  ctx.beginPath();
+  for (const e of entries) {
+    if (e.node.kind !== "type" || e.r * viewK < 4.5) continue;
+    const ox = e.cx + (e.jiggle ? e.jiggle.dx + e.jiggle.nucleusLagX * 0.5 : 0);
+    const oy = e.cy + (e.jiggle ? e.jiggle.dy + e.jiggle.nucleusLagY * 0.5 : 0);
+    const ir = Math.max(1.5, e.r * 0.55);
+    ctx.moveTo(ox + ir, oy);
+    ctx.arc(ox, oy, ir, 0, Math.PI * 2);
+  }
+  ctx.stroke();
+
+  ctx.globalAlpha = 0.2;
+  ctx.fillStyle = "rgba(255, 255, 255, 0.9)";
+  ctx.beginPath();
+  for (const e of entries) {
+    if (e.node.kind !== "function" || e.r * viewK < 4.5) continue;
+    const ox = e.cx + (e.jiggle ? e.jiggle.dx + e.jiggle.nucleusLagX * 0.5 : 0);
+    const oy = e.cy + (e.jiggle ? e.jiggle.dy + e.jiggle.nucleusLagY * 0.5 : 0);
+    const ir = Math.max(1.2, e.r * 0.34);
+    ctx.moveTo(ox + ir, oy);
+    ctx.arc(ox, oy, ir, 0, Math.PI * 2);
+  }
+  ctx.fill();
+}
+
 function drawSymbols(
   ctx: CanvasRenderingContext2D,
   state: DrawState,
   spotlight: ReadonlySet<string> | null,
   scale: AtlasZoomScale,
   vp: WorldViewport,
+  waveMap: ReadonlyMap<string, CellJiggle> | null,
 ): void {
   if (scale === "overview") return;
   const { index, selectedNodeId, hoveredNodeId, directMatchedNodes } = state;
   const invK = 1 / Math.max(0.25, state.view.k);
+  const normalFull: SymbolDrawEntry[] = [];
+  const special: SymbolDrawEntry[] = [];
 
   for (const node of index.symbolNodes) {
     if (!isSymbolVisibleAtScale(node, index, scale)) continue;
     if (!rectInViewport(node.rect, vp)) continue;
     const fade = symbolZoomFade(node, index, state.view.k);
     if (fade <= 0.01) continue;
-    const cx = node.rect.x + node.rect.width / 2;
-    const cy = node.rect.y + node.rect.height / 2;
-    const r = node.radius ?? 8;
-    const isSelected = node.id === selectedNodeId;
-    const isSoft = node.id === hoveredNodeId || (directMatchedNodes?.has(node.id) ?? false);
-    const isActive = spotlight === null || spotlight.has(node.id);
-    const jiggle = evaluateWaveForItem(node.id, node.parentId, { x: cx, y: cy }, r * 2, {
-      index,
-      waves: state.waves,
-    });
+    const entry: SymbolDrawEntry = {
+      node,
+      cx: node.rect.x + node.rect.width * 0.5,
+      cy: node.rect.y + node.rect.height * 0.5,
+      r: node.radius ?? 8,
+      jiggle: waveMap?.get(node.id),
+      isSelected: node.id === selectedNodeId,
+      isSoft: node.id === hoveredNodeId || (directMatchedNodes?.has(node.id) ?? false),
+      isActive: spotlight === null || spotlight.has(node.id),
+      fade,
+    };
+    if (entry.isSelected || entry.isSoft || !entry.isActive || entry.fade < 0.99) {
+      special.push(entry);
+    } else {
+      normalFull.push(entry);
+    }
+  }
 
-    ctx.globalAlpha = (isActive ? 1 : 0.28) * fade;
-    drawSymbolShape(ctx, cx, cy, r, jiggle);
+  drawBatchedSymbols(ctx, normalFull, state.view.k, invK);
+  for (const e of special) {
+    ctx.globalAlpha = (e.isActive ? 1 : 0.28) * e.fade;
+    drawSymbolShape(ctx, e.cx, e.cy, e.r, e.jiggle);
     ctx.fillStyle = NEUTRAL_FILL;
     ctx.fill();
-    const stroke = `rgba(255, 255, 255, ${isSelected ? 0.92 : isSoft ? 0.72 : 0.42})`;
+    const stroke = `rgba(255, 255, 255, ${e.isSelected ? 0.92 : e.isSoft ? 0.72 : 0.42})`;
     ctx.strokeStyle = stroke;
-    ctx.lineWidth = isSelected ? 2.4 : isSoft ? 1.8 : 1.25;
+    ctx.lineWidth = e.isSelected ? 2.4 : e.isSoft ? 1.8 : 1.25;
     ctx.stroke();
-    drawSymbolDetail(ctx, node.kind, cx, cy, r, stroke, invK, state.view.k, jiggle);
+    drawSymbolDetail(ctx, e.node.kind, e.cx, e.cy, e.r, stroke, invK, state.view.k, e.jiggle);
   }
   ctx.globalAlpha = 1;
 }
@@ -726,14 +915,15 @@ function drawWorldLayer(
 ): void {
   const vp = worldViewport(view, width, height, 60 / Math.max(0.1, view.k));
   const localState = view === state.view ? state : { ...state, view };
+  const waveMap = buildWaveLookup(localState.waves, localState.index);
   ctx.save();
   ctx.fillStyle = state.palette.canvasBg;
   ctx.fillRect(0, 0, width, height);
   ctx.translate(view.x, view.y);
   ctx.scale(view.k, view.k);
-  drawHulls(ctx, localState, spotlight, scale, vp);
+  drawHulls(ctx, localState, spotlight, scale, vp, waveMap);
   drawDepEdges(ctx, localState, vp);
-  drawSymbols(ctx, localState, spotlight, scale, vp);
+  drawSymbols(ctx, localState, spotlight, scale, vp, waveMap);
   ctx.restore();
 }
 
@@ -741,13 +931,21 @@ export function drawAtlasScene(
   ctx: CanvasRenderingContext2D,
   state: DrawState,
 ): readonly PlacedFolderLabel[] {
-  const { view, width, height, palette, staticCache, cacheKey, cameraMoving, dpr } = state;
+  const { view, width, height, palette, staticCache, labelCache, cacheKey, cameraMoving, dpr } =
+    state;
   const scale = scaleForZoom(view.k);
   const spotlight = computeSpotlightSet(state);
+  const labelKey = `${cacheKey ?? ""}:${Math.round(view.x * 2)}:${Math.round(view.y * 2)}:${Math.round(view.k * 1000)}:${width}:${height}`;
+  const renderLabels = (): readonly PlacedFolderLabel[] =>
+    labelCache
+      ? labelCache.draw(ctx, width, height, dpr ?? 1, labelKey, (offCtx) =>
+          drawScreenLabels(offCtx, state, spotlight, scale),
+        )
+      : drawScreenLabels(ctx, state, spotlight, scale);
 
   if (staticCache && cacheKey && state.graph.hulls.length > 300) {
     if (cameraMoving && staticCache.tryBlit(ctx, view, width, height, cacheKey)) {
-      return drawScreenLabels(ctx, state, spotlight, scale);
+      return renderLabels();
     }
     if (!cameraMoving) {
       staticCache.capture(
@@ -771,5 +969,5 @@ export function drawAtlasScene(
   ctx.restore();
   drawWorldLayer(ctx, state, spotlight, scale, view, width, height);
 
-  return drawScreenLabels(ctx, state, spotlight, scale);
+  return renderLabels();
 }
