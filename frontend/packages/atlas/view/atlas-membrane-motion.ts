@@ -460,6 +460,7 @@ function deformRingToScratch(
   const c3 = breath ? Math.cos(p3) : 0;
   const s3 = breath ? Math.sin(p3) : 0;
   const bAmp = breath ? breath.amp : 0;
+  const bTremor = breath ? breath.tremor : 0;
   const sx = jiggle ? jiggle.sx : 1;
   const sy = jiggle ? jiggle.sy : 1;
   const tx = jiggle ? jiggle.dx : 0;
@@ -475,6 +476,9 @@ function deformRingToScratch(
       const m2 = (ring.sin2[i] ?? 0) * c2 + (ring.cos2[i] ?? 0) * s2;
       const m3 = (ring.sin3[i] ?? 0) * c3 + (ring.cos3[i] ?? 0) * s3;
       radial += bAmp * (m2 + 0.52 * m3);
+    }
+    if (bTremor > 0 && breath) {
+      radial += bTremor * Math.sin(7 * (ring.theta[i] ?? 0) + breath.time * 14 + breath.seed);
     }
     if (jiggle) {
       if (jiggle.wobble !== 0) radial += Math.sin(i * 0.7) * jiggle.wobble;
