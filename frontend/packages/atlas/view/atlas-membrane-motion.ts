@@ -210,7 +210,7 @@ function accumulateNeighborOrSiblingWave(
     }
   }
   const neighbors = ctx.index.neighborsById.get(wave.targetId);
-  if (!neighbors || !neighbors.includes(id)) return;
+  if (!neighbors?.includes(id)) return;
   const rx = wave.originX - center.x;
   const ry = wave.originY - center.y;
   const dist = Math.hypot(rx, ry) || 1;
@@ -365,6 +365,135 @@ export function jiggledPoint(
   };
 }
 
+interface PrecomputedRing {
+  readonly len: number;
+  readonly cx: number;
+  readonly cy: number;
+  readonly rx: Float32Array;
+  readonly ry: Float32Array;
+  readonly nx: Float32Array;
+  readonly ny: Float32Array;
+  readonly theta: Float32Array;
+  readonly sin2: Float32Array;
+  readonly cos2: Float32Array;
+  readonly sin3: Float32Array;
+  readonly cos3: Float32Array;
+}
+
+const ringCache = new WeakMap<readonly Point[], PrecomputedRing>();
+let scratchX = new Float32Array(64);
+let scratchY = new Float32Array(64);
+
+function ensureScratch(len: number): void {
+  if (len <= scratchX.length) return;
+  const nextLen = Math.max(len, scratchX.length * 2);
+  scratchX = new Float32Array(nextLen);
+  scratchY = new Float32Array(nextLen);
+}
+
+function getPrecomputedRing(points: readonly Point[], center: Point): PrecomputedRing {
+  const len = points.length;
+  const cached = ringCache.get(points);
+  if (
+    cached &&
+    cached.len === len &&
+    Math.abs(cached.cx - center.x) < 1e-4 &&
+    Math.abs(cached.cy - center.y) < 1e-4
+  ) {
+    return cached;
+  }
+  const rx = new Float32Array(len);
+  const ry = new Float32Array(len);
+  const nx = new Float32Array(len);
+  const ny = new Float32Array(len);
+  const theta = new Float32Array(len);
+  const sin2 = new Float32Array(len);
+  const cos2 = new Float32Array(len);
+  const sin3 = new Float32Array(len);
+  const cos3 = new Float32Array(len);
+  for (let i = 0; i < len; i += 1) {
+    const p = points[i];
+    if (!p) continue;
+    const dx = p.x - center.x;
+    const dy = p.y - center.y;
+    const r = Math.hypot(dx, dy) || 1;
+    const t = Math.atan2(dy, dx);
+    rx[i] = dx;
+    ry[i] = dy;
+    nx[i] = dx / r;
+    ny[i] = dy / r;
+    theta[i] = t;
+    sin2[i] = Math.sin(2 * t);
+    cos2[i] = Math.cos(2 * t);
+    sin3[i] = Math.sin(3 * t);
+    cos3[i] = Math.cos(3 * t);
+  }
+  const ring: PrecomputedRing = {
+    len,
+    cx: center.x,
+    cy: center.y,
+    rx,
+    ry,
+    nx,
+    ny,
+    theta,
+    sin2,
+    cos2,
+    sin3,
+    cos3,
+  };
+  ringCache.set(points, ring);
+  return ring;
+}
+
+function deformRingToScratch(
+  ring: PrecomputedRing,
+  center: Point,
+  jiggle: CellJiggle | undefined,
+  breath: MembraneBreath | undefined,
+): void {
+  const len = ring.len;
+  ensureScratch(len);
+  const c2 = breath ? Math.cos(breath.time * breath.speed + breath.seed) : 0;
+  const s2 = breath ? Math.sin(breath.time * breath.speed + breath.seed) : 0;
+  const p3 = breath ? breath.time * breath.speed * 0.73 - breath.seed * 1.7 : 0;
+  const c3 = breath ? Math.cos(p3) : 0;
+  const s3 = breath ? Math.sin(p3) : 0;
+  const bAmp = breath ? breath.amp : 0;
+  const sx = jiggle ? jiggle.sx : 1;
+  const sy = jiggle ? jiggle.sy : 1;
+  const tx = jiggle ? jiggle.dx : 0;
+  const ty = jiggle ? jiggle.dy : 0;
+  const hasSquish =
+    jiggle !== undefined && (jiggle.dent !== 0 || jiggle.bulge !== 0 || jiggle.rippleAmp !== 0);
+
+  for (let i = 0; i < len; i += 1) {
+    const dx = (ring.rx[i] ?? 0) * sx;
+    const dy = (ring.ry[i] ?? 0) * sy;
+    let radial = 0;
+    if (bAmp !== 0) {
+      const m2 = (ring.sin2[i] ?? 0) * c2 + (ring.cos2[i] ?? 0) * s2;
+      const m3 = (ring.sin3[i] ?? 0) * c3 + (ring.cos3[i] ?? 0) * s3;
+      radial += bAmp * (m2 + 0.52 * m3);
+    }
+    if (jiggle) {
+      if (jiggle.wobble !== 0) radial += Math.sin(i * 0.7) * jiggle.wobble;
+      if (hasSquish) {
+        const dTheta = wrapAngleDiff(ring.theta[i] ?? 0, jiggle.impactAngle);
+        const cosA = Math.cos(dTheta);
+        radial += cosA > 0 ? -cosA * cosA * jiggle.dent : cosA * cosA * jiggle.bulge * 0.72;
+        if (jiggle.rippleAmp !== 0) {
+          const absD = Math.abs(dTheta);
+          radial +=
+            Math.sin(3.5 * absD - jiggle.ripplePhase) * Math.exp(-absD * 0.55) * jiggle.rippleAmp;
+        }
+      }
+    }
+    scratchX[i] = center.x + dx + tx + (ring.nx[i] ?? 0) * radial;
+    scratchY[i] = center.y + dy + ty + (ring.ny[i] ?? 0) * radial;
+  }
+}
+
 export function traceSmoothContainer(
   ctx: CanvasRenderingContext2D,
   points: readonly Point[],
@@ -374,19 +503,36 @@ export function traceSmoothContainer(
 ): void {
   const len = points.length;
   if (len < 3) return;
-  const get = (i: number): Point => {
-    const p = points[(i + len) % len];
-    if (!p) return { x: 0, y: 0 };
-    return center && (jiggle || breath) ? jiggledPoint(p, center, jiggle, i, breath) : p;
-  };
-  const first = get(0);
-  const last = get(len - 1);
+  if (center && (jiggle || breath)) {
+    const ring = getPrecomputedRing(points, center);
+    deformRingToScratch(ring, center, jiggle, breath);
+    const fx = scratchX[0] ?? 0;
+    const fy = scratchY[0] ?? 0;
+    const lx = scratchX[len - 1] ?? 0;
+    const ly = scratchY[len - 1] ?? 0;
+    ctx.beginPath();
+    ctx.moveTo((lx + fx) * 0.5, (ly + fy) * 0.5);
+    for (let i = 0; i < len; i += 1) {
+      const nextIdx = i + 1 === len ? 0 : i + 1;
+      const cx = scratchX[i] ?? 0;
+      const cy = scratchY[i] ?? 0;
+      const nx = scratchX[nextIdx] ?? 0;
+      const ny = scratchY[nextIdx] ?? 0;
+      ctx.quadraticCurveTo(cx, cy, (cx + nx) * 0.5, (cy + ny) * 0.5);
+    }
+    ctx.closePath();
+    return;
+  }
+  const first = points[0];
+  const last = points[len - 1];
+  if (!first || !last) return;
   ctx.beginPath();
-  ctx.moveTo((last.x + first.x) / 2, (last.y + first.y) / 2);
+  ctx.moveTo((last.x + first.x) * 0.5, (last.y + first.y) * 0.5);
   for (let i = 0; i < len; i += 1) {
-    const curr = get(i);
-    const next = get(i + 1);
-    ctx.quadraticCurveTo(curr.x, curr.y, (curr.x + next.x) / 2, (curr.y + next.y) / 2);
+    const curr = points[i];
+    const next = points[i + 1 === len ? 0 : i + 1];
+    if (!curr || !next) continue;
+    ctx.quadraticCurveTo(curr.x, curr.y, (curr.x + next.x) * 0.5, (curr.y + next.y) * 0.5);
   }
   ctx.closePath();
 }

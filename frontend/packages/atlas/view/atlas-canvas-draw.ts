@@ -13,29 +13,19 @@ import type {
   AtlasGraphEdge,
   AtlasGraphNode,
   AtlasIssueKey,
-  AtlasSeverity,
   AtlasZoomScale,
 } from "../scene/types";
 import { getHullPath, type StaticSceneCache } from "./atlas-canvas-cache";
 import {
-  activeIssueAccent,
   type CanvasPalette,
-  drawDiagonalHatch,
   drawEdgeRoleTag,
   drawEdgeVisual,
   drawFileNucleus,
   drawHullLod,
   drawSymbolDetail,
   drawSymbolShape,
-  focusStrokeColor,
-  healthColor,
   LabelPlacer,
-  paintFileCellVisual,
-  paintMembraneDepth,
-  primaryCellVisual,
   readCanvasPalette,
-  visualFillColor,
-  visualStrokeColor,
 } from "./atlas-canvas-visuals";
 import {
   type ActiveFluidWave,
@@ -81,8 +71,7 @@ export interface DrawState {
   readonly dpr?: number | undefined;
 }
 
-const NEUTRAL_STROKE = "oklch(0.72 0.01 260)";
-const NEUTRAL_FILL = "oklch(0.30 0.01 260)";
+const NEUTRAL_FILL = "oklch(0.24 0.005 260)";
 interface WorldViewport {
   readonly minX: number;
   readonly minY: number;
@@ -202,35 +191,12 @@ function computeSpotlightSet(state: DrawState): ReadonlySet<string> | null {
   return active;
 }
 
-function cellFillColor(severity: AtlasSeverity, alpha: number): string {
-  if (severity === "danger") return `oklch(0.35 0.11 22 / ${alpha})`;
-  if (severity === "warning") return `oklch(0.38 0.09 80 / ${alpha})`;
-  return `oklch(0.32 0.06 215 / ${alpha})`;
-}
-
-function cellMembraneColor(severity: AtlasSeverity, alpha: number): string {
-  if (severity === "danger") return `oklch(0.70 0.19 22 / ${alpha})`;
-  if (severity === "warning") return `oklch(0.80 0.15 80 / ${alpha})`;
-  return `oklch(0.68 0.10 210 / ${alpha})`;
-}
-
 function strokeCellMembrane(
   ctx: CanvasRenderingContext2D,
   stroke: string,
   lineWidth: number,
-  isSelected: boolean,
-  isSoft: boolean,
   path?: Path2D | null,
 ): void {
-  if (isSelected || isSoft) {
-    const prevAlpha = ctx.globalAlpha;
-    ctx.globalAlpha = prevAlpha * (isSelected ? 0.18 : 0.06);
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = lineWidth * 2.8;
-    if (path) ctx.stroke(path);
-    else ctx.stroke();
-    ctx.globalAlpha = prevAlpha;
-  }
   ctx.strokeStyle = stroke;
   ctx.lineWidth = lineWidth;
   if (path) ctx.stroke(path);
@@ -240,17 +206,16 @@ function strokeCellMembrane(
 function breathForHull(
   hull: AtlasGraph["hulls"][number],
   screenSize: number,
-  isGod: boolean,
   state: DrawState,
 ): MembraneBreath | undefined {
-  if (state.motionTime === undefined || screenSize < 14) return undefined;
+  if (state.motionTime === undefined || screenSize < 24) return undefined;
   const minSpan = Math.min(hull.bounds.width, hull.bounds.height);
   return {
     time: state.motionTime,
     seed: seedFromId(hull.id),
     amp: Math.min(4.2, Math.max(0.8, minSpan * 0.016)),
     speed: hull.kind === "folder" ? 0.85 : 1.35,
-    tremor: isGod ? 0.85 : 0,
+    tremor: 0,
   };
 }
 
@@ -265,48 +230,22 @@ function drawFolderHull(
   const depth = hull.depth ?? 1;
   if (depth === 0 && !isSelected && !isSoft) return;
   const invK = 1 / Math.max(0.15, state.view.k);
-  const sev = state.index.nodeById.get(hull.id)?.severity ?? hull.severity;
   const jiggle = evaluateWaveForItem(hull.id, hull.parentId, hull.center, hull.bounds.width, {
     index: state.index,
     waves: state.waves,
   });
-  const breath = breathForHull(hull, screenSize, false, state);
+  const breath = breathForHull(hull, screenSize, state);
   const path = jiggle || breath ? null : getHullPath(hull);
   if (!path) traceSmoothContainer(ctx, hull.points, hull.center, jiggle, breath);
 
-  const fillAlpha = depth <= 1 ? 0.14 : 0.1;
-  const filterVisual = isSoft || isSelected ? activeIssueAccent(state.activeIssues) : null;
-  ctx.fillStyle = `oklch(0.15 0.008 255 / ${fillAlpha})`;
+  const fillAlpha = isSelected ? 0.075 : isSoft ? 0.055 : depth <= 1 ? 0.035 : 0.025;
+  ctx.fillStyle = `rgba(255, 255, 255, ${fillAlpha})`;
   if (path) ctx.fill(path);
   else ctx.fill();
-  const tintAlpha = isSelected ? 0.06 : isSoft ? 0.04 : sev === "danger" ? 0.03 : 0;
-  if (tintAlpha > 0) {
-    ctx.fillStyle = filterVisual
-      ? visualFillColor(filterVisual, tintAlpha)
-      : cellFillColor(sev, tintAlpha);
-    if (path) ctx.fill(path);
-    else ctx.fill();
-  }
 
-  const stroke = filterVisual
-    ? visualStrokeColor(filterVisual)
-    : isSelected || isSoft
-      ? focusStrokeColor(sev, state.palette)
-      : cellMembraneColor(sev, sev === "ok" ? (depth <= 1 ? 0.42 : 0.3) : 0.55);
-  paintMembraneDepth(
-    ctx,
-    hull.bounds,
-    hull.center,
-    stroke,
-    invK,
-    screenSize,
-    true,
-    isSelected,
-    state.pulsePhase ?? 0,
-  );
-  if (!path) traceSmoothContainer(ctx, hull.points, hull.center, jiggle, breath);
-  const lw = (isSelected ? 2.3 : isSoft ? 1.45 : depth === 1 ? 1.3 : 1.05) * invK;
-  strokeCellMembrane(ctx, stroke, lw, isSelected, isSoft, path);
+  const strokeAlpha = isSelected ? 0.78 : isSoft ? 0.52 : depth <= 1 ? 0.24 : 0.16;
+  const lw = (isSelected ? 2.1 : isSoft ? 1.45 : depth === 1 ? 1.25 : 1.0) * invK;
+  strokeCellMembrane(ctx, `rgba(255, 255, 255, ${strokeAlpha})`, lw, path);
 }
 
 function drawSymbolContainerHull(
@@ -318,27 +257,25 @@ function drawSymbolContainerHull(
   state: DrawState,
 ): void {
   const invK = 1 / Math.max(0.25, state.view.k);
-  const sev = state.index.nodeById.get(hull.id)?.severity ?? "ok";
   const jiggle = evaluateWaveForItem(hull.id, hull.parentId, hull.center, hull.bounds.width, {
     index: state.index,
     waves: state.waves,
   });
-  const breath = breathForHull(hull, screenSize, false, state);
+  const breath = breathForHull(hull, screenSize, state);
   const path = jiggle || breath ? null : getHullPath(hull);
   if (!path) traceSmoothContainer(ctx, hull.points, hull.center, jiggle, breath);
-  ctx.fillStyle = cellFillColor(sev, 0.38);
+  ctx.fillStyle = isSelected
+    ? "rgba(255, 255, 255, 0.1)"
+    : isSoft
+      ? "rgba(255, 255, 255, 0.08)"
+      : "rgba(255, 255, 255, 0.06)";
   if (path) ctx.fill(path);
   else ctx.fill();
-  const stroke =
-    isSelected || isSoft
-      ? focusStrokeColor(sev, state.palette)
-      : cellMembraneColor(sev, sev === "ok" ? 0.55 : 0.85);
+  const strokeAlpha = isSelected ? 0.85 : isSoft ? 0.62 : 0.34;
   strokeCellMembrane(
     ctx,
-    stroke,
-    (isSelected ? 2.2 : isSoft ? 1.7 : 1.1) * invK,
-    isSelected,
-    isSoft,
+    `rgba(255, 255, 255, ${strokeAlpha})`,
+    (isSelected ? 2.0 : isSoft ? 1.6 : 1.05) * invK,
     path,
   );
 }
@@ -352,73 +289,25 @@ function drawFileHull(
   state: DrawState,
 ): void {
   const invK = 1 / Math.max(0.15, state.view.k);
-  const node = state.index.nodeById.get(hull.id);
-  const sev = node?.severity ?? "ok";
-  const visual = primaryCellVisual(node, state.activeIssues, state.showTechnical);
-  const pulse = state.pulsePhase ?? 0;
   const jiggle = evaluateWaveForItem(hull.id, hull.parentId, hull.center, hull.bounds.width, {
     index: state.index,
     waves: state.waves,
   });
-  const breath = breathForHull(hull, screenSize, visual === "god_modules", state);
-  traceSmoothContainer(ctx, hull.points, hull.center, jiggle, breath);
+  const breath = breathForHull(hull, screenSize, state);
+  const path = jiggle || breath ? null : getHullPath(hull);
+  if (!path) traceSmoothContainer(ctx, hull.points, hull.center, jiggle, breath);
 
-  const focusStroke = visual ? visualStrokeColor(visual) : focusStrokeColor(sev, state.palette);
-  const defaultStroke =
-    isSelected || isSoft
-      ? focusStroke
-      : visual
-        ? visualStrokeColor(visual)
-        : cellMembraneColor(sev, sev === "ok" ? 0.62 : 0.9);
-  const defaultWidth = (isSelected ? 2.2 : isSoft ? 1.4 : sev === "ok" ? 1.1 : 1.4) * invK;
-  const defaultFill = visual
-    ? visualFillColor(visual, isSelected ? 0.34 : isSoft ? 0.28 : 0.22)
-    : cellFillColor(sev, sev === "ok" ? 0.36 : 0.44);
+  ctx.fillStyle = `rgba(255, 255, 255, ${isSelected ? 0.1 : isSoft ? 0.075 : 0.045})`;
+  if (path) ctx.fill(path);
+  else ctx.fill();
 
-  paintFileCellVisual(
-    ctx,
-    hull.bounds,
-    hull.center,
-    () => traceSmoothContainer(ctx, hull.points, hull.center, jiggle, breath),
-    {
-      visual,
-      score: node?.hotspotScore ?? 20,
-      invK,
-      pulse,
-      isSelected,
-      isSoft,
-      defaultStroke,
-      defaultWidth,
-      focusStroke,
-      defaultFill,
-      canvasBg: state.palette.canvasBg,
-    },
-    (stroke, lw) => {
-      if (visual !== "unused_code") {
-        paintMembraneDepth(
-          ctx,
-          hull.bounds,
-          hull.center,
-          stroke,
-          invK,
-          screenSize,
-          false,
-          isSelected,
-          pulse,
-        );
-        traceSmoothContainer(ctx, hull.points, hull.center, jiggle, breath);
-      }
-      strokeCellMembrane(ctx, stroke, lw, isSelected, isSoft);
-    },
-  );
+  const strokeAlpha = isSelected ? 0.88 : isSoft ? 0.65 : 0.32;
+  const lw = (isSelected ? 2.0 : isSoft ? 1.45 : 1.1) * invK;
+  strokeCellMembrane(ctx, `rgba(255, 255, 255, ${strokeAlpha})`, lw, path);
 
-  if (visual !== "unused_code") {
-    const nucleusAlpha = 1 - zoomAlpha(state.view.k, 0.55, 0.85);
-    const nucleusColor = visual
-      ? visualStrokeColor(visual)
-      : cellMembraneColor(sev, sev === "ok" ? 0.65 : 0.85);
-    drawFileNucleus(ctx, hull.center, hull.bounds.width, nucleusColor, jiggle, nucleusAlpha);
-  }
+  const nucleusAlpha = 1 - zoomAlpha(state.view.k, 0.55, 0.85);
+  const nucleusColor = `rgba(255, 255, 255, ${isSelected ? 0.72 : 0.36})`;
+  drawFileNucleus(ctx, hull.center, hull.bounds.width, nucleusColor, jiggle, nucleusAlpha);
 }
 
 function hullVisibilityAlpha(
@@ -443,7 +332,7 @@ function drawHulls(
   scale: AtlasZoomScale,
   vp: WorldViewport,
 ): void {
-  const { graph, index, selectedNodeId, hoveredNodeId, directMatchedNodes } = state;
+  const { graph, selectedNodeId, hoveredNodeId, directMatchedNodes } = state;
 
   for (const hull of graph.hulls) {
     if (!rectInViewport(hull.bounds, vp)) continue;
@@ -458,25 +347,7 @@ function drawHulls(
     const screenSize = Math.max(hull.bounds.width, hull.bounds.height) * state.view.k;
 
     if (!isSelected && screenSize < (isFolder ? 8 : 9)) {
-      const node = index.nodeById.get(hull.id);
-      const sev = node?.severity ?? hull.severity;
-      const stroke = isFolder
-        ? cellMembraneColor(sev, sev === "ok" ? 0.32 : 0.55)
-        : cellMembraneColor(sev, sev === "ok" ? 0.45 : 0.85);
-      drawHullLod(
-        ctx,
-        hull.bounds,
-        node,
-        sev,
-        isFolder,
-        isActive,
-        isSoft,
-        screenSize,
-        state.view.k,
-        state.activeIssues,
-        state.showTechnical,
-        stroke,
-      );
+      drawHullLod(ctx, hull.bounds, isFolder, isActive, isSoft, screenSize, state.view.k);
       continue;
     }
 
@@ -592,7 +463,7 @@ function drawSymbols(
   vp: WorldViewport,
 ): void {
   if (scale === "overview") return;
-  const { index, palette, selectedNodeId, hoveredNodeId, directMatchedNodes } = state;
+  const { index, selectedNodeId, hoveredNodeId, directMatchedNodes } = state;
   const invK = 1 / Math.max(0.25, state.view.k);
 
   for (const node of index.symbolNodes) {
@@ -611,38 +482,15 @@ function drawSymbols(
       waves: state.waves,
     });
 
-    const visual = primaryCellVisual(node, state.activeIssues, state.showTechnical);
-
     ctx.globalAlpha = (isActive ? 1 : 0.28) * fade;
-
     drawSymbolShape(ctx, cx, cy, r, jiggle);
-    if (visual === "unused_code") {
-      ctx.fillStyle = "#0d0e11";
-      ctx.fill();
-      drawDiagonalHatch(ctx, { x: cx - r, y: cy - r, width: r * 2, height: r * 2 }, invK);
-      drawSymbolShape(ctx, cx, cy, r, jiggle);
-      ctx.save();
-      ctx.setLineDash([3, 2]);
-      ctx.strokeStyle = isSelected || isSoft ? focusStrokeColor(node.severity, palette) : "#555b66";
-      ctx.lineWidth = isSelected ? 2.6 : isSoft ? 2.0 : 1.4;
-      ctx.stroke();
-      ctx.restore();
-    } else {
-      ctx.fillStyle = NEUTRAL_FILL;
-      ctx.fill();
-      const stroke =
-        isSelected || isSoft
-          ? focusStrokeColor(node.severity, palette)
-          : visual === "orphan_endpoint"
-            ? "#9b87f5"
-            : visual === "broken_call"
-              ? "#f06a5a"
-              : healthColor(node.severity, palette, NEUTRAL_STROKE);
-      ctx.strokeStyle = stroke;
-      ctx.lineWidth = isSelected ? 2.6 : isSoft ? 2.0 : 1.4;
-      ctx.stroke();
-      drawSymbolDetail(ctx, node.kind, cx, cy, r, stroke, invK, state.view.k, jiggle);
-    }
+    ctx.fillStyle = NEUTRAL_FILL;
+    ctx.fill();
+    const stroke = `rgba(255, 255, 255, ${isSelected ? 0.92 : isSoft ? 0.72 : 0.42})`;
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = isSelected ? 2.4 : isSoft ? 1.8 : 1.25;
+    ctx.stroke();
+    drawSymbolDetail(ctx, node.kind, cx, cy, r, stroke, invK, state.view.k, jiggle);
   }
   ctx.globalAlpha = 1;
 }
