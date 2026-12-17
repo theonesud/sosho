@@ -19,15 +19,24 @@ import type {
 import { getHullPath, type LabelLayerCache, type StaticSceneCache } from "./atlas-canvas-cache";
 import {
   type CanvasPalette,
+  drawBatchedLod,
   drawEdgeRoleTag,
   drawEdgeVisual,
   drawFileNucleus,
   drawHullLod,
   drawSymbolDetail,
   drawSymbolShape,
+  flexEdgeCurve,
   LabelPlacer,
   readCanvasPalette,
 } from "./atlas-canvas-visuals";
+import {
+  issueColorRgb,
+  issueMotionBreath,
+  primaryIssueKind,
+  stampCellIssue,
+  stampConnectionGlow,
+} from "./atlas-issue-stamps";
 import {
   type ActiveFluidWave,
   appendSmoothContainer,
@@ -225,14 +234,9 @@ function breathForHull(
   state: DrawState,
 ): MembraneBreath | undefined {
   if (state.motionTime === undefined || state.cameraMoving || screenSize < 42) return undefined;
-  const minSpan = Math.min(hull.bounds.width, hull.bounds.height);
-  return {
-    time: state.motionTime,
-    seed: seedFromId(hull.id),
-    amp: Math.min(4.2, Math.max(0.8, minSpan * 0.016)),
-    speed: hull.kind === "folder" ? 0.85 : 1.35,
-    tremor: 0,
-  };
+  const node = state.index.nodeById.get(hull.id);
+  const issueKind = hull.kind === "file" ? primaryIssueKind(node, state.activeIssues) : null;
+  return issueMotionBreath(issueKind, hull, node?.hotspotScore ?? 20, state.motionTime);
 }
 
 function drawHullBatch(
@@ -306,38 +310,24 @@ function drawSingleHull(ctx: CanvasRenderingContext2D, entry: HullEntry, viewK: 
   }
 }
 
-function drawBatchedLod(
+function drawIssueStamps(
   ctx: CanvasRenderingContext2D,
-  lodFolders: readonly AtlasHull[],
-  lodFiles: readonly AtlasHull[],
-  viewK: number,
+  entries: readonly HullEntry[],
+  state: DrawState,
+  alphaScale: number,
 ): void {
-  if (lodFolders.length > 0) {
-    ctx.globalAlpha = 0.55;
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.22)";
-    ctx.lineWidth = 1 / Math.max(0.15, viewK);
-    ctx.beginPath();
-    for (const h of lodFolders) {
-      const cx = h.bounds.x + h.bounds.width * 0.5;
-      const cy = h.bounds.y + h.bounds.height * 0.5;
-      const r = Math.max(1.5, Math.min(h.bounds.width, h.bounds.height) * 0.44);
-      ctx.moveTo(cx + r, cy);
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    }
-    ctx.stroke();
-  }
-  if (lodFiles.length > 0) {
-    ctx.globalAlpha = 0.55;
-    ctx.fillStyle = "rgba(255, 255, 255, 0.28)";
-    ctx.beginPath();
-    for (const h of lodFiles) {
-      const cx = h.bounds.x + h.bounds.width * 0.5;
-      const cy = h.bounds.y + h.bounds.height * 0.5;
-      const r = Math.max(1.5, Math.min(h.bounds.width, h.bounds.height) * 0.44);
-      ctx.moveTo(cx + r, cy);
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    }
-    ctx.fill();
+  const time = state.motionTime ?? 0;
+  for (const e of entries) {
+    if (e.hull.kind !== "file") continue;
+    const node = state.index.nodeById.get(e.hull.id);
+    const kind = primaryIssueKind(node, state.activeIssues);
+    if (!kind) continue;
+    const cx = e.hull.center.x + (e.jiggle ? e.jiggle.dx * 1.4 + e.jiggle.nucleusLagX : 0);
+    const cy = e.hull.center.y + (e.jiggle ? e.jiggle.dy * 1.4 + e.jiggle.nucleusLagY : 0);
+    const r = Math.min(e.hull.bounds.width, e.hull.bounds.height) * 0.44;
+    const seed = kind === "duplicates" ? 0 : seedFromId(e.hull.id);
+    const fade = (e.isActive ? 1 : 0.28) * e.zoomFade * alphaScale;
+    stampCellIssue(ctx, kind, cx, cy, r, time, seed, node?.hotspotScore ?? 20, fade);
   }
 }
 
@@ -463,6 +453,8 @@ function drawHulls(
     1.1 * invK,
   );
   drawBatchedNuclei(ctx, filesNormal, state.view.k);
+  ctx.globalAlpha = 1;
+  drawIssueStamps(ctx, filesNormal, state, 1);
   drawHullBatch(
     ctx,
     symNormal,
@@ -471,9 +463,15 @@ function drawHulls(
     1.05 / Math.max(0.25, state.view.k),
   );
   for (const entry of special) drawSingleHull(ctx, entry, state.view.k);
+  drawIssueStamps(ctx, special, state, 1);
   ctx.globalAlpha = 1;
 }
-function drawDepEdges(ctx: CanvasRenderingContext2D, state: DrawState, vp: WorldViewport): void {
+function drawDepEdges(
+  ctx: CanvasRenderingContext2D,
+  state: DrawState,
+  vp: WorldViewport,
+  waveMap: ReadonlyMap<string, CellJiggle> | null,
+): void {
   const {
     index,
     visibleEdges,
@@ -498,7 +496,8 @@ function drawDepEdges(ctx: CanvasRenderingContext2D, state: DrawState, vp: World
       Math.max(fromNode.rect.y + fromNode.rect.height, toNode.rect.y + toNode.rect.height) + 100;
     if (maxX < vp.minX || minX > vp.maxX || maxY < vp.minY || minY > vp.maxY) continue;
 
-    const curve = index.curveByEdgeId.get(edge.id) ?? edgeCurve(fromNode.rect, toNode.rect);
+    const baseCurve = index.curveByEdgeId.get(edge.id) ?? edgeCurve(fromNode.rect, toNode.rect);
+    const curve = flexEdgeCurve(baseCurve, waveMap?.get(edge.from), waveMap?.get(edge.to));
     const style = wireStroke(edge, state);
     const isSelected = edge.id === selectedEdgeId;
     const isHovered = edge.id === hoveredEdgeId;
@@ -670,6 +669,15 @@ function drawSymbols(
   }
 
   drawBatchedSymbols(ctx, normalFull, state.view.k, invK);
+  for (const e of [...normalFull, ...special]) {
+    if (e.r * state.view.k < 6) continue;
+    const kind = primaryIssueKind(e.node, state.activeIssues);
+    if (!kind) continue;
+    const ox = e.cx + (e.jiggle ? e.jiggle.dx : 0);
+    const oy = e.cy + (e.jiggle ? e.jiggle.dy : 0);
+    ctx.globalAlpha = (e.isActive ? 1 : 0.28) * e.fade;
+    stampConnectionGlow(ctx, issueColorRgb(kind), ox, oy, e.r * 1.8, 0.55);
+  }
   for (const e of special) {
     ctx.globalAlpha = (e.isActive ? 1 : 0.28) * e.fade;
     drawSymbolShape(ctx, e.cx, e.cy, e.r, e.jiggle);
@@ -922,7 +930,7 @@ function drawWorldLayer(
   ctx.translate(view.x, view.y);
   ctx.scale(view.k, view.k);
   drawHulls(ctx, localState, spotlight, scale, vp, waveMap);
-  drawDepEdges(ctx, localState, vp);
+  drawDepEdges(ctx, localState, vp, waveMap);
   drawSymbols(ctx, localState, spotlight, scale, vp, waveMap);
   ctx.restore();
 }
