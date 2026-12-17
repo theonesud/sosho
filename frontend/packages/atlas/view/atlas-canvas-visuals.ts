@@ -1,6 +1,13 @@
 import type { Point, Rect } from "../../../shell/canvas/scene";
 import { type edgeCurve, evalBezier } from "../scene/hit-index";
-import type { AtlasGraphEdge, AtlasGraphNode, AtlasIssueKey, AtlasSeverity } from "../scene/types";
+import type {
+  AtlasGraphEdge,
+  AtlasGraphNode,
+  AtlasIssueKey,
+  AtlasNodeKind,
+  AtlasSeverity,
+} from "../scene/types";
+import type { CellJiggle } from "./atlas-membrane-motion";
 
 export type CellVisualKind =
   | "public_secret"
@@ -499,6 +506,15 @@ export function paintFileCellVisual(
   if (visual === "hotspots") {
     const heat = hotspotHeatColor(style.score);
     const t = Math.min(1, Math.max(0, style.score / 80));
+    const coreR = Math.max(8, Math.min(bounds.width, bounds.height) * 0.45);
+    const grad = ctx.createRadialGradient(center.x, center.y, 0, center.x, center.y, coreR);
+    grad.addColorStop(0, `rgba(255, 148, 72, ${0.14 + 0.08 * Math.sin(pulse * 2.4)})`);
+    grad.addColorStop(1, "rgba(255, 148, 72, 0)");
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = grad;
+    ctx.fillRect(bounds.x, bounds.y, bounds.width, bounds.height);
+    ctx.restore();
     ctx.save();
     ctx.globalAlpha *= 0.14 + 0.1 * Math.sin(pulse * (2 + t * 2.5));
     ctx.strokeStyle = heat;
@@ -595,6 +611,133 @@ export function drawEdgeRoleTag(
   ctx.textBaseline = "middle";
   ctx.fillText(text, 0, -10);
   ctx.restore();
+}
+
+export function paintMembraneDepth(
+  ctx: CanvasRenderingContext2D,
+  bounds: Rect,
+  center: Point,
+  strokeColor: string,
+  invK: number,
+  screenSize: number,
+  isFolder: boolean,
+  isSelected: boolean,
+  pulse: number,
+): void {
+  if (screenSize < 26) return;
+  const rx = Math.max(8, bounds.width * 0.5);
+  const ry = Math.max(8, bounds.height * 0.5);
+  const r = Math.max(rx, ry);
+  ctx.save();
+  ctx.clip();
+  const grad = ctx.createRadialGradient(
+    center.x - rx * 0.14,
+    center.y - ry * 0.14,
+    r * 0.08,
+    center.x,
+    center.y,
+    r,
+  );
+  const centerAlpha = isFolder ? 0.05 : 0.12;
+  const edgeAlpha = isFolder ? 0.01 : 0.04;
+  grad.addColorStop(0, `rgba(255, 255, 255, ${centerAlpha})`);
+  grad.addColorStop(0.72, `rgba(255, 255, 255, ${edgeAlpha})`);
+  grad.addColorStop(1, "rgba(0, 0, 0, 0.12)");
+  ctx.fillStyle = grad;
+  ctx.fillRect(bounds.x - 4, bounds.y - 4, bounds.width + 8, bounds.height + 8);
+
+  const prevAlpha = ctx.globalAlpha;
+  const rimPulse = pulse > 0 ? 0.04 * Math.sin(pulse * 2.1) : 0;
+  ctx.globalAlpha = prevAlpha * ((isSelected ? 0.28 : isFolder ? 0.16 : 0.24) + rimPulse);
+  ctx.strokeStyle = strokeColor;
+  ctx.lineWidth = 1.15 * invK;
+  ctx.stroke();
+
+  if (screenSize >= 48) {
+    ctx.globalAlpha = prevAlpha * (isFolder ? 0.08 : 0.12);
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 1.2 * invK;
+    ctx.beginPath();
+    ctx.ellipse(
+      center.x - rx * 0.28,
+      center.y - ry * 0.34,
+      rx * 0.34,
+      ry * 0.14,
+      -0.42,
+      Math.PI * 1.05,
+      Math.PI * 1.9,
+    );
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+export function drawFileNucleus(
+  ctx: CanvasRenderingContext2D,
+  center: Point,
+  boundsWidth: number,
+  color: string,
+  jiggle: CellJiggle | undefined,
+  alpha: number,
+): void {
+  if (alpha <= 0.02) return;
+  const r = Math.min(4.6, Math.max(2.2, boundsWidth * 0.08));
+  const nx = center.x + (jiggle ? jiggle.dx * 1.4 + jiggle.nucleusLagX : 0);
+  const ny = center.y + (jiggle ? jiggle.dy * 1.4 + jiggle.nucleusLagY : 0);
+  const prevAlpha = ctx.globalAlpha;
+  ctx.globalAlpha = prevAlpha * alpha * 0.26;
+  ctx.beginPath();
+  ctx.arc(nx, ny, r * 2.1, 0, Math.PI * 2);
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.globalAlpha = prevAlpha * alpha * 0.85;
+  ctx.beginPath();
+  ctx.arc(nx, ny, r, 0, Math.PI * 2);
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.globalAlpha = prevAlpha;
+}
+
+export function drawSymbolDetail(
+  ctx: CanvasRenderingContext2D,
+  kind: AtlasNodeKind,
+  cx: number,
+  cy: number,
+  r: number,
+  strokeColor: string,
+  invK: number,
+  viewK: number,
+  jiggle: CellJiggle | undefined,
+): void {
+  if (r * viewK < 4.5) return;
+  const ox = cx + (jiggle ? jiggle.dx + jiggle.nucleusLagX * 0.5 : 0);
+  const oy = cy + (jiggle ? jiggle.dy + jiggle.nucleusLagY * 0.5 : 0);
+  const prevAlpha = ctx.globalAlpha;
+  if (kind === "type") {
+    ctx.globalAlpha = prevAlpha * 0.55;
+    ctx.strokeStyle = strokeColor;
+    ctx.lineWidth = Math.max(0.8, 0.95 * invK);
+    ctx.beginPath();
+    ctx.arc(ox, oy, Math.max(1.5, r * 0.56), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(ox, oy, Math.max(1, r * 0.22), 0, Math.PI * 2);
+    ctx.fillStyle = strokeColor;
+    ctx.fill();
+  } else if (kind === "function") {
+    ctx.globalAlpha = prevAlpha * 0.45;
+    ctx.fillStyle = strokeColor;
+    ctx.beginPath();
+    ctx.arc(ox, oy, Math.max(1.2, r * 0.42), 0, Math.PI * 2);
+    ctx.fill();
+  } else if (kind === "variable") {
+    ctx.globalAlpha = prevAlpha * 0.65;
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(ox - r * 0.28, oy - r * 0.28, Math.max(0.8, r * 0.2), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = prevAlpha;
 }
 
 export function drawSymbolShape(

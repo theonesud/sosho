@@ -1,5 +1,5 @@
 import type { View } from "../../../shell/canvas/camera";
-import type { Point, Rect } from "../../../shell/canvas/scene";
+import type { Rect } from "../../../shell/canvas/scene";
 import { edgeRoleTags, plainEdgeLabel } from "../model/business-copy";
 import {
   edgeCurve,
@@ -23,42 +23,37 @@ import {
   drawDiagonalHatch,
   drawEdgeRoleTag,
   drawEdgeVisual,
+  drawFileNucleus,
   drawHullLod,
+  drawSymbolDetail,
   drawSymbolShape,
   focusStrokeColor,
   healthColor,
   LabelPlacer,
   paintFileCellVisual,
+  paintMembraneDepth,
   primaryCellVisual,
   readCanvasPalette,
   visualFillColor,
   visualStrokeColor,
 } from "./atlas-canvas-visuals";
+import {
+  type ActiveFluidWave,
+  type CellJiggle,
+  evaluateWaveForItem,
+  type MembraneBreath,
+  seedFromId,
+  traceSmoothContainer,
+  zoomAlpha,
+} from "./atlas-membrane-motion";
 
-export { type CanvasPalette, readCanvasPalette, scaleForZoom };
-
-export interface CellJiggle {
-  readonly dx: number;
-  readonly dy: number;
-  readonly sx: number;
-  readonly sy: number;
-  readonly wobble: number;
-}
-
-export interface ActiveFluidWave {
-  readonly targetId: string;
-  readonly parentId: string | null;
-  readonly ancestorIds: ReadonlySet<string>;
-  readonly originX: number;
-  readonly originY: number;
-  readonly dt: number;
-  readonly amp: number;
-  readonly dirX: number;
-  readonly dirY: number;
-  readonly stirX: number;
-  readonly stirY: number;
-  readonly invK: number;
-}
+export {
+  type ActiveFluidWave,
+  type CanvasPalette,
+  type CellJiggle,
+  readCanvasPalette,
+  scaleForZoom,
+};
 
 export interface DrawState {
   readonly graph: AtlasGraph;
@@ -78,6 +73,7 @@ export interface DrawState {
   readonly showTechnical?: boolean | undefined;
   readonly storyNodeIds?: ReadonlySet<string> | null | undefined;
   readonly pulsePhase?: number | undefined;
+  readonly motionTime?: number | undefined;
   readonly waves?: readonly ActiveFluidWave[] | undefined;
   readonly staticCache?: StaticSceneCache | undefined;
   readonly cacheKey?: string | undefined;
@@ -134,44 +130,6 @@ function fitText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number):
     end -= 1;
   }
   return `${text.slice(0, end)}...`;
-}
-function jiggledPoint(p: Point, center: Point, jiggle: CellJiggle, idx: number): Point {
-  const dx = (p.x - center.x) * jiggle.sx;
-  const dy = (p.y - center.y) * jiggle.sy;
-  if (jiggle.wobble === 0) {
-    return { x: center.x + dx + jiggle.dx, y: center.y + dy + jiggle.dy };
-  }
-  const dist = Math.hypot(dx, dy) || 1;
-  const wave = Math.sin(idx * 0.7) * jiggle.wobble;
-  return {
-    x: center.x + dx + jiggle.dx + (dx / dist) * wave,
-    y: center.y + dy + jiggle.dy + (dy / dist) * wave,
-  };
-}
-
-function traceSmoothContainer(
-  ctx: CanvasRenderingContext2D,
-  points: readonly Point[],
-  center?: Point,
-  jiggle?: CellJiggle,
-): void {
-  const len = points.length;
-  if (len < 3) return;
-  const get = (i: number): Point => {
-    const p = points[(i + len) % len];
-    if (!p) return { x: 0, y: 0 };
-    return jiggle && center ? jiggledPoint(p, center, jiggle, i) : p;
-  };
-  const first = get(0);
-  const last = get(len - 1);
-  ctx.beginPath();
-  ctx.moveTo((last.x + first.x) / 2, (last.y + first.y) / 2);
-  for (let i = 0; i < len; i += 1) {
-    const curr = get(i);
-    const next = get(i + 1);
-    ctx.quadraticCurveTo(curr.x, curr.y, (curr.x + next.x) / 2, (curr.y + next.y) / 2);
-  }
-  ctx.closePath();
 }
 
 function addAncestors(id: string, index: GraphRenderIndex, active: Set<string>): void {
@@ -279,117 +237,21 @@ function strokeCellMembrane(
   else ctx.stroke();
 }
 
-function viscousWave(amp: number, dt: number, massDrag: number): number {
-  if (dt <= 0) return 0;
-  const rise = 1 - Math.exp(-dt * 16);
-  const phase = (dt * 7.2) / (massDrag * (1 + dt * 0.85));
-  const decay = Math.exp(-dt * 3.8 * massDrag);
-  return amp * rise * (Math.sin(phase) + 0.18 * Math.sin(phase * 2.1)) * decay;
-}
-
-function descendantDepth(parentId: string | null, targetId: string, state: DrawState): number {
-  let cur = parentId;
-  for (let depth = 1; depth <= 6 && cur; depth += 1) {
-    if (cur === targetId) return depth;
-    cur = state.index.nodeById.get(cur)?.parentId ?? null;
-  }
-  return 0;
-}
-
-function evaluateWaveForItem(
-  id: string,
-  parentId: string | null,
-  center: Point,
-  size: number,
+function breathForHull(
+  hull: AtlasGraph["hulls"][number],
+  screenSize: number,
+  isGod: boolean,
   state: DrawState,
-): CellJiggle | undefined {
-  const waves = state.waves;
-  if (!waves || waves.length === 0) return undefined;
-  const massDrag = Math.min(1.55, Math.max(0.75, Math.sqrt(Math.max(40, size)) / 14));
-  let dx = 0;
-  let dy = 0;
-  let sx = 1;
-  let sy = 1;
-  let wobble = 0;
-  let active = false;
-
-  for (const wave of waves) {
-    const targetHull = state.index.hullById.get(wave.targetId);
-    const targetNode = state.index.nodeById.get(wave.targetId);
-    const targetSize = targetHull ? targetHull.bounds.width : (targetNode?.rect.width ?? size);
-    const targetMassDrag = Math.min(1.55, Math.max(0.75, Math.sqrt(Math.max(40, targetSize)) / 14));
-    const pJelly = viscousWave(wave.amp, wave.dt, targetMassDrag);
-    const pDx = wave.dirX * pJelly * 4.2 * wave.invK + wave.stirX * wave.invK;
-    const pDy = wave.dirY * pJelly * 4.2 * wave.invK + wave.stirY * wave.invK;
-    const pSx = 1 + pJelly * 0.038;
-    const pSy = 1 - pJelly * 0.038;
-    const pWobble = pJelly * 2.3 * wave.invK;
-
-    if (id === wave.targetId) {
-      dx += pDx;
-      dy += pDy;
-      sx += pSx - 1;
-      sy += pSy - 1;
-      wobble += pWobble;
-      active = true;
-      continue;
-    }
-
-    const depth = descendantDepth(parentId, wave.targetId, state);
-    if (depth > 0) {
-      const carriedDx =
-        pDx * 0.92 + wave.stirX * 0.55 * wave.invK + (center.x - wave.originX) * (pSx - 1);
-      const carriedDy =
-        pDy * 0.92 + wave.stirY * 0.55 * wave.invK + (center.y - wave.originY) * (pSy - 1);
-      const lagSec = Math.min(0.14, depth * 0.045);
-      const slosh = viscousWave(wave.amp * 0.18, wave.dt - lagSec, targetMassDrag);
-      const sloshX = Math.max(
-        -1.2 * wave.invK,
-        Math.min(1.2 * wave.invK, wave.dirX * slosh * 2.2 * wave.invK),
-      );
-      const sloshY = Math.max(
-        -1.2 * wave.invK,
-        Math.min(1.2 * wave.invK, wave.dirY * slosh * 2.2 * wave.invK),
-      );
-      const clampedWobble = Math.max(-1.4 * wave.invK, Math.min(1.4 * wave.invK, pWobble * 0.35));
-      dx += carriedDx + sloshX;
-      dy += carriedDy + sloshY;
-      sx += (pSx - 1) * 0.72 + slosh * 0.012;
-      sy += (pSy - 1) * 0.72 - slosh * 0.012;
-      wobble += clampedWobble;
-      active = true;
-      continue;
-    }
-
-    if (wave.ancestorIds.has(id)) {
-      const react = viscousWave(wave.amp * 0.2, wave.dt - 0.04, massDrag);
-      dx += wave.dirX * react * 2.1 * wave.invK + wave.stirX * 0.22 * wave.invK;
-      dy += wave.dirY * react * 2.1 * wave.invK + wave.stirY * 0.22 * wave.invK;
-      sx += react * 0.012;
-      sy -= react * 0.012;
-      wobble += react * 0.9 * wave.invK;
-      active = true;
-      continue;
-    }
-
-    if (parentId === wave.parentId) {
-      const rx = center.x - wave.originX;
-      const ry = center.y - wave.originY;
-      const dist = Math.hypot(rx, ry);
-      if (dist > 0 && dist < 260) {
-        const falloff = 1 - dist / 260;
-        const push = viscousWave(wave.amp * 0.26 * falloff, wave.dt - 0.045, massDrag);
-        dx += (rx / dist) * push * 3.2 * wave.invK;
-        dy += (ry / dist) * push * 3.2 * wave.invK;
-        sx += push * 0.018;
-        sy -= push * 0.018;
-        wobble += push * 1.0 * wave.invK;
-        active = true;
-      }
-    }
-  }
-
-  return active ? { dx, dy, sx, sy, wobble } : undefined;
+): MembraneBreath | undefined {
+  if (state.motionTime === undefined || screenSize < 14) return undefined;
+  const minSpan = Math.min(hull.bounds.width, hull.bounds.height);
+  return {
+    time: state.motionTime,
+    seed: seedFromId(hull.id),
+    amp: Math.min(4.2, Math.max(0.8, minSpan * 0.016)),
+    speed: hull.kind === "folder" ? 0.85 : 1.35,
+    tremor: isGod ? 0.85 : 0,
+  };
 }
 
 function drawFolderHull(
@@ -397,15 +259,20 @@ function drawFolderHull(
   hull: AtlasGraph["hulls"][number],
   isSelected: boolean,
   isSoft: boolean,
+  screenSize: number,
   state: DrawState,
 ): void {
   const depth = hull.depth ?? 1;
   if (depth === 0 && !isSelected && !isSoft) return;
   const invK = 1 / Math.max(0.15, state.view.k);
   const sev = state.index.nodeById.get(hull.id)?.severity ?? hull.severity;
-  const jiggle = evaluateWaveForItem(hull.id, hull.parentId, hull.center, hull.bounds.width, state);
-  const path = jiggle ? null : getHullPath(hull);
-  if (!path) traceSmoothContainer(ctx, hull.points, hull.center, jiggle);
+  const jiggle = evaluateWaveForItem(hull.id, hull.parentId, hull.center, hull.bounds.width, {
+    index: state.index,
+    waves: state.waves,
+  });
+  const breath = breathForHull(hull, screenSize, false, state);
+  const path = jiggle || breath ? null : getHullPath(hull);
+  if (!path) traceSmoothContainer(ctx, hull.points, hull.center, jiggle, breath);
 
   const fillAlpha = depth <= 1 ? 0.14 : 0.1;
   const filterVisual = isSoft || isSelected ? activeIssueAccent(state.activeIssues) : null;
@@ -426,6 +293,18 @@ function drawFolderHull(
     : isSelected || isSoft
       ? focusStrokeColor(sev, state.palette)
       : cellMembraneColor(sev, sev === "ok" ? (depth <= 1 ? 0.42 : 0.3) : 0.55);
+  paintMembraneDepth(
+    ctx,
+    hull.bounds,
+    hull.center,
+    stroke,
+    invK,
+    screenSize,
+    true,
+    isSelected,
+    state.pulsePhase ?? 0,
+  );
+  if (!path) traceSmoothContainer(ctx, hull.points, hull.center, jiggle, breath);
   const lw = (isSelected ? 2.3 : isSoft ? 1.45 : depth === 1 ? 1.3 : 1.05) * invK;
   strokeCellMembrane(ctx, stroke, lw, isSelected, isSoft, path);
 }
@@ -435,13 +314,18 @@ function drawSymbolContainerHull(
   hull: AtlasGraph["hulls"][number],
   isSelected: boolean,
   isSoft: boolean,
+  screenSize: number,
   state: DrawState,
 ): void {
   const invK = 1 / Math.max(0.25, state.view.k);
   const sev = state.index.nodeById.get(hull.id)?.severity ?? "ok";
-  const jiggle = evaluateWaveForItem(hull.id, hull.parentId, hull.center, hull.bounds.width, state);
-  const path = jiggle ? null : getHullPath(hull);
-  if (!path) traceSmoothContainer(ctx, hull.points, hull.center, jiggle);
+  const jiggle = evaluateWaveForItem(hull.id, hull.parentId, hull.center, hull.bounds.width, {
+    index: state.index,
+    waves: state.waves,
+  });
+  const breath = breathForHull(hull, screenSize, false, state);
+  const path = jiggle || breath ? null : getHullPath(hull);
+  if (!path) traceSmoothContainer(ctx, hull.points, hull.center, jiggle, breath);
   ctx.fillStyle = cellFillColor(sev, 0.38);
   if (path) ctx.fill(path);
   else ctx.fill();
@@ -464,7 +348,7 @@ function drawFileHull(
   hull: AtlasGraph["hulls"][number],
   isSelected: boolean,
   isSoft: boolean,
-  scale: AtlasZoomScale,
+  screenSize: number,
   state: DrawState,
 ): void {
   const invK = 1 / Math.max(0.15, state.view.k);
@@ -472,8 +356,12 @@ function drawFileHull(
   const sev = node?.severity ?? "ok";
   const visual = primaryCellVisual(node, state.activeIssues, state.showTechnical);
   const pulse = state.pulsePhase ?? 0;
-  const jiggle = evaluateWaveForItem(hull.id, hull.parentId, hull.center, hull.bounds.width, state);
-  traceSmoothContainer(ctx, hull.points, hull.center, jiggle);
+  const jiggle = evaluateWaveForItem(hull.id, hull.parentId, hull.center, hull.bounds.width, {
+    index: state.index,
+    waves: state.waves,
+  });
+  const breath = breathForHull(hull, screenSize, visual === "god_modules", state);
+  traceSmoothContainer(ctx, hull.points, hull.center, jiggle, breath);
 
   const focusStroke = visual ? visualStrokeColor(visual) : focusStrokeColor(sev, state.palette);
   const defaultStroke =
@@ -491,7 +379,7 @@ function drawFileHull(
     ctx,
     hull.bounds,
     hull.center,
-    () => traceSmoothContainer(ctx, hull.points, hull.center, jiggle),
+    () => traceSmoothContainer(ctx, hull.points, hull.center, jiggle, breath),
     {
       visual,
       score: node?.hotspotScore ?? 20,
@@ -505,20 +393,47 @@ function drawFileHull(
       defaultFill,
       canvasBg: state.palette.canvasBg,
     },
-    (stroke, lw) => strokeCellMembrane(ctx, stroke, lw, isSelected, isSoft),
+    (stroke, lw) => {
+      if (visual !== "unused_code") {
+        paintMembraneDepth(
+          ctx,
+          hull.bounds,
+          hull.center,
+          stroke,
+          invK,
+          screenSize,
+          false,
+          isSelected,
+          pulse,
+        );
+        traceSmoothContainer(ctx, hull.points, hull.center, jiggle, breath);
+      }
+      strokeCellMembrane(ctx, stroke, lw, isSelected, isSoft);
+    },
   );
 
-  if (visual !== "unused_code" && (scale === "overview" || scale === "mid")) {
-    const r = Math.min(4.5, Math.max(2.2, hull.bounds.width * 0.08));
-    const nx = hull.center.x + (jiggle ? jiggle.dx * 1.35 : 0);
-    const ny = hull.center.y + (jiggle ? jiggle.dy * 1.35 : 0);
-    ctx.beginPath();
-    ctx.arc(nx, ny, r, 0, Math.PI * 2);
-    ctx.fillStyle = visual
+  if (visual !== "unused_code") {
+    const nucleusAlpha = 1 - zoomAlpha(state.view.k, 0.55, 0.85);
+    const nucleusColor = visual
       ? visualStrokeColor(visual)
-      : cellMembraneColor(sev, sev === "ok" ? 0.45 : 0.72);
-    ctx.fill();
+      : cellMembraneColor(sev, sev === "ok" ? 0.65 : 0.85);
+    drawFileNucleus(ctx, hull.center, hull.bounds.width, nucleusColor, jiggle, nucleusAlpha);
   }
+}
+
+function hullVisibilityAlpha(
+  hull: AtlasGraph["hulls"][number],
+  state: DrawState,
+  scale: AtlasZoomScale,
+): number {
+  const isSymbolContainer = hull.kind === "type" || hull.kind === "function";
+  if (!isSymbolContainer) return 1;
+  const hullNode = state.index.nodeById.get(hull.id);
+  if (hullNode && !isSymbolVisibleAtScale(hullNode, state.index, scale)) return 0;
+  const parent = hullNode?.parentId ? state.index.nodeById.get(hullNode.parentId) : undefined;
+  return parent?.kind === "file"
+    ? zoomAlpha(state.view.k, 0.36, 0.52)
+    : zoomAlpha(state.view.k, 0.76, 0.92);
 }
 
 function drawHulls(
@@ -534,11 +449,8 @@ function drawHulls(
     if (!rectInViewport(hull.bounds, vp)) continue;
     const isFolder = hull.kind === "folder";
     const isSymbolContainer = hull.kind === "type" || hull.kind === "function";
-    if (isSymbolContainer) {
-      if (scale === "overview") continue;
-      const hullNode = index.nodeById.get(hull.id);
-      if (hullNode && !isSymbolVisibleAtScale(hullNode, index, scale)) continue;
-    }
+    const zoomFade = hullVisibilityAlpha(hull, state, scale);
+    if (zoomFade <= 0.01) continue;
 
     const isActive = spotlight === null || spotlight.has(hull.id);
     const isSelected = hull.id === selectedNodeId;
@@ -568,11 +480,12 @@ function drawHulls(
       continue;
     }
 
-    ctx.globalAlpha = isActive ? 1 : 0.28;
+    ctx.globalAlpha = (isActive ? 1 : 0.28) * zoomFade;
 
-    if (isFolder) drawFolderHull(ctx, hull, isSelected, isSoft, state);
-    else if (isSymbolContainer) drawSymbolContainerHull(ctx, hull, isSelected, isSoft, state);
-    else drawFileHull(ctx, hull, isSelected, isSoft, scale, state);
+    if (isFolder) drawFolderHull(ctx, hull, isSelected, isSoft, screenSize, state);
+    else if (isSymbolContainer)
+      drawSymbolContainerHull(ctx, hull, isSelected, isSoft, screenSize, state);
+    else drawFileHull(ctx, hull, isSelected, isSoft, screenSize, state);
   }
   ctx.globalAlpha = 1;
 }
@@ -664,6 +577,13 @@ function drawDepEdges(ctx: CanvasRenderingContext2D, state: DrawState, vp: World
   ctx.globalAlpha = 1;
 }
 
+function symbolZoomFade(node: AtlasGraphNode, index: GraphRenderIndex, k: number): number {
+  if (node.isLocal) return zoomAlpha(k, 1.24, 1.42);
+  const parent = node.parentId ? index.nodeById.get(node.parentId) : undefined;
+  const isTop = (node.kind === "type" || node.kind === "function") && parent?.kind === "file";
+  return isTop ? zoomAlpha(k, 0.36, 0.52) : zoomAlpha(k, 0.76, 0.92);
+}
+
 function drawSymbols(
   ctx: CanvasRenderingContext2D,
   state: DrawState,
@@ -673,31 +593,33 @@ function drawSymbols(
 ): void {
   if (scale === "overview") return;
   const { index, palette, selectedNodeId, hoveredNodeId, directMatchedNodes } = state;
+  const invK = 1 / Math.max(0.25, state.view.k);
 
   for (const node of index.symbolNodes) {
     if (!isSymbolVisibleAtScale(node, index, scale)) continue;
     if (!rectInViewport(node.rect, vp)) continue;
+    const fade = symbolZoomFade(node, index, state.view.k);
+    if (fade <= 0.01) continue;
     const cx = node.rect.x + node.rect.width / 2;
     const cy = node.rect.y + node.rect.height / 2;
     const r = node.radius ?? 8;
     const isSelected = node.id === selectedNodeId;
     const isSoft = node.id === hoveredNodeId || (directMatchedNodes?.has(node.id) ?? false);
     const isActive = spotlight === null || spotlight.has(node.id);
-    const jiggle = evaluateWaveForItem(node.id, node.parentId, { x: cx, y: cy }, r * 2, state);
+    const jiggle = evaluateWaveForItem(node.id, node.parentId, { x: cx, y: cy }, r * 2, {
+      index,
+      waves: state.waves,
+    });
 
     const visual = primaryCellVisual(node, state.activeIssues, state.showTechnical);
 
-    ctx.globalAlpha = isActive ? 1 : 0.28;
+    ctx.globalAlpha = (isActive ? 1 : 0.28) * fade;
 
     drawSymbolShape(ctx, cx, cy, r, jiggle);
     if (visual === "unused_code") {
       ctx.fillStyle = "#0d0e11";
       ctx.fill();
-      drawDiagonalHatch(
-        ctx,
-        { x: cx - r, y: cy - r, width: r * 2, height: r * 2 },
-        1 / Math.max(0.25, state.view.k),
-      );
+      drawDiagonalHatch(ctx, { x: cx - r, y: cy - r, width: r * 2, height: r * 2 }, invK);
       drawSymbolShape(ctx, cx, cy, r, jiggle);
       ctx.save();
       ctx.setLineDash([3, 2]);
@@ -708,7 +630,7 @@ function drawSymbols(
     } else {
       ctx.fillStyle = NEUTRAL_FILL;
       ctx.fill();
-      ctx.strokeStyle =
+      const stroke =
         isSelected || isSoft
           ? focusStrokeColor(node.severity, palette)
           : visual === "orphan_endpoint"
@@ -716,8 +638,10 @@ function drawSymbols(
             : visual === "broken_call"
               ? "#f06a5a"
               : healthColor(node.severity, palette, NEUTRAL_STROKE);
+      ctx.strokeStyle = stroke;
       ctx.lineWidth = isSelected ? 2.6 : isSoft ? 2.0 : 1.4;
       ctx.stroke();
+      drawSymbolDetail(ctx, node.kind, cx, cy, r, stroke, invK, state.view.k, jiggle);
     }
   }
   ctx.globalAlpha = 1;
@@ -842,6 +766,10 @@ function drawFileLabels(
     if (as !== bs) return bs - as;
     return b.hull.bounds.width * b.hull.bounds.height - a.hull.bounds.width * a.hull.bounds.height;
   });
+  const labelFade = zoomAlpha(view.k, 0.38, 0.54);
+  if (labelFade <= 0.02) return;
+  ctx.save();
+  ctx.globalAlpha *= labelFade;
   for (const { hull, sx, sy } of visibleFiles) {
     drawLabelPill(
       ctx,
@@ -855,6 +783,7 @@ function drawFileLabels(
       180,
     );
   }
+  ctx.restore();
 }
 
 function drawSymbolLabels(

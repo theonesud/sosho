@@ -1,7 +1,7 @@
 import type { Point } from "../../../shell/canvas/scene";
 import { buildFolderTree, type FolderTree, type PackItem } from "./hierarchy";
 import { buildAtlasGraphFromSim } from "./physics-graph";
-import type { AtlasGraph, AtlasGraphEdge, AtlasNodeKind } from "./types";
+import type { AtlasGraph, AtlasGraphEdge, AtlasGraphNode, AtlasNodeKind } from "./types";
 
 export { buildAtlasGraphFromSim };
 
