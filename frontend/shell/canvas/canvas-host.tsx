@@ -56,14 +56,23 @@ function useLatest<T>(value: T) {
   return ref;
 }
 
-function useGestures(
-  frame: RefObject<HTMLDivElement | null>,
-  scene: Scene,
-  interactions: CanvasInteractions | null,
-  camera: Camera,
-  onMoveNode: MoveNodes | null,
-  selectedNodes: readonly string[],
-) {
+interface GestureInput {
+  readonly frame: RefObject<HTMLDivElement | null>;
+  readonly scene: Scene;
+  readonly interactions: CanvasInteractions | null;
+  readonly camera: Camera;
+  readonly onMoveNode: MoveNodes | null;
+  readonly selectedNodes: readonly string[];
+}
+
+function useGestures({
+  frame,
+  scene,
+  interactions,
+  camera,
+  onMoveNode,
+  selectedNodes,
+}: GestureInput) {
   const viewRef = camera.live;
   const sceneRef = useLatest(scene);
   const interactionsRef = useLatest(interactions);
@@ -184,14 +193,14 @@ export function CanvasHost(props: CanvasHostProps) {
   const lastPointer = useRef<Point | null>(null);
   const camera = useCamera(frame, props.fitScene, props.panelOpen, hooks, props.viewKey);
   useProbe(props.probe, frame, camera, props.panelOpen, lastPointer);
-  const { box, wire, onPointerDownCapture, onPointerDown } = useGestures(
+  const { box, wire, onPointerDownCapture, onPointerDown } = useGestures({
     frame,
     scene,
     interactions,
     camera,
-    props.onMoveNode,
-    props.selectedNodes,
-  );
+    onMoveNode: props.onMoveNode,
+    selectedNodes: props.selectedNodes,
+  });
 
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the background pans and clears the selection

@@ -36,17 +36,21 @@ export function wiredPaths(nodeId: string, wires: readonly Wire[]): ReadonlySet<
   return forced;
 }
 
+interface ExpandContext {
+  readonly open: ReadonlySet<string>;
+  readonly forced: ReadonlySet<string>;
+}
+
 function expandPort(
   path: string,
   name: string,
   type: ValueType,
   depth: number,
-  open: ReadonlySet<string>,
-  forced: ReadonlySet<string>,
+  ctx: ExpandContext,
 ): Row[] {
   const fields = objectFields(type);
-  const isForced = forced.has(path);
-  const expanded = fields.length > 0 && (open.has(path) || isForced);
+  const isForced = ctx.forced.has(path);
+  const expanded = fields.length > 0 && (ctx.open.has(path) || isForced);
   const row: Row = {
     path,
     name,
@@ -59,7 +63,7 @@ function expandPort(
   };
   if (!expanded) return [row];
   const children = fields.flatMap((field) =>
-    expandPort(`${path}.${field.name}`, field.name, field.type, depth + 1, open, forced),
+    expandPort(`${path}.${field.name}`, field.name, field.type, depth + 1, ctx),
   );
   return [row, ...children];
 }
@@ -69,7 +73,6 @@ export function outputRows(
   open: ReadonlySet<string>,
   forced: ReadonlySet<string>,
 ): readonly Row[] {
-  return node.outputs.flatMap((port: Port) =>
-    expandPort(port.name, port.name, port.type, 0, open, forced),
-  );
+  const ctx: ExpandContext = { open, forced };
+  return node.outputs.flatMap((port: Port) => expandPort(port.name, port.name, port.type, 0, ctx));
 }

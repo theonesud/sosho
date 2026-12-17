@@ -467,7 +467,15 @@ export function wireEnds(layout: GraphLayout, wire: Wire, prefix = ""): WireEnds
   const toDot = dotPoint(layout, toId, "in", wire.to_port);
   const from = fromDot ?? headerPoint(source, "out");
   const to = toDot ?? headerPoint(target, "in");
-  const routed = viaPoints(layout.routes, fromId, toId, source.rect, target.rect, from, to);
+  const routed = viaPoints({
+    routes: layout.routes,
+    fromPath: fromId,
+    toPath: toId,
+    source: source.rect,
+    target: target.rect,
+    from,
+    to,
+  });
   return {
     from,
     to,

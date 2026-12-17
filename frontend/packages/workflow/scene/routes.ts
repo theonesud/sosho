@@ -43,15 +43,17 @@ function fades(gap: number): number {
   return t * t * (3 - 2 * t);
 }
 
-export function viaPoints(
-  routes: Routes,
-  fromPath: string,
-  toPath: string,
-  source: Rect,
-  target: Rect,
-  from: Point,
-  to: Point,
-): Via {
+export interface ViaRequest {
+  readonly routes: Routes;
+  readonly fromPath: string;
+  readonly toPath: string;
+  readonly source: Rect;
+  readonly target: Rect;
+  readonly from: Point;
+  readonly to: Point;
+}
+
+export function viaPoints({ routes, fromPath, toPath, source, target, from, to }: ViaRequest): Via {
   const route = routes.get(routeKey(fromPath, toPath));
   if (!route) return DIRECT;
   const lengths = [0];
