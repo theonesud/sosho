@@ -1,15 +1,5 @@
-import {
-  createToaster,
-  Toast,
-  ToastAction,
-  ToastClose,
-  ToastDescription,
-  type Toaster,
-  ToastRegion,
-  ToastTitle,
-} from "@ui-sdk/react/toast";
+import { createToaster, type Toaster } from "@ui-sdk/react/toast";
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
-import { Icon, type IconName } from "../ui/primitives";
 
 export type ToastTone = "info" | "success" | "warning" | "danger";
 
@@ -45,14 +35,6 @@ const SDK_TYPES = {
   danger: "error",
 } as const;
 
-const TYPE_ICONS: Readonly<Record<string, IconName>> = {
-  info: "info",
-  success: "check",
-  warning: "warning",
-  error: "danger",
-  default: "info",
-};
-
 export function createToastApi(toaster: Toaster<ReactNode>): ToastApi {
   const show =
     (tone: ToastTone): ShowToast =>
@@ -86,7 +68,7 @@ export function ToastProvider({ children }: { readonly children: ReactNode }) {
   return <ToastContext.Provider value={value}>{children}</ToastContext.Provider>;
 }
 
-function useToastState(): ToastState {
+export function useToastState(): ToastState {
   const value = useContext(ToastContext);
   if (value === null) throw new Error("useToast needs a ToastProvider");
   return value;
@@ -94,31 +76,4 @@ function useToastState(): ToastState {
 
 export function useToast(): ToastApi {
   return useToastState().api;
-}
-
-export function ToastHost() {
-  const { toaster } = useToastState();
-  return (
-    <ToastRegion
-      toaster={toaster}
-      side="bottom"
-      align="center"
-      maxVisible={MAX_TOASTS}
-      aria-label="Notifications"
-    >
-      {(item) => (
-        <Toast>
-          <Icon name={TYPE_ICONS[item.type] ?? "info"} size={18} className="toast-icon" />
-          <div data-slot="stack">
-            <ToastTitle />
-            <ToastDescription />
-          </div>
-          <ToastAction />
-          <ToastClose aria-label="Close notification">
-            <Icon name="x" size={16} />
-          </ToastClose>
-        </Toast>
-      )}
-    </ToastRegion>
-  );
 }

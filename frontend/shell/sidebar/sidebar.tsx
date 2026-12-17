@@ -1,11 +1,11 @@
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { type ComponentType, useEffect, useRef, useState } from "react";
-import { useRoute } from "../frame/router";
-import type { SidebarTab } from "../package";
+import type { RouteBase, SidebarTab } from "../package";
 import { Icon, IconTip } from "../ui/primitives";
 
 interface SidebarProps {
   readonly tabs: readonly SidebarTab[];
+  readonly route: RouteBase;
   readonly collapsed: boolean;
   readonly onCollapsedChange: (collapsed: boolean) => void;
   readonly Footer: ComponentType | null;
@@ -30,8 +30,13 @@ function Rail({
   );
 }
 
-function SidebarTabs({ tabs }: { readonly tabs: readonly SidebarTab[] }) {
-  const route = useRoute();
+function SidebarTabs({
+  tabs,
+  route,
+}: {
+  readonly tabs: readonly SidebarTab[];
+  readonly route: RouteBase;
+}) {
   const [tab, setTab] = useState<string | null>(() => {
     const matched = tabs.find((item) => item.activeFor?.(route));
     return matched?.id ?? tabs[0]?.id ?? null;
@@ -68,7 +73,7 @@ function SidebarTabs({ tabs }: { readonly tabs: readonly SidebarTab[] }) {
   );
 }
 
-export function Sidebar({ tabs, collapsed, onCollapsedChange, Footer }: SidebarProps) {
+export function Sidebar({ tabs, route, collapsed, onCollapsedChange, Footer }: SidebarProps) {
   return (
     <aside
       className="workspace-panel"
@@ -91,7 +96,7 @@ export function Sidebar({ tabs, collapsed, onCollapsedChange, Footer }: SidebarP
             onClick={() => onCollapsedChange(true)}
           />
         </div>
-        <SidebarTabs tabs={tabs} />
+        <SidebarTabs tabs={tabs} route={route} />
         {Footer ? <Footer /> : null}
       </div>
     </aside>

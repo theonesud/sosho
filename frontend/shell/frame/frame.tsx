@@ -1,8 +1,9 @@
 import type { ComponentType, ReactNode } from "react";
-import { ToastHost } from "../lib/toast";
 import type { SidebarTab } from "../package";
 import { Sidebar } from "../sidebar/sidebar";
 import { usePanelCollapsed } from "../sidebar/use-panel-collapsed";
+import { ToastHost } from "../ui/toast-host";
+import { useRoute } from "./router";
 
 interface FrameProps {
   readonly tabs: readonly SidebarTab[];
@@ -12,9 +13,16 @@ interface FrameProps {
 
 export function Frame({ tabs, Footer, children }: FrameProps) {
   const [collapsed, setCollapsed] = usePanelCollapsed();
+  const route = useRoute();
   return (
     <div className="workspace" data-panel={collapsed ? "collapsed" : "open"}>
-      <Sidebar tabs={tabs} collapsed={collapsed} onCollapsedChange={setCollapsed} Footer={Footer} />
+      <Sidebar
+        tabs={tabs}
+        route={route}
+        collapsed={collapsed}
+        onCollapsedChange={setCollapsed}
+        Footer={Footer}
+      />
       <main className="workspace-canvas">
         {children}
         <ToastHost />
