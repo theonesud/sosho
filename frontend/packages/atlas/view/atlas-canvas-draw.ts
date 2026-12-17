@@ -215,7 +215,7 @@ function strokeCellMembrane(
   else ctx.stroke();
 }
 
-const MAX_BREATHING_HULLS = 40;
+const MAX_BREATHING_HULLS = 70;
 
 interface HullEntry {
   readonly hull: AtlasHull;
@@ -233,7 +233,7 @@ function breathForHull(
   screenSize: number,
   state: DrawState,
 ): MembraneBreath | undefined {
-  if (state.motionTime === undefined || state.cameraMoving || screenSize < 42) return undefined;
+  if (state.motionTime === undefined || state.cameraMoving || screenSize < 16) return undefined;
   const node = state.index.nodeById.get(hull.id);
   const issueKind = hull.kind === "file" ? primaryIssueKind(node, state.activeIssues) : null;
   return issueMotionBreath(issueKind, hull, node?.hotspotScore ?? 20, state.motionTime);
@@ -324,7 +324,7 @@ function drawIssueStamps(
     if (!kind) continue;
     const cx = e.hull.center.x + (e.jiggle ? e.jiggle.dx * 1.4 + e.jiggle.nucleusLagX : 0);
     const cy = e.hull.center.y + (e.jiggle ? e.jiggle.dy * 1.4 + e.jiggle.nucleusLagY : 0);
-    const r = Math.min(e.hull.bounds.width, e.hull.bounds.height) * 0.44;
+    const r = Math.min(e.hull.bounds.width, e.hull.bounds.height) * 0.68;
     const seed = kind === "duplicates" ? 0 : seedFromId(e.hull.id);
     const fade = (e.isActive ? 1 : 0.28) * e.zoomFade * alphaScale;
     stampCellIssue(ctx, kind, cx, cy, r, time, seed, node?.hotspotScore ?? 20, fade);
@@ -339,7 +339,7 @@ function drawBatchedNuclei(
   const nucleusAlpha = 1 - zoomAlpha(viewK, 0.55, 0.85);
   if (nucleusAlpha <= 0.02 || filesNormal.length === 0) return;
   ctx.globalAlpha = nucleusAlpha;
-  ctx.fillStyle = "rgba(255, 255, 255, 0.36)";
+  ctx.fillStyle = "rgba(255, 255, 255, 0.5)";
   ctx.beginPath();
   for (const e of filesNormal) {
     const r = Math.min(4.2, Math.max(2.0, e.hull.bounds.width * 0.075));
@@ -429,27 +429,33 @@ function drawHulls(
   }
 
   drawBatchedLod(ctx, lodFolders, lodFiles, state.view.k);
+  for (const h of lodFiles) {
+    const kind = primaryIssueKind(state.index.nodeById.get(h.id), state.activeIssues);
+    if (!kind) continue;
+    const r = Math.max(4, Math.min(h.bounds.width, h.bounds.height) * 0.72);
+    stampConnectionGlow(ctx, issueColorRgb(kind), h.center.x, h.center.y, r, 0.72);
+  }
   ctx.globalAlpha = 1;
   const invK = 1 / Math.max(0.15, state.view.k);
   drawHullBatch(
     ctx,
     folderD1,
-    "rgba(255, 255, 255, 0.035)",
-    "rgba(255, 255, 255, 0.24)",
+    "rgba(255, 255, 255, 0.04)",
+    "rgba(255, 255, 255, 0.36)",
     1.25 * invK,
   );
   drawHullBatch(
     ctx,
     folderDeep,
-    "rgba(255, 255, 255, 0.025)",
-    "rgba(255, 255, 255, 0.16)",
+    "rgba(255, 255, 255, 0.03)",
+    "rgba(255, 255, 255, 0.24)",
     1.0 * invK,
   );
   drawHullBatch(
     ctx,
     filesNormal,
-    "rgba(255, 255, 255, 0.045)",
-    "rgba(255, 255, 255, 0.32)",
+    "rgba(255, 255, 255, 0.055)",
+    "rgba(255, 255, 255, 0.44)",
     1.1 * invK,
   );
   drawBatchedNuclei(ctx, filesNormal, state.view.k);
@@ -676,7 +682,7 @@ function drawSymbols(
     const ox = e.cx + (e.jiggle ? e.jiggle.dx : 0);
     const oy = e.cy + (e.jiggle ? e.jiggle.dy : 0);
     ctx.globalAlpha = (e.isActive ? 1 : 0.28) * e.fade;
-    stampConnectionGlow(ctx, issueColorRgb(kind), ox, oy, e.r * 1.8, 0.55);
+    stampConnectionGlow(ctx, issueColorRgb(kind), ox, oy, e.r * 2.4, 0.82);
   }
   for (const e of special) {
     ctx.globalAlpha = (e.isActive ? 1 : 0.28) * e.fade;

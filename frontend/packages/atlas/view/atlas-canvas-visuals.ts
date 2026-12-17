@@ -65,27 +65,27 @@ function drawApiDriftEdge(
   pulsePhase: number,
 ): string {
   const palette = wireIssueRgb("api_drift");
-  const quietLw = lineWidth * 0.78;
+  const quietLw = lineWidth * 1.1;
   ctx.save();
   ctx.lineWidth = quietLw;
   ctx.setLineDash([5 * edgeInvK, 3 * edgeInvK]);
-  ctx.strokeStyle = "rgba(94, 184, 255, 0.72)";
+  ctx.strokeStyle = "rgba(94, 184, 255, 0.88)";
   traceBezierPoints(ctx, curve, 0, 0.48);
   ctx.stroke();
-  ctx.strokeStyle = `rgba(${palette.rgb}, 0.72)`;
+  ctx.strokeStyle = `rgba(${palette.rgb}, 0.88)`;
   traceBezierPoints(ctx, curve, 0.52, 1);
   ctx.stroke();
   ctx.restore();
 
   const mid = evalBezier(curve, 0.5);
   const meet = pulsePhase > 0 ? Math.max(0, 1 - Math.abs(((pulsePhase % 1) - 0.92) * 8)) : 0;
-  stampConnectionGlow(ctx, palette.rgb, mid.x, mid.y, 20 * edgeInvK, 0.42 + meet * 0.3);
+  stampConnectionGlow(ctx, palette.rgb, mid.x, mid.y, 36 * edgeInvK, 0.78 + meet * 0.22);
 
-  const s = 3.8 * edgeInvK;
+  const s = 4.2 * edgeInvK;
   ctx.save();
   ctx.fillStyle = palette.hex;
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.8)";
-  ctx.lineWidth = 1.1 * edgeInvK;
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
+  ctx.lineWidth = 1.2 * edgeInvK;
   ctx.beginPath();
   ctx.moveTo(mid.x, mid.y - s);
   ctx.lineTo(mid.x + s, mid.y);
@@ -100,13 +100,15 @@ function drawApiDriftEdge(
     const t = pulsePhase % 1;
     const p1 = evalBezier(curve, t * 0.48);
     const p2 = evalBezier(curve, 1 - t * 0.48);
+    stampConnectionGlow(ctx, "94, 184, 255", p1.x, p1.y, 11 * edgeInvK, 0.85);
+    stampConnectionGlow(ctx, palette.rgb, p2.x, p2.y, 11 * edgeInvK, 0.85);
     ctx.fillStyle = "#5eb8ff";
     ctx.beginPath();
-    ctx.arc(p1.x, p1.y, 2.6 * edgeInvK, 0, Math.PI * 2);
+    ctx.arc(p1.x, p1.y, 2.8 * edgeInvK, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = palette.hex;
     ctx.beginPath();
-    ctx.arc(p2.x, p2.y, 2.6 * edgeInvK, 0, Math.PI * 2);
+    ctx.arc(p2.x, p2.y, 2.8 * edgeInvK, 0, Math.PI * 2);
     ctx.fill();
   }
   return palette.hex;
@@ -121,17 +123,17 @@ function drawViolationEdge(
 ): string {
   const palette = wireIssueRgb("violation");
   const prevAlpha = ctx.globalAlpha;
-  ctx.globalAlpha = prevAlpha * 0.72;
+  ctx.globalAlpha = prevAlpha * 0.88;
   ctx.strokeStyle = palette.hex;
   ctx.fillStyle = palette.hex;
-  ctx.lineWidth = lineWidth * 0.78;
+  ctx.lineWidth = lineWidth * 1.1;
   ctx.beginPath();
   ctx.moveTo(curve.from.x, curve.from.y);
   ctx.lineTo(curve.to.x, curve.to.y);
   ctx.stroke();
   const mid = { x: (curve.from.x + curve.to.x) * 0.5, y: (curve.from.y + curve.to.y) * 0.5 };
   ctx.globalAlpha = prevAlpha;
-  stampConnectionGlow(ctx, palette.rgb, mid.x, mid.y, 20 * edgeInvK, 0.42);
+  stampConnectionGlow(ctx, palette.rgb, mid.x, mid.y, 36 * edgeInvK, 0.78);
 
   const angle = Math.atan2(curve.to.y - curve.from.y, curve.to.x - curve.from.x);
   ctx.fillStyle = palette.hex;
@@ -142,18 +144,21 @@ function drawViolationEdge(
       y: curve.from.y + (curve.to.y - curve.from.y) * 0.94,
     },
     angle,
-    7 * edgeInvK,
+    8.5 * edgeInvK,
   );
   if (pulsePhase > 0) {
     const t = (pulsePhase * 1.6) % 1;
+    const hx = curve.from.x + (curve.to.x - curve.from.x) * t;
+    const hy = curve.from.y + (curve.to.y - curve.from.y) * t;
+    stampConnectionGlow(ctx, palette.rgb, hx, hy, 11 * edgeInvK, 0.85);
     for (let k = 2; k >= 0; k -= 1) {
       const kt = Math.max(0, t - k * 0.035);
-      ctx.globalAlpha = prevAlpha * (k === 0 ? 0.95 : 0.4 - k * 0.14);
+      ctx.globalAlpha = prevAlpha * (k === 0 ? 0.98 : 0.48 - k * 0.14);
       ctx.beginPath();
       ctx.arc(
         curve.from.x + (curve.to.x - curve.from.x) * kt,
         curve.from.y + (curve.to.y - curve.from.y) * kt,
-        (2.8 - k * 0.6) * edgeInvK,
+        (3.0 - k * 0.6) * edgeInvK,
         0,
         Math.PI * 2,
       );
@@ -174,26 +179,27 @@ function drawCycleEdge(
 ): string {
   const palette = wireIssueRgb("cycle");
   const prevAlpha = ctx.globalAlpha;
-  ctx.globalAlpha = prevAlpha * 0.72;
+  ctx.globalAlpha = prevAlpha * 0.88;
   ctx.strokeStyle = palette.hex;
   ctx.fillStyle = palette.hex;
-  ctx.lineWidth = lineWidth * 0.78;
+  ctx.lineWidth = lineWidth * 1.1;
   ctx.beginPath();
   ctx.moveTo(curve.from.x, curve.from.y);
   ctx.bezierCurveTo(curve.cp1.x, curve.cp1.y, curve.cp2.x, curve.cp2.y, curve.to.x, curve.to.y);
   ctx.stroke();
   ctx.globalAlpha = prevAlpha;
   const mid = evalBezier(curve, 0.5);
-  stampConnectionGlow(ctx, palette.rgb, mid.x, mid.y, 20 * edgeInvK, 0.42);
+  stampConnectionGlow(ctx, palette.rgb, mid.x, mid.y, 36 * edgeInvK, 0.78);
   const prev = evalBezier(curve, 0.88);
   const tip = evalBezier(curve, 0.94);
   ctx.fillStyle = palette.hex;
-  drawArrowhead(ctx, tip, Math.atan2(tip.y - prev.y, tip.x - prev.x), 7 * edgeInvK);
+  drawArrowhead(ctx, tip, Math.atan2(tip.y - prev.y, tip.x - prev.x), 8.5 * edgeInvK);
   if (pulsePhase > 0) {
     for (const offset of [0, 0.33, 0.66]) {
       const pt = evalBezier(curve, (pulsePhase + offset) % 1);
+      stampConnectionGlow(ctx, palette.rgb, pt.x, pt.y, 11 * edgeInvK, 0.85);
       ctx.beginPath();
-      ctx.arc(pt.x, pt.y, 2.5 * edgeInvK, 0, Math.PI * 2);
+      ctx.arc(pt.x, pt.y, 2.7 * edgeInvK, 0, Math.PI * 2);
       ctx.fillStyle = "#ffffff";
       ctx.fill();
     }
@@ -212,12 +218,12 @@ function drawDuplicateEdge(
   const dx = curve.to.x - curve.from.x;
   const dy = curve.to.y - curve.from.y;
   const len = Math.hypot(dx, dy) || 1;
-  const nx = (-dy / len) * 2.8 * edgeInvK;
-  const ny = (dx / len) * 2.8 * edgeInvK;
+  const nx = (-dy / len) * 3.0 * edgeInvK;
+  const ny = (dx / len) * 3.0 * edgeInvK;
   const prevAlpha = ctx.globalAlpha;
-  ctx.globalAlpha = prevAlpha * 0.72;
+  ctx.globalAlpha = prevAlpha * 0.88;
   ctx.strokeStyle = palette.hex;
-  ctx.lineWidth = lineWidth * 0.68;
+  ctx.lineWidth = lineWidth * 0.95;
   for (const sign of [-1, 1]) {
     ctx.beginPath();
     ctx.moveTo(curve.from.x + nx * sign, curve.from.y + ny * sign);
@@ -233,13 +239,14 @@ function drawDuplicateEdge(
   }
   ctx.globalAlpha = prevAlpha;
   const mid = evalBezier(curve, 0.5);
-  stampConnectionGlow(ctx, palette.rgb, mid.x, mid.y, 20 * edgeInvK, 0.42);
+  stampConnectionGlow(ctx, palette.rgb, mid.x, mid.y, 36 * edgeInvK, 0.78);
   if (pulsePhase > 0) {
     const t = pulsePhase % 1;
     for (const pos of [0.5 - t * 0.48, 0.5 + t * 0.48]) {
       const pt = evalBezier(curve, pos);
+      stampConnectionGlow(ctx, palette.rgb, pt.x, pt.y, 11 * edgeInvK, 0.85);
       ctx.beginPath();
-      ctx.arc(pt.x, pt.y, 2.4 * edgeInvK, 0, Math.PI * 2);
+      ctx.arc(pt.x, pt.y, 2.6 * edgeInvK, 0, Math.PI * 2);
       ctx.fillStyle = palette.hex;
       ctx.fill();
     }
@@ -267,9 +274,9 @@ export function drawEdgeVisual(
 
   const palette = wireIssueRgb("hidden_coupling");
   ctx.save();
-  ctx.globalAlpha *= 0.72;
+  ctx.globalAlpha *= 0.88;
   ctx.strokeStyle = palette.hex;
-  ctx.lineWidth = lineWidth * 0.75;
+  ctx.lineWidth = lineWidth * 1.0;
   ctx.setLineDash([3 * edgeInvK, 4 * edgeInvK]);
   ctx.beginPath();
   ctx.moveTo(curve.from.x, curve.from.y);
@@ -277,14 +284,15 @@ export function drawEdgeVisual(
   ctx.stroke();
   ctx.restore();
   const mid = evalBezier(curve, 0.5);
-  const breath = pulsePhase > 0 ? 0.36 + 0.14 * Math.sin(pulsePhase * Math.PI * 2) : 0.42;
-  stampConnectionGlow(ctx, palette.rgb, mid.x, mid.y, 20 * edgeInvK, breath);
+  const breath = pulsePhase > 0 ? 0.64 + 0.24 * Math.sin(pulsePhase * Math.PI * 2) : 0.78;
+  stampConnectionGlow(ctx, palette.rgb, mid.x, mid.y, 36 * edgeInvK, breath);
   if (pulsePhase > 0) {
     const t = (pulsePhase * 0.85) % 1;
     for (const pos of [0.5 - t * 0.46, 0.5 + t * 0.46]) {
       const pt = evalBezier(curve, pos);
+      stampConnectionGlow(ctx, palette.rgb, pt.x, pt.y, 11 * edgeInvK, 0.85);
       ctx.beginPath();
-      ctx.arc(pt.x, pt.y, 2.2 * edgeInvK, 0, Math.PI * 2);
+      ctx.arc(pt.x, pt.y, 2.4 * edgeInvK, 0, Math.PI * 2);
       ctx.fillStyle = palette.hex;
       ctx.fill();
     }

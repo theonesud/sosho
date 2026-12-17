@@ -144,20 +144,20 @@ export function issueMotionBreath(
 ): MembraneBreath | undefined {
   if (kind === "unused_code") return undefined;
   const minSpan = Math.min(hull.bounds.width, hull.bounds.height);
-  const base = Math.min(4.2, Math.max(0.8, minSpan * 0.016));
+  const base = Math.min(7.5, Math.max(1.4, minSpan * 0.032));
   const seed = kind === "duplicates" ? 0 : seedFromId(hull.id);
-  if (kind === "god_modules") return { time, seed, amp: base * 1.15, speed: 1.1, tremor: 0.9 };
+  if (kind === "god_modules") return { time, seed, amp: base * 1.15, speed: 1.1, tremor: 1.4 };
   if (kind === "hotspots") {
     return { time, seed, amp: base * 1.05, speed: 1.6 + Math.min(1.6, score / 45), tremor: 0 };
   }
-  if (kind === "complexity") return { time, seed, amp: base * 1.1, speed: 2.1, tremor: 0.45 };
+  if (kind === "complexity") return { time, seed, amp: base * 1.1, speed: 2.1, tremor: 0.8 };
   if (kind === "public_secret") return { time, seed, amp: base * 0.9, speed: 2.6, tremor: 0 };
   if (kind === "broken_call" || kind === "api_drift") {
     const stutter = 0.45 + 0.75 * (0.5 + 0.5 * Math.sin(time * 5.2 + seed)) ** 3;
     return { time, seed, amp: base * stutter, speed: 1.7, tremor: 0 };
   }
   if (kind === "duplicates") return { time, seed, amp: base * 1.05, speed: 2.2, tremor: 0 };
-  if (kind === "arch_violation") return { time, seed, amp: base * 0.85, speed: 1.8, tremor: 0.25 };
+  if (kind === "arch_violation") return { time, seed, amp: base * 0.85, speed: 1.8, tremor: 0.45 };
   if (kind === "cycle") return { time, seed, amp: base * 0.95, speed: 1.4, tremor: 0 };
   if (kind === "untested" || kind === "orphan_endpoint" || kind === "drift") {
     return { time, seed, amp: base * 0.75, speed: 0.85, tremor: 0 };
@@ -180,8 +180,9 @@ function getGlowStamp(rgb: string): HTMLCanvasElement | null {
   if (!ctx) return null;
   const half = STAMP_SIZE * 0.5;
   const grad = ctx.createRadialGradient(half, half, 0, half, half, half);
-  grad.addColorStop(0, `rgba(${rgb}, 0.48)`);
-  grad.addColorStop(0.45, `rgba(${rgb}, 0.14)`);
+  grad.addColorStop(0, `rgba(${rgb}, 0.92)`);
+  grad.addColorStop(0.38, `rgba(${rgb}, 0.48)`);
+  grad.addColorStop(0.7, `rgba(${rgb}, 0.14)`);
   grad.addColorStop(1, `rgba(${rgb}, 0)`);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, STAMP_SIZE, STAMP_SIZE);
@@ -198,39 +199,39 @@ function paintCoreRingAndDots(
   ctx.strokeStyle = color;
   ctx.fillStyle = color;
   if (kind === "public_secret") {
-    ctx.lineWidth = 2.4;
+    ctx.lineWidth = 3.0;
     ctx.beginPath();
-    ctx.arc(c, c, 12, 0, Math.PI * 2);
+    ctx.arc(c, c, 14, 0, Math.PI * 2);
     ctx.stroke();
     ctx.beginPath();
-    ctx.arc(c, c, 4.5, 0, Math.PI * 2);
+    ctx.arc(c, c, 5.5, 0, Math.PI * 2);
     ctx.fill();
   } else if (kind === "arch_violation") {
-    ctx.lineWidth = 2.8;
+    ctx.lineWidth = 3.2;
     ctx.beginPath();
-    ctx.moveTo(c - 8, c - 8);
-    ctx.lineTo(c + 8, c + 8);
-    ctx.moveTo(c - 8, c + 8);
-    ctx.lineTo(c + 8, c - 8);
+    ctx.moveTo(c - 10, c - 10);
+    ctx.lineTo(c + 10, c + 10);
+    ctx.moveTo(c - 10, c + 10);
+    ctx.lineTo(c + 10, c - 10);
     ctx.stroke();
   } else if (kind === "cycle") {
-    ctx.lineWidth = 2.4;
+    ctx.lineWidth = 2.8;
     ctx.beginPath();
-    ctx.arc(c, c, 10, 0.25, Math.PI - 0.25);
+    ctx.arc(c, c, 12, 0.25, Math.PI - 0.25);
     ctx.stroke();
     ctx.beginPath();
-    ctx.arc(c, c, 10, Math.PI + 0.25, Math.PI * 2 - 0.25);
+    ctx.arc(c, c, 12, Math.PI + 0.25, Math.PI * 2 - 0.25);
     ctx.stroke();
   } else if (kind === "hotspots") {
-    ctx.lineWidth = 2.0;
-    for (const r of [6, 11, 16]) {
+    ctx.lineWidth = 2.6;
+    for (const r of [6.5, 12, 17.5]) {
       ctx.beginPath();
       ctx.arc(c, c, r, 0, Math.PI * 2);
       ctx.stroke();
     }
   } else if (kind === "complexity") {
-    ctx.lineWidth = 2.0;
-    for (const r of [5, 10.5, 15.5]) {
+    ctx.lineWidth = 2.6;
+    for (const r of [5.5, 11.5, 17.5]) {
       ctx.beginPath();
       ctx.arc(c, c, r, 0, Math.PI * 2);
       ctx.stroke();
@@ -248,49 +249,49 @@ function paintCoreSplitAndMarks(
   ctx.fillStyle = color;
   if (kind === "broken_call" || kind === "api_drift") {
     ctx.beginPath();
-    ctx.arc(c - 4.5, c, 4.5, 0, Math.PI * 2);
+    ctx.arc(c - 5.5, c, 5.2, 0, Math.PI * 2);
     ctx.fillStyle = kind === "api_drift" ? "#5eb8ff" : color;
     ctx.fill();
     ctx.beginPath();
-    ctx.arc(c + 4.5, c, 4.5, 0, Math.PI * 2);
+    ctx.arc(c + 5.5, c, 5.2, 0, Math.PI * 2);
     ctx.fillStyle = color;
     ctx.fill();
   } else if (kind === "god_modules") {
     for (const [dx, dy] of [
-      [-6, -4],
-      [6, -4],
-      [0, 5],
-      [-5, 6],
-      [5, 6],
+      [-7, -5],
+      [7, -5],
+      [0, 6],
+      [-6, 7],
+      [6, 7],
     ]) {
       ctx.beginPath();
-      ctx.arc(c + (dx ?? 0), c + (dy ?? 0), 2.3, 0, Math.PI * 2);
+      ctx.arc(c + (dx ?? 0), c + (dy ?? 0), 2.8, 0, Math.PI * 2);
       ctx.fill();
     }
   } else if (kind === "duplicates") {
     ctx.beginPath();
-    ctx.arc(c - 5.5, c, 4.2, 0, Math.PI * 2);
-    ctx.arc(c + 5.5, c, 4.2, 0, Math.PI * 2);
+    ctx.arc(c - 6.5, c, 5.0, 0, Math.PI * 2);
+    ctx.arc(c + 6.5, c, 5.0, 0, Math.PI * 2);
     ctx.fill();
   } else if (kind === "untested" || kind === "drift") {
-    ctx.lineWidth = 2.2;
-    ctx.setLineDash(kind === "untested" ? [3, 4] : [6, 4]);
-    ctx.beginPath();
-    ctx.arc(c, c, 10, 0, Math.PI * 2);
-    ctx.stroke();
-  } else if (kind === "orphan_endpoint") {
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.arc(c, c, 9.5, 0.35, Math.PI * 2 - 0.35);
-    ctx.stroke();
-  } else if (kind === "unused_code") {
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = 2.6;
+    ctx.setLineDash(kind === "untested" ? [4, 4] : [7, 4]);
     ctx.beginPath();
     ctx.arc(c, c, 12, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (kind === "orphan_endpoint") {
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(c, c, 11.5, 0.35, Math.PI * 2 - 0.35);
+    ctx.stroke();
+  } else if (kind === "unused_code") {
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.arc(c, c, 14, 0, Math.PI * 2);
     ctx.clip();
-    for (let d = -16; d <= 16; d += 6) {
-      ctx.moveTo(c + d, c - 14);
-      ctx.lineTo(c + d - 12, c + 14);
+    for (let d = -18; d <= 18; d += 6) {
+      ctx.moveTo(c + d, c - 16);
+      ctx.lineTo(c + d - 14, c + 16);
     }
     ctx.stroke();
   }
@@ -323,10 +324,13 @@ export function stampConnectionGlow(
 ): void {
   const glow = getGlowStamp(rgb);
   if (!glow || alpha <= 0.01) return;
-  const prev = ctx.globalAlpha;
-  ctx.globalAlpha = prev * alpha;
+  const prevAlpha = ctx.globalAlpha;
+  const prevOp = ctx.globalCompositeOperation;
+  ctx.globalCompositeOperation = "lighter";
+  ctx.globalAlpha = prevAlpha * alpha;
   ctx.drawImage(glow, x - radius, y - radius, radius * 2, radius * 2);
-  ctx.globalAlpha = prev;
+  ctx.globalCompositeOperation = prevOp;
+  ctx.globalAlpha = prevAlpha;
 }
 
 function computeIssuePulse(
@@ -335,35 +339,35 @@ function computeIssuePulse(
   seed: number,
   score: number,
 ): { readonly scale: number; readonly alpha: number; readonly rot: number } {
-  if (kind === "unused_code") return { scale: 1, alpha: 0.38, rot: 0 };
+  if (kind === "unused_code") return { scale: 0.95, alpha: 0.42, rot: 0 };
   if (kind === "public_secret") {
-    const t = (time * 1.1 + seed) % 1;
-    return { scale: 0.85 + 0.45 * t, alpha: 0.65 - 0.25 * t, rot: 0 };
+    const t = (time * 1.25 + seed) % 1;
+    return { scale: 0.78 + 0.58 * t, alpha: 0.95 - 0.35 * t, rot: 0 };
   }
   if (kind === "broken_call" || kind === "api_drift") {
-    const beat = (0.5 + 0.5 * Math.sin(time * 5.2 + seed)) ** 3;
-    return { scale: 0.95 + 0.12 * beat, alpha: 0.42 + 0.35 * beat, rot: 0 };
+    const beat = (0.5 + 0.5 * Math.sin(time * 5.8 + seed)) ** 2;
+    return { scale: 0.88 + 0.28 * beat, alpha: 0.62 + 0.36 * beat, rot: 0 };
   }
-  if (kind === "cycle") return { scale: 1, alpha: 0.58, rot: time * 0.9 + seed };
+  if (kind === "cycle") return { scale: 1.05, alpha: 0.84, rot: time * 1.35 + seed };
   if (kind === "god_modules") {
-    const s = 0.5 + 0.5 * Math.sin(time * 1.8 + seed);
-    return { scale: 0.92 + 0.16 * s, alpha: 0.48 + 0.2 * s, rot: 0 };
+    const s = 0.5 + 0.5 * Math.sin(time * 2.1 + seed);
+    return { scale: 0.88 + 0.28 * s, alpha: 0.72 + 0.26 * s, rot: 0 };
   }
   if (kind === "hotspots") {
-    const spd = 2.2 + Math.min(2.4, score / 35);
+    const spd = 2.6 + Math.min(2.8, score / 30);
     const s = 0.5 + 0.5 * Math.sin(time * spd + seed);
-    return { scale: 0.94 + 0.14 * s, alpha: 0.45 + 0.26 * s, rot: 0 };
+    return { scale: 0.88 + 0.26 * s, alpha: 0.68 + 0.3 * s, rot: 0 };
   }
   if (kind === "duplicates") {
-    const beat = 0.5 + 0.5 * Math.sin(time * 3.4);
-    return { scale: 0.92 + 0.18 * beat, alpha: 0.42 + 0.28 * beat, rot: 0 };
+    const beat = 0.5 + 0.5 * Math.sin(time * 3.8);
+    return { scale: 0.84 + 0.32 * beat, alpha: 0.65 + 0.33 * beat, rot: 0 };
   }
   if (kind === "untested" || kind === "orphan_endpoint") {
-    const s = 0.5 + 0.5 * Math.sin(time * 1.5 + seed);
-    return { scale: 1, alpha: 0.32 + 0.34 * s, rot: 0 };
+    const s = 0.5 + 0.5 * Math.sin(time * 1.8 + seed);
+    return { scale: 0.94 + 0.14 * s, alpha: 0.5 + 0.38 * s, rot: 0 };
   }
-  const s = 0.5 + 0.5 * Math.sin(time * 1.9 + seed);
-  return { scale: 0.96 + 0.08 * s, alpha: 0.45 + 0.2 * s, rot: 0 };
+  const s = 0.5 + 0.5 * Math.sin(time * 2.3 + seed);
+  return { scale: 0.92 + 0.2 * s, alpha: 0.66 + 0.28 * s, rot: 0 };
 }
 
 export function stampCellIssue(
@@ -382,14 +386,17 @@ export function stampCellIssue(
   if (!glow && !tex) return;
   const mod = computeIssuePulse(kind, time, seed, score);
   const gr = radius * mod.scale;
-  const prev = ctx.globalAlpha;
+  const prevAlpha = ctx.globalAlpha;
+  const prevOp = ctx.globalCompositeOperation;
   if (glow) {
-    ctx.globalAlpha = prev * mod.alpha * alphaScale;
+    if (kind !== "unused_code") ctx.globalCompositeOperation = "lighter";
+    ctx.globalAlpha = prevAlpha * Math.min(1, mod.alpha * alphaScale);
     ctx.drawImage(glow, x - gr, y - gr, gr * 2, gr * 2);
+    ctx.globalCompositeOperation = prevOp;
   }
   if (tex) {
-    const tr = Math.max(12, radius * 0.62);
-    ctx.globalAlpha = prev * Math.min(0.85, mod.alpha + 0.15) * alphaScale;
+    const tr = Math.max(10, radius * 0.56);
+    ctx.globalAlpha = prevAlpha * Math.min(0.95, mod.alpha + 0.12) * alphaScale;
     if (mod.rot !== 0) {
       ctx.save();
       ctx.translate(x, y);
@@ -400,5 +407,5 @@ export function stampCellIssue(
       ctx.drawImage(tex, x - tr, y - tr, tr * 2, tr * 2);
     }
   }
-  ctx.globalAlpha = prev;
+  ctx.globalAlpha = prevAlpha;
 }
