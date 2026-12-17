@@ -68,3 +68,11 @@ def test_snapshot_lifecycle_with_real_git(tmp_path: Path) -> None:
 
     snapshots.delete_snapshot(data, first.id)
     assert [item.id for item in snapshots.list_snapshots(data)] == [second.id]
+
+    commits = snapshots.list_git_commits(repo, data, limit=10)
+    assert len(commits) == 2
+    assert commits[0].is_head is True
+    assert commits[0].subject == "second commit"
+    assert commits[1].is_head is False
+    assert commits[1].subject == "initial commit"
+    assert commits[0].cached is False

@@ -10,6 +10,8 @@ import {
 import { ApiError } from "../../../shell/api/http";
 import {
   addAtlasRepo,
+  fetchAtlasCommitSnapshot,
+  fetchAtlasCommits,
   fetchAtlasRepos,
   fetchAtlasSnapshot,
   pickAtlasFolder,
@@ -22,7 +24,7 @@ import {
   issueKeysForOverview,
   type OverviewGroupKey,
 } from "../model/business-copy";
-import type { AtlasRepo, AtlasSnapshot } from "../model/schema";
+import type { AtlasCommitEntry, AtlasRepo, AtlasSnapshot } from "../model/schema";
 import type { AtlasIssueKey } from "../scene/types";
 
 export type AtlasLoadState =
@@ -35,10 +37,16 @@ interface AtlasContextValue {
   readonly state: AtlasLoadState;
   readonly repos: readonly AtlasRepo[];
   readonly activeRepoId: string | null;
+  readonly commits: readonly AtlasCommitEntry[];
+  readonly activeCommitSha: string | null;
+  readonly compareCommitSha: string | null;
+  readonly compareSnapshot: AtlasSnapshot | null;
   readonly refreshing: boolean;
   readonly actionError: string | null;
   readonly refresh: () => void;
   readonly selectRepo: (id: string) => void;
+  readonly selectCommit: (sha: string | null) => void;
+  readonly selectCompareCommit: (sha: string | null) => void;
   readonly addRepo: (path: string) => Promise<void>;
   readonly pickAndAddRepo: () => Promise<void>;
   readonly removeRepo: (id: string) => Promise<void>;
@@ -66,6 +74,10 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
   const [state, setState] = useState<AtlasLoadState>({ kind: "loading" });
   const [repos, setRepos] = useState<readonly AtlasRepo[]>([]);
   const [activeRepoId, setActiveRepoId] = useState<string | null>(null);
+  const [commits, setCommits] = useState<readonly AtlasCommitEntry[]>([]);
+  const [activeCommitSha, setActiveCommitSha] = useState<string | null>(null);
+  const [compareCommitSha, setCompareCommitSha] = useState<string | null>(null);
+  const [compareSnapshot, setCompareSnapshot] = useState<AtlasSnapshot | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [activeCategory, setActiveCategory] = useState<BusinessGroupKey | null>(null);
@@ -80,19 +92,33 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
       .catch(() => {});
   }, []);
 
+  const loadCommitsList = useCallback(() => {
+    void fetchAtlasCommits(activeRepoId)
+      .then((list) => setCommits(list))
+      .catch(() => setCommits([]));
+  }, [activeRepoId]);
+
   useEffect(() => {
     loadReposList();
   }, [loadReposList]);
 
   useEffect(() => {
+    loadCommitsList();
+  }, [loadCommitsList]);
+
+  useEffect(() => {
     let active = true;
     void nonce;
     setState({ kind: "loading" });
-    fetchAtlasSnapshot(activeRepoId)
+    const loader = activeCommitSha
+      ? fetchAtlasCommitSnapshot(activeCommitSha, activeRepoId)
+      : fetchAtlasSnapshot(activeRepoId);
+    loader
       .then((snapshot) => {
         if (active) {
           setActionError(null);
           setState({ kind: "ready", snapshot });
+          if (activeCommitSha) loadCommitsList();
         }
       })
       .catch((error: unknown) => {
@@ -106,7 +132,28 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
     return () => {
       active = false;
     };
-  }, [activeRepoId, nonce]);
+  }, [activeRepoId, activeCommitSha, nonce, loadCommitsList]);
+
+  useEffect(() => {
+    if (!compareCommitSha) {
+      setCompareSnapshot(null);
+      return;
+    }
+    let active = true;
+    fetchAtlasCommitSnapshot(compareCommitSha, activeRepoId)
+      .then((snap) => {
+        if (active) setCompareSnapshot(snap);
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setCompareSnapshot(null);
+          setActionError(errorText(error, "Failed to load comparison snapshot"));
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeRepoId, compareCommitSha]);
 
   const activeIssues = useMemo(
     () =>
@@ -120,21 +167,37 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
     setActionError(null);
     void refreshAtlasSnapshot(activeRepoId)
       .then((snapshot) => {
+        setActiveCommitSha(null);
         setState({ kind: "ready", snapshot });
         loadReposList();
+        loadCommitsList();
       })
       .catch((error: unknown) => {
         setActionError(errorText(error, "Refresh scan failed"));
       })
       .finally(() => setRefreshing(false));
-  }, [activeRepoId, loadReposList]);
+  }, [activeRepoId, loadReposList, loadCommitsList]);
 
   const selectRepo = useCallback((id: string) => {
     setTourIndex(0);
     setActiveCategory(null);
     setActiveOverview(null);
     setActionError(null);
+    setActiveCommitSha(null);
+    setCompareCommitSha(null);
+    setCompareSnapshot(null);
     setActiveRepoId(id);
+  }, []);
+
+  const selectCommit = useCallback((sha: string | null) => {
+    setTourIndex(0);
+    setActionError(null);
+    setActiveCommitSha(sha);
+  }, []);
+
+  const selectCompareCommit = useCallback((sha: string | null) => {
+    setActionError(null);
+    setCompareCommitSha(sha);
   }, []);
 
   const addRepo = useCallback(
@@ -220,10 +283,16 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
         state,
         repos,
         activeRepoId,
+        commits,
+        activeCommitSha,
+        compareCommitSha,
+        compareSnapshot,
         refreshing,
         actionError,
         refresh,
         selectRepo,
+        selectCommit,
+        selectCompareCommit,
         addRepo,
         pickAndAddRepo,
         removeRepo,

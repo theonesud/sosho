@@ -1,10 +1,33 @@
 import { z } from "zod";
 
+export const atlasGitInfoSchema = z.object({
+  sha: z.string(),
+  short_sha: z.string(),
+  branch: z.string(),
+  subject: z.string(),
+  committed_at: z.string(),
+  dirty: z.boolean(),
+});
+
 export const atlasMetaSchema = z.object({
   generated_at: z.string(),
   deep: z.boolean(),
   repo_name: z.string().optional(),
+  git: atlasGitInfoSchema.optional(),
   counts: z.record(z.string(), z.number()),
+});
+
+export const atlasCommitEntrySchema = z.object({
+  id: z.string(),
+  short_sha: z.string(),
+  subject: z.string(),
+  committed_at: z.string(),
+  is_head: z.boolean(),
+  cached: z.boolean(),
+});
+
+export const atlasCommitListSchema = z.object({
+  commits: z.array(atlasCommitEntrySchema),
 });
 
 export const atlasUnitSchema = z.object({
@@ -288,4 +311,6 @@ export type AtlasApiDrift = z.infer<typeof atlasApiDriftSchema>;
 export type AtlasTypeDrift = z.infer<typeof atlasTypeDriftSchema>;
 export type AtlasHotspot = z.infer<typeof atlasHotspotSchema>;
 export type AtlasSymbolEdge = z.infer<typeof atlasSymbolEdgeSchema>;
+export type AtlasGitInfo = z.infer<typeof atlasGitInfoSchema>;
+export type AtlasCommitEntry = z.infer<typeof atlasCommitEntrySchema>;
 export type AtlasRepo = z.infer<typeof atlasRepoSchema>;

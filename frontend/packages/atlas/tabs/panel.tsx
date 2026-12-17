@@ -2,12 +2,23 @@ import { useEffect, useMemo, useState } from "react";
 import { navigate, useRoute } from "../../../shell/frame/router";
 import { BUSINESS_GROUPS, OVERVIEW_GROUPS } from "../model/business-copy";
 import { isAtlasRoute } from "../model/route";
+import { compareAtlasSnapshots, formatRelativeTime } from "../model/snapshot-diff";
 import {
   countOverviewIssues,
   countTourStopsByCategory,
   formatTourPromptForAgent,
 } from "../model/tour";
 import { useAtlas } from "./atlas-context";
+
+function DeltaBadge({ delta }: { readonly delta: number | null }) {
+  if (delta === null || delta === 0) return null;
+  const sign = delta > 0 ? `+${delta}` : `${delta}`;
+  return (
+    <span className="atlas-delta-badge" data-delta={delta < 0 ? "improved" : "regressed"}>
+      {sign}
+    </span>
+  );
+}
 
 export function AtlasPane({ active }: { readonly active: boolean }) {
   const route = useRoute();
@@ -16,9 +27,15 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
     state,
     repos,
     activeRepoId,
+    commits,
+    activeCommitSha,
+    compareCommitSha,
+    compareSnapshot,
     refreshing,
     actionError,
     selectRepo,
+    selectCommit,
+    selectCompareCommit,
     pickAndAddRepo,
     removeRepo,
     activeCategory,
@@ -39,6 +56,10 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
   const overviewCounts = useMemo(
     () => (snapshot ? countOverviewIssues(snapshot) : null),
     [snapshot],
+  );
+  const comparison = useMemo(
+    () => (snapshot && compareSnapshot ? compareAtlasSnapshots(snapshot, compareSnapshot) : null),
+    [snapshot, compareSnapshot],
   );
   const currentRepoId = activeRepoId ?? repos[0]?.id ?? "default";
   const currentRepo = repos.find((r) => r.id === currentRepoId) ?? repos[0] ?? null;
@@ -130,6 +151,7 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
                 >
                   <span className="atlas-dot" data-accent={group.key} aria-hidden="true" />
                   <span className="atlas-unit-name">{group.title}</span>
+                  <DeltaBadge delta={comparison ? comparison.categoryDeltas[group.key] : null} />
                   <span
                     className="atlas-badge-count"
                     data-tone={count > 0 ? group.tone : undefined}
@@ -159,6 +181,9 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
                     >
                       <span className="atlas-dot" data-accent={group.key} aria-hidden="true" />
                       <span className="atlas-unit-name">{group.title}</span>
+                      <DeltaBadge
+                        delta={comparison ? comparison.overviewDeltas[group.key] : null}
+                      />
                       <span
                         className="atlas-badge-count"
                         data-tone={count > 0 ? group.tone : undefined}
@@ -179,6 +204,56 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
           >
             {copied ? "Copied fix prompt" : "Copy agent fix prompt"}
           </button>
+          {commits.length > 0 ? (
+            <div className="atlas-snapshots-section">
+              <div className="atlas-snapshots-header">
+                <span className="atlas-section-label">History</span>
+              </div>
+              <div className="atlas-snapshot-list">
+                {commits.map((commit) => {
+                  const isSelected =
+                    activeCommitSha === null ? commit.is_head : activeCommitSha === commit.id;
+                  const rel = formatRelativeTime(commit.committed_at);
+                  const sub = [commit.short_sha, rel].filter(Boolean).join(" · ");
+                  return (
+                    <button
+                      key={commit.id}
+                      type="button"
+                      className="atlas-nav-row"
+                      aria-pressed={isSelected}
+                      data-active={isSelected ? "" : undefined}
+                      title={`${commit.id}\n${commit.subject}`}
+                      onClick={() => selectCommit(commit.is_head ? null : commit.id)}
+                    >
+                      <span className="atlas-snap-meta">
+                        <span className="atlas-unit-name">{commit.subject}</span>
+                        <span className="atlas-snap-sub">{sub}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              <label className="atlas-compare-row">
+                <span className="atlas-meta">Compare to</span>
+                <select
+                  className="atlas-compare-select"
+                  aria-label="Compare to commit"
+                  value={compareCommitSha ?? ""}
+                  onChange={(event) => selectCompareCommit(event.target.value || null)}
+                >
+                  <option value="">None</option>
+                  {commits.map((commit) => {
+                    const rel = formatRelativeTime(commit.committed_at);
+                    return (
+                      <option key={commit.id} value={commit.id}>
+                        {commit.short_sha} · {rel} · {commit.subject.slice(0, 32)}
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+            </div>
+          ) : null}
         </>
       ) : null}
     </div>

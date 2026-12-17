@@ -7,12 +7,15 @@ from pydantic import BaseModel
 from backend.common.paths import REPO_ROOT
 from backend.packages.atlas.service import (
     InvalidRepoPathError,
+    InvalidSnapshotIdError,
     PickerUnavailableError,
     RepoNotFoundError,
     SnapshotInvalidError,
     SnapshotNotFoundError,
     SnapshotRefreshError,
+    list_git_commits,
     list_repos,
+    load_or_capture_commit_snapshot,
     load_snapshot_bytes,
     pick_folder,
     refresh_repo,
@@ -115,4 +118,37 @@ async def post_refresh(request: Request, repo: str | None = None, deep: bool = T
     except SnapshotRefreshError as error:
         return JSONResponse(envelope("atlas_refresh_failed", str(error)), status_code=500)
     headers = {"ETag": etag, "Cache-Control": "no-cache"}
+    return Response(content=raw_bytes, media_type="application/json", headers=headers)
+
+
+@router.get("/snapshots")
+async def get_snapshots(request: Request, repo: str | None = None) -> JSONResponse:
+    settings = request.app.state.settings
+    try:
+        target = resolve_repo(settings.atlas_data_dir, settings.repo_root, repo)
+        commits = await list_git_commits(target)
+    except RepoNotFoundError as error:
+        return JSONResponse(envelope("atlas_repo_not_found", str(error)), status_code=404)
+    return JSONResponse({"commits": commits})
+
+
+@router.get("/snapshots/{snap_id}")
+async def get_saved_snapshot(request: Request, snap_id: str, repo: str | None = None) -> Response:
+    settings = request.app.state.settings
+    try:
+        target = resolve_repo(settings.atlas_data_dir, settings.repo_root, repo)
+        raw_bytes, etag = await load_or_capture_commit_snapshot(
+            target, REPO_ROOT / "atlas", snap_id
+        )
+    except InvalidSnapshotIdError as error:
+        return JSONResponse(envelope("atlas_invalid_snapshot", str(error)), status_code=400)
+    except (RepoNotFoundError, SnapshotNotFoundError) as error:
+        return JSONResponse(envelope("atlas_snapshot_missing", str(error)), status_code=404)
+    except SnapshotInvalidError as error:
+        return JSONResponse(envelope("atlas_snapshot_invalid", str(error)), status_code=500)
+    except SnapshotRefreshError as error:
+        return JSONResponse(envelope("atlas_snapshot_error", str(error)), status_code=500)
+    headers = {"ETag": etag, "Cache-Control": "no-cache"}
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers=headers)
     return Response(content=raw_bytes, media_type="application/json", headers=headers)

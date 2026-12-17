@@ -1,3 +1,4 @@
+import json
 import shutil
 from collections.abc import Callable
 from pathlib import Path
@@ -640,3 +641,41 @@ def snapshot_delete(
     except snapshots.SnapshotError as error:
         raise fail(str(error)) from error
     typer.echo(f"deleted: {snap_id}")
+
+
+@snapshot_app.command("commits", help="List recent Git commits with snapshot cache status.")
+def snapshot_commits(
+    limit: Annotated[int, typer.Option(help="Maximum number of commits to list.")] = 50,
+    as_json: Annotated[bool, typer.Option("--json", help="Print JSON output.")] = False,
+    root: RootOpt = None,
+    data: DataOpt = Path(".atlas"),
+) -> None:
+    repo = (root or default_root()).resolve()
+    items = snapshots.list_git_commits(repo, data.resolve(), limit=limit)
+    if as_json:
+        typer.echo(json.dumps({"commits": [item.model_dump() for item in items]}))
+        return
+    for item in items:
+        mark = "*" if item.cached else " "
+        typer.echo(f"{mark} {item.short_sha} {item.committed_at} {item.subject}")
+
+
+@snapshot_app.command("capture", help="Build and cache a UI snapshot for a Git commit.")
+def snapshot_capture(
+    ref: Annotated[str, typer.Argument(help="Git commit SHA or ref.")],
+    deep: Annotated[bool, typer.Option(help="Include SCIP symbol graph when syncing.")] = True,
+    root: RootOpt = None,
+    data: DataOpt = Path(".atlas"),
+) -> None:
+    repo = (root or default_root()).resolve()
+    try:
+        out = snapshots.capture_commit_snapshot(
+            repo,
+            data.resolve(),
+            ref,
+            lambda r, d, is_deep: sync_db(r, d, echo=False, deep=is_deep),
+            deep=deep,
+        )
+    except snapshots.SnapshotError as error:
+        raise fail(str(error)) from error
+    typer.echo(str(out))

@@ -1,9 +1,12 @@
 import os
 import re
 import shutil
+import tempfile
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
+import duckdb
 from pydantic import BaseModel, ConfigDict
 
 from atlas.ingest.shell import run_result
@@ -53,6 +56,17 @@ class SnapshotDelta(BaseModel):
     before: int
     after: int
     delta: int
+
+
+class CommitEntry(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    id: str
+    short_sha: str
+    subject: str
+    committed_at: str
+    is_head: bool
+    cached: bool
 
 
 def _validate_id(snap_id: str) -> str:
@@ -242,3 +256,84 @@ def diff_snapshots(data: Path, before_id: str, after_id: str) -> list[SnapshotDe
         )
         for key in keys
     ]
+
+
+def list_git_commits(root: Path, data: Path, limit: int = 50) -> list[CommitEntry]:
+    resolved_root = root.resolve()
+    resolved_data = data.resolve()
+    inside = run_result(["git", "rev-parse", "--is-inside-work-tree"], resolved_root)
+    if inside.returncode != 0 or inside.stdout.strip() != "true":
+        return []
+    res = run_result(
+        ["git", "log", "-n", str(limit), "--format=%H%x1f%h%x1f%cI%x1f%s"],
+        resolved_root,
+    )
+    if res.returncode != 0:
+        return []
+    commits: list[CommitEntry] = []
+    for idx, line in enumerate(res.stdout.splitlines()):
+        parts = line.split("\x1f", 3)
+        if len(parts) != 4:
+            continue
+        sha, short_sha, committed_at, subject = parts
+        cached = (resolved_data / SNAPSHOTS_DIR / sha / "ui.json").is_file()
+        commits.append(
+            CommitEntry(
+                id=sha,
+                short_sha=short_sha,
+                subject=subject,
+                committed_at=committed_at,
+                is_head=idx == 0,
+                cached=cached,
+            )
+        )
+    return commits
+
+
+def _write_commit_cache(target_ui: Path, raw_ui: str, git_info: GitInfo | None) -> None:
+    deep, repo_name, counts = _extract_ui_meta(raw_ui)
+    meta = SnapshotMeta(
+        id=target_ui.parent.name,
+        label="",
+        created_at=datetime.now(UTC).isoformat(),
+        deep=deep,
+        repo_name=repo_name,
+        git=git_info,
+        counts=counts,
+    )
+    _atomic_write_text(target_ui, raw_ui)
+    _atomic_write_text(target_ui.parent / "meta.json", meta.model_dump_json(indent=2) + "\n")
+
+
+def capture_commit_snapshot(
+    root: Path,
+    data: Path,
+    ref: str,
+    sync_fn: Callable[[Path, Path, bool], duckdb.DuckDBPyConnection],
+    deep: bool = True,
+) -> Path:
+    resolved_root = root.resolve()
+    resolved_data = data.resolve()
+    sha = _git_out(["rev-parse", "--verify", f"{ref}^{{commit}}"], resolved_root)
+    target_ui = resolved_data / SNAPSHOTS_DIR / sha / "ui.json"
+    if target_ui.is_file():
+        return target_ui
+    head_info = collect_git_info(resolved_root)
+    live_ui = resolved_data / "ui.json"
+    if head_info is not None and head_info.sha == sha and not head_info.dirty and live_ui.is_file():
+        _write_commit_cache(target_ui, live_ui.read_text(encoding="utf-8"), head_info)
+        return target_ui
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = Path(tmp)
+        ws = tmp_path / "ws"
+        ws_data = tmp_path / "ws_data"
+        _git_out(["worktree", "add", "--detach", str(ws), sha], resolved_root)
+        try:
+            con = sync_fn(ws, ws_data, deep)
+            con.close()
+            raw_ui = (ws_data / "ui.json").read_text(encoding="utf-8")
+            ws_git = collect_git_info(ws)
+            _write_commit_cache(target_ui, raw_ui, ws_git)
+        finally:
+            run_result(["git", "worktree", "remove", "--force", str(ws)], resolved_root)
+    return target_ui

@@ -12,6 +12,9 @@ interface AtlasHudProps {
   readonly highlightedCount: number | null;
   readonly refreshing: boolean;
   readonly onRefresh: () => void;
+  readonly activeCommitLabel: string | null;
+  readonly compareDelta: number | null;
+  readonly onSelectLatest: () => void;
 }
 
 export function AtlasHud(props: AtlasHudProps) {
@@ -27,7 +30,15 @@ export function AtlasHud(props: AtlasHudProps) {
     highlightedCount,
     refreshing,
     onRefresh,
+    activeCommitLabel,
+    compareDelta,
+    onSelectLatest,
   } = props;
+
+  const deltaTone =
+    compareDelta === null || compareDelta === 0 ? undefined : compareDelta < 0 ? "ok" : "danger";
+  const deltaText =
+    compareDelta === null ? null : compareDelta > 0 ? `+${compareDelta}` : `${compareDelta}`;
 
   return (
     <div className="hud-wrap">
@@ -86,6 +97,26 @@ export function AtlasHud(props: AtlasHudProps) {
             </span>
           </div>
         )}
+        {activeCommitLabel !== null ? (
+          <div className="atlas-hud-group">
+            <span className="atlas-pill" data-tone="info">
+              {activeCommitLabel}
+            </span>
+            <Button
+              type="button"
+              data-variant="ghost"
+              className="atlas-hud-btn"
+              onClick={onSelectLatest}
+            >
+              Latest
+            </Button>
+          </div>
+        ) : null}
+        {deltaText !== null ? (
+          <span className="atlas-badge-count" data-tone={deltaTone}>
+            Δ {deltaText}
+          </span>
+        ) : null}
         <Button
           type="button"
           data-variant="ghost"

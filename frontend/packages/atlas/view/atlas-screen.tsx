@@ -8,6 +8,7 @@ import { categoryByKey, overviewByKey } from "../model/business-copy";
 import { buildFindingsIndex } from "../model/findings-index";
 import { type AtlasRoute, isAtlasRoute } from "../model/route";
 import type { AtlasSnapshot } from "../model/schema";
+import { compareAtlasSnapshots, formatRelativeTime } from "../model/snapshot-diff";
 import {
   buildIssueStories,
   countOverviewIssues,
@@ -92,6 +93,10 @@ function AtlasReady({
     stepTour,
     refreshing,
     refresh,
+    commits,
+    activeCommitSha,
+    compareSnapshot,
+    selectCommit,
   } = useAtlas();
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(route.node);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
@@ -328,7 +333,19 @@ function AtlasReady({
 
   const activeCategoryLabel = activeCategory ? categoryByKey(activeCategory).title : null;
   const activeOverviewLabel = activeOverview ? overviewByKey(activeOverview).title : null;
-  const layoutKey = `${activeRepoId ?? "default"}:${tidyNonce}`;
+  const activeCommit = activeCommitSha
+    ? (commits.find((c) => c.id === activeCommitSha) ?? null)
+    : null;
+  const activeCommitLabel = activeCommit
+    ? `${activeCommit.short_sha} · ${formatRelativeTime(activeCommit.committed_at)}`
+    : activeCommitSha
+      ? activeCommitSha.slice(0, 7)
+      : null;
+  const compareDelta = useMemo(
+    () => (compareSnapshot ? compareAtlasSnapshots(snapshot, compareSnapshot).totalDelta : null),
+    [snapshot, compareSnapshot],
+  );
+  const layoutKey = `${activeRepoId ?? "default"}:${activeCommitSha ?? "head"}:${tidyNonce}`;
 
   return (
     <div className="editor atlas-stage">
@@ -344,6 +361,9 @@ function AtlasReady({
         highlightedCount={directMatchedNodes ? directMatchedNodes.size : null}
         refreshing={refreshing}
         onRefresh={refresh}
+        activeCommitLabel={activeCommitLabel}
+        compareDelta={compareDelta}
+        onSelectLatest={() => selectCommit(null)}
       />
       <AtlasCanvas
         probe={probe}

@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import json
 import re
+import shutil
 import sys
 import threading
 from dataclasses import dataclass
@@ -9,6 +10,7 @@ from pathlib import Path
 from typing import Any, cast
 
 DEFAULT_REPO_ID = "default"
+SAFE_SNAPSHOT_ID = re.compile(r"^[a-zA-Z0-9._-]+$")
 
 
 class SnapshotNotFoundError(Exception):
@@ -32,6 +34,10 @@ class SnapshotRefreshError(Exception):
 
 
 class PickerUnavailableError(Exception):
+    pass
+
+
+class InvalidSnapshotIdError(Exception):
     pass
 
 
@@ -63,18 +69,17 @@ _SNAPSHOT_CACHE: dict[Path, tuple[int, int, bytes, str]] = {}
 _REGISTRY_LOCK = threading.Lock()
 
 
-def load_snapshot_bytes(atlas_data_dir: Path) -> tuple[bytes, str]:
-    path = (atlas_data_dir / "ui.json").resolve()
+def _load_json_bytes_with_etag(path: Path, missing_msg: str) -> tuple[bytes, str]:
     try:
         st = path.stat()
     except OSError as error:
         with _SNAPSHOT_CACHE_LOCK:
             _SNAPSHOT_CACHE.pop(path, None)
-        raise SnapshotNotFoundError("Atlas snapshot not found. Run atlas sync --deep.") from error
+        raise SnapshotNotFoundError(missing_msg) from error
     if not path.is_file():
         with _SNAPSHOT_CACHE_LOCK:
             _SNAPSHOT_CACHE.pop(path, None)
-        raise SnapshotNotFoundError("Atlas snapshot not found. Run atlas sync --deep.")
+        raise SnapshotNotFoundError(missing_msg)
 
     with _SNAPSHOT_CACHE_LOCK:
         cached = _SNAPSHOT_CACHE.get(path)
@@ -91,6 +96,61 @@ def load_snapshot_bytes(atlas_data_dir: Path) -> tuple[bytes, str]:
     with _SNAPSHOT_CACHE_LOCK:
         _SNAPSHOT_CACHE[path] = (st.st_mtime_ns, st.st_size, raw_bytes, etag)
     return raw_bytes, etag
+
+
+def load_snapshot_bytes(atlas_data_dir: Path) -> tuple[bytes, str]:
+    path = (atlas_data_dir / "ui.json").resolve()
+    return _load_json_bytes_with_etag(path, "Atlas snapshot not found. Run atlas sync --deep.")
+
+
+def _validate_snapshot_id(snap_id: str) -> str:
+    if not snap_id or not SAFE_SNAPSHOT_ID.match(snap_id) or snap_id in {".", ".."}:
+        raise InvalidSnapshotIdError(f"Invalid snapshot id: {snap_id}")
+    return snap_id
+
+
+async def list_git_commits(repo: AtlasRepo, limit: int = 50) -> list[dict[str, Any]]:
+    git_bin = shutil.which("git")
+    if git_bin is None:
+        return []
+    proc = await asyncio.create_subprocess_exec(
+        git_bin,
+        "log",
+        "-n",
+        str(limit),
+        "--format=%H%x1f%h%x1f%cI%x1f%s",
+        cwd=repo.path,
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    stdout, _ = await proc.communicate()
+    if proc.returncode != 0:
+        return []
+    commits: list[dict[str, Any]] = []
+    for line in stdout.decode("utf-8", errors="replace").splitlines():
+        parts = line.split("\x1f", 3)
+        if len(parts) != 4:
+            continue
+        sha, short_sha, committed_at, subject = parts
+        cached = (repo.data_dir / "snapshots" / sha / "ui.json").is_file()
+        commits.append(
+            {
+                "id": sha,
+                "short_sha": short_sha,
+                "subject": subject,
+                "committed_at": committed_at,
+                "is_head": len(commits) == 0,
+                "cached": cached,
+            }
+        )
+    return commits
+
+
+def load_saved_snapshot_bytes(atlas_data_dir: Path, snap_id: str) -> tuple[bytes, str]:
+    safe_id = _validate_snapshot_id(snap_id)
+    path = (atlas_data_dir / "snapshots" / safe_id / "ui.json").resolve()
+    return _load_json_bytes_with_etag(path, f"Snapshot not found: {safe_id}")
 
 
 def _read_generated_at(data_dir: Path) -> tuple[bool, str | None]:
@@ -293,3 +353,39 @@ async def pick_folder(prompt: str = "Select repository folder") -> str | None:
     if "-128" in err_text or "User canceled" in err_text:
         return None
     raise PickerUnavailableError(err_text or "Folder picker failed")
+
+
+async def load_or_capture_commit_snapshot(
+    repo: AtlasRepo, atlas_project_dir: Path, snap_id: str, deep: bool = True
+) -> tuple[bytes, str]:
+    safe_id = _validate_snapshot_id(snap_id)
+    try:
+        return await asyncio.to_thread(load_saved_snapshot_bytes, repo.data_dir, safe_id)
+    except SnapshotNotFoundError:
+        pass
+    cmd = [
+        "uv",
+        "run",
+        "--project",
+        str(atlas_project_dir),
+        "atlas",
+        "snapshot",
+        "capture",
+        safe_id,
+        "--root",
+        str(repo.path),
+        "--data",
+        str(repo.data_dir),
+        "--deep" if deep else "--no-deep",
+    ]
+    proc = await asyncio.create_subprocess_exec(
+        *cmd,
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    _, stderr = await proc.communicate()
+    if proc.returncode != 0:
+        detail = stderr.decode("utf-8", errors="replace").strip() or "Snapshot capture failed"
+        raise SnapshotRefreshError(detail)
+    return await asyncio.to_thread(load_saved_snapshot_bytes, repo.data_dir, safe_id)

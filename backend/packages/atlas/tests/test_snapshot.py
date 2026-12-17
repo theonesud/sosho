@@ -1,4 +1,6 @@
 import json
+import shutil
+import subprocess
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -107,3 +109,49 @@ def test_atlas_multi_repo_registry(tmp_path: Path) -> None:
         removed = client.delete(f"/api/atlas/repos/{ext_id}")
         assert removed.status_code == 200
         assert client.get(f"/api/atlas/snapshot?repo={ext_id}").status_code == 404
+
+
+def _git(cwd: Path, git_bin: str, *args: str) -> str:
+    return subprocess.run(  # noqa: S603
+        [git_bin, *args], cwd=cwd, check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+
+def test_atlas_saved_snapshots_history_routes(tmp_path: Path) -> None:
+    atlas_dir = tmp_path / "atlas"
+    web_dist = tmp_path / "dist"
+    web_dist.mkdir()
+    (web_dist / "index.html").write_text("<html><body>ok</body></html>", encoding="utf-8")
+
+    git_bin = shutil.which("git")
+    assert git_bin is not None
+    _git(tmp_path, git_bin, "init")
+    _git(tmp_path, git_bin, "config", "user.name", "Test User")
+    _git(tmp_path, git_bin, "config", "user.email", "test@example.com")
+    (tmp_path / "app.py").write_text("x = 1\n", encoding="utf-8")
+    _git(tmp_path, git_bin, "add", "app.py")
+    _git(tmp_path, git_bin, "commit", "-m", "initial commit")
+    sha = _git(tmp_path, git_bin, "rev-parse", "HEAD")
+
+    with _client(tmp_path, atlas_dir, web_dist) as client:
+        snap_dir = atlas_dir / "snapshots" / sha
+        snap_dir.mkdir(parents=True, exist_ok=True)
+        snap_ui: dict[str, object] = {
+            "meta": {"generated_at": "2026-12-17T00:00:00Z", "deep": True, "counts": {}}
+        }
+        (snap_dir / "ui.json").write_text(json.dumps(snap_ui), encoding="utf-8")
+
+        listed = client.get("/api/atlas/snapshots")
+        assert listed.status_code == 200
+        commits = listed.json()["commits"]
+        assert len(commits) == 1
+        assert commits[0]["id"] == sha
+        assert commits[0]["subject"] == "initial commit"
+        assert commits[0]["is_head"] is True
+        assert commits[0]["cached"] is True
+
+        fetched = client.get(f"/api/atlas/snapshots/{sha}")
+        assert fetched.status_code == 200
+        assert fetched.json() == snap_ui
+
+        assert client.get("/api/atlas/snapshots/bad:id").status_code == 400

@@ -1,8 +1,10 @@
 import { z } from "zod";
 import { request } from "../../../shell/api/http";
 import {
+  type AtlasCommitEntry,
   type AtlasRepo,
   type AtlasSnapshot,
+  atlasCommitListSchema,
   atlasPickFolderSchema,
   atlasRepoListSchema,
   atlasRepoSchema,
@@ -11,9 +13,12 @@ import {
 
 const removedRepoSchema = z.object({ removed: z.string() });
 
+function repoQuery(repoId?: string | null): string {
+  return repoId ? `?repo=${encodeURIComponent(repoId)}` : "";
+}
+
 export function fetchAtlasSnapshot(repoId?: string | null): Promise<AtlasSnapshot> {
-  const qs = repoId ? `?repo=${encodeURIComponent(repoId)}` : "";
-  return request(`/atlas/snapshot${qs}`, atlasSnapshotSchema);
+  return request(`/atlas/snapshot${repoQuery(repoId)}`, atlasSnapshotSchema);
 }
 
 export function fetchAtlasRepos(): Promise<readonly AtlasRepo[]> {
@@ -44,9 +49,24 @@ export function removeAtlasRepo(repoId: string): Promise<{ readonly removed: str
 }
 
 export function refreshAtlasSnapshot(repoId?: string | null): Promise<AtlasSnapshot> {
-  const qs = repoId ? `?repo=${encodeURIComponent(repoId)}` : "";
-  return request(`/atlas/refresh${qs}`, atlasSnapshotSchema, {
+  return request(`/atlas/refresh${repoQuery(repoId)}`, atlasSnapshotSchema, {
     method: "POST",
     body: undefined,
   });
+}
+
+export function fetchAtlasCommits(repoId?: string | null): Promise<readonly AtlasCommitEntry[]> {
+  return request(`/atlas/snapshots${repoQuery(repoId)}`, atlasCommitListSchema).then(
+    (r) => r.commits,
+  );
+}
+
+export function fetchAtlasCommitSnapshot(
+  sha: string,
+  repoId?: string | null,
+): Promise<AtlasSnapshot> {
+  return request(
+    `/atlas/snapshots/${encodeURIComponent(sha)}${repoQuery(repoId)}`,
+    atlasSnapshotSchema,
+  );
 }
