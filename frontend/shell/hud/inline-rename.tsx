@@ -1,6 +1,6 @@
 import { Button } from "@ui-sdk/react/button";
 import { Input } from "@ui-sdk/react/input";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { singleFlight } from "../lib/single-flight";
 import { Icon } from "../ui/primitives";
 
@@ -41,6 +41,10 @@ export function InlineRename({ name, label, onRename, onClose }: InlineRenamePro
   const [draft, setDraft] = useState(name);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    wrapRef.current?.querySelector("input")?.focus();
+  }, []);
   const [guarded] = useState(() =>
     singleFlight(async (run: () => Promise<void>) => run(), setPending),
   );
@@ -64,7 +68,7 @@ export function InlineRename({ name, label, onRename, onClose }: InlineRenamePro
   }
 
   return (
-    <div className={classes.root} data-editing="">
+    <div ref={wrapRef} className={classes.root} data-editing="">
       <Input
         className={classes.input}
         aria-label={label}
@@ -72,7 +76,6 @@ export function InlineRename({ name, label, onRename, onClose }: InlineRenamePro
         maxLength={MAX_NAME}
         readOnly={pending}
         aria-busy={pending}
-        autoFocus
         aria-invalid={error !== null}
         onValueChange={(value) => setDraft(value)}
         onKeyDown={(event) => {

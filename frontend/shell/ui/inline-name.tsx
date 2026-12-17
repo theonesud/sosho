@@ -1,6 +1,6 @@
 import { Input } from "@ui-sdk/react/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { singleFlight } from "../lib/single-flight";
 import { Icon } from "./primitives";
 
@@ -46,6 +46,10 @@ export function InlineName({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const settled = useRef(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (editing) wrapRef.current?.querySelector("input")?.focus();
+  }, [editing]);
   const [guarded] = useState(() =>
     singleFlight(async (run: () => Promise<void>) => run(), setPending),
   );
@@ -72,7 +76,7 @@ export function InlineName({
   const shown = value || fallback;
   if (editing) {
     return (
-      <div className="inline-name" data-variant={variant} data-editing="">
+      <div ref={wrapRef} className="inline-name" data-variant={variant} data-editing="">
         <Input
           className="inline-name-input"
           aria-label={label}
@@ -81,7 +85,6 @@ export function InlineName({
           readOnly={pending}
           aria-busy={pending}
           aria-invalid={error !== null}
-          autoFocus
           spellCheck={false}
           autoComplete="off"
           onValueChange={setDraft}

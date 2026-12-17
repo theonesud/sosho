@@ -6,6 +6,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { Plugin } from "vite";
+import { API_PREFIX } from "./shell/api/paths";
+
+const ATLAS_API_BASE = `${API_PREFIX}/atlas`;
+const ATLAS_API_PREFIX = `${ATLAS_API_BASE}/`;
 
 const execFileAsync = promisify(execFile);
 const DEFAULT_REPO_ID = "default";
@@ -313,9 +317,9 @@ export function atlasDevPlugin(): Plugin {
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
         const rawUrl = req.url ?? "";
-        if (!rawUrl.startsWith("/api/atlas/")) return next();
+        if (!rawUrl.startsWith(ATLAS_API_PREFIX)) return next();
         const url = new URL(rawUrl, "http://127.0.0.1");
-        const subPath = url.pathname.slice("/api/atlas".length);
+        const subPath = url.pathname.slice(ATLAS_API_BASE.length);
         const method = req.method ?? "GET";
 
         try {
