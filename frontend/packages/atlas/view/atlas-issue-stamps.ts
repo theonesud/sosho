@@ -17,45 +17,45 @@ export type CellIssueKind =
   | "drift";
 
 const ISSUE_HEX: Readonly<Record<CellIssueKind, string>> = {
-  public_secret: "#ff3b82",
-  broken_call: "#f06a5a",
-  api_drift: "#f06a5a",
-  arch_violation: "#ff5757",
-  cycle: "#ff9f43",
-  god_modules: "#ff6b35",
-  hotspots: "#f5b841",
-  complexity: "#a78bfa",
-  duplicates: "#2dd4bf",
-  untested: "#eab308",
-  unused_code: "#7c8598",
-  orphan_endpoint: "#c084fc",
-  drift: "#60a5fa",
+  public_secret: "#ff4f8b",
+  broken_call: "#ff6e5a",
+  api_drift: "#ff6e5a",
+  arch_violation: "#ff4b63",
+  cycle: "#ff9c42",
+  god_modules: "#ff7438",
+  hotspots: "#f7c244",
+  complexity: "#a77bfa",
+  duplicates: "#32e6c8",
+  untested: "#e6c34d",
+  unused_code: "#688296",
+  orphan_endpoint: "#c884fc",
+  drift: "#52b8ff",
 };
 
 const ISSUE_RGB: Readonly<Record<CellIssueKind, string>> = {
-  public_secret: "255, 59, 130",
-  broken_call: "240, 106, 90",
-  api_drift: "240, 106, 90",
-  arch_violation: "255, 87, 87",
-  cycle: "255, 159, 67",
-  god_modules: "255, 107, 53",
-  hotspots: "245, 184, 65",
-  complexity: "167, 139, 250",
-  duplicates: "45, 212, 191",
-  untested: "234, 179, 8",
-  unused_code: "124, 133, 152",
-  orphan_endpoint: "192, 132, 252",
-  drift: "96, 165, 250",
+  public_secret: "255, 79, 139",
+  broken_call: "255, 110, 90",
+  api_drift: "255, 110, 90",
+  arch_violation: "255, 75, 99",
+  cycle: "255, 156, 66",
+  god_modules: "255, 116, 56",
+  hotspots: "247, 194, 68",
+  complexity: "167, 123, 250",
+  duplicates: "50, 230, 200",
+  untested: "230, 195, 77",
+  unused_code: "104, 130, 150",
+  orphan_endpoint: "200, 132, 252",
+  drift: "82, 184, 255",
 };
 
 const WIRE_PALETTE: Readonly<
   Record<AtlasWireKind, { readonly hex: string; readonly rgb: string }>
 > = {
-  violation: { hex: "#ff5757", rgb: "255, 87, 87" },
-  cycle: { hex: "#ff9f43", rgb: "255, 159, 67" },
-  api_drift: { hex: "#f06a5a", rgb: "240, 106, 90" },
-  duplicate: { hex: "#2dd4bf", rgb: "45, 212, 191" },
-  hidden_coupling: { hex: "#f5b841", rgb: "245, 184, 65" },
+  violation: { hex: "#ff4b63", rgb: "255, 75, 99" },
+  cycle: { hex: "#ff9c42", rgb: "255, 156, 66" },
+  api_drift: { hex: "#ff6e5a", rgb: "255, 110, 90" },
+  duplicate: { hex: "#32e6c8", rgb: "50, 230, 200" },
+  hidden_coupling: { hex: "#f7c244", rgb: "247, 194, 68" },
 };
 
 const DRIFT_KEYS: readonly AtlasIssueKey[] = [
@@ -180,9 +180,9 @@ function getGlowStamp(rgb: string): HTMLCanvasElement | null {
   if (!ctx) return null;
   const half = STAMP_SIZE * 0.5;
   const grad = ctx.createRadialGradient(half, half, 0, half, half, half);
-  grad.addColorStop(0, `rgba(${rgb}, 0.92)`);
-  grad.addColorStop(0.38, `rgba(${rgb}, 0.48)`);
-  grad.addColorStop(0.7, `rgba(${rgb}, 0.14)`);
+  grad.addColorStop(0, `rgba(${rgb}, 0.84)`);
+  grad.addColorStop(0.36, `rgba(${rgb}, 0.42)`);
+  grad.addColorStop(0.68, `rgba(${rgb}, 0.12)`);
   grad.addColorStop(1, `rgba(${rgb}, 0)`);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, STAMP_SIZE, STAMP_SIZE);
@@ -250,7 +250,7 @@ function paintCoreSplitAndMarks(
   if (kind === "broken_call" || kind === "api_drift") {
     ctx.beginPath();
     ctx.arc(c - 5.5, c, 5.2, 0, Math.PI * 2);
-    ctx.fillStyle = kind === "api_drift" ? "#5eb8ff" : color;
+    ctx.fillStyle = kind === "api_drift" ? "#4be3ff" : color;
     ctx.fill();
     ctx.beginPath();
     ctx.arc(c + 5.5, c, 5.2, 0, Math.PI * 2);
@@ -326,7 +326,7 @@ export function stampConnectionGlow(
   if (!glow || alpha <= 0.01) return;
   const prevAlpha = ctx.globalAlpha;
   const prevOp = ctx.globalCompositeOperation;
-  ctx.globalCompositeOperation = "lighter";
+  ctx.globalCompositeOperation = "screen";
   ctx.globalAlpha = prevAlpha * alpha;
   ctx.drawImage(glow, x - radius, y - radius, radius * 2, radius * 2);
   ctx.globalCompositeOperation = prevOp;
@@ -389,7 +389,7 @@ export function stampCellIssue(
   const prevAlpha = ctx.globalAlpha;
   const prevOp = ctx.globalCompositeOperation;
   if (glow) {
-    if (kind !== "unused_code") ctx.globalCompositeOperation = "lighter";
+    if (kind !== "unused_code") ctx.globalCompositeOperation = "screen";
     ctx.globalAlpha = prevAlpha * Math.min(1, mod.alpha * alphaScale);
     ctx.drawImage(glow, x - gr, y - gr, gr * 2, gr * 2);
     ctx.globalCompositeOperation = prevOp;

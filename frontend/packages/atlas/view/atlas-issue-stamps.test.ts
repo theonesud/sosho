@@ -75,10 +75,10 @@ describe("atlas issue stamps", () => {
   });
 
   it("provides distinct colors for cell issues and connection kinds", () => {
-    expect(issueColorHex("public_secret")).toBe("#ff3b82");
-    expect(issueColorHex("duplicates")).toBe("#2dd4bf");
-    expect(wireIssueRgb("violation").hex).toBe("#ff5757");
-    expect(wireIssueRgb("cycle").hex).toBe("#ff9f43");
-    expect(wireIssueRgb("hidden_coupling").hex).toBe("#f5b841");
+    expect(issueColorHex("public_secret")).toBe("#ff4f8b");
+    expect(issueColorHex("duplicates")).toBe("#32e6c8");
+    expect(wireIssueRgb("violation").hex).toBe("#ff4b63");
+    expect(wireIssueRgb("cycle").hex).toBe("#ff9c42");
+    expect(wireIssueRgb("hidden_coupling").hex).toBe("#f7c244");
   });
 });

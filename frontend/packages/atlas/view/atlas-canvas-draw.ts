@@ -16,17 +16,21 @@ import type {
   AtlasIssueKey,
   AtlasZoomScale,
 } from "../scene/types";
+import { type AbyssBackdropCache, drawAbyssParticles } from "./atlas-abyss-bg";
 import { getHullPath, type LabelLayerCache, type StaticSceneCache } from "./atlas-canvas-cache";
 import {
   type CanvasPalette,
   drawBatchedLod,
+  drawBatchedNuclei,
   drawEdgeRoleTag,
   drawEdgeVisual,
   drawFileNucleus,
+  drawHullBatch,
   drawHullLod,
   drawSymbolDetail,
   drawSymbolShape,
   flexEdgeCurve,
+  type HullEntry,
   LabelPlacer,
   readCanvasPalette,
 } from "./atlas-canvas-visuals";
@@ -39,7 +43,6 @@ import {
 } from "./atlas-issue-stamps";
 import {
   type ActiveFluidWave,
-  appendSmoothContainer,
   buildWaveLookup,
   type CellJiggle,
   type MembraneBreath,
@@ -78,12 +81,13 @@ export interface DrawState {
   readonly waves?: readonly ActiveFluidWave[] | undefined;
   readonly staticCache?: StaticSceneCache | undefined;
   readonly labelCache?: LabelLayerCache<PlacedFolderLabel> | undefined;
+  readonly abyssBg?: AbyssBackdropCache | undefined;
   readonly cacheKey?: string | undefined;
   readonly cameraMoving?: boolean | undefined;
   readonly dpr?: number | undefined;
 }
 
-const NEUTRAL_FILL = "oklch(0.24 0.005 260)";
+const NEUTRAL_FILL = "#0a1d28";
 interface WorldViewport {
   readonly minX: number;
   readonly minY: number;
@@ -217,17 +221,6 @@ function strokeCellMembrane(
 
 const MAX_BREATHING_HULLS = 70;
 
-interface HullEntry {
-  readonly hull: AtlasHull;
-  readonly jiggle: CellJiggle | undefined;
-  readonly breath: MembraneBreath | undefined;
-  readonly isSelected: boolean;
-  readonly isSoft: boolean;
-  readonly isActive: boolean;
-  readonly zoomFade: number;
-  readonly depth: number;
-}
-
 function breathForHull(
   hull: AtlasHull,
   screenSize: number,
@@ -239,25 +232,6 @@ function breathForHull(
   return issueMotionBreath(issueKind, hull, node?.hotspotScore ?? 20, state.motionTime);
 }
 
-function drawHullBatch(
-  ctx: CanvasRenderingContext2D,
-  entries: readonly HullEntry[],
-  fillStyle: string,
-  strokeStyle: string,
-  lineWidth: number,
-): void {
-  if (entries.length === 0) return;
-  ctx.beginPath();
-  for (const e of entries) {
-    appendSmoothContainer(ctx, e.hull.points, e.hull.center, e.jiggle, e.breath);
-  }
-  ctx.fillStyle = fillStyle;
-  ctx.fill();
-  ctx.strokeStyle = strokeStyle;
-  ctx.lineWidth = lineWidth;
-  ctx.stroke();
-}
-
 function drawSingleHull(ctx: CanvasRenderingContext2D, entry: HullEntry, viewK: number): void {
   const { hull, jiggle, breath, isSelected, isSoft, isActive, zoomFade, depth } = entry;
   const invK = 1 / Math.max(hull.kind === "type" || hull.kind === "function" ? 0.25 : 0.15, viewK);
@@ -267,43 +241,49 @@ function drawSingleHull(ctx: CanvasRenderingContext2D, entry: HullEntry, viewK: 
   const fillAlpha =
     hull.kind === "folder"
       ? isSelected
-        ? 0.075
+        ? 0.13
         : isSoft
-          ? 0.055
+          ? 0.1
           : depth <= 1
-            ? 0.035
-            : 0.025
+            ? 0.08
+            : 0.055
       : isSelected
-        ? 0.1
+        ? 0.16
         : isSoft
-          ? 0.075
-          : 0.05;
-  ctx.fillStyle = `rgba(255, 255, 255, ${fillAlpha})`;
+          ? 0.13
+          : 0.11;
+  ctx.fillStyle = `rgba(40, 136, 166, ${fillAlpha})`;
   if (path) ctx.fill(path);
   else ctx.fill();
   const strokeAlpha =
     hull.kind === "folder"
       ? isSelected
-        ? 0.78
+        ? 0.9
         : isSoft
-          ? 0.52
+          ? 0.68
           : depth <= 1
-            ? 0.24
-            : 0.16
+            ? 0.42
+            : 0.28
       : isSelected
-        ? 0.88
+        ? 0.94
         : isSoft
-          ? 0.65
-          : 0.32;
+          ? 0.74
+          : 0.48;
   const lw = (isSelected ? 2.0 : isSoft ? 1.5 : depth === 1 ? 1.25 : 1.05) * invK;
-  strokeCellMembrane(ctx, `rgba(255, 255, 255, ${strokeAlpha})`, lw, path);
+  strokeCellMembrane(ctx, `rgba(165, 240, 252, ${strokeAlpha})`, lw, path);
   if (hull.kind === "file") {
     const nucleusAlpha = 1 - zoomAlpha(viewK, 0.55, 0.85);
+    const seed = seedFromId(hull.id);
+    const off = Math.min(hull.bounds.width, hull.bounds.height) * 0.1;
+    const center = {
+      x: hull.center.x + Math.cos(seed) * off,
+      y: hull.center.y + Math.sin(seed) * off,
+    };
     drawFileNucleus(
       ctx,
-      hull.center,
+      center,
       hull.bounds.width,
-      `rgba(255, 255, 255, ${isSelected ? 0.72 : 0.36})`,
+      `rgba(175, 242, 252, ${isSelected ? 0.82 : 0.56})`,
       jiggle,
       nucleusAlpha,
     );
@@ -322,33 +302,21 @@ function drawIssueStamps(
     const node = state.index.nodeById.get(e.hull.id);
     const kind = primaryIssueKind(node, state.activeIssues);
     if (!kind) continue;
-    const cx = e.hull.center.x + (e.jiggle ? e.jiggle.dx * 1.4 + e.jiggle.nucleusLagX : 0);
-    const cy = e.hull.center.y + (e.jiggle ? e.jiggle.dy * 1.4 + e.jiggle.nucleusLagY : 0);
-    const r = Math.min(e.hull.bounds.width, e.hull.bounds.height) * 0.68;
     const seed = kind === "duplicates" ? 0 : seedFromId(e.hull.id);
+    const minSpan = Math.min(e.hull.bounds.width, e.hull.bounds.height);
+    const off = minSpan * 0.1;
+    const cx =
+      e.hull.center.x +
+      Math.cos(seed) * off +
+      (e.jiggle ? e.jiggle.dx * 1.4 + e.jiggle.nucleusLagX : 0);
+    const cy =
+      e.hull.center.y +
+      Math.sin(seed) * off +
+      (e.jiggle ? e.jiggle.dy * 1.4 + e.jiggle.nucleusLagY : 0);
+    const r = minSpan * 0.68;
     const fade = (e.isActive ? 1 : 0.28) * e.zoomFade * alphaScale;
     stampCellIssue(ctx, kind, cx, cy, r, time, seed, node?.hotspotScore ?? 20, fade);
   }
-}
-
-function drawBatchedNuclei(
-  ctx: CanvasRenderingContext2D,
-  filesNormal: readonly HullEntry[],
-  viewK: number,
-): void {
-  const nucleusAlpha = 1 - zoomAlpha(viewK, 0.55, 0.85);
-  if (nucleusAlpha <= 0.02 || filesNormal.length === 0) return;
-  ctx.globalAlpha = nucleusAlpha;
-  ctx.fillStyle = "rgba(255, 255, 255, 0.5)";
-  ctx.beginPath();
-  for (const e of filesNormal) {
-    const r = Math.min(4.2, Math.max(2.0, e.hull.bounds.width * 0.075));
-    const nx = e.hull.center.x + (e.jiggle ? e.jiggle.dx * 1.4 + e.jiggle.nucleusLagX : 0);
-    const ny = e.hull.center.y + (e.jiggle ? e.jiggle.dy * 1.4 + e.jiggle.nucleusLagY : 0);
-    ctx.moveTo(nx + r, ny);
-    ctx.arc(nx, ny, r, 0, Math.PI * 2);
-  }
-  ctx.fill();
 }
 
 function hullVisibilityAlpha(hull: AtlasHull, state: DrawState, scale: AtlasZoomScale): number {
@@ -440,23 +408,29 @@ function drawHulls(
   drawHullBatch(
     ctx,
     folderD1,
-    "rgba(255, 255, 255, 0.04)",
-    "rgba(255, 255, 255, 0.36)",
+    "rgba(34, 122, 152, 0.08)",
+    "rgba(135, 226, 240, 0.42)",
     1.25 * invK,
+    "rgba(82, 206, 228, 0.12)",
+    4.0 * invK,
   );
   drawHullBatch(
     ctx,
     folderDeep,
-    "rgba(255, 255, 255, 0.03)",
-    "rgba(255, 255, 255, 0.24)",
+    "rgba(26, 102, 134, 0.055)",
+    "rgba(118, 212, 232, 0.28)",
     1.0 * invK,
+    "rgba(76, 196, 220, 0.09)",
+    3.0 * invK,
   );
   drawHullBatch(
     ctx,
     filesNormal,
-    "rgba(255, 255, 255, 0.055)",
-    "rgba(255, 255, 255, 0.44)",
+    "rgba(42, 138, 168, 0.11)",
+    "rgba(154, 234, 248, 0.48)",
     1.1 * invK,
+    "rgba(92, 216, 238, 0.14)",
+    3.2 * invK,
   );
   drawBatchedNuclei(ctx, filesNormal, state.view.k);
   ctx.globalAlpha = 1;
@@ -464,8 +438,8 @@ function drawHulls(
   drawHullBatch(
     ctx,
     symNormal,
-    "rgba(255, 255, 255, 0.06)",
-    "rgba(255, 255, 255, 0.34)",
+    "rgba(50, 150, 180, 0.12)",
+    "rgba(148, 232, 245, 0.42)",
     1.05 / Math.max(0.25, state.view.k),
   );
   for (const entry of special) drawSingleHull(ctx, entry, state.view.k);
@@ -605,7 +579,7 @@ function drawBatchedSymbols(
   }
   ctx.fillStyle = NEUTRAL_FILL;
   ctx.fill();
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.42)";
+  ctx.strokeStyle = "rgba(148, 232, 246, 0.54)";
   ctx.lineWidth = 1.25;
   ctx.stroke();
 
@@ -689,7 +663,7 @@ function drawSymbols(
     drawSymbolShape(ctx, e.cx, e.cy, e.r, e.jiggle);
     ctx.fillStyle = NEUTRAL_FILL;
     ctx.fill();
-    const stroke = `rgba(255, 255, 255, ${e.isSelected ? 0.92 : e.isSoft ? 0.72 : 0.42})`;
+    const stroke = `rgba(165, 240, 252, ${e.isSelected ? 0.95 : e.isSoft ? 0.78 : 0.54})`;
     ctx.strokeStyle = stroke;
     ctx.lineWidth = e.isSelected ? 2.4 : e.isSoft ? 1.8 : 1.25;
     ctx.stroke();
@@ -918,6 +892,22 @@ function drawScreenLabels(
   return folderLabels;
 }
 
+function paintAbyssBackdrop(
+  ctx: CanvasRenderingContext2D,
+  state: DrawState,
+  view: View,
+  width: number,
+  height: number,
+): void {
+  if (state.abyssBg) {
+    state.abyssBg.draw(ctx, width, height);
+  } else {
+    ctx.fillStyle = "#06131c";
+    ctx.fillRect(0, 0, width, height);
+  }
+  drawAbyssParticles(ctx, view, width, height, state.motionTime);
+}
+
 function drawWorldLayer(
   ctx: CanvasRenderingContext2D,
   state: DrawState,
@@ -931,8 +921,7 @@ function drawWorldLayer(
   const localState = view === state.view ? state : { ...state, view };
   const waveMap = buildWaveLookup(localState.waves, localState.index);
   ctx.save();
-  ctx.fillStyle = state.palette.canvasBg;
-  ctx.fillRect(0, 0, width, height);
+  paintAbyssBackdrop(ctx, state, view, width, height);
   ctx.translate(view.x, view.y);
   ctx.scale(view.k, view.k);
   drawHulls(ctx, localState, spotlight, scale, vp, waveMap);
@@ -945,8 +934,7 @@ export function drawAtlasScene(
   ctx: CanvasRenderingContext2D,
   state: DrawState,
 ): readonly PlacedFolderLabel[] {
-  const { view, width, height, palette, staticCache, labelCache, cacheKey, cameraMoving, dpr } =
-    state;
+  const { view, width, height, staticCache, labelCache, cacheKey, cameraMoving, dpr } = state;
   const scale = scaleForZoom(view.k);
   const spotlight = computeSpotlightSet(state);
   const labelKey = `${cacheKey ?? ""}:${Math.round(view.x * 2)}:${Math.round(view.y * 2)}:${Math.round(view.k * 1000)}:${width}:${height}`;
@@ -977,10 +965,6 @@ export function drawAtlasScene(
     staticCache.clear();
   }
 
-  ctx.save();
-  ctx.fillStyle = palette.canvasBg;
-  ctx.fillRect(0, 0, width, height);
-  ctx.restore();
   drawWorldLayer(ctx, state, spotlight, scale, view, width, height);
 
   return renderLabels();

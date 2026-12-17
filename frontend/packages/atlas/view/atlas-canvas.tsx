@@ -27,6 +27,7 @@ import { type GraphRenderIndex, hitTestScene } from "../scene/hit-index";
 import { ROOT_ID } from "../scene/layout";
 import type { PhysicsSimulation } from "../scene/physics";
 import type { AtlasGraph, AtlasGraphEdge, AtlasGraphNode, AtlasIssueKey } from "../scene/types";
+import { AbyssBackdropCache } from "./atlas-abyss-bg";
 import { LabelLayerCache, StaticSceneCache } from "./atlas-canvas-cache";
 import {
   type ActiveFluidWave,
@@ -186,6 +187,8 @@ function useJellyCanvas(
   if (!staticCacheRef.current) staticCacheRef.current = new StaticSceneCache();
   const labelCacheRef = useRef<LabelLayerCache<PlacedFolderLabel> | null>(null);
   if (!labelCacheRef.current) labelCacheRef.current = new LabelLayerCache<PlacedFolderLabel>();
+  const abyssBgRef = useRef<AbyssBackdropCache | null>(null);
+  if (!abyssBgRef.current) abyssBgRef.current = new AbyssBackdropCache();
   const cameraMovingRef = useRef(false);
   const settleTimerRef = useRef<number | null>(null);
   const latestRef = useRef({ palette, size, state });
@@ -273,6 +276,7 @@ function useJellyCanvas(
             ? (staticCacheRef.current ?? undefined)
             : undefined,
         labelCache: labelCacheRef.current ?? undefined,
+        abyssBg: abyssBgRef.current ?? undefined,
         cacheKey,
         cameraMoving: cameraMovingRef.current,
         dpr,
