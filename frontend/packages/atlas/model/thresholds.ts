@@ -14,16 +14,16 @@ export interface AtlasThresholds {
 }
 
 export const DEFAULT_ATLAS_THRESHOLDS: AtlasThresholds = {
-  large_file_loc: 1000,
-  long_function_loc: 350,
-  complex_function_branches: 55,
-  deep_nesting_depth: 6,
+  large_file_loc: 650,
+  long_function_loc: 150,
+  complex_function_branches: 25,
+  deep_nesting_depth: 5,
   many_params_count: 6,
-  hotspot_min_score: 300,
+  hotspot_min_score: 100,
   ignore_routes: ["/health"],
-  untested_threshold: 500,
-  unused_code_threshold: 100,
-  outdated_threshold: 100,
+  untested_threshold: 200,
+  unused_code_threshold: 40,
+  outdated_threshold: 40,
 };
 
 export function resolveAtlasThresholds(snapshot: AtlasSnapshot): AtlasThresholds {

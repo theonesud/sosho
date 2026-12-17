@@ -37,8 +37,8 @@ describe("applyAtlasThresholds", () => {
   it("filters complexity, hotspots, ignored routes, and overview items below defaults", () => {
     const raw = makeSnapshot({
       complexity: [
-        { issue: "large_file", lang: "ts", file: "a.ts", line: 1, name: "a.ts", value: 999 },
-        { issue: "large_file", lang: "ts", file: "b.ts", line: 1, name: "b.ts", value: 1000 },
+        { issue: "large_file", lang: "ts", file: "a.ts", line: 1, name: "a.ts", value: 649 },
+        { issue: "large_file", lang: "ts", file: "b.ts", line: 1, name: "b.ts", value: 650 },
         { issue: "complex_function", lang: "py", file: "c.py", line: 5, name: "fn", value: 20 },
       ],
       hotspots: [
@@ -50,7 +50,7 @@ describe("applyAtlasThresholds", () => {
           fan_out: 1,
           violations: 0,
           cov_hits: 0,
-          score: 286,
+          score: 95,
         },
         {
           path: "b.ts",
@@ -60,14 +60,14 @@ describe("applyAtlasThresholds", () => {
           fan_out: 3,
           violations: 1,
           cov_hits: 0,
-          score: 310,
+          score: 120,
         },
       ],
       api_drift: [
         { issue: "orphan_endpoint", method: "GET", path_norm: "/health", file: "h.py", line: 1 },
         { issue: "orphan_endpoint", method: "GET", path_norm: "/users", file: "u.py", line: 2 },
       ],
-      untested: Array.from({ length: 475 }, (_, i) => ({
+      untested: Array.from({ length: 150 }, (_, i) => ({
         lang: "py",
         kind: "function",
         name: `f${i}`,
@@ -109,7 +109,7 @@ describe("applyAtlasThresholds", () => {
         file: "a.py",
         line: i + 1,
       })),
-      dead_symbols: Array.from({ length: 60 }, (_, i) => ({
+      dead_symbols: Array.from({ length: 25 }, (_, i) => ({
         lang: "py",
         kind: "function",
         name: `d${i}`,
@@ -117,7 +117,7 @@ describe("applyAtlasThresholds", () => {
         line: i + 1,
         symbol: `s${i}`,
       })),
-      test_only: Array.from({ length: 40 }, (_, i) => ({
+      test_only: Array.from({ length: 15 }, (_, i) => ({
         lang: "py",
         kind: "function",
         name: `t${i}`,
@@ -128,8 +128,8 @@ describe("applyAtlasThresholds", () => {
 
     const filtered = applyAtlasThresholds(raw);
     expect(filtered.untested).toHaveLength(DEFAULT_ATLAS_THRESHOLDS.untested_threshold);
-    expect(filtered.dead_symbols).toHaveLength(60);
-    expect(filtered.test_only).toHaveLength(40);
+    expect(filtered.dead_symbols).toHaveLength(25);
+    expect(filtered.test_only).toHaveLength(15);
   });
 
   it("respects per-repo overrides in meta.thresholds", () => {
