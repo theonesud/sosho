@@ -4,7 +4,7 @@ from pathlib import Path
 import duckdb
 import typer
 
-from atlas.config import load_config
+from atlas.config import load_config, load_ui_threshold_overrides
 from atlas.db import connect, reset
 from atlas.export_ui import UiExportOptions, export_ui_snapshot
 from atlas.ingest import (
@@ -86,6 +86,7 @@ def sync_db(
             git=git_info.model_dump() if git_info is not None else None,
             hotspot_min_score=config.hotspot_min_score,
             ignore_routes=config.ignore_routes,
+            thresholds=load_ui_threshold_overrides(root),
         ),
     )
     if echo:

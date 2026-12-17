@@ -9,11 +9,25 @@ export const atlasGitInfoSchema = z.object({
   dirty: z.boolean(),
 });
 
+export const atlasThresholdsSchema = z.object({
+  large_file_loc: z.number().optional(),
+  long_function_loc: z.number().optional(),
+  complex_function_branches: z.number().optional(),
+  deep_nesting_depth: z.number().optional(),
+  many_params_count: z.number().optional(),
+  hotspot_min_score: z.number().optional(),
+  ignore_routes: z.array(z.string()).optional(),
+  untested_threshold: z.number().optional(),
+  unused_code_threshold: z.number().optional(),
+  outdated_threshold: z.number().optional(),
+});
+
 export const atlasMetaSchema = z.object({
   generated_at: z.string(),
   deep: z.boolean(),
   repo_name: z.string().optional(),
   git: atlasGitInfoSchema.optional(),
+  thresholds: atlasThresholdsSchema.optional(),
   counts: z.record(z.string(), z.number()),
 });
 
@@ -312,5 +326,6 @@ export type AtlasTypeDrift = z.infer<typeof atlasTypeDriftSchema>;
 export type AtlasHotspot = z.infer<typeof atlasHotspotSchema>;
 export type AtlasSymbolEdge = z.infer<typeof atlasSymbolEdgeSchema>;
 export type AtlasGitInfo = z.infer<typeof atlasGitInfoSchema>;
+export type AtlasThresholdsOverrides = z.infer<typeof atlasThresholdsSchema>;
 export type AtlasCommitEntry = z.infer<typeof atlasCommitEntrySchema>;
 export type AtlasRepo = z.infer<typeof atlasRepoSchema>;

@@ -15,6 +15,7 @@ class UiExportOptions:
     git: dict[str, object] | None = None
     hotspot_min_score: float = 0.0
     ignore_routes: tuple[str, ...] = ()
+    thresholds: dict[str, object] | None = None
 
 
 def _rows(con: duckdb.DuckDBPyConnection, sql: str, keys: tuple[str, ...]) -> list[dict[str, Any]]:
@@ -287,6 +288,8 @@ def build_ui_snapshot(
         meta["repo_name"] = repo_name
     if opts.git is not None:
         meta["git"] = opts.git
+    if opts.thresholds:
+        meta["thresholds"] = opts.thresholds
     return {
         "meta": meta,
         "units": _units(con),

@@ -38,6 +38,9 @@ class Config:
     large_file_loc: int = 400
     hotspot_min_score: float = 0.0
     ignore_routes: tuple[str, ...] = ()
+    untested_threshold: int | None = None
+    unused_code_threshold: int | None = None
+    outdated_threshold: int | None = None
     ruff_config: str | None = None
     openapi_app: str | None = None
     openapi_out: str | None = None
@@ -63,9 +66,26 @@ class ConfigFile(BaseModel):
     large_file_loc: int | None = None
     hotspot_min_score: float | None = None
     ignore_routes: tuple[str, ...] | None = None
+    untested_threshold: int | None = None
+    unused_code_threshold: int | None = None
+    outdated_threshold: int | None = None
     ruff_config: str | None = None
     openapi_app: str | None = None
     openapi_out: str | None = None
+
+
+UI_THRESHOLD_KEYS = (
+    "large_file_loc",
+    "long_function_loc",
+    "complex_function_branches",
+    "deep_nesting_depth",
+    "many_params_count",
+    "hotspot_min_score",
+    "ignore_routes",
+    "untested_threshold",
+    "unused_code_threshold",
+    "outdated_threshold",
+)
 
 
 def load_config(root: Path) -> Config:
@@ -75,3 +95,21 @@ def load_config(root: Path) -> Config:
     with path.open("rb") as handle:
         data = ConfigFile.model_validate(tomllib.load(handle))
     return replace(Config(), **data.model_dump(exclude_none=True))
+
+
+def load_ui_threshold_overrides(root: Path) -> dict[str, object]:
+    path = root / "atlas.toml"
+    if not path.is_file():
+        return {}
+    with path.open("rb") as handle:
+        parsed = ConfigFile.model_validate(tomllib.load(handle))
+    overrides: dict[str, object] = {}
+    for key in UI_THRESHOLD_KEYS:
+        if key == "ignore_routes":
+            if parsed.ignore_routes is not None:
+                overrides[key] = list(parsed.ignore_routes)
+            continue
+        value = getattr(parsed, key)
+        if value is not None:
+            overrides[key] = value
+    return overrides

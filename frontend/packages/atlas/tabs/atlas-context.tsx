@@ -26,6 +26,7 @@ import {
   type OverviewGroupKey,
 } from "../model/business-copy";
 import type { AtlasCommitEntry, AtlasRepo, AtlasSnapshot } from "../model/schema";
+import { applyAtlasThresholds } from "../model/thresholds";
 import type { AtlasIssueKey } from "../scene/types";
 
 export type AtlasLoadState =
@@ -138,8 +139,9 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
       ? fetchAtlasCommitSnapshot(activeCommitSha, activeRepoId)
       : fetchAtlasSnapshot(activeRepoId);
     loader
-      .then((snapshot) => {
+      .then((raw) => {
         if (!active) return;
+        const snapshot = applyAtlasThresholds(raw);
         snapshotCacheRef.current.set(cacheKey, snapshot);
         setActionError(null);
         setSwitchingCommit(false);
@@ -173,8 +175,9 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
     }
     let active = true;
     fetchAtlasCommitSnapshot(compareCommitSha, activeRepoId)
-      .then((snap) => {
+      .then((raw) => {
         if (!active) return;
+        const snap = applyAtlasThresholds(raw);
         snapshotCacheRef.current.set(cacheKey, snap);
         setCompareSnapshot(snap);
       })
@@ -200,7 +203,8 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
     setRefreshing(true);
     setActionError(null);
     void refreshAtlasSnapshot(activeRepoId)
-      .then((snapshot) => {
+      .then((raw) => {
+        const snapshot = applyAtlasThresholds(raw);
         snapshotCacheRef.current.set(`${activeRepoId ?? "default"}:head`, snapshot);
         setActiveCommitSha(null);
         setState({ kind: "ready", snapshot });

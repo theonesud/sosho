@@ -88,3 +88,28 @@ def test_export_ui_snapshot_writes_atomic_json(tmp_path: Path) -> None:
             "count": 1,
         }
     ]
+
+
+def test_export_ui_snapshot_emits_threshold_overrides(tmp_path: Path) -> None:
+    con = connect(tmp_path / "world.duckdb")
+    try:
+        reset(con)
+        plain = export_ui_snapshot(con, tmp_path / "plain", deep=False)
+        with_thresholds = export_ui_snapshot(
+            con,
+            tmp_path / "with-thresholds",
+            deep=False,
+            options=UiExportOptions(
+                thresholds={"untested_threshold": 500, "ignore_routes": ["/health"]}
+            ),
+        )
+    finally:
+        con.close()
+
+    plain_payload = json.loads(plain.read_text(encoding="utf-8"))
+    assert "thresholds" not in plain_payload["meta"]
+    custom_payload = json.loads(with_thresholds.read_text(encoding="utf-8"))
+    assert custom_payload["meta"]["thresholds"] == {
+        "untested_threshold": 500,
+        "ignore_routes": ["/health"],
+    }
