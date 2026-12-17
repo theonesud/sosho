@@ -87,11 +87,13 @@ def _parsed(raw: JsonValue, workflow_id: str | None = None) -> Workflow | list[P
     return parse_workflow(_with_id(raw, workflow_id))
 
 
-async def _summary(workflow_id: str) -> WorkflowSummary:
-    found = await asyncio.to_thread(engine_context.current().workflows.get, workflow_id)
+async def _summary(workflow_id: str) -> WorkflowListItem:
+    context = engine_context.current()
+    found = await asyncio.to_thread(context.workflows.get, workflow_id)
     if found is None:
         raise NotFoundError(f"Workflow {workflow_id} was not found.")
-    return found
+    waiting = await asyncio.to_thread(context.store.waiting_counts)
+    return WorkflowListItem(**found.model_dump(), waiting_runs=waiting.get(found.id, 0))
 
 
 @router.get("/workflows")
@@ -106,7 +108,7 @@ async def list_workflows() -> list[WorkflowListItem]:
 
 
 @router.post("/workflows", status_code=201)
-async def create_workflow(body: WorkflowCreate) -> WorkflowSummary:
+async def create_workflow(body: WorkflowCreate) -> WorkflowListItem:
     if body.workflow is None:
         first = seed_workflow(body.id)
     else:
@@ -124,12 +126,12 @@ async def create_workflow(body: WorkflowCreate) -> WorkflowSummary:
 
 
 @router.get("/workflows/{workflow_id}")
-async def get_workflow(workflow_id: str) -> WorkflowSummary:
+async def get_workflow(workflow_id: str) -> WorkflowListItem:
     return await _summary(workflow_id)
 
 
 @router.patch("/workflows/{workflow_id}")
-async def rename_workflow(workflow_id: str, body: WorkflowRename) -> WorkflowSummary:
+async def rename_workflow(workflow_id: str, body: WorkflowRename) -> WorkflowListItem:
     renamed = await asyncio.to_thread(
         engine_context.current().workflows.rename, workflow_id, body.name
     )

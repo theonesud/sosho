@@ -20,7 +20,7 @@ from runner_support import wire
 from steps_names import agent, research_workflow
 
 from backend.database.workflow.records import RunRecord
-from backend.database.workflow.versions import WorkflowRepo, WorkflowSummary
+from backend.database.workflow.versions import WorkflowRepo
 from backend.packages.workflow.domain.nodes import ScheduleMethod, WebhookMethod
 from backend.packages.workflow.engine import context as engine_context
 from backend.packages.workflow.engine import tick
@@ -30,7 +30,7 @@ from backend.packages.workflow.library.roles import Role
 from backend.packages.workflow.services.catalog import Skill
 from backend.packages.workflow.services.checking import Checked
 from backend.routes.workflow.runs import RunRef
-from backend.routes.workflow.workflows import SaveResponse, VersionOut
+from backend.routes.workflow.workflows import SaveResponse, VersionOut, WorkflowListItem
 
 MINUTE = datetime(2026, 12, 4, 4, 30, tzinfo=UTC)
 LIBRARY = TypeAdapter(list[LibraryItem])
@@ -127,7 +127,7 @@ def save_conflict_problems_and_check(client: TestClient) -> None:
     stamps = [datetime.fromisoformat(row["created_at"]) for row in listed]
     assert stamps == sorted(stamps)
     assert (
-        WorkflowSummary.model_validate(
+        WorkflowListItem.model_validate(
             client.get("/api/workflow/workflows/alpha").json()
         ).latest_version
         == 1
