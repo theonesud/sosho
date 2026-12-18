@@ -3,6 +3,7 @@ from pathlib import Path
 
 from atlas.cli import app
 from atlas.db import connect
+from atlas.ingest.scip_symbol import describe
 from atlas.ingest.shell import run_result
 from repo_copy import copy_repo
 from typer.testing import CliRunner
@@ -113,3 +114,11 @@ def test_symbols_auto_detect_root_python_project(tmp_path: Path) -> None:
     ui_payload = json.loads((data / "ui.json").read_text(encoding="utf-8"))
     assert len(ui_payload["symbols"]) > 0
     assert (data / "snapshots" / sha / "ui.json").is_file()
+
+
+def test_describe_backtick_param_with_parens() -> None:
+    symbol = (
+        "scip-typescript npm pkg 1.0 "
+        "src/A.tsx/UsageBar().(`{ a, /* (note ``x``) */ b = 1 }`)typeLiteral10:a."
+    )
+    assert describe(symbol, 0) == ("attribute", "a")

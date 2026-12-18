@@ -34,6 +34,14 @@ def read_name(text: str, pos: int) -> tuple[str, int]:
 
 
 def closing(text: str, pos: int, close: str) -> tuple[str, int]:
+    if pos < len(text) and text[pos] == "`":
+        name, next_pos = read_name(text, pos)
+        if next_pos < len(text) and text[next_pos] == close:
+            return name, next_pos + 1
+        end = text.find(close, next_pos)
+        if end < 0:
+            raise ValueError(f"unterminated descriptor in SCIP symbol: {text}")
+        return text[pos:end], end + 1
     end = text.find(close, pos)
     if end < 0:
         raise ValueError(f"unterminated descriptor in SCIP symbol: {text}")
