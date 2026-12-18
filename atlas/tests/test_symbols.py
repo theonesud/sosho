@@ -1,7 +1,9 @@
+import json
 from pathlib import Path
 
 from atlas.cli import app
 from atlas.db import connect
+from atlas.ingest.shell import run_result
 from repo_copy import copy_repo
 from typer.testing import CliRunner
 
@@ -87,3 +89,27 @@ def test_symbols_journey(tmp_path: Path) -> None:
         assert excluded == []
     finally:
         con.close()
+
+
+def test_symbols_auto_detect_root_python_project(tmp_path: Path) -> None:
+    repo = tmp_path / "ext_repo"
+    (repo / "src" / "pkg").mkdir(parents=True)
+    (repo / "pyproject.toml").write_text('[project]\nname = "ext"\n', encoding="utf-8")
+    (repo / "src" / "pkg" / "__init__.py").write_text("", encoding="utf-8")
+    (repo / "src" / "pkg" / "app.py").write_text(
+        "def used_fn() -> int:\n    return 1\n\ndef unused_fn() -> int:\n    return used_fn()\n",
+        encoding="utf-8",
+    )
+    run_result(["git", "init"], repo)
+    run_result(["git", "config", "user.email", "t@example.com"], repo)
+    run_result(["git", "config", "user.name", "Test"], repo)
+    run_result(["git", "add", "."], repo)
+    run_result(["git", "commit", "-m", "init"], repo)
+    sha = run_result(["git", "rev-parse", "HEAD"], repo).stdout.strip()
+
+    data = tmp_path / ".atlas"
+    res = CliRunner().invoke(app, ["sync", "--deep", "--root", str(repo), "--data", str(data)])
+    assert res.exit_code == 0, res.output
+    ui_payload = json.loads((data / "ui.json").read_text(encoding="utf-8"))
+    assert len(ui_payload["symbols"]) > 0
+    assert (data / "snapshots" / sha / "ui.json").is_file()

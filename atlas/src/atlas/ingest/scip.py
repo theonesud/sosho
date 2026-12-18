@@ -191,23 +191,81 @@ def load(path: Path, lang: str) -> list[scip_proto.Document]:
     return docs
 
 
+def _scip_slug(project: str) -> str:
+    return "root" if project == "." else project.replace("/", "_")
+
+
+def _prune_nested(dirs: list[str]) -> tuple[str, ...]:
+    kept: list[str] = []
+    for d in sorted(dirs, key=lambda item: (len(item.split("/")), item)):
+        if "." in kept or any(d.startswith(f"{parent}/") for parent in kept):
+            continue
+        kept.append(d)
+    return tuple(kept)
+
+
+def detect_py_projects(
+    root: Path, config: Config, tracked: list[str]
+) -> tuple[tuple[str, ...], bool]:
+    if config.py_projects:
+        return config.py_projects, False
+    py_files = [f for f in tracked if f.endswith(".py") and not is_excluded(f, config)]
+    if not py_files:
+        return (), True
+    if (root / "pyproject.toml").is_file() or (root / "setup.py").is_file():
+        return (".",), True
+    candidates: list[str] = []
+    for rel in tracked:
+        if is_excluded(rel, config) or Path(rel).name != "pyproject.toml":
+            continue
+        parent = Path(rel).parent.as_posix()
+        if any(f.startswith(f"{parent}/") for f in py_files):
+            candidates.append(parent)
+    return (_prune_nested(candidates) if candidates else (".",)), True
+
+
+def detect_ts_projects(config: Config, tracked: list[str]) -> tuple[tuple[str, ...], bool]:
+    if config.ts_projects:
+        return config.ts_projects, False
+    ts_files = [
+        f
+        for f in tracked
+        if f.endswith((".ts", ".tsx")) and not f.endswith(".d.ts") and not is_excluded(f, config)
+    ]
+    if not ts_files:
+        return (), True
+    candidates: list[str] = []
+    for rel in tracked:
+        if is_excluded(rel, config) or Path(rel).name != "tsconfig.json":
+            continue
+        parent = Path(rel).parent.as_posix()
+        if parent == "." or any(f.startswith(f"{parent}/") for f in ts_files):
+            candidates.append(parent)
+    return _prune_nested(candidates), True
+
+
 def site_packages(root: Path, project: str) -> list[str]:
-    found = sorted((root / project / ".venv" / "lib").glob("python*/site-packages"))
+    base = root if project == "." else root / project
+    found = sorted((base / ".venv" / "lib").glob("python*/site-packages"))
     return ["--site-packages-path", str(found[0])] if found else []
 
 
 def index_python(root: Path, project: str, out: Path, tracked: list[str]) -> None:
     if not PYREFLY.is_file():
         raise RuntimeError("pyrefly not found. Run: uv sync --project atlas")
-    if not (root / project).is_dir():
+    project_dir = root if project == "." else root / project
+    if not project_dir.is_dir():
         raise RuntimeError(f"{project} not found. Fix py_projects in atlas.toml.")
     out.unlink(missing_ok=True)
-    files = [f for f in tracked if f.startswith(f"{project}/") and f.endswith(".py")]
+    files = [
+        f for f in tracked if f.endswith(".py") and (project == "." or f.startswith(f"{project}/"))
+    ]
     if not files:
         raise RuntimeError(f"{project} has no tracked .py files. Fix py_projects in atlas.toml.")
+    project_name = root.name if project == "." else project
     args = [str(PYREFLY), "check", *files, "--search-path", ".", "--skip-interpreter-query"]
     args += site_packages(root, project)
-    args += ["--report-scip", str(out), "--report-scip-project-name", project]
+    args += ["--report-scip", str(out), "--report-scip-project-name", project_name]
     args += ["--relative-to", "."]
     res = run_result(args, root)
     if res.returncode != 0 and (not out.is_file() or out.stat().st_size == 0):
@@ -219,11 +277,12 @@ def index_python(root: Path, project: str, out: Path, tracked: list[str]) -> Non
 def index_typescript(root: Path, project: str, out: Path) -> None:
     if not SCIP_TS.is_file():
         raise RuntimeError("scip-typescript not found. Run: pnpm --dir atlas install")
-    if not (root / project / "tsconfig.json").is_file():
+    project_dir = root if project == "." else root / project
+    if not (project_dir / "tsconfig.json").is_file():
         raise RuntimeError(f"{project}/tsconfig.json not found. Fix ts_projects in atlas.toml.")
     out.unlink(missing_ok=True)
     args = [str(SCIP_TS), "index", "--no-progress-bar", "--output", str(out)]
-    res = run_result([*args, "--cwd", str(root / project)], root)
+    res = run_result([*args, "--cwd", str(project_dir)], root)
     if res.returncode != 0 and (not out.is_file() or out.stat().st_size == 0):
         err = res.stderr.strip().splitlines()
         hint = f" ({err[-1]})" if err else ""
@@ -233,7 +292,7 @@ def index_typescript(root: Path, project: str, out: Path) -> None:
 def project_hash(root: Path, config: Config, project: str) -> str:
     digest = hashlib.sha256()
     for rel in walk_files(root, config, keep_paths=True):
-        if rel.startswith(f"{project}/"):
+        if project == "." or rel.startswith(f"{project}/"):
             digest.update(rel.encode() + b"\0")
             digest.update((root / rel).read_bytes() + b"\0")
     return digest.hexdigest()
@@ -298,38 +357,55 @@ def ingest(
     py_docs: list[scip_proto.Document] = []
     tracked = tracked_files(root)
     known = set(tracked)
-    for project in config.py_projects:
-        out = work / f"py-{project.replace('/', '_')}.scip"
+    tracked_py = [f for f in tracked if not is_excluded(f, config)]
+    py_projects, py_auto = detect_py_projects(root, config, tracked)
+    ts_projects, ts_auto = detect_ts_projects(config, tracked)
+    for project in py_projects:
+        out = work / f"py-{_scip_slug(project)}.scip"
         digest = project_hash(root, config, project)
-        notes.append(
-            gate.run(
-                f"py:{project}",
-                out,
-                digest,
-                lambda project=project, out=out: index_python(root, project, out, tracked),
+        try:
+            notes.append(
+                gate.run(
+                    f"py:{project}",
+                    out,
+                    digest,
+                    lambda project=project, out=out: index_python(root, project, out, tracked_py),
+                )
             )
-        )
-        py_docs += [d for d in load(out, "py") if d.path in known]
+            py_docs += [d for d in load(out, "py") if d.path in known]
+        except RuntimeError as err:
+            if not py_auto:
+                raise
+            notes.append(f"scip {project}: skipped ({err})")
     files = [d.path for d in py_docs if not is_excluded(d.path, config)]
     marks = exclusions.python_marks(root, files, routes)
     for doc in py_docs:
         document_rows(doc, Scope("py", "", config, marks, source_root=root), rows)
-    for project in config.ts_projects:
-        out = work / f"ts-{project.replace('/', '_')}.scip"
+    for project in ts_projects:
+        out = work / f"ts-{_scip_slug(project)}.scip"
         digest = project_hash(root, config, project)
-        notes.append(
-            gate.run(
-                f"ts:{project}",
-                out,
-                digest,
-                lambda project=project, out=out: index_typescript(root, project, out),
+        try:
+            notes.append(
+                gate.run(
+                    f"ts:{project}",
+                    out,
+                    digest,
+                    lambda project=project, out=out: index_typescript(root, project, out),
+                )
             )
-        )
-        for doc in load(out, "ts"):
-            if f"{project}/{doc.path}" not in known:
+            docs = load(out, "ts")
+        except RuntimeError as err:
+            if not ts_auto:
+                raise
+            notes.append(f"scip {project}: skipped ({err})")
+            continue
+        prefix = "" if project == "." else f"{project}/"
+        for doc in docs:
+            if f"{prefix}{doc.path}" not in known:
                 continue
+            project_root = root if project == "." else root / project
             document_rows(
-                doc, Scope("ts", f"{project}/", config, {}, root / project, source_root=root), rows
+                doc, Scope("ts", prefix, config, {}, project_root, source_root=root), rows
             )
     copy_rows(con, "symbols", rows.symbols)
     copy_rows(con, "symbol_refs", rows.refs)

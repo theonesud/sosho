@@ -39,41 +39,4 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-
-  .atlas-compare-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-2);
-    margin-top: var(--space-1);
-  }
-
-  .atlas-compare-select {
-    flex: 1;
-    min-width: 0;
-    padding: 2px var(--space-1);
-    border: 1px solid var(--border-1);
-    border-radius: var(--radius-1);
-    background: var(--surface-2);
-    color: var(--text-1);
-    font-size: var(--text-xs);
-  }
-
-  .atlas-delta-badge {
-    font-family: var(--font-mono);
-    font-size: var(--text-xs);
-    padding: 0 4px;
-    border-radius: var(--radius-1);
-    flex: none;
-  }
-
-  .atlas-delta-badge[data-delta="improved"] {
-    color: var(--ok);
-    background: color-mix(in srgb, var(--ok) 14%, transparent);
-  }
-
-  .atlas-delta-badge[data-delta="regressed"] {
-    color: var(--danger);
-    background: color-mix(in srgb, var(--danger) 14%, transparent);
-  }
 }

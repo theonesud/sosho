@@ -1,3 +1,4 @@
+import os
 import time
 from pathlib import Path
 
@@ -77,7 +78,7 @@ def sync_db(
     a11y_rows = accessibility.ingest(con, root, config)
     prod_rows = prod_errors.ingest(con, root, config, data)
     git_info = collect_git_info(root)
-    export_ui_snapshot(
+    ui_path = export_ui_snapshot(
         con,
         data,
         deep,
@@ -89,6 +90,13 @@ def sync_db(
             thresholds=load_ui_threshold_overrides(root),
         ),
     )
+    if git_info is not None:
+        snap_ui = data / "snapshots" / git_info.sha / "ui.json"
+        if not git_info.dirty or not snap_ui.is_file():
+            snap_ui.parent.mkdir(parents=True, exist_ok=True)
+            temp_ui = snap_ui.with_name("ui.json.tmp")
+            temp_ui.write_bytes(ui_path.read_bytes())
+            os.replace(temp_ui, snap_ui)
     if echo:
         _echo_summary(
             con,

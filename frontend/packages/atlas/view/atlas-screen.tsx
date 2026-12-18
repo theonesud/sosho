@@ -8,7 +8,7 @@ import { categoryByKey, overviewByKey } from "../model/business-copy";
 import { buildFindingsIndex } from "../model/findings-index";
 import { type AtlasRoute, isAtlasRoute } from "../model/route";
 import type { AtlasSnapshot } from "../model/schema";
-import { compareAtlasSnapshots, formatRelativeTime } from "../model/snapshot-diff";
+import { formatRelativeTime } from "../model/snapshot-diff";
 import {
   buildIssueStories,
   countOverviewIssues,
@@ -115,7 +115,6 @@ function AtlasReady({
     refresh,
     commits,
     activeCommitSha,
-    compareSnapshot,
     switchingCommit,
     selectCommit,
   } = useAtlas();
@@ -400,10 +399,6 @@ function AtlasReady({
     : activeCommitSha
       ? activeCommitSha.slice(0, 7)
       : null;
-  const compareDelta = useMemo(
-    () => (compareSnapshot ? compareAtlasSnapshots(snapshot, compareSnapshot).totalDelta : null),
-    [snapshot, compareSnapshot],
-  );
   const layoutKey = `${activeRepoId ?? "default"}:${tidyNonce}`;
 
   return (
@@ -422,7 +417,6 @@ function AtlasReady({
         refreshing={refreshing}
         onRefresh={refresh}
         activeCommitLabel={activeCommitLabel}
-        compareDelta={compareDelta}
         onSelectLatest={() => selectCommit(null)}
       />
       <AtlasCanvas
