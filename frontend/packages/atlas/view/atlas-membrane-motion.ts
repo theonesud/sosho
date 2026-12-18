@@ -549,6 +549,31 @@ export function buildWaveLookup(
   return map;
 }
 
+export function buildOverlayWaveLookup(
+  waves: readonly ActiveFluidWave[] | undefined,
+  index: GraphRenderIndex,
+): ReadonlyMap<string, CellJiggle> | null {
+  if (!waves || waves.length === 0) return null;
+  const map = new Map<string, CellJiggle>();
+  const ctx: WaveEvalContext = { index, waves };
+  for (const wave of waves) {
+    if (map.has(wave.targetId)) continue;
+    const hull = index.hullById.get(wave.targetId);
+    const node = index.nodeById.get(wave.targetId);
+    const center = hull
+      ? hull.center
+      : node
+        ? { x: node.rect.x + node.rect.width * 0.5, y: node.rect.y + node.rect.height * 0.5 }
+        : null;
+    if (!center) continue;
+    const size = hull ? hull.bounds.width : (node?.rect.width ?? 20);
+    const parentId = hull ? hull.parentId : (node?.parentId ?? null);
+    const jiggle = evaluateWaveForItem(wave.targetId, parentId, center, size, ctx);
+    if (jiggle) map.set(wave.targetId, jiggle);
+  }
+  return map.size > 0 ? map : null;
+}
+
 function appendScratchPath(ctx: CanvasRenderingContext2D, len: number): void {
   if (len >= 16) {
     ctx.moveTo(scratchX[0] ?? 0, scratchY[0] ?? 0);

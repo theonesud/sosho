@@ -18,10 +18,13 @@ import type {
 } from "../scene/types";
 import { type AbyssBackdropCache, drawAbyssParticles } from "./atlas-abyss-bg";
 import { getHullPath, type LabelLayerCache, type StaticSceneCache } from "./atlas-canvas-cache";
+import { drawScreenLabels, type PlacedFolderLabel } from "./atlas-canvas-labels";
+import { LARGE_GRAPH_HULL_THRESHOLD } from "./atlas-canvas-perf";
 import {
   type CanvasPalette,
   drawBatchedLod,
   drawBatchedNuclei,
+  drawBatchedSymbols,
   drawEdgeRoleTag,
   drawEdgeVisual,
   drawFileNucleus,
@@ -31,18 +34,21 @@ import {
   drawSymbolShape,
   flexEdgeCurve,
   type HullEntry,
-  LabelPlacer,
   readCanvasPalette,
+  type SymbolDrawEntry,
 } from "./atlas-canvas-visuals";
 import {
+  type BatchedCellIssueItem,
+  type BatchedGlowItem,
+  drawBatchedCellIssues,
+  drawBatchedGlows,
   issueColorRgb,
   issueMotionBreath,
   primaryIssueKind,
-  stampCellIssue,
-  stampConnectionGlow,
 } from "./atlas-issue-stamps";
 import {
   type ActiveFluidWave,
+  buildOverlayWaveLookup,
   buildWaveLookup,
   type CellJiggle,
   type MembraneBreath,
@@ -55,6 +61,7 @@ export {
   type ActiveFluidWave,
   type CanvasPalette,
   type CellJiggle,
+  type PlacedFolderLabel,
   readCanvasPalette,
   scaleForZoom,
 };
@@ -83,6 +90,7 @@ export interface DrawState {
   readonly labelCache?: LabelLayerCache<PlacedFolderLabel> | undefined;
   readonly abyssBg?: AbyssBackdropCache | undefined;
   readonly cacheKey?: string | undefined;
+  readonly labelCacheKey?: string | undefined;
   readonly cameraMoving?: boolean | undefined;
   readonly dpr?: number | undefined;
 }
@@ -125,16 +133,6 @@ function wireStroke(
   const width = 1.4 + Math.min(1.8, Math.log2(edge.count ?? 1) * 0.5);
   const color = edge.severity === "danger" ? palette.statusFailed : palette.statusWaiting;
   return { color, width, alpha: edge.severity === "danger" ? 0.92 : 0.88 };
-}
-
-function fitText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
-  if (maxWidth <= 8) return "";
-  if (ctx.measureText(text).width <= maxWidth) return text;
-  let end = text.length;
-  while (end > 1 && ctx.measureText(`${text.slice(0, end)}...`).width > maxWidth) {
-    end -= 1;
-  }
-  return `${text.slice(0, end)}...`;
 }
 
 function addAncestors(id: string, index: GraphRenderIndex, active: Set<string>): void {
@@ -302,6 +300,7 @@ function drawIssueStamps(
   alphaScale: number,
 ): void {
   const time = state.motionTime ?? 0;
+  const items: BatchedCellIssueItem[] = [];
   for (const e of entries) {
     if (e.hull.kind !== "file") continue;
     const node = state.index.nodeById.get(e.hull.id);
@@ -320,8 +319,17 @@ function drawIssueStamps(
       (e.jiggle ? e.jiggle.dy * 1.4 + e.jiggle.nucleusLagY : 0);
     const r = minSpan * 0.68;
     const fade = (e.isActive ? 1 : 0.28) * e.zoomFade * alphaScale;
-    stampCellIssue(ctx, kind, cx, cy, r, time, seed, node?.hotspotScore ?? 20, fade);
+    items.push({
+      kind,
+      x: cx,
+      y: cy,
+      radius: r,
+      seed,
+      score: node?.hotspotScore ?? 20,
+      alphaScale: fade,
+    });
   }
+  drawBatchedCellIssues(ctx, items, time);
 }
 
 function hullVisibilityAlpha(hull: AtlasHull, state: DrawState, scale: AtlasZoomScale): number {
@@ -402,12 +410,20 @@ function drawHulls(
   }
 
   drawBatchedLod(ctx, lodFolders, lodFiles, state.view.k);
+  const lodGlows: BatchedGlowItem[] = [];
   for (const h of lodFiles) {
     const kind = primaryIssueKind(state.index.nodeById.get(h.id), state.activeIssues);
     if (!kind) continue;
     const r = Math.max(4, Math.min(h.bounds.width, h.bounds.height) * 0.72);
-    stampConnectionGlow(ctx, issueColorRgb(kind), h.center.x, h.center.y, r, 0.72);
+    lodGlows.push({
+      rgb: issueColorRgb(kind),
+      x: h.center.x,
+      y: h.center.y,
+      radius: r,
+      alpha: 0.72,
+    });
   }
+  drawBatchedGlows(ctx, lodGlows);
   ctx.globalAlpha = 1;
   const invK = 1 / Math.max(0.15, state.view.k);
   drawHullBatch(
@@ -552,70 +568,6 @@ function symbolZoomFade(node: AtlasGraphNode, index: GraphRenderIndex, k: number
   return isTop ? zoomAlpha(k, 0.36, 0.52) : zoomAlpha(k, 0.76, 0.92);
 }
 
-interface SymbolDrawEntry {
-  readonly node: AtlasGraphNode;
-  readonly cx: number;
-  readonly cy: number;
-  readonly r: number;
-  readonly jiggle: CellJiggle | undefined;
-  readonly isSelected: boolean;
-  readonly isSoft: boolean;
-  readonly isActive: boolean;
-  readonly fade: number;
-}
-
-function drawBatchedSymbols(
-  ctx: CanvasRenderingContext2D,
-  entries: readonly SymbolDrawEntry[],
-  viewK: number,
-  invK: number,
-): void {
-  if (entries.length === 0) return;
-  ctx.globalAlpha = 1;
-  ctx.beginPath();
-  for (const e of entries) {
-    const cx = e.cx + (e.jiggle ? e.jiggle.dx : 0);
-    const cy = e.cy + (e.jiggle ? e.jiggle.dy : 0);
-    const rx = e.jiggle ? Math.max(1, e.r * e.jiggle.sx) : e.r;
-    const ry = e.jiggle ? Math.max(1, e.r * e.jiggle.sy) : e.r;
-    ctx.moveTo(cx + rx, cy);
-    if (e.jiggle) ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
-    else ctx.arc(cx, cy, rx, 0, Math.PI * 2);
-  }
-  ctx.fillStyle = NEUTRAL_FILL;
-  ctx.fill();
-  ctx.strokeStyle = "rgba(148, 232, 246, 0.54)";
-  ctx.lineWidth = 1.25;
-  ctx.stroke();
-
-  ctx.globalAlpha = 0.23;
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.9)";
-  ctx.lineWidth = Math.max(0.8, 0.95 * invK);
-  ctx.beginPath();
-  for (const e of entries) {
-    if (e.node.kind !== "type" || e.r * viewK < 4.5) continue;
-    const ox = e.cx + (e.jiggle ? e.jiggle.dx + e.jiggle.nucleusLagX * 0.5 : 0);
-    const oy = e.cy + (e.jiggle ? e.jiggle.dy + e.jiggle.nucleusLagY * 0.5 : 0);
-    const ir = Math.max(1.5, e.r * 0.55);
-    ctx.moveTo(ox + ir, oy);
-    ctx.arc(ox, oy, ir, 0, Math.PI * 2);
-  }
-  ctx.stroke();
-
-  ctx.globalAlpha = 0.2;
-  ctx.fillStyle = "rgba(255, 255, 255, 0.9)";
-  ctx.beginPath();
-  for (const e of entries) {
-    if (e.node.kind !== "function" || e.r * viewK < 4.5) continue;
-    const ox = e.cx + (e.jiggle ? e.jiggle.dx + e.jiggle.nucleusLagX * 0.5 : 0);
-    const oy = e.cy + (e.jiggle ? e.jiggle.dy + e.jiggle.nucleusLagY * 0.5 : 0);
-    const ir = Math.max(1.2, e.r * 0.34);
-    ctx.moveTo(ox + ir, oy);
-    ctx.arc(ox, oy, ir, 0, Math.PI * 2);
-  }
-  ctx.fill();
-}
-
 function drawSymbols(
   ctx: CanvasRenderingContext2D,
   state: DrawState,
@@ -654,15 +606,22 @@ function drawSymbols(
   }
 
   drawBatchedSymbols(ctx, normalFull, state.view.k, invK);
+  const symbolGlows: BatchedGlowItem[] = [];
   for (const e of [...normalFull, ...special]) {
     if (e.r * state.view.k < 6) continue;
     const kind = primaryIssueKind(e.node, state.activeIssues);
     if (!kind) continue;
     const ox = e.cx + (e.jiggle ? e.jiggle.dx : 0);
     const oy = e.cy + (e.jiggle ? e.jiggle.dy : 0);
-    ctx.globalAlpha = (e.isActive ? 1 : 0.28) * e.fade;
-    stampConnectionGlow(ctx, issueColorRgb(kind), ox, oy, e.r * 2.4, 0.82);
+    symbolGlows.push({
+      rgb: issueColorRgb(kind),
+      x: ox,
+      y: oy,
+      radius: e.r * 2.4,
+      alpha: (e.isActive ? 1 : 0.28) * e.fade * 0.82,
+    });
   }
+  drawBatchedGlows(ctx, symbolGlows);
   for (const e of special) {
     ctx.globalAlpha = (e.isActive ? 1 : 0.28) * e.fade;
     drawSymbolShape(ctx, e.cx, e.cy, e.r, e.jiggle);
@@ -677,224 +636,73 @@ function drawSymbols(
   ctx.globalAlpha = 1;
 }
 
-export interface PlacedFolderLabel {
-  readonly id: string;
-  readonly rect: Rect;
-  readonly bounds: Rect;
-}
-
-function drawLabelPill(
+function drawInteractiveOverlay(
   ctx: CanvasRenderingContext2D,
-  placer: LabelPlacer,
-  text: string,
-  sx: number,
-  sy: number,
-  font: string,
-  color: string,
-  align: "center" | "left",
-  widthLimit: number,
-  skipDraw = false,
-): Rect | null {
-  ctx.font = font;
-  const display = fitText(ctx, text, widthLimit);
-  if (!display) return null;
-  const w = ctx.measureText(display).width + 10;
-  const h = 18;
-  const rx = align === "center" ? sx - w / 2 : sx;
-  const ry = sy - h / 2;
-  if (!placer.tryPlace(rx, ry, w, h)) return null;
-
-  if (!skipDraw) {
-    ctx.fillStyle = "oklch(0.145 0.006 260 / 0.86)";
-    ctx.beginPath();
-    ctx.roundRect(rx, ry, w, h, 4);
-    ctx.fill();
-    ctx.fillStyle = color;
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
-    ctx.fillText(display, rx + 5, sy);
-  }
-  return { x: rx, y: ry, width: w, height: h };
-}
-
-function inScreenViewport(sx: number, sy: number, width: number, height: number): boolean {
-  return sx >= -80 && sx <= width + 80 && sy >= -40 && sy <= height + 40;
-}
-
-function drawFolderLabels(
-  ctx: CanvasRenderingContext2D,
-  placer: LabelPlacer,
   state: DrawState,
   spotlight: ReadonlySet<string> | null,
   scale: AtlasZoomScale,
-): PlacedFolderLabel[] {
-  const { index, view, width, height, palette, selectedNodeId, hoveredNodeId } = state;
-  const maxDepth = scale === "overview" ? 1 : scale === "mid" ? 4 : 99;
-  const placedLabels: PlacedFolderLabel[] = [];
-  const sortedHulls = [...index.folderHulls].sort((a, b) => (a.depth ?? 1) - (b.depth ?? 1));
-  for (const hull of sortedHulls) {
-    const depth = hull.depth ?? 1;
-    const isHovered = hull.id === hoveredNodeId;
-    const isFocused = hull.id === selectedNodeId;
-    if (depth === 0 && scale === "overview" && !isFocused) continue;
-    if (depth > maxDepth && !isFocused) continue;
-    const isActive = spotlight === null || spotlight.has(hull.id);
-    const faintDim = !isActive && !isFocused && depth === 1;
-    if (!isActive && !isFocused && !faintDim) continue;
-    const sx = view.x + (scale === "overview" ? hull.center.x : hull.bounds.x + 8) * view.k;
-    const sy = view.y + hull.bounds.y * view.k - 10;
-    if (!inScreenViewport(sx, sy, width, height)) continue;
-    const font =
-      depth === 0
-        ? "700 14px Inter, sans-serif"
-        : depth === 1
-          ? "600 13px Inter, sans-serif"
-          : "600 11px Inter, sans-serif";
-    if (faintDim) ctx.globalAlpha = 0.35;
-    const rect = drawLabelPill(
-      ctx,
-      placer,
-      hull.title,
-      sx,
-      sy,
-      font,
-      palette.text1,
-      scale === "overview" ? "center" : "left",
-      220,
-      isHovered,
-    );
-    if (faintDim) ctx.globalAlpha = 1;
-    if (rect) placedLabels.push({ id: hull.id, rect, bounds: hull.bounds });
-  }
-  return placedLabels;
-}
-
-function drawFileLabels(
-  ctx: CanvasRenderingContext2D,
-  placer: LabelPlacer,
-  state: DrawState,
-  spotlight: ReadonlySet<string> | null,
+  vp: WorldViewport,
 ): void {
-  const { index, view, width, height, palette, selectedNodeId, hoveredNodeId } = state;
-  const visibleFiles: { hull: (typeof index.fileHulls)[number]; sx: number; sy: number }[] = [];
-  for (const hull of index.fileHulls) {
-    if (hull.id === hoveredNodeId) continue;
-    const isFocused = hull.id === selectedNodeId;
-    const isActive = spotlight === null || spotlight.has(hull.id);
-    if (!isActive && !isFocused) continue;
-    const sx = view.x + hull.center.x * view.k;
-    const sy = view.y + hull.bounds.y * view.k - 8;
-    if (!inScreenViewport(sx, sy, width, height)) continue;
-    visibleFiles.push({ hull, sx, sy });
-  }
-  visibleFiles.sort((a, b) => {
-    const af = a.hull.id === selectedNodeId ? 1 : 0;
-    const bf = b.hull.id === selectedNodeId ? 1 : 0;
-    if (af !== bf) return bf - af;
-    const as = a.hull.severity === "danger" ? 2 : a.hull.severity === "warning" ? 1 : 0;
-    const bs = b.hull.severity === "danger" ? 2 : b.hull.severity === "warning" ? 1 : 0;
-    if (as !== bs) return bs - as;
-    return b.hull.bounds.width * b.hull.bounds.height - a.hull.bounds.width * a.hull.bounds.height;
-  });
-  const labelFade = zoomAlpha(view.k, 0.38, 0.54);
-  if (labelFade <= 0.02) return;
+  const targetIds = new Set<string>();
+  if (state.hoveredNodeId) targetIds.add(state.hoveredNodeId);
+  for (const w of state.waves ?? []) targetIds.add(w.targetId);
+  if (targetIds.size === 0 && !state.hoveredEdgeId) return;
+
+  const { view, index, selectedNodeId, hoveredNodeId, directMatchedNodes } = state;
+  const waveMap = buildOverlayWaveLookup(state.waves, index);
+  const invK = 1 / Math.max(0.25, view.k);
   ctx.save();
-  ctx.globalAlpha *= labelFade;
-  for (const { hull, sx, sy } of visibleFiles) {
-    drawLabelPill(
-      ctx,
-      placer,
-      hull.title,
-      sx,
-      sy,
-      "500 11px Inter, sans-serif",
-      hull.severity === "ok" ? palette.text2 : palette.text1,
-      "center",
-      180,
-    );
+  ctx.translate(view.x, view.y);
+  ctx.scale(view.k, view.k);
+
+  for (const id of targetIds) {
+    const hull = index.hullById.get(id);
+    if (hull) {
+      if (!rectInViewport(hull.bounds, vp)) continue;
+      const zoomFade = hullVisibilityAlpha(hull, state, scale);
+      if (zoomFade <= 0.01) continue;
+      drawSingleHull(
+        ctx,
+        {
+          hull,
+          jiggle: waveMap?.get(id),
+          breath: undefined,
+          isSelected: id === selectedNodeId,
+          isSoft: id === hoveredNodeId || (directMatchedNodes?.has(id) ?? false),
+          isActive: spotlight === null || spotlight.has(id),
+          zoomFade,
+          depth: hull.depth ?? 1,
+        },
+        view.k,
+      );
+      continue;
+    }
+    const node = index.nodeById.get(id);
+    if (!node || scale === "overview") continue;
+    if (!isSymbolVisibleAtScale(node, index, scale) || !rectInViewport(node.rect, vp)) continue;
+    const jiggle = waveMap?.get(id);
+    const cx = node.rect.x + node.rect.width * 0.5;
+    const cy = node.rect.y + node.rect.height * 0.5;
+    const r = node.radius ?? 8;
+    const isSelected = id === selectedNodeId;
+    const isSoft = id === hoveredNodeId || (directMatchedNodes?.has(id) ?? false);
+    const stroke = `rgba(165, 240, 252, ${isSelected ? 0.95 : isSoft ? 0.78 : 0.54})`;
+    ctx.globalAlpha = spotlight === null || spotlight.has(id) ? 1 : 0.28;
+    drawSymbolShape(ctx, cx, cy, r, jiggle);
+    ctx.fillStyle = NEUTRAL_FILL;
+    ctx.fill();
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = isSelected ? 2.4 : isSoft ? 1.8 : 1.25;
+    ctx.stroke();
+    drawSymbolDetail(ctx, node.kind, cx, cy, r, stroke, invK, view.k, jiggle);
+  }
+
+  if (state.hoveredEdgeId) {
+    const hoveredEdge = state.visibleEdges.find((e) => e.id === state.hoveredEdgeId);
+    if (hoveredEdge) drawDepEdges(ctx, { ...state, visibleEdges: [hoveredEdge] }, vp, waveMap);
   }
   ctx.restore();
-}
-
-function drawSymbolLabels(
-  ctx: CanvasRenderingContext2D,
-  placer: LabelPlacer,
-  state: DrawState,
-  spotlight: ReadonlySet<string> | null,
-  scale: AtlasZoomScale,
-): void {
-  if (scale === "overview") return;
-  const { index, view, width, height, palette, selectedNodeId, hoveredNodeId, directMatchedNodes } =
-    state;
-  const visibleSymbols: { node: AtlasGraphNode; sx: number; sy: number; isFocused: boolean }[] = [];
-  for (const hull of index.symbolContainerHulls) {
-    if (hull.id === hoveredNodeId) continue;
-    const hullNode = index.nodeById.get(hull.id);
-    if (hullNode && !isSymbolVisibleAtScale(hullNode, index, scale)) continue;
-    const isFocused = hull.id === selectedNodeId;
-    const isDirect = directMatchedNodes?.has(hull.id) ?? false;
-    if (!isFocused && !isDirect) continue;
-    const sx = view.x + hull.center.x * view.k;
-    const sy = view.y + hull.bounds.y * view.k - 8;
-    if (!inScreenViewport(sx, sy, width, height)) continue;
-    drawLabelPill(
-      ctx,
-      placer,
-      hull.title,
-      sx,
-      sy,
-      `${isFocused ? 600 : 500} 11px Inter, sans-serif`,
-      isFocused ? palette.text1 : palette.text2,
-      "center",
-      160,
-    );
-  }
-  for (const node of index.symbolNodes) {
-    if (node.id === hoveredNodeId) continue;
-    if (!isSymbolVisibleAtScale(node, index, scale)) continue;
-    const isFocused = node.id === selectedNodeId;
-    const isDirect = directMatchedNodes?.has(node.id) ?? false;
-    if (!isFocused && !isDirect) continue;
-    const sx = view.x + (node.rect.x + node.rect.width / 2) * view.k;
-    const sy = view.y + (node.rect.y + node.rect.height / 2 + (node.radius ?? 8)) * view.k + 11;
-    if (!inScreenViewport(sx, sy, width, height)) continue;
-    visibleSymbols.push({ node, sx, sy, isFocused });
-  }
-  visibleSymbols.sort((a, b) => {
-    if (a.isFocused !== b.isFocused) return a.isFocused ? -1 : 1;
-    const aa = spotlight?.has(a.node.id) ? 1 : 0;
-    const ba = spotlight?.has(b.node.id) ? 1 : 0;
-    if (aa !== ba) return ba - aa;
-    return (b.node.fanIn ?? 0) - (a.node.fanIn ?? 0);
-  });
-  for (const { node, sx, sy, isFocused } of visibleSymbols) {
-    drawLabelPill(
-      ctx,
-      placer,
-      node.title,
-      sx,
-      sy,
-      `${isFocused ? 600 : 500} 11px Inter, sans-serif`,
-      isFocused ? palette.text1 : palette.text2,
-      "center",
-      150,
-    );
-  }
-}
-
-function drawScreenLabels(
-  ctx: CanvasRenderingContext2D,
-  state: DrawState,
-  spotlight: ReadonlySet<string> | null,
-  scale: AtlasZoomScale,
-): readonly PlacedFolderLabel[] {
-  const placer = new LabelPlacer();
-  const folderLabels = drawFolderLabels(ctx, placer, state, spotlight, scale);
-  if (scale !== "overview") {
-    drawFileLabels(ctx, placer, state, spotlight);
-  }
-  drawSymbolLabels(ctx, placer, state, spotlight, scale);
-  return folderLabels;
+  ctx.globalAlpha = 1;
 }
 
 function paintAbyssBackdrop(
@@ -939,10 +747,20 @@ export function drawAtlasScene(
   ctx: CanvasRenderingContext2D,
   state: DrawState,
 ): readonly PlacedFolderLabel[] {
-  const { view, width, height, staticCache, labelCache, cacheKey, cameraMoving, dpr } = state;
+  const {
+    view,
+    width,
+    height,
+    staticCache,
+    labelCache,
+    cacheKey,
+    labelCacheKey,
+    cameraMoving,
+    dpr,
+  } = state;
   const scale = scaleForZoom(view.k);
   const spotlight = computeSpotlightSet(state);
-  const labelKey = `${cacheKey ?? ""}:${Math.round(view.x * 2)}:${Math.round(view.y * 2)}:${Math.round(view.k * 1000)}:${width}:${height}`;
+  const labelKey = `${labelCacheKey ?? cacheKey ?? ""}:${Math.round(view.x * 2)}:${Math.round(view.y * 2)}:${Math.round(view.k * 1000)}:${width}:${height}`;
   const renderLabels = (): readonly PlacedFolderLabel[] =>
     labelCache
       ? labelCache.draw(ctx, width, height, dpr ?? 1, labelKey, (offCtx) =>
@@ -950,11 +768,15 @@ export function drawAtlasScene(
         )
       : drawScreenLabels(ctx, state, spotlight, scale);
 
-  if (staticCache && cacheKey && state.graph.hulls.length > 300) {
-    if (cameraMoving && staticCache.tryBlit(ctx, view, width, height, cacheKey)) {
-      return renderLabels();
-    }
-    if (!cameraMoving) {
+  if (staticCache && cacheKey && state.graph.hulls.length > LARGE_GRAPH_HULL_THRESHOLD) {
+    const baseState: DrawState = {
+      ...state,
+      hoveredNodeId: null,
+      hoveredEdgeId: null,
+      waves: undefined,
+    };
+    const baseSpotlight = computeSpotlightSet(baseState);
+    const captureScene = (): boolean =>
       staticCache.capture(
         view,
         width,
@@ -962,9 +784,32 @@ export function drawAtlasScene(
         dpr ?? 1,
         cacheKey,
         (offCtx, offView, offW, offH) => {
-          drawWorldLayer(offCtx, state, spotlight, scaleForZoom(offView.k), offView, offW, offH);
+          drawWorldLayer(
+            offCtx,
+            baseState,
+            baseSpotlight,
+            scaleForZoom(offView.k),
+            offView,
+            offW,
+            offH,
+          );
         },
       );
+    const vp = worldViewport(view, width, height, 60 / Math.max(0.1, view.k));
+    if (cameraMoving) {
+      if (
+        staticCache.tryBlit(ctx, view, width, height, cacheKey) ||
+        (captureScene() && staticCache.tryBlit(ctx, view, width, height, cacheKey))
+      ) {
+        drawInteractiveOverlay(ctx, state, spotlight, scale, vp);
+        return renderLabels();
+      }
+    } else if (
+      staticCache.tryBlitExact(ctx, view, width, height, cacheKey) ||
+      (captureScene() && staticCache.tryBlitExact(ctx, view, width, height, cacheKey))
+    ) {
+      drawInteractiveOverlay(ctx, state, spotlight, scale, vp);
+      return renderLabels();
     }
   } else if (staticCache) {
     staticCache.clear();

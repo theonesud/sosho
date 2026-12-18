@@ -112,17 +112,25 @@ function saveRegistry(atlasDataDir: string, entries: readonly RegistryEntry[]): 
   fs.writeFileSync(path.join(atlasDataDir, "repos.json"), `${JSON.stringify(entries, null, 2)}\n`);
 }
 
-function listRepos(atlasDataDir: string, defaultRoot: string): RepoInfo[] {
-  const repos = [
-    makeRepo(
-      DEFAULT_REPO_ID,
-      path.basename(defaultRoot) || "Default",
-      defaultRoot,
-      atlasDataDir,
-      true,
-    ),
+function ensureRegistry(atlasDataDir: string, defaultRoot: string): RegistryEntry[] {
+  const file = path.join(atlasDataDir, "repos.json");
+  if (fs.existsSync(file)) return loadRegistry(atlasDataDir);
+  const resolved = fs.existsSync(defaultRoot) ? fs.realpathSync(defaultRoot) : defaultRoot;
+  const seeded: RegistryEntry[] = [
+    {
+      id: DEFAULT_REPO_ID,
+      name: path.basename(resolved) || "Default",
+      path: resolved,
+      data_dir: atlasDataDir,
+    },
   ];
-  for (const entry of loadRegistry(atlasDataDir)) {
+  saveRegistry(atlasDataDir, seeded);
+  return seeded;
+}
+
+function listRepos(atlasDataDir: string, defaultRoot: string): RepoInfo[] {
+  const repos: RepoInfo[] = [];
+  for (const entry of ensureRegistry(atlasDataDir, defaultRoot)) {
     const dataDir = entry.data_dir ?? path.join(atlasDataDir, "repos", entry.id);
     repos.push(makeRepo(entry.id, entry.name, entry.path, dataDir, false));
   }
@@ -135,15 +143,6 @@ function registerRepo(atlasDataDir: string, defaultRoot: string, rawPath: string
     throw new Error(`Folder does not exist: ${rawPath}`);
   }
   const resolved = fs.realpathSync(trimmed);
-  if (resolved === fs.realpathSync(defaultRoot)) {
-    return makeRepo(
-      DEFAULT_REPO_ID,
-      path.basename(resolved) || "Default",
-      resolved,
-      atlasDataDir,
-      true,
-    );
-  }
   const slug =
     path
       .basename(resolved)
@@ -152,7 +151,7 @@ function registerRepo(atlasDataDir: string, defaultRoot: string, rawPath: string
       .replace(/^-|-$/g, "") || "repo";
   const digest = createHash("sha256").update(resolved).digest("hex").slice(0, 8);
   const id = `${slug.slice(0, 24)}-${digest}`;
-  const entries = loadRegistry(atlasDataDir);
+  const entries = ensureRegistry(atlasDataDir, defaultRoot);
   const existing = entries.find(
     (e) => fs.existsSync(e.path) && fs.realpathSync(e.path) === resolved,
   );
@@ -165,9 +164,17 @@ function registerRepo(atlasDataDir: string, defaultRoot: string, rawPath: string
       false,
     );
   }
-  const next: RegistryEntry = { id, name: path.basename(resolved) || id, path: resolved };
+  const isDefaultRoot = fs.existsSync(defaultRoot) && resolved === fs.realpathSync(defaultRoot);
+  const hasRootGraph = isDefaultRoot && fs.existsSync(path.join(atlasDataDir, "ui.json"));
+  const dataDir = hasRootGraph ? atlasDataDir : path.join(atlasDataDir, "repos", id);
+  const next: RegistryEntry = {
+    id,
+    name: path.basename(resolved) || id,
+    path: resolved,
+    ...(hasRootGraph ? { data_dir: atlasDataDir } : {}),
+  };
   saveRegistry(atlasDataDir, [...entries, next]);
-  return makeRepo(id, next.name, resolved, path.join(atlasDataDir, "repos", id), false);
+  return makeRepo(id, next.name, resolved, dataDir, false);
 }
 
 async function runAtlasSync(
@@ -247,15 +254,7 @@ export function atlasDevPlugin(): Plugin {
           }
           if (method === "DELETE" && subPath.startsWith("/repos/")) {
             const rid = decodeURIComponent(subPath.slice("/repos/".length));
-            if (rid === DEFAULT_REPO_ID) {
-              return sendEnvelope(
-                res,
-                400,
-                "atlas_invalid_repo",
-                "Cannot remove the default repository",
-              );
-            }
-            const entries = loadRegistry(atlasDataDir);
+            const entries = ensureRegistry(atlasDataDir, repoRoot);
             const kept = entries.filter((e) => e.id !== rid);
             if (kept.length === entries.length) {
               return sendEnvelope(res, 404, "atlas_repo_not_found", `Repository not found: ${rid}`);
@@ -263,8 +262,9 @@ export function atlasDevPlugin(): Plugin {
             saveRegistry(atlasDataDir, kept);
             return sendJson(res, 200, { removed: rid });
           }
-          const repoId = url.searchParams.get("repo") || DEFAULT_REPO_ID;
-          const target = listRepos(atlasDataDir, repoRoot).find((r) => r.id === repoId);
+          const repos = listRepos(atlasDataDir, repoRoot);
+          const repoId = url.searchParams.get("repo") || repos[0]?.id || DEFAULT_REPO_ID;
+          const target = repos.find((r) => r.id === repoId);
           if (!target)
             return sendEnvelope(
               res,

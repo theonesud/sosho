@@ -33,7 +33,7 @@ export type AtlasLoadState =
   | { readonly kind: "loading" }
   | { readonly kind: "missing"; readonly message: string }
   | { readonly kind: "error"; readonly message: string }
-  | { readonly kind: "ready"; readonly snapshot: AtlasSnapshot };
+  | { readonly kind: "ready"; readonly repoId: string; readonly snapshot: AtlasSnapshot };
 
 interface AtlasContextValue {
   readonly state: AtlasLoadState;
@@ -73,6 +73,7 @@ function errorText(error: unknown, fallback: string): string {
 export function AtlasProvider({ children }: { readonly children: ReactNode }) {
   const [state, setState] = useState<AtlasLoadState>({ kind: "loading" });
   const [repos, setRepos] = useState<readonly AtlasRepo[]>([]);
+  const [reposLoaded, setReposLoaded] = useState(false);
   const [activeRepoId, setActiveRepoId] = useState<string | null>(null);
   const [commits, setCommits] = useState<readonly AtlasCommitEntry[]>([]);
   const [activeCommitSha, setActiveCommitSha] = useState<string | null>(null);
@@ -92,19 +93,34 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
   stateKindRef.current = state.kind;
 
   const loadReposList = useCallback(() => {
-    void fetchAtlasRepos()
-      .then((list) => setRepos(list))
-      .catch(() => {});
+    return fetchAtlasRepos()
+      .then((list) => {
+        setRepos(list);
+        setReposLoaded(true);
+        setActiveRepoId((prev) => {
+          if (prev && list.some((r) => r.id === prev)) return prev;
+          return list[0]?.id ?? null;
+        });
+        return list;
+      })
+      .catch(() => {
+        setReposLoaded(true);
+        return [] as readonly AtlasRepo[];
+      });
   }, []);
 
   const loadCommitsList = useCallback(() => {
+    if (!activeRepoId) {
+      setCommits([]);
+      return;
+    }
     void fetchAtlasCommits(activeRepoId)
       .then((list) => setCommits(list))
       .catch(() => setCommits([]));
   }, [activeRepoId]);
 
   useEffect(() => {
-    loadReposList();
+    void loadReposList();
   }, [loadReposList]);
 
   useEffect(() => {
@@ -112,15 +128,24 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
   }, [loadCommitsList]);
 
   useEffect(() => {
+    if (!reposLoaded) return;
+    if (!activeRepoId) {
+      setSwitchingCommit(false);
+      setState({
+        kind: "missing",
+        message: "No repositories added. Click Add location to scan a folder.",
+      });
+      return;
+    }
     let active = true;
     void nonce;
-    const cacheKey = `${activeRepoId ?? "default"}:${activeCommitSha ?? "head"}`;
+    const cacheKey = `${activeRepoId}:${activeCommitSha ?? "head"}`;
     const cached = snapshotCacheRef.current.get(cacheKey);
     if (cached) {
       loadedRepoRef.current = activeRepoId;
       setActionError(null);
       setSwitchingCommit(false);
-      setState({ kind: "ready", snapshot: cached });
+      setState({ kind: "ready", repoId: activeRepoId, snapshot: cached });
       return () => {
         active = false;
       };
@@ -142,7 +167,7 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
         snapshotCacheRef.current.set(cacheKey, snapshot);
         setActionError(null);
         setSwitchingCommit(false);
-        setState({ kind: "ready", snapshot });
+        setState({ kind: "ready", repoId: activeRepoId, snapshot });
         if (activeCommitSha) loadCommitsList();
       })
       .catch((error: unknown) => {
@@ -157,7 +182,7 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
     return () => {
       active = false;
     };
-  }, [activeRepoId, activeCommitSha, nonce, loadCommitsList]);
+  }, [reposLoaded, activeRepoId, activeCommitSha, nonce, loadCommitsList]);
 
   const activeIssues = useMemo(
     () =>
@@ -168,7 +193,8 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
 
   const refresh = useCallback(() => {
     const targetRepoId = activeRepoId;
-    const prefix = `${targetRepoId ?? "default"}:`;
+    if (!targetRepoId) return;
+    const prefix = `${targetRepoId}:`;
     setRefreshing(true);
     setActionError(null);
     void refreshAtlasSnapshot(targetRepoId)
@@ -181,10 +207,10 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
         if (snapshot.meta.git?.sha) {
           snapshotCacheRef.current.set(`${prefix}${snapshot.meta.git.sha}`, snapshot);
         }
-        loadReposList();
+        void loadReposList();
         if (activeRepoRef.current !== targetRepoId) return;
         setActiveCommitSha(null);
-        setState({ kind: "ready", snapshot });
+        setState({ kind: "ready", repoId: targetRepoId, snapshot });
         loadCommitsList();
       })
       .catch((error: unknown) => {
@@ -221,7 +247,7 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
       setActionError(null);
       try {
         const added = await addAtlasRepo(path, true);
-        loadReposList();
+        await loadReposList();
         setTourIndex(0);
         setActiveCategory(null);
         setActiveRepoId(added.id);
@@ -251,16 +277,17 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
       setActionError(null);
       try {
         await removeAtlasRepo(id);
-        loadReposList();
-        if (activeRepoId === id) {
-          setActiveRepoId(null);
+        const nextRepos = await loadReposList();
+        if (activeRepoRef.current === id) {
+          setActiveCommitSha(null);
+          setActiveRepoId(nextRepos[0]?.id ?? null);
           setNonce((n) => n + 1);
         }
       } catch (error: unknown) {
         setActionError(errorText(error, "Failed to remove repository"));
       }
     },
-    [activeRepoId, loadReposList],
+    [loadReposList],
   );
 
   const selectCategory = useCallback((key: BusinessGroupKey) => {

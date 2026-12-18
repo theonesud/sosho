@@ -370,6 +370,94 @@ function computeIssuePulse(
   return { scale: 0.92 + 0.2 * s, alpha: 0.66 + 0.28 * s, rot: 0 };
 }
 
+export interface BatchedGlowItem {
+  readonly rgb: string;
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+  readonly alpha: number;
+}
+
+export function drawBatchedGlows(
+  ctx: CanvasRenderingContext2D,
+  items: readonly BatchedGlowItem[],
+): void {
+  if (items.length === 0) return;
+  const prevAlpha = ctx.globalAlpha;
+  const prevOp = ctx.globalCompositeOperation;
+  ctx.globalCompositeOperation = "screen";
+  for (const item of items) {
+    const glow = getGlowStamp(item.rgb);
+    if (!glow || item.alpha <= 0.01) continue;
+    ctx.globalAlpha = prevAlpha * item.alpha;
+    ctx.drawImage(
+      glow,
+      item.x - item.radius,
+      item.y - item.radius,
+      item.radius * 2,
+      item.radius * 2,
+    );
+  }
+  ctx.globalCompositeOperation = prevOp;
+  ctx.globalAlpha = prevAlpha;
+}
+
+export interface BatchedCellIssueItem {
+  readonly kind: CellIssueKind;
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+  readonly seed: number;
+  readonly score: number;
+  readonly alphaScale: number;
+}
+
+export function drawBatchedCellIssues(
+  ctx: CanvasRenderingContext2D,
+  items: readonly BatchedCellIssueItem[],
+  time: number,
+): void {
+  if (items.length === 0) return;
+  const prevAlpha = ctx.globalAlpha;
+  const prevOp = ctx.globalCompositeOperation;
+  const resolved = items.map((item) => ({
+    item,
+    glow: getGlowStamp(ISSUE_RGB[item.kind]),
+    tex: getTextureStamp(item.kind),
+    mod: computeIssuePulse(item.kind, time, item.seed, item.score),
+  }));
+
+  ctx.globalCompositeOperation = "screen";
+  for (const { item, glow, mod } of resolved) {
+    if (!glow || item.kind === "unused_code") continue;
+    const gr = item.radius * mod.scale;
+    ctx.globalAlpha = prevAlpha * Math.min(1, mod.alpha * item.alphaScale);
+    ctx.drawImage(glow, item.x - gr, item.y - gr, gr * 2, gr * 2);
+  }
+
+  ctx.globalCompositeOperation = prevOp;
+  for (const { item, glow, tex, mod } of resolved) {
+    if (glow && item.kind === "unused_code") {
+      const gr = item.radius * mod.scale;
+      ctx.globalAlpha = prevAlpha * Math.min(1, mod.alpha * item.alphaScale);
+      ctx.drawImage(glow, item.x - gr, item.y - gr, gr * 2, gr * 2);
+    }
+    if (!tex) continue;
+    const tr = Math.max(10, item.radius * 0.56);
+    ctx.globalAlpha = prevAlpha * Math.min(0.95, mod.alpha + 0.12) * item.alphaScale;
+    if (mod.rot !== 0) {
+      ctx.save();
+      ctx.translate(item.x, item.y);
+      ctx.rotate(mod.rot);
+      ctx.drawImage(tex, -tr, -tr, tr * 2, tr * 2);
+      ctx.restore();
+    } else {
+      ctx.drawImage(tex, item.x - tr, item.y - tr, tr * 2, tr * 2);
+    }
+  }
+  ctx.globalAlpha = prevAlpha;
+}
+
 export function stampCellIssue(
   ctx: CanvasRenderingContext2D,
   kind: CellIssueKind,

@@ -44,7 +44,7 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
     () => (snapshot ? countOverviewIssues(snapshot) : null),
     [snapshot],
   );
-  const currentRepoId = activeRepoId ?? repos[0]?.id ?? "default";
+  const currentRepoId = activeRepoId ?? repos[0]?.id ?? "";
   const currentRepo = repos.find((r) => r.id === currentRepoId) ?? repos[0] ?? null;
   const repoMeta = currentRepo
     ? { name: currentRepo.name, path: currentRepo.path, graphPath: currentRepo.graph_path }
@@ -97,16 +97,14 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
                       <span className="atlas-repo-path">{repo.path}</span>
                     </span>
                   </button>
-                  {!repo.is_default ? (
-                    <button
-                      type="button"
-                      className="atlas-repo-remove"
-                      aria-label={`Remove ${repo.name}`}
-                      onClick={() => void removeRepo(repo.id)}
-                    >
-                      ×
-                    </button>
-                  ) : null}
+                  <button
+                    type="button"
+                    className="atlas-repo-remove"
+                    aria-label={`Remove ${repo.name}`}
+                    onClick={() => void removeRepo(repo.id)}
+                  >
+                    ×
+                  </button>
                 </div>
               );
             })}

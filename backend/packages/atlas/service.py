@@ -220,15 +220,26 @@ def _make_repo(repo_id: str, name: str, path: Path, data_dir: Path, is_default: 
     )
 
 
-def list_repos(atlas_data_dir: Path, default_repo_root: Path) -> list[AtlasRepo]:
+def _ensure_registry(atlas_data_dir: Path, default_repo_root: Path) -> list[dict[str, str]]:
+    if _registry_path(atlas_data_dir).exists():
+        return _load_registry(atlas_data_dir)
     default_root = default_repo_root.resolve()
-    repos = [
-        _make_repo(
-            DEFAULT_REPO_ID, default_root.name or "Default", default_root, atlas_data_dir, True
-        )
+    seeded = [
+        {
+            "id": DEFAULT_REPO_ID,
+            "name": default_root.name or "Default",
+            "path": str(default_root),
+            "data_dir": str(atlas_data_dir),
+        }
     ]
+    _save_registry(atlas_data_dir, seeded)
+    return seeded
+
+
+def list_repos(atlas_data_dir: Path, default_repo_root: Path) -> list[AtlasRepo]:
     with _REGISTRY_LOCK:
-        entries = _load_registry(atlas_data_dir)
+        entries = _ensure_registry(atlas_data_dir, default_repo_root)
+    repos: list[AtlasRepo] = []
     for entry in entries:
         rid = entry["id"]
         custom_dir = entry.get("data_dir")
@@ -238,8 +249,9 @@ def list_repos(atlas_data_dir: Path, default_repo_root: Path) -> list[AtlasRepo]
 
 
 def resolve_repo(atlas_data_dir: Path, default_repo_root: Path, repo_id: str | None) -> AtlasRepo:
-    target = repo_id or DEFAULT_REPO_ID
-    for repo in list_repos(atlas_data_dir, default_repo_root):
+    repos = list_repos(atlas_data_dir, default_repo_root)
+    target = repo_id or (repos[0].id if repos else DEFAULT_REPO_ID)
+    for repo in repos:
         if repo.id == target:
             return repo
     raise RepoNotFoundError(f"Repository not found: {target}")
@@ -255,20 +267,21 @@ def register_repo(
     if not raw_path.strip() or not candidate.is_dir():
         raise InvalidRepoPathError(f"Folder does not exist: {raw_path}")
     resolved = candidate.resolve()
-    if resolved == default_repo_root.resolve():
-        return _make_repo(
-            DEFAULT_REPO_ID, resolved.name or "Default", resolved, atlas_data_dir, True
-        )
     slug = re.sub(r"[^a-z0-9]+", "-", resolved.name.lower()).strip("-") or "repo"
     digest = hashlib.sha256(str(resolved).encode("utf-8")).hexdigest()[:8]
     repo_id = f"{slug[:24]}-{digest}"
+    use_root_data = (
+        not (graph_dir and graph_dir.strip())
+        and resolved == default_repo_root.resolve()
+        and (atlas_data_dir / "ui.json").exists()
+    )
     target_dir = (
         Path(graph_dir.strip()).expanduser().resolve()
         if graph_dir and graph_dir.strip()
-        else atlas_data_dir / "repos" / repo_id
+        else (atlas_data_dir if use_root_data else atlas_data_dir / "repos" / repo_id)
     )
     with _REGISTRY_LOCK:
-        entries = _load_registry(atlas_data_dir)
+        entries = _ensure_registry(atlas_data_dir, default_repo_root)
         for entry in entries:
             if Path(entry["path"]).resolve() == resolved:
                 rid = entry["id"]
@@ -283,7 +296,7 @@ def register_repo(
             "name": resolved.name or repo_id,
             "path": str(resolved),
         }
-        if graph_dir and graph_dir.strip():
+        if (graph_dir and graph_dir.strip()) or use_root_data:
             record["data_dir"] = str(target_dir)
         entries.append(record)
         _save_registry(atlas_data_dir, entries)
@@ -291,8 +304,6 @@ def register_repo(
 
 
 def unregister_repo(atlas_data_dir: Path, repo_id: str) -> None:
-    if repo_id == DEFAULT_REPO_ID:
-        raise InvalidRepoPathError("Cannot remove the default repository")
     with _REGISTRY_LOCK:
         entries = _load_registry(atlas_data_dir)
         kept = [e for e in entries if e["id"] != repo_id]

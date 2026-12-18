@@ -57,6 +57,28 @@ export class StaticSceneCache {
     return true;
   }
 
+  tryBlitExact(
+    ctx: CanvasRenderingContext2D,
+    view: View,
+    width: number,
+    height: number,
+    key: string,
+  ): boolean {
+    const el = this.canvas;
+    const cv = this.cachedView;
+    if (!el || !cv || el.width === 0 || el.height === 0 || key !== this.key) return false;
+    if (Math.abs(view.k - cv.k) >= 1e-6) return false;
+    const destX = view.x - cv.x;
+    const destY = view.y - cv.y;
+    const destW = this.cacheW;
+    const destH = this.cacheH;
+    if (destX > 0.5 || destY > 0.5 || destX + destW < width - 0.5 || destY + destH < height - 0.5) {
+      return false;
+    }
+    ctx.drawImage(el, 0, 0, el.width, el.height, destX, destY, destW, destH);
+    return true;
+  }
+
   capture(
     view: View,
     width: number,
@@ -64,8 +86,8 @@ export class StaticSceneCache {
     dpr: number,
     key: string,
     drawBody: (offCtx: CanvasRenderingContext2D, offView: View, offW: number, offH: number) => void,
-  ): void {
-    if (typeof document === "undefined" || width <= 0 || height <= 0) return;
+  ): boolean {
+    if (typeof document === "undefined" || width <= 0 || height <= 0) return false;
     if (!this.canvas) this.canvas = document.createElement("canvas");
     const padX = width * OVERSCAN;
     const padY = height * OVERSCAN;
@@ -77,7 +99,7 @@ export class StaticSceneCache {
     if (this.canvas.width !== pw) this.canvas.width = pw;
     if (this.canvas.height !== ph) this.canvas.height = ph;
     const offCtx = this.canvas.getContext("2d");
-    if (!offCtx) return;
+    if (!offCtx) return false;
     const offView: View = { x: view.x + padX, y: view.y + padY, k: view.k };
     offCtx.setTransform(cacheDpr, 0, 0, cacheDpr, 0, 0);
     drawBody(offCtx, offView, offW, offH);
@@ -85,6 +107,7 @@ export class StaticSceneCache {
     this.cacheW = offW;
     this.cacheH = offH;
     this.key = key;
+    return true;
   }
 
   clear(): void {

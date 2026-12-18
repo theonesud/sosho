@@ -58,10 +58,15 @@ function useLivePhysics(
   sim: PhysicsSimulation,
   settledGraph: AtlasGraph,
 ): { readonly graph: AtlasGraph; readonly settled: boolean; readonly wake: () => void } {
-  const [graph, setGraph] = useState<AtlasGraph>(settledGraph);
-  const [settled, setSettled] = useState(true);
+  const [liveState, setLiveState] = useState<{
+    readonly base: AtlasGraph;
+    readonly graph: AtlasGraph;
+    readonly settled: boolean;
+  }>({ base: settledGraph, graph: settledGraph, settled: true });
   const simRef = useRef(sim);
   simRef.current = sim;
+  const settledRef = useRef(settledGraph);
+  settledRef.current = settledGraph;
   const queueRef = useRef<ReturnType<typeof frameQueue<number>> | null>(null);
 
   if (!queueRef.current) {
@@ -69,8 +74,11 @@ function useLivePhysics(
       const current = simRef.current;
       const active = current.step();
       const isIdle = !active && !current.isPinned();
-      setGraph(buildAtlasGraphFromSim(current));
-      setSettled(isIdle);
+      setLiveState({
+        base: settledRef.current,
+        graph: buildAtlasGraphFromSim(current),
+        settled: isIdle,
+      });
       if (!isIdle) {
         queueRef.current?.push(0);
       }
@@ -78,30 +86,35 @@ function useLivePhysics(
   }
 
   const startLoop = useCallback(() => {
-    setSettled(false);
+    setLiveState((prev) => ({ ...prev, base: settledRef.current, settled: false }));
     queueRef.current?.push(0);
   }, []);
 
   useEffect(() => {
-    setGraph(settledGraph);
-    setSettled(true);
+    void settledGraph;
     return () => {
       queueRef.current?.cancel();
     };
   }, [settledGraph]);
 
-  return { graph, settled, wake: startLoop };
+  const isCurrent = liveState.base === settledGraph;
+  return {
+    graph: isCurrent ? liveState.graph : settledGraph,
+    settled: isCurrent ? liveState.settled : true,
+    wake: startLoop,
+  };
 }
 
 function AtlasReady({
+  repoId,
   snapshot,
   route,
 }: {
+  readonly repoId: string;
   readonly snapshot: AtlasSnapshot;
   readonly route: AtlasRoute;
 }) {
   const {
-    activeRepoId,
     activeCategory,
     activeOverview,
     activeIssues,
@@ -157,7 +170,7 @@ function AtlasReady({
     const bySnapshot = layoutBySnapshotRef.current.get(snapshot);
     if (bySnapshot && bySnapshot.tidy === tidyNonce) {
       const entry = {
-        repoId: activeRepoId,
+        repoId,
         raw: rawData,
         tidy: tidyNonce,
         sim: bySnapshot.sim,
@@ -167,12 +180,12 @@ function AtlasReady({
       return entry;
     }
     const prev = layoutCacheRef.current;
-    if (prev && prev.repoId === activeRepoId && prev.tidy === tidyNonce) {
+    if (prev && prev.repoId === repoId && prev.tidy === tidyNonce) {
       if (prev.raw === rawData) return prev;
       const patched = patchAtlasGraph(prev.settledGraph, rawData);
       if (patched !== null) {
         const nextEntry = {
-          repoId: activeRepoId,
+          repoId,
           raw: rawData,
           tidy: tidyNonce,
           sim: prev.sim,
@@ -185,7 +198,7 @@ function AtlasReady({
     }
     const createdSim = createViewPhysicsSim(rawData, { hideTests: false });
     const entry = {
-      repoId: activeRepoId,
+      repoId,
       raw: rawData,
       tidy: tidyNonce,
       sim: createdSim,
@@ -194,7 +207,7 @@ function AtlasReady({
     layoutCacheRef.current = entry;
     layoutBySnapshotRef.current.set(snapshot, entry);
     return entry;
-  }, [activeRepoId, snapshot, rawData, tidyNonce]);
+  }, [repoId, snapshot, rawData, tidyNonce]);
 
   const { graph, settled, wake: wakePhysics } = useLivePhysics(sim, settledGraph);
 
@@ -399,7 +412,7 @@ function AtlasReady({
     : activeCommitSha
       ? activeCommitSha.slice(0, 7)
       : null;
-  const layoutKey = `${activeRepoId ?? "default"}:${tidyNonce}`;
+  const layoutKey = `${repoId}:${tidyNonce}`;
 
   return (
     <div className="editor atlas-stage">
@@ -523,5 +536,5 @@ export function AtlasScreen({ route }: { readonly route: RouteBase }) {
       </div>
     );
   }
-  return <AtlasReady key="atlas" snapshot={state.snapshot} route={route} />;
+  return <AtlasReady key="atlas" repoId={state.repoId} snapshot={state.snapshot} route={route} />;
 }

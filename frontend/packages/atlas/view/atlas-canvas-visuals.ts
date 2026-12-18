@@ -1,6 +1,6 @@
 import type { Point, Rect } from "../../../shell/canvas/scene";
 import { type CurvePoints, type edgeCurve, evalBezier } from "../scene/hit-index";
-import type { AtlasGraphEdge, AtlasHull, AtlasNodeKind } from "../scene/types";
+import type { AtlasGraphEdge, AtlasGraphNode, AtlasHull, AtlasNodeKind } from "../scene/types";
 import { stampConnectionGlow, wireIssueRgb } from "./atlas-issue-stamps";
 import {
   appendSmoothContainer,
@@ -19,6 +19,72 @@ export interface HullEntry {
   readonly isActive: boolean;
   readonly zoomFade: number;
   readonly depth: number;
+}
+
+export interface SymbolDrawEntry {
+  readonly node: AtlasGraphNode;
+  readonly cx: number;
+  readonly cy: number;
+  readonly r: number;
+  readonly jiggle: CellJiggle | undefined;
+  readonly isSelected: boolean;
+  readonly isSoft: boolean;
+  readonly isActive: boolean;
+  readonly fade: number;
+}
+
+const NEUTRAL_SYMBOL_FILL = "#0a1d28";
+
+export function drawBatchedSymbols(
+  ctx: CanvasRenderingContext2D,
+  entries: readonly SymbolDrawEntry[],
+  viewK: number,
+  invK: number,
+): void {
+  if (entries.length === 0) return;
+  ctx.globalAlpha = 1;
+  ctx.beginPath();
+  for (const e of entries) {
+    const cx = e.cx + (e.jiggle ? e.jiggle.dx : 0);
+    const cy = e.cy + (e.jiggle ? e.jiggle.dy : 0);
+    const rx = e.jiggle ? Math.max(1, e.r * e.jiggle.sx) : e.r;
+    const ry = e.jiggle ? Math.max(1, e.r * e.jiggle.sy) : e.r;
+    ctx.moveTo(cx + rx, cy);
+    if (e.jiggle) ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+    else ctx.arc(cx, cy, rx, 0, Math.PI * 2);
+  }
+  ctx.fillStyle = NEUTRAL_SYMBOL_FILL;
+  ctx.fill();
+  ctx.strokeStyle = "rgba(148, 232, 246, 0.54)";
+  ctx.lineWidth = 1.25;
+  ctx.stroke();
+
+  ctx.globalAlpha = 0.23;
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.9)";
+  ctx.lineWidth = Math.max(0.8, 0.95 * invK);
+  ctx.beginPath();
+  for (const e of entries) {
+    if (e.node.kind !== "type" || e.r * viewK < 4.5) continue;
+    const ox = e.cx + (e.jiggle ? e.jiggle.dx + e.jiggle.nucleusLagX * 0.5 : 0);
+    const oy = e.cy + (e.jiggle ? e.jiggle.dy + e.jiggle.nucleusLagY * 0.5 : 0);
+    const ir = Math.max(1.5, e.r * 0.55);
+    ctx.moveTo(ox + ir, oy);
+    ctx.arc(ox, oy, ir, 0, Math.PI * 2);
+  }
+  ctx.stroke();
+
+  ctx.globalAlpha = 0.2;
+  ctx.fillStyle = "rgba(255, 255, 255, 0.9)";
+  ctx.beginPath();
+  for (const e of entries) {
+    if (e.node.kind !== "function" || e.r * viewK < 4.5) continue;
+    const ox = e.cx + (e.jiggle ? e.jiggle.dx + e.jiggle.nucleusLagX * 0.5 : 0);
+    const oy = e.cy + (e.jiggle ? e.jiggle.dy + e.jiggle.nucleusLagY * 0.5 : 0);
+    const ir = Math.max(1.2, e.r * 0.34);
+    ctx.moveTo(ox + ir, oy);
+    ctx.arc(ox, oy, ir, 0, Math.PI * 2);
+  }
+  ctx.fill();
 }
 
 export function drawHullBatch(
