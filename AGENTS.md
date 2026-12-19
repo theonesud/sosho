@@ -110,7 +110,9 @@ CAUTION: Destructive and outward-facing actions are hard to undo.
 - The main session plans, writes briefs, reviews diffs, and runs the final checks. Give the other work to subagents.
 - Do a task in the main session only if it needs one tool call.
 - Use a strong coding model for code, tests, and configs. Use a small fast model for searches, reads, docs, and reports.
-- Start independent subagents at the same time.
+- Use as many subagents as the work allows, to finish faster.
+- Split a task into parts that do not share files. Start a subagent for each part at the same time.
+- If two parts change the same file, run them one after the other.
 - Do not do the same work in the main session and in a subagent.
 
 4.8 Reuse subagent context:
