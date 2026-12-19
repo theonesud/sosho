@@ -1,4 +1,4 @@
-import type { HelpRow } from "../canvas/help-box";
+import type { CommandView } from "../commands/command";
 import type { RouteBase, ShellPackage } from "../package";
 
 export function sectionOfRoute(
@@ -8,19 +8,20 @@ export function sectionOfRoute(
   return packages.find((item) => item.screens.some((screen) => screen.matches(route))) ?? null;
 }
 
-export const SHELL_ROWS: readonly HelpRow[] = [
-  { action: "Open a section", keys: ["mod+1", "mod+2"] },
-  { action: "Hide or show the side panel", keys: ["mod+\\"] },
-  { action: "Close the top layer", keys: ["escape"] },
-];
+export interface SettingRow {
+  readonly action: string;
+  readonly keys: readonly string[];
+}
 
-export function shortcutRows(packages: readonly ShellPackage[]): readonly HelpRow[] {
+export function settingRows(commands: readonly CommandView[]): readonly SettingRow[] {
   const seen = new Set<string>();
-  const rows: HelpRow[] = [];
-  for (const row of [...SHELL_ROWS, ...packages.flatMap((item) => item.shortcuts ?? [])]) {
-    if (seen.has(row.action)) continue;
-    seen.add(row.action);
-    rows.push(row);
+  const rows: SettingRow[] = [];
+  for (const command of commands) {
+    if (command.keys.length === 0) continue;
+    const key = `${command.label}|${command.keys.join(",")}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    rows.push({ action: command.label, keys: command.keys });
   }
   return rows;
 }

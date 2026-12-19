@@ -1,0 +1,57 @@
+@layer graph {
+  .zone-top {
+    position: absolute;
+    z-index: var(--z-popup);
+    top: var(--space-3);
+    left: calc(var(--sidebar-offset) + var(--space-3));
+    right: var(--space-3);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: start;
+    gap: var(--space-3);
+    pointer-events: none;
+  }
+  .zone-top > * { pointer-events: auto; }
+  .hud-wrap {
+    grid-column: 2;
+    display: flex;
+    justify-content: center;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .zone-right {
+    grid-column: 3;
+    justify-self: end;
+    display: flex;
+    min-width: 0;
+  }
+
+  .zone-problems {
+    position: absolute;
+    z-index: var(--z-sticky);
+    top: 4.25rem;
+    left: calc(var(--sidebar-offset) + var(--space-3));
+    right: var(--space-3);
+    display: flex;
+    justify-content: center;
+    pointer-events: none;
+    &:empty { display: none; }
+    & > * { pointer-events: auto; }
+  }
+
+  .zone-bottom {
+    position: absolute;
+    z-index: var(--z-popup);
+    bottom: var(--canvas-bar-inset);
+    left: calc(var(--sidebar-offset) + var(--space-3));
+    right: var(--space-3);
+    display: flex;
+    justify-content: center;
+    pointer-events: none;
+    & > * { pointer-events: auto; }
+  }
+
+  .hud-sep { flex: none; width: 1px; align-self: stretch; margin-block: var(--space-1); background: var(--line-2); }
+  .hud-run-name { flex: none; font-size: var(--text-sm, inherit); color: var(--text-2); white-space: nowrap; }
+  .hud-crumb { flex: none; color: var(--text-3); }
+}

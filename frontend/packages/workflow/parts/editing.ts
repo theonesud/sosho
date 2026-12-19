@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from "react";
 import type { Point } from "../../../shell/canvas/scene";
+import { useRunners } from "../../../shell/commands/registry";
 import type { ToastApi } from "../../../shell/lib/toast";
 import type { Where } from "../model/clipboard";
 import { readBuffer, useClipboardBuffer, writeBuffer } from "./clipboard-buffer";
@@ -148,6 +149,17 @@ export function useEditing(options: Options): EditApi {
   const { state, dispatch, editable } = options;
   const commands = useCommands(options);
   useKeys(options, commands);
+  const can = { enabled: () => editable };
+  useRunners({
+    "workflow.undo": { run: () => dispatch({ type: "undo" }), ...can },
+    "workflow.redo": { run: () => dispatch({ type: "redo" }), ...can },
+    "workflow.select-all": { run: () => dispatch({ type: "select-all" }), ...can },
+    "workflow.copy": { run: () => void commands.copy(), ...can },
+    "workflow.paste": { run: () => commands.paste(), ...can },
+    "workflow.duplicate": { run: () => commands.duplicate(), ...can },
+    "workflow.delete": { run: () => dispatch({ type: "delete-selection" }), ...can },
+    "workflow.tidy": { run: () => dispatch({ type: "tidy" }), ...can },
+  });
   const canPaste = useClipboardBuffer();
   return {
     editable,

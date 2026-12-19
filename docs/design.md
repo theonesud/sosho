@@ -160,7 +160,6 @@ A toast shows a short, temporary result of a user action or a request. Call `use
 
 - Place toasts at the bottom center of the canvas, above the canvas bottom bar.
 - Set the vertical offset with `--toast-bottom`.
-- Place toasts above `.notices` with CSS anchor positioning.
 - Place toasts above modal dialogs.
 - Set the width with `--toast-width`.
 - Show at most 3 toasts at once.

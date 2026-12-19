@@ -1,5 +1,7 @@
 import { type ReactNode, useEffect, useMemo } from "react";
 import { packages } from "./packages";
+import { registry } from "./shell/commands/registry";
+import { allCommands } from "./shell/commands/shell-commands";
 import { Frame } from "./shell/frame/frame";
 import { GuardContext, LeaveDialog } from "./shell/frame/leave-dialog";
 import { createGuard, unloadBlocked } from "./shell/frame/nav-guard";
@@ -10,6 +12,7 @@ import type { RouteBase } from "./shell/package";
 
 const codecs = packages.map((item) => item.routes);
 setRouteCodecs(codecs);
+registry.setCommands(allCommands(packages));
 const screens = packages.flatMap((item) => item.screens);
 const providers = packages.flatMap((item) =>
   item.Provider ? [{ id: item.id, Provider: item.Provider }] : [],

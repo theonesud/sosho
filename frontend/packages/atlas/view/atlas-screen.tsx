@@ -492,6 +492,7 @@ function AtlasReady({
   return (
     <div className="editor atlas-stage">
       <AtlasHud
+        repoName={snapshot.meta.repo_name ?? repoId}
         activeCategoryLabel={activeCategoryLabel}
         activeOverviewLabel={activeOverviewLabel}
         activeOverviewCount={activeOverview ? overviewCounts[activeOverview] : null}

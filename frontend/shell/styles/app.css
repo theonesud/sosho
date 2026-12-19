@@ -504,16 +504,9 @@
   }
 
   .notices {
-    position: absolute;
-    z-index: var(--z-sticky);
-    left: 50%;
-    bottom: var(--toast-bottom);
-    anchor-name: --notices;
-    translate: -50% 0;
     display: grid;
     gap: var(--space-2);
-    width: min(var(--toast-width), calc(100vw - 2rem));
-    pointer-events: none;
+    width: min(var(--toast-width), 100%);
   }
   .notices > * { pointer-events: auto; }
 

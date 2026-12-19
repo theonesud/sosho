@@ -277,19 +277,6 @@
   .wp-run-time { white-space: nowrap; }
   .wp-version { flex: none; color: var(--text-3); font-size: var(--text-xs); }
 
-  .hud-wrap {
-    position: absolute;
-    top: var(--space-3);
-    left: var(--space-3);
-    right: var(--space-3);
-    z-index: var(--z-popup);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--space-2);
-    pointer-events: none;
-  }
-  .hud-wrap > * { pointer-events: auto; }
 
   .hud {
     display: flex;
@@ -405,9 +392,12 @@
     left: calc(var(--sidebar-offset) + var(--space-3));
     bottom: var(--canvas-bar-inset);
     z-index: var(--z-popup);
+    display: flex;
+    gap: var(--space-2);
     cursor: auto;
     user-select: none;
   }
+  .cv-help-hint { margin-left: var(--space-2); color: var(--text-3); font-size: var(--text-xs); }
   .cv-help-trigger {
     height: var(--canvas-bar-height);
     padding-inline: var(--space-3);

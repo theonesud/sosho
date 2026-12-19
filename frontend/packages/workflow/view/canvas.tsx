@@ -8,6 +8,7 @@ import type { CardSpec } from "../../../shell/inspector/node-card";
 import type { Marks } from "../model/problems";
 import type { NodeUpdate, ValueSource, Workflow } from "../model/schema/workflow";
 import { wireKey } from "../model/workflow-ops";
+import { useArrowMoves } from "../parts/arrow-moves";
 import { type EditorAction, type Selection, selectedIds } from "../parts/editor-state";
 import { classifyTarget, inputNameFor } from "../parts/wire-target";
 import type { GraphLayout, NodeLayout, Placement } from "../scene/layout";
@@ -15,7 +16,6 @@ import { wiredKeys } from "../scene/layout";
 import { sceneOf } from "../scene/scene";
 import { CanvasNodes } from "./canvas-nodes";
 import type { FrameActions } from "./frame-controls";
-import { helpRows } from "./help-rows";
 import { WireBadges } from "./wire-badges";
 
 export interface CanvasProps {
@@ -108,6 +108,7 @@ export function Canvas(props: CanvasProps) {
   const wired = useMemo(() => wiredKeys(scopes), [scopes]);
   const markedEdges = useMemo(() => new Set(marks.wires.keys()), [marks.wires]);
   const interactions = interactionsOf(props);
+  useArrowMoves({ moves: props.onMoveNode, scene: fitScene, selected: selectedIds(selection) });
   return (
     <CanvasHost
       scene={scene}
@@ -136,7 +137,7 @@ export function Canvas(props: CanvasProps) {
           />
         )
       }
-      help={<HelpBox rows={helpRows(Boolean(view))} />}
+      help={<HelpBox section="workflow" readOnly={Boolean(view)} />}
     >
       {(api) => (
         <CanvasNodes

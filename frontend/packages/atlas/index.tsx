@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
 import type { ShellPackage } from "../../shell/package";
+import { ATLAS_COMMANDS } from "./commands";
 import { atlasRoutes, isAtlasRoute } from "./model/route";
 import { AtlasProvider } from "./tabs/atlas-context";
+import { AtlasPaletteSource } from "./tabs/palette-source";
 import { AtlasPane } from "./tabs/panel";
 import { RepositoriesSettings } from "./tabs/repositories-settings";
-import { ATLAS_HELP_ROWS } from "./view/atlas-canvas";
 import { AtlasFolderPicker } from "./view/atlas-folder-picker";
 import { AtlasScreen } from "./view/atlas-screen";
 import "./styles/atlas.css";
@@ -41,5 +42,6 @@ export const atlasPackage: ShellPackage = {
   routes: atlasRoutes,
   Provider: AtlasShellProvider,
   settingsPages: [{ id: "repositories", label: "Repositories", Page: RepositoriesSettings }],
-  shortcuts: ATLAS_HELP_ROWS,
+  commands: ATLAS_COMMANDS,
+  PaletteSource: AtlasPaletteSource,
 };

@@ -1,4 +1,4 @@
-import { Separator } from "@ui-sdk/react/separator";
+import type { ReactNode } from "react";
 import { IconTip } from "../../../shell/ui/primitives";
 
 export interface HudToolsProps {
@@ -8,6 +8,8 @@ export interface HudToolsProps {
   readonly canRedo: boolean;
   readonly onUndo: () => void;
   readonly onRedo: () => void;
+  readonly add?: ReactNode;
+  readonly tidy?: { readonly enabled: boolean; readonly onTidy: () => void } | undefined;
 }
 
 export type HudState = Pick<HudToolsProps, "runMode" | "editable" | "canUndo" | "canRedo">;
@@ -25,6 +27,8 @@ export function HudTools(props: HudToolsProps) {
   if (!history.show) return null;
   return (
     <>
+      {props.add}
+      <span className="hud-sep" aria-hidden="true" />
       <div className="hud-group">
         <IconTip
           icon="undo"
@@ -41,7 +45,18 @@ export function HudTools(props: HudToolsProps) {
           onClick={props.onRedo}
         />
       </div>
-      <Separator orientation="vertical" />
+      {props.tidy ? (
+        <>
+          <span className="hud-sep" aria-hidden="true" />
+          <IconTip
+            icon="workflow"
+            label="Tidy layout"
+            shortcut="t"
+            disabled={!props.tidy.enabled}
+            onClick={props.tidy.onTidy}
+          />
+        </>
+      ) : null}
     </>
   );
 }

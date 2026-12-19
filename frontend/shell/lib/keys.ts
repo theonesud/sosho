@@ -1,6 +1,10 @@
 const MAC_NAMES: Readonly<Record<string, string>> = { mod: "⌘", alt: "⌥" };
 const OTHER_NAMES: Readonly<Record<string, string>> = { mod: "Ctrl", alt: "Alt" };
 const PLAIN_NAMES: Readonly<Record<string, string>> = {
+  arrowleft: "←",
+  arrowright: "→",
+  arrowup: "↑",
+  arrowdown: "↓",
   delete: "Del",
   escape: "Esc",
   shift: "Shift",

@@ -3,7 +3,6 @@ import { Hud } from "../../../shell/hud/hud";
 import { Canvas, type CanvasProps } from "./canvas";
 import { RunHistory } from "./history";
 import { HudTools } from "./hud-tools";
-import { RunControl, type RunControlProps } from "./start-dialog";
 
 export type ViewMode = "edit" | "run";
 
@@ -14,7 +13,9 @@ interface Props {
   readonly version: number | null;
   readonly dirty: boolean;
   readonly onRename: (name: string) => Promise<string | null>;
-  readonly lead: ReactNode;
+  readonly center?: ReactNode;
+  readonly add?: ReactNode;
+  readonly tidy?: { readonly enabled: boolean; readonly onTidy: () => void };
   readonly undo: {
     readonly canUndo: boolean;
     readonly canRedo: boolean;
@@ -25,7 +26,6 @@ interface Props {
   readonly currentRunId: string | null;
   readonly onOpenRun: (runId: string) => void;
   readonly afterHistory?: ReactNode;
-  readonly runControl: RunControlProps;
   readonly canvas: CanvasProps | null;
   readonly menu?: ReactNode;
   readonly notices: ReactNode;
@@ -42,8 +42,12 @@ export function WorkflowView(props: Props) {
         dirty={props.dirty}
         readOnlyName={runMode}
         onRename={props.onRename}
-        lead={props.lead}
-        tools={<HudTools runMode={runMode} editable={!runMode} {...props.undo} />}
+        center={props.center}
+        tools={
+          runMode ? null : (
+            <HudTools runMode={false} editable add={props.add} tidy={props.tidy} {...props.undo} />
+          )
+        }
         actions={
           <>
             {props.beforeHistory}
@@ -54,13 +58,12 @@ export function WorkflowView(props: Props) {
               onOpen={props.onOpenRun}
             />
             {props.afterHistory}
-            <RunControl {...props.runControl} />
           </>
         }
+        problems={<div className="notices">{props.notices}</div>}
       />
       {props.canvas ? <Canvas {...props.canvas} /> : <p className="page-note">Loading</p>}
       {props.menu}
-      <div className="notices">{props.notices}</div>
     </div>
   );
 }

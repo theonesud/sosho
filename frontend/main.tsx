@@ -10,6 +10,7 @@ import "./shell/styles/app.css";
 import "./shell/styles/shell.css";
 import "./shell/styles/canvas.css";
 import "./shell/styles/cards.css";
+import "./shell/styles/zones.css";
 import "./shell/styles/motion.css";
 import "./shell/styles/shell-motion.css";
 import "./shell/styles/rail.css";

@@ -22,9 +22,9 @@ import { type NodeLayout, type Placement, wiredKeys } from "../scene/layout";
 import { useNodePositions, useScopedPositions } from "../scene/use-node-positions";
 import { useWorkspace } from "../tabs/workspace-context";
 import type { FrameActions } from "../view/frame-controls";
-import { RunButton, runButtonView } from "../view/run-button";
 import { WorkflowView } from "../view/workflow-view";
 import { Results } from "./results";
+import { RunActions } from "./run-actions";
 import { RunBar } from "./run-bar";
 import { chipLabel, startNode, stopLine, tokensText } from "./run-facts";
 import { RunNode } from "./run-node";
@@ -321,16 +321,24 @@ function RunBody({ target, node, name, onRename, onEditor, onOpenRun, onOpenWork
       version={target.version}
       dirty={false}
       onRename={onRename}
-      lead={
+      center={
         <RunBar
           status={panelStatus}
           createdAt={stamp(detail?.run.started_at ?? null)}
           updatedAt={stamp(detail?.run.finished_at ?? null)}
-          actions={availableActions(panelStatus, detail?.dbos_status ?? null)}
-          busy={controls.busy}
           chip={chipLabel(detail?.stop_reason?.code ?? null)}
           stop={stopLine(detail?.stop_reason ?? null)}
           tokens={tokensText(detail?.tokens ?? null)}
+        />
+      }
+      undo={NO_UNDO}
+      currentRunId={rootRunId}
+      onOpenRun={(id) => onOpenRun(target.workflowId, id)}
+      afterHistory={
+        <RunActions
+          status={panelStatus}
+          actions={availableActions(panelStatus, detail?.dbos_status ?? null)}
+          busy={controls.busy}
           notify={
             notify.permission === "default"
               ? "ask"
@@ -338,44 +346,26 @@ function RunBody({ target, node, name, onRename, onEditor, onOpenRun, onOpenWork
                 ? "on"
                 : "blocked"
           }
+          runAgain={{
+            workflow,
+            version: target.version,
+            needsSave: false,
+            save: async () => target.version,
+            disabledReason:
+              target.latest !== null && target.version !== target.latest
+                ? "Open the editor to run the latest version."
+                : null,
+            onStarted: (id) => onOpenRun(target.workflowId, id),
+            onRefused: () => undefined,
+            onError: (message) => toast.danger(message),
+          }}
+          onCancel={() => void controls.onCancel()}
           onResume={() => void controls.onResume()}
+          onEdit={() => onEditor(target.workflowId, target.version)}
           onResults={() => setResultsOpen(true)}
           onNotify={notify.ask}
         />
       }
-      undo={NO_UNDO}
-      currentRunId={rootRunId}
-      onOpenRun={(id) => onOpenRun(target.workflowId, id)}
-      afterHistory={
-        <RunButton
-          view={runButtonView({
-            runMode: true,
-            status: panelStatus,
-            busy: controls.busy,
-            needsSave: false,
-            blocked: null,
-            starting: false,
-          })}
-          starting={false}
-          onClick={() => {
-            if (availableActions(panelStatus).cancel) void controls.onCancel();
-            else onEditor(target.workflowId, target.version);
-          }}
-        />
-      }
-      runControl={{
-        workflow,
-        version: target.version,
-        needsSave: false,
-        save: async () => target.version,
-        disabledReason:
-          target.latest !== null && target.version !== target.latest
-            ? "Open the editor to run the latest version."
-            : null,
-        onStarted: (id) => onOpenRun(target.workflowId, id),
-        onRefused: () => undefined,
-        onError: (message) => toast.danger(message),
-      }}
       canvas={{
         viewKey: scope,
         workflow,

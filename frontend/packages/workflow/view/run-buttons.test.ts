@@ -25,11 +25,11 @@ describe("J6 run buttons", () => {
     });
   });
 
-  it("offers Cancel while the run is active, disabled while busy, and Edit when it ended", () => {
+  it("offers Stop while the run is active, disabled while busy, and Edit when it ended", () => {
     for (const status of ["running", "waiting"] as const) {
       expect(runButtonView({ ...watching, status })).toMatchObject({
         kind: "cancel",
-        label: "Cancel",
+        label: "Stop",
         disabled: false,
       });
     }
@@ -37,5 +37,10 @@ describe("J6 run buttons", () => {
     for (const status of ["succeeded", "failed", "cancelled", null] as const) {
       expect(runButtonView({ ...watching, status }).kind).toBe("edit");
     }
+    expect(runButtonView({ ...watching, status: "cancelled", resume: true })).toMatchObject({
+      kind: "resume",
+      label: "Resume",
+    });
+    expect(runButtonView({ ...watching, status: "running", resume: true }).kind).toBe("cancel");
   });
 });

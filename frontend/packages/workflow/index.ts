@@ -1,9 +1,10 @@
 import type { ShellPackage } from "../../shell/package";
+import { WORKFLOW_COMMANDS } from "./commands";
 import { isRoute, workflowRoutes } from "./model/route";
+import { WorkflowPaletteSource } from "./tabs/palette-source";
 import { WaitingRail, WorkflowsPane } from "./tabs/panel";
 import { WorkspaceScreen } from "./tabs/workspace";
 import { WorkspaceProvider } from "./tabs/workspace-context";
-import { helpRows } from "./view/help-rows";
 import "./styles/run.css";
 
 export const workflowPackage: ShellPackage = {
@@ -19,5 +20,6 @@ export const workflowPackage: ShellPackage = {
   ],
   routes: workflowRoutes,
   Provider: WorkspaceProvider,
-  shortcuts: helpRows(false),
+  commands: WORKFLOW_COMMANDS,
+  PaletteSource: WorkflowPaletteSource,
 };

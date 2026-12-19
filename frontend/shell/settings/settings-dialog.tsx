@@ -85,8 +85,9 @@ export function ShortcutsPage({ rows }: { readonly rows: readonly ShortcutRow[] 
         <li key={row.action} className="st-row">
           <span className="st-label">{row.action}</span>
           <span className="st-keys">
-            {row.keys.map((keys) => (
+            {row.keys.map((keys, at) => (
               <span key={keys} className="st-combo">
+                {at > 0 ? <span aria-hidden="true">,</span> : null}
                 {keyParts(keys, mac).map((part) => (
                   <kbd key={part}>{part}</kbd>
                 ))}

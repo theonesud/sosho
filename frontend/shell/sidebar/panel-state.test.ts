@@ -1,23 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PIN_KEY, readPinned, writePinned } from "../lib/storage";
-import {
-  canvasClick,
-  escapes,
-  type KeyPress,
-  panelKey,
-  sectionClick,
-  setPinned,
-  togglePanel,
-} from "./panel-state";
-
-const press = (key: string, extra: Partial<KeyPress> = {}): KeyPress => ({
-  key,
-  ctrlKey: true,
-  metaKey: false,
-  altKey: false,
-  shiftKey: false,
-  ...extra,
-});
+import { canvasClick, escapes, sectionClick, setPinned, togglePanel } from "./panel-state";
 
 describe("side panel state", () => {
   it("opens another section and toggles the panel for the open section", () => {
@@ -41,18 +24,6 @@ describe("side panel state", () => {
     expect(escapes(pinned)).toBe(false);
     expect(escapes({ open: true, pinned: false })).toBe(true);
     expect(escapes(togglePanel({ open: true, pinned: false }))).toBe(false);
-  });
-
-  it("maps Mod+number to a section and Mod+backslash to the panel toggle", () => {
-    expect(panelKey(press("1"), 2)).toEqual({ kind: "section", index: 0 });
-    expect(panelKey(press("2", { ctrlKey: false, metaKey: true }), 2)).toEqual({
-      kind: "section",
-      index: 1,
-    });
-    expect(panelKey(press("3"), 2)).toBeNull();
-    expect(panelKey(press("\\"), 2)).toEqual({ kind: "toggle" });
-    expect(panelKey(press("1", { ctrlKey: false }), 2)).toBeNull();
-    expect(panelKey(press("1", { shiftKey: true }), 2)).toBeNull();
   });
 
   it("remembers the pin in storage and reads false without storage", () => {

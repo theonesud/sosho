@@ -24,6 +24,7 @@ import { HEADER_HEIGHT, layoutGraph, NODE_WIDTH } from "../scene/layout";
 import { placeBelow } from "../scene/placement";
 import type { Overrides } from "../scene/positions";
 import { useNodePositions } from "../scene/use-node-positions";
+import { RunControl } from "../view/start-dialog";
 import { WorkflowView } from "../view/workflow-view";
 import { addableTypes } from "./addable";
 import { CanvasMenu, type CanvasMenuState } from "./canvas-menu";
@@ -317,7 +318,8 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
           version={state.openedVersion === 0 ? null : state.openedVersion}
           dirty={dirty}
           onRename={props.onRename}
-          lead={<AddNodeMenu types={types} onAdd={(type) => add(type, below())} />}
+          add={<AddNodeMenu types={types} onAdd={(type) => add(type, below())} />}
+          tidy={{ enabled: edit.canTidy, onTidy: edit.tidy }}
           undo={{
             canUndo: state.past.length > 0,
             canRedo: state.future.length > 0,
@@ -332,18 +334,21 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
             />
           }
           currentRunId={null}
+          afterHistory={
+            <RunControl
+              workflow={state.workflow}
+              version={state.openedVersion}
+              needsSave={needsSave}
+              save={saveNow}
+              disabledReason={null}
+              onStarted={onOpenRun}
+              onRefused={() =>
+                dispatch({ type: "refused", message: "The run was refused. Hover the red marks." })
+              }
+              onError={(message) => toast.danger(message)}
+            />
+          }
           onOpenRun={onOpenRun}
-          runControl={{
-            workflow: state.workflow,
-            version: state.openedVersion,
-            needsSave,
-            save: saveNow,
-            disabledReason: null,
-            onStarted: onOpenRun,
-            onRefused: () =>
-              dispatch({ type: "refused", message: "The run was refused. Hover the red marks." }),
-            onError: (message) => toast.danger(message),
-          }}
           canvas={
             ready
               ? {

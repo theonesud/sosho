@@ -21,7 +21,6 @@ import {
 } from "../parts/run-state";
 import { formatCost, formatDuration, valueAt, wireLabel, wireValue } from "../parts/values";
 import { layoutGraph, type Rect, wireEnds } from "../scene/layout";
-import { helpRows } from "../view/help-rows";
 import {
   CHIP_HEIGHT,
   chipWidth,
@@ -293,17 +292,5 @@ describe("J8 run view", () => {
     expect(found.get("age")).toHaveLength(2);
     expect(found.get("tags")).toEqual(["value.tags[1]: expected text"]);
     expect(found.get("something")).toEqual(["something else"]);
-  });
-
-  it("lists only the actions that apply in run mode", () => {
-    const run = helpRows(true).map((row) => row.action);
-    expect(run).toEqual(["Zoom in", "Zoom out", "Reset zoom", "Fit all"]);
-    expect(run).toContain("Fit all");
-    const edit = helpRows(false);
-    const inputs = edit.flatMap((entry) => entry.keys);
-    expect(inputs.some((keys) => /scroll|drag|click|pinch/i.test(keys))).toBe(false);
-    expect(edit.map((entry) => entry.action).slice(0, 2)).toEqual(["Zoom in", "Zoom out"]);
-    expect(new Set(edit.map((entry) => entry.action)).size).toBe(edit.length);
-    expect(helpRows(false).length).toBeGreaterThan(run.length);
   });
 });

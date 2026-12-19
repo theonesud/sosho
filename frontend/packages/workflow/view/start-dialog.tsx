@@ -7,7 +7,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@ui-sdk/react/dialog";
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { ApiError, api, inputProblems, workflowProblems } from "../api/client";
 import { type FormValues, initialValues, problemsByPort, submitValues } from "../forms/forms";
 import { TypedForm } from "../forms/typed-form";
@@ -24,6 +24,10 @@ export interface RunControlProps {
   readonly onStarted: (runId: string) => void;
   readonly onRefused: () => void;
   readonly onError: (message: string) => void;
+  readonly trigger?: (open: {
+    readonly click: () => void;
+    readonly blocked: string | null;
+  }) => ReactNode;
 }
 
 export function RunControl(props: RunControlProps) {
@@ -89,7 +93,11 @@ export function RunControl(props: RunControlProps) {
 
   return (
     <>
-      <RunButton view={view} starting={busy} onClick={click} />
+      {props.trigger ? (
+        props.trigger({ click, blocked: disabledReason })
+      ) : (
+        <RunButton view={view} starting={busy} onClick={click} />
+      )}
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogBackdrop />
         <DialogContent>

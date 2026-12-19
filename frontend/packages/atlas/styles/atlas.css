@@ -85,6 +85,7 @@
     gap: var(--space-1);
   }
 
+  .atlas-hud-repo { flex: none; max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-semibold); }
   .atlas-hud-btn {
     height: 1.625rem;
     padding: 0 var(--space-2);

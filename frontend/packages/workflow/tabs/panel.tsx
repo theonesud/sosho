@@ -32,27 +32,6 @@ import { DeleteDialog, NewMenu, RowMenu, useDeleteWorkflow } from "./workflow-ac
 import { RunningGroup, RunsOfWorkflow } from "./workflow-runs";
 import { useWorkspace } from "./workspace-context";
 
-export function WaitingBadge() {
-  const { waiting } = useWorkspace();
-  const count = waiting.size;
-  if (count === 0) return null;
-  return (
-    <Hint
-      label={waitingLabel(count)}
-      render={
-        <span
-          className="badge wp-count"
-          data-status="waiting"
-          role="status"
-          aria-label={waitingLabel(count)}
-        />
-      }
-    >
-      {count}
-    </Hint>
-  );
-}
-
 export function WaitingRail() {
   const { waiting } = useWorkspace();
   const count = waiting.size;

@@ -17,8 +17,9 @@ import {
 } from "../../../shell/canvas/camera";
 import { CameraControls } from "../../../shell/canvas/camera-controls";
 import { isTextTarget } from "../../../shell/canvas/camera-input";
-import { HelpBox, type HelpRow } from "../../../shell/canvas/help-box";
+import { HelpBox } from "../../../shell/canvas/help-box";
 import type { Point, Rect } from "../../../shell/canvas/scene";
+import { useRunners } from "../../../shell/commands/registry";
 import { type CardSpec, NodeCard } from "../../../shell/inspector/node-card";
 import { plainEdgeLabel } from "../model/business-copy";
 import { type FindingsIndex, issueBreakdownForNode } from "../model/findings-index";
@@ -60,18 +61,6 @@ interface AtlasCanvasProps {
   readonly onSelectEdge: (id: string) => void;
   readonly onClear: () => void;
 }
-
-export const ATLAS_HELP_ROWS: readonly HelpRow[] = [
-  { action: "Zoom in", keys: ["mod+="] },
-  { action: "Zoom out", keys: ["mod+-"] },
-  { action: "Reset zoom", keys: ["mod+0"] },
-  { action: "Fit overview", keys: ["shift+1"] },
-  { action: "Next issue", keys: ["j"] },
-  { action: "Previous issue", keys: ["k"] },
-  { action: "Tidy layout", keys: ["t"] },
-  { action: "Clear selection", keys: ["escape"] },
-  { action: "Pan canvas", keys: ["space"] },
-];
 
 const CENTER_MIN_ZOOM = 1.15;
 
@@ -441,6 +430,7 @@ function useAtlasPointer(options: {
 function useAtlasShortcuts(options: { readonly onTidy: () => void }) {
   const latest = useRef(options);
   latest.current = options;
+  useRunners({ "atlas.tidy": { run: options.onTidy } });
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -723,7 +713,7 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
         </div>
       ) : null}
       <CameraControls camera={camera} scene={graph.scene} frame={wrapRef} />
-      <HelpBox rows={ATLAS_HELP_ROWS} />
+      <HelpBox section="atlas" />
       {props.card ? <NodeCard frame={wrapRef} camera={camera} {...props.card} /> : null}
     </div>
   );

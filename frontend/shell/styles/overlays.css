@@ -44,8 +44,7 @@
   [data-slot="toast-region"] {
     position: fixed;
     z-index: var(--z-toast);
-    position-anchor: --notices;
-    inset: auto 0 calc(anchor(--notices top, var(--toast-bottom)) + var(--toast-gap)) var(--toast-inset-start, 0);
+    inset: auto 0 calc(var(--toast-bottom) + var(--toast-gap)) var(--toast-inset-start, 0);
     margin: 0 auto;
     translate: none;
     width: min(var(--toast-width), calc(100vw - var(--toast-inset-start, 0px) - var(--space-5)));

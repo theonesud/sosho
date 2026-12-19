@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useRunners } from "../commands/registry";
 import {
   easeStep,
   edgeVelocity,
@@ -682,6 +683,12 @@ export function useCamera(
     [motion],
   );
   useZoomKeys({ zoomIn, zoomOut, fit, reset: resetZoom });
+  useRunners({
+    "camera.zoom-in": { run: zoomIn },
+    "camera.zoom-out": { run: zoomOut },
+    "camera.zoom-reset": { run: resetZoom },
+    "camera.fit": { run: fit },
+  });
   return {
     view,
     live: motion.current,
