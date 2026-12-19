@@ -22,7 +22,8 @@ Why: The owner wants the fewest controls that do the most work. Many current set
 
 - The canvas is the map. It shows the shape of the workflow and its health.
 - The panel is the specification in edit mode. The panel is the record in run mode. Both modes use the same sections in the same order.
-- The focus view shows long or rich content: the prompt editor, the code editor, the full agent transcript, a file, or a full value.
+- The panel shows as a card near the clicked node. [shell-ux.md](shell-ux.md) section 5 sets the card rules.
+- The focus view is the large card. It shows long or rich content: the prompt editor, the code editor, the full agent transcript, a file, or a full value.
 - The Results layer shows what a run gives back: the workflow outputs, the files, and the links.
 
 Why: Edit mode and run mode show the same node. The layout must not change between them. Only the content changes.
@@ -33,11 +34,11 @@ Each fact has one layer where the owner changes it. Other layers show the fact r
 
 | Layer | Purpose | Edit mode | Run mode |
 | :--- | :--- | :--- | :--- |
-| L0 Workflow list | What needs me | Name, trigger mark | Status, "waiting for you" first, time |
+| L0 Side panel | What needs me | Name, trigger mark | Status, "waiting for you" first, time |
 | L1 Run bar | The whole workflow | Name, version, unsaved dot, Run | Status, elapsed time, cost, Cancel or Resume, Results |
 | L2 Canvas | Shape and health | Node name, type icon, data names, input state dots, one summary line | Node status, time, one line of output |
-| L3 Panel | One step in full | Specification | Record |
-| L4 Focus view | Long or rich content | Prompt editor, code editor | Transcript, file viewer, full value |
+| L3 Card | One step in full | Specification | Record |
+| L4 Large card | Long or rich content | Prompt editor, code editor | Transcript, file viewer, full value |
 | L5 Results | What the run gave back | None | Workflow outputs, files, links |
 
 Rules:
@@ -130,7 +131,7 @@ Why: Missing and default looked the same before. Typed and wired looked the same
   - Repair: check a field when it loses focus. Show one line under the field. Show a missing input at once.
   - Report: each saved problem goes to its field and to its node. A click on a canvas mark opens the panel at that field.
 - When a run waits for the owner, or a long run ends, the UI notifies the owner and marks the workflow list.
-- The selected node stays visible when the panel opens.
+- The selected node stays visible when its card opens.
 
 ## 7 Color
 
