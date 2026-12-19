@@ -28,6 +28,7 @@ export interface CanvasProps {
   readonly dispatch: (action: EditorAction) => void;
   readonly view?: RunView;
   readonly viewKey: string;
+  readonly memoryScope?: string;
   readonly panelOpen?: boolean;
   readonly onOpenNode?: (id: string) => void;
   readonly onContext?: (request: ContextRequest) => void;
@@ -111,6 +112,7 @@ export function Canvas(props: CanvasProps) {
       scene={scene}
       fitScene={fitScene}
       viewKey={props.viewKey}
+      memoryScope={props.memoryScope ?? props.viewKey}
       interactions={interactions}
       {...(props.probe ? { probe: props.probe } : {})}
       panelOpen={props.panelOpen ?? selection.kind === "node"}

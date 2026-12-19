@@ -3,12 +3,14 @@ import {
   type PointerEvent as ReactPointerEvent,
   type RefObject,
   useEffect,
+  useMemo,
   useRef,
 } from "react";
-import { IconTip } from "../ui/primitives";
+import { useEscapeLayer } from "../layers/use-layers";
 import { DROP_RADIUS, dotNear } from "./anchors";
 import { useBoxSelect, useSpaceHeld } from "./box-select";
-import { type CameraHooks, frameDims, toWorld, useCamera } from "./camera";
+import { type CameraHooks, DEFAULT_ZOOM_BOUNDS, frameDims, toWorld, useCamera } from "./camera";
+import { CameraControls } from "./camera-controls";
 import { isTextTarget } from "./camera-input";
 import { contextTargetOf } from "./context-target";
 import { DraftLayer, EdgeLayer } from "./edge-layer";
@@ -35,6 +37,7 @@ interface CanvasHostProps {
   readonly scene: Scene;
   readonly fitScene: Scene;
   readonly viewKey: string;
+  readonly memoryScope: string;
   readonly interactions: CanvasInteractions | null;
   readonly panelOpen: boolean;
   readonly selectedEdge: string | null;
@@ -171,16 +174,6 @@ function useProbe(
   }, [probe, frame, camera, open, last]);
 }
 
-export function ZoomBar({ camera }: { readonly camera: Camera }) {
-  return (
-    <div className="cv-zoom" data-no-pan="" role="toolbar" aria-label="Zoom">
-      <IconTip icon="plus" label="Zoom in" side="top" onClick={camera.zoomIn} />
-      <IconTip icon="minus" label="Zoom out" side="top" onClick={camera.zoomOut} />
-      <IconTip icon="fit" label="Fit graph" side="top" onClick={camera.fit} />
-    </div>
-  );
-}
-
 export function CanvasHost(props: CanvasHostProps) {
   const { scene, interactions, onClear } = props;
   const frame = useRef<HTMLDivElement>(null);
@@ -191,7 +184,21 @@ export function CanvasHost(props: CanvasHostProps) {
     onDismiss: () => latestInteractions.current?.onDismiss(),
   });
   const lastPointer = useRef<Point | null>(null);
-  const camera = useCamera(frame, props.fitScene, props.panelOpen, hooks, props.viewKey);
+  const memory = useMemo(
+    () => ({ section: "workflow", scope: props.memoryScope }),
+    [props.memoryScope],
+  );
+  const camera = useCamera(
+    frame,
+    props.fitScene,
+    props.panelOpen,
+    hooks,
+    props.viewKey,
+    DEFAULT_ZOOM_BOUNDS,
+    memory,
+  );
+  const hasSelection = props.selectedNodes.length > 0 || props.selectedEdge !== null;
+  useEscapeLayer("selection", hasSelection ? onClear : null);
   useProbe(props.probe, frame, camera, props.panelOpen, lastPointer);
   const { box, wire, onPointerDownCapture, onPointerDown } = useGestures({
     frame,
@@ -204,6 +211,7 @@ export function CanvasHost(props: CanvasHostProps) {
 
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the background pans and clears the selection
+    // biome-ignore lint/a11y/useKeyWithClickEvents: the shell Escape stack clears the selection
     <div
       className="canvas"
       data-press="none"
@@ -226,9 +234,6 @@ export function CanvasHost(props: CanvasHostProps) {
         if (event.target instanceof Element && event.target.closest("[data-no-pan]")) return;
         if (boxAdditive(event)) return;
         onClear();
-      }}
-      onKeyDown={(event) => {
-        if (event.key === "Escape") onClear();
       }}
     >
       <div
@@ -255,7 +260,7 @@ export function CanvasHost(props: CanvasHostProps) {
           style={{ left: box.x, top: box.y, width: box.width, height: box.height }}
         />
       ) : null}
-      <ZoomBar camera={camera} />
+      <CameraControls camera={camera} scene={props.fitScene} frame={frame} />
       {props.help}
     </div>
   );

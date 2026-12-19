@@ -304,6 +304,7 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
           ready
             ? {
                 viewKey: `${workflowId}:${state.loadId}`,
+                memoryScope: workflowId,
                 workflow: ported,
                 layout,
                 settled,

@@ -1,4 +1,5 @@
 import type { ComponentType, ReactNode } from "react";
+import { useEscapeHandler } from "../layers/use-layers";
 import type { SidebarTab } from "../package";
 import { Sidebar } from "../sidebar/sidebar";
 import { usePanelCollapsed } from "../sidebar/use-panel-collapsed";
@@ -14,6 +15,7 @@ interface FrameProps {
 export function Frame({ tabs, Footer, children }: FrameProps) {
   const [collapsed, setCollapsed] = usePanelCollapsed();
   const route = useRoute();
+  useEscapeHandler();
   return (
     <div className="workspace" data-panel={collapsed ? "collapsed" : "open"}>
       <Sidebar

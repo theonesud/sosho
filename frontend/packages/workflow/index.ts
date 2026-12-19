@@ -7,6 +7,7 @@ import "./styles/run.css";
 
 export const workflowPackage: ShellPackage = {
   id: "workflow",
+  section: { id: "workflow", label: "Workflows", icon: "workflow" },
   tabs: [
     { id: "workflows", label: "Workflows", Pane: WorkflowsPane },
     { id: "runs", label: "Runs", Badge: WaitingBadge, Rail: WaitingRail, Pane: RunsPane },

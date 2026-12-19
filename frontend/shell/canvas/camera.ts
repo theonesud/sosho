@@ -20,6 +20,7 @@ import {
   wheelMove,
   zoomKey,
 } from "./camera-input";
+import { cameraMemory } from "./camera-memory";
 import type { Point, Rect, Scene } from "./scene";
 
 export interface View {
@@ -214,6 +215,11 @@ export interface CameraHooks {
 
 export type EdgeScroll = (pointer: () => Point | null, onTick: () => void) => () => void;
 
+export interface MemoryKey {
+  readonly section: string;
+  readonly scope: string;
+}
+
 export interface Camera {
   readonly view: View;
   readonly live: RefObject<View>;
@@ -228,6 +234,8 @@ export interface Camera {
   readonly hold: () => void;
   readonly zoomIn: () => void;
   readonly zoomOut: () => void;
+  readonly resetZoom: () => void;
+  readonly panTo: (point: Point) => void;
 }
 
 function frameSize(frame: RefObject<HTMLDivElement | null>, panelOpen: boolean) {
@@ -489,12 +497,17 @@ export function useCamera(
   hooks: RefObject<CameraHooks>,
   viewKey: string,
   bounds: ZoomBounds = DEFAULT_ZOOM_BOUNDS,
+  memory: MemoryKey | null = null,
 ): Camera {
+  const memoryRef = useRef(memory);
+  memoryRef.current = memory;
   const [view, setView] = useState<View>({ x: 0, y: 0, k: 1 });
   const [panning, setPanning] = useState(false);
   const settleTimer = useRef<number | null>(null);
   const applyView = useCallback(
     (next: View) => {
+      const key = memoryRef.current;
+      if (key) cameraMemory.remember(key.section, key.scope, next);
       const onViewChange = hooks.current.onViewChange;
       if (!onViewChange) {
         setView(next);
@@ -516,6 +529,9 @@ export function useCamera(
     [],
   );
   const motion = useMotion(applyView);
+  useEffect(() => {
+    setView(motion.current.current);
+  }, [motion]);
   const moved = useRef(false);
   const fitted = useRef(false);
   const latest = useRef({ scene, panelOpen });
@@ -581,6 +597,10 @@ export function useCamera(
     [frame, motion, bounds],
   );
 
+  const initial = useRef<View | null | undefined>(undefined);
+  if (initial.current === undefined) {
+    initial.current = memory ? cameraMemory.recall(memory.section, memory.scope) : null;
+  }
   const seenKey = useRef(viewKey);
   useLayoutEffect(() => {
     if (seenKey.current !== viewKey) {
@@ -604,7 +624,9 @@ export function useCamera(
       motion.jump(anchorView(motion.current.current, anchor.rect, after));
     } else if (move === "fit-first") {
       fitted.current = true;
-      motion.jump(fitView(scene.bounds, size, CANVAS_FIT_INSET, bounds));
+      const remembered = initial.current ?? null;
+      initial.current = null;
+      motion.jump(remembered ?? fitView(scene.bounds, size, CANVAS_FIT_INSET, bounds));
     }
   }, [frame, scene, panelOpen, motion, viewKey, bounds]);
 
@@ -631,7 +653,25 @@ export function useCamera(
   );
   const zoomIn = useCallback(() => zoomBy(ZOOM_IN), [zoomBy]);
   const zoomOut = useCallback(() => zoomBy(ZOOM_OUT), [zoomBy]);
-  useZoomKeys({ zoomIn, zoomOut, fit, reset: () => zoomBy(1 / motion.target().k) });
+  const resetZoom = useCallback(() => zoomBy(1 / motion.target().k), [zoomBy, motion]);
+  const panTo = useCallback(
+    (point: Point) => {
+      const size = frameSize(frame, latest.current.panelOpen);
+      if (!size) return;
+      moved.current = true;
+      motion.jump(
+        centerView(
+          motion.current.current,
+          { ...point, width: 0, height: 0 },
+          size,
+          undefined,
+          bounds,
+        ),
+      );
+    },
+    [frame, motion, bounds],
+  );
+  useZoomKeys({ zoomIn, zoomOut, fit, reset: resetZoom });
   return {
     view,
     live: motion.current,
@@ -646,6 +686,8 @@ export function useCamera(
     hold,
     zoomIn,
     zoomOut,
+    resetZoom,
+    panTo,
   };
 }
 

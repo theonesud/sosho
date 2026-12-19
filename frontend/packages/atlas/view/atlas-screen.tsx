@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { frameQueue } from "../../../shell/canvas/camera";
 import { isTextTarget } from "../../../shell/canvas/camera-input";
 import type { Rect } from "../../../shell/canvas/scene";
+import { useEscapeLayer } from "../../../shell/layers/use-layers";
 import type { RouteBase } from "../../../shell/package";
 import { categoryByKey, overviewByKey } from "../model/business-copy";
 import { buildFindingsIndex } from "../model/findings-index";
@@ -384,18 +385,11 @@ function AtlasReady({
       } else if ((key === "k" || event.key === "ArrowLeft") && tourActive && stories.length > 0) {
         event.preventDefault();
         stepTour(-1);
-      } else if (event.key === "Escape") {
-        event.preventDefault();
-        clearCategory();
-        clearOverview();
-        setSelectedNodeId(null);
-        setSelectedEdgeId(null);
-        probe.current?.fit();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [tourActive, activeOverview, stories.length, stepTour, clearCategory, clearOverview]);
+  }, [tourActive, activeOverview, stories.length, stepTour]);
 
   const focusNode = (id: string) => {
     setSelectedNodeId(id);
@@ -414,6 +408,25 @@ function AtlasReady({
       ? activeCommitSha.slice(0, 7)
       : null;
   const layoutKey = `${repoId}:${tidyNonce}`;
+  const clearSelection = () => {
+    clearCategory();
+    clearOverview();
+    setSelectedNodeId(null);
+    setSelectedEdgeId(null);
+  };
+  useEscapeLayer(
+    "selection",
+    selectedNodeId || selectedEdgeId || activeCategory ? clearSelection : null,
+  );
+  useEscapeLayer(
+    "tour",
+    tourActive || activeOverview !== null
+      ? () => {
+          clearSelection();
+          probe.current?.fit();
+        }
+      : null,
+  );
 
   return (
     <div className="editor atlas-stage">
@@ -463,12 +476,7 @@ function AtlasReady({
           setSelectedEdgeId(id);
           setSelectedNodeId(null);
         }}
-        onClear={() => {
-          clearCategory();
-          clearOverview();
-          setSelectedNodeId(null);
-          setSelectedEdgeId(null);
-        }}
+        onClear={clearSelection}
       />
       <div className="panel-slot" data-open={panelOpen ? "" : undefined} inert={!panelOpen}>
         <AtlasInspector

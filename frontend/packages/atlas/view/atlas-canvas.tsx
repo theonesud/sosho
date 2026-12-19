@@ -15,8 +15,8 @@ import {
   useCamera,
   type View,
 } from "../../../shell/canvas/camera";
+import { CameraControls } from "../../../shell/canvas/camera-controls";
 import { isTextTarget } from "../../../shell/canvas/camera-input";
-import { ZoomBar } from "../../../shell/canvas/canvas-host";
 import { HelpBox, type HelpRow } from "../../../shell/canvas/help-box";
 import type { Point, Rect } from "../../../shell/canvas/scene";
 import { plainEdgeLabel } from "../model/business-copy";
@@ -437,17 +437,13 @@ function useAtlasPointer(options: {
     onPointerLeave: clearHover,
   };
 }
-function useAtlasShortcuts(options: {
-  readonly onTidy: () => void;
-  readonly onEscape: () => void;
-}) {
+function useAtlasShortcuts(options: { readonly onTidy: () => void }) {
   const latest = useRef(options);
   latest.current = options;
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (isTextTarget(event.target)) return;
-      if (event.key === "Escape") return latest.current.onEscape();
       if (!event.metaKey && !event.ctrlKey && !event.altKey && event.key.toLowerCase() === "t") {
         event.preventDefault();
         latest.current.onTidy();
@@ -471,7 +467,8 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
     onViewChange: (nextView) => jellyRef.current.paintWithView(nextView),
   });
   const zoomBounds = useMemo(() => atlasZoomBounds(graph.scene.bounds), [graph.scene.bounds]);
-  const camera = useCamera(wrapRef, graph.scene, panelOpen, hooks, layoutKey, zoomBounds);
+  const memory = useMemo(() => ({ section: "atlas", scope: layoutKey }), [layoutKey]);
+  const camera = useCamera(wrapRef, graph.scene, panelOpen, hooks, layoutKey, zoomBounds, memory);
   const jellyRef = useRef<{
     triggerJiggle: (
       id: string,
@@ -563,7 +560,6 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
       props.onTidy();
       camera.fit();
     },
-    onEscape: props.onClear,
   });
 
   const pointer = useAtlasPointer({
@@ -727,7 +723,7 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
           </div>
         </div>
       ) : null}
-      <ZoomBar camera={camera} />
+      <CameraControls camera={camera} scene={graph.scene} frame={wrapRef} />
       <HelpBox rows={ATLAS_HELP_ROWS} />
     </div>
   );

@@ -511,11 +511,37 @@
   .cv-help-alt { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--text-3); }
   .cv-help-part { display: inline-flex; align-items: center; gap: 0.125rem; }
   .cv-help-keys { display: inline-flex; align-items: center; gap: 0.125rem; }
-  .cv-zoom {
+  .cv-camera {
     position: absolute;
     right: var(--canvas-bar-inset);
     bottom: var(--canvas-bar-inset);
     z-index: var(--z-popup);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: var(--space-2);
+    cursor: auto;
+  }
+  .cv-minimap {
+    width: 11rem;
+    height: 7rem;
+    box-sizing: border-box;
+    padding: var(--space-1);
+    touch-action: none;
+    cursor: crosshair;
+  }
+  .cv-minimap-nodes {
+    fill: color-mix(in oklch, var(--text-3) 30%, transparent);
+    stroke: var(--text-3);
+    stroke-width: 1;
+    vector-effect: non-scaling-stroke;
+  }
+  .cv-minimap-view {
+    fill: color-mix(in oklch, var(--focus-ring) 14%, transparent);
+    stroke: var(--focus-ring);
+    stroke-width: 1.5;
+  }
+  .cv-zoom {
     display: flex;
     align-items: center;
     gap: var(--space-1);
@@ -529,6 +555,12 @@
     cursor: auto;
   }
   .cv-zoom [data-slot="button"][data-icon] { width: 1.75rem; height: 1.75rem; }
+  .cv-zoom .cv-zoom-level {
+    min-width: 3.25rem;
+    height: 1.75rem;
+    padding-inline: var(--space-2);
+    font-variant-numeric: tabular-nums;
+  }
 
   .hud-issues {
     display: flex;
@@ -559,7 +591,7 @@
     background: var(--accent-soft);
     pointer-events: none;
   }
-  .editor:has(.panel-slot[data-open]) .cv-zoom { right: calc(23rem + var(--space-6)); }
+  .editor:has(.panel-slot[data-open]) .cv-camera { right: calc(23rem + var(--space-6)); }
   .editor:has(.panel-slot[data-open]) .notices {
     left: calc((100% - 23rem - var(--space-3)) / 2);
     width: min(var(--toast-width), calc(100% - 23rem - var(--space-7)));

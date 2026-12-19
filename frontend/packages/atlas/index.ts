@@ -9,6 +9,7 @@ import "./styles/atlas-snapshots.css";
 
 export const atlasPackage: ShellPackage = {
   id: "atlas",
+  section: { id: "atlas", label: "Atlas", icon: "atlas" },
   tabs: [
     {
       id: "atlas",

@@ -1,4 +1,5 @@
 import type { ComponentType, ReactNode } from "react";
+import type { IconName } from "./ui/primitives";
 
 export interface RouteBase {
   readonly kind: string;
@@ -21,6 +22,12 @@ export interface SidebarTab {
   readonly activeFor?: (route: RouteBase) => boolean;
 }
 
+export interface SectionDef {
+  readonly id: string;
+  readonly label: string;
+  readonly icon: IconName;
+}
+
 export interface ScreenDef {
   readonly id: string;
   readonly matches: (route: RouteBase) => boolean;
@@ -29,6 +36,7 @@ export interface ScreenDef {
 
 export interface ShellPackage {
   readonly id: string;
+  readonly section: SectionDef;
   readonly tabs: readonly SidebarTab[];
   readonly screens: readonly ScreenDef[];
   readonly routes: RouteCodec;

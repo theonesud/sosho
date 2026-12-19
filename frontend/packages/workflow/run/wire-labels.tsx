@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useState } from "react";
 import { wirePoint } from "../../../shell/canvas/scene";
+import { useEscapeLayer } from "../../../shell/layers/use-layers";
 import { Hint, IconTip } from "../../../shell/ui/primitives";
 import type { JsonValue } from "../model/schema/json";
 import type { Wire } from "../model/schema/workflow";
@@ -161,13 +162,7 @@ function PinnedValue({
   readonly onClose: () => void;
 }) {
   const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  useEscapeLayer("card", onClose);
   useEffect(() => {
     if (!copied) return;
     const id = window.setTimeout(() => setCopied(false), 1500);

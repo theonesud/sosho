@@ -105,6 +105,7 @@ function useKeys(options: Options, commands: ReturnType<typeof useCommands>) {
     const onKeyDown = (event: KeyboardEvent) => {
       const { dispatch, editable, state } = latest.current;
       const shortcut = resolveShortcut(event, contextOf(editable, event.target));
+      if (shortcut === "escape") return;
       const decision = keyDecision(shortcut, state, event.defaultPrevented);
       if (decision.kind === "none") return;
       if (decision.kind === "duplicate") {
