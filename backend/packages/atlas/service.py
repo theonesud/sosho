@@ -3,13 +3,11 @@ import hashlib
 import json
 import re
 import shutil
-import sys
 import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
-DEFAULT_REPO_ID = "default"
 SAFE_SNAPSHOT_ID = re.compile(r"^[a-zA-Z0-9._-]+$")
 
 
@@ -33,7 +31,7 @@ class SnapshotRefreshError(Exception):
     pass
 
 
-class PickerUnavailableError(Exception):
+class InvalidBrowsePathError(Exception):
     pass
 
 
@@ -220,25 +218,9 @@ def _make_repo(repo_id: str, name: str, path: Path, data_dir: Path, is_default: 
     )
 
 
-def _ensure_registry(atlas_data_dir: Path, default_repo_root: Path) -> list[dict[str, str]]:
-    if _registry_path(atlas_data_dir).exists():
-        return _load_registry(atlas_data_dir)
-    default_root = default_repo_root.resolve()
-    seeded = [
-        {
-            "id": DEFAULT_REPO_ID,
-            "name": default_root.name or "Default",
-            "path": str(default_root),
-            "data_dir": str(atlas_data_dir),
-        }
-    ]
-    _save_registry(atlas_data_dir, seeded)
-    return seeded
-
-
-def list_repos(atlas_data_dir: Path, default_repo_root: Path) -> list[AtlasRepo]:
+def list_repos(atlas_data_dir: Path) -> list[AtlasRepo]:
     with _REGISTRY_LOCK:
-        entries = _ensure_registry(atlas_data_dir, default_repo_root)
+        entries = _load_registry(atlas_data_dir)
     repos: list[AtlasRepo] = []
     for entry in entries:
         rid = entry["id"]
@@ -248,9 +230,11 @@ def list_repos(atlas_data_dir: Path, default_repo_root: Path) -> list[AtlasRepo]
     return repos
 
 
-def resolve_repo(atlas_data_dir: Path, default_repo_root: Path, repo_id: str | None) -> AtlasRepo:
-    repos = list_repos(atlas_data_dir, default_repo_root)
-    target = repo_id or (repos[0].id if repos else DEFAULT_REPO_ID)
+def resolve_repo(atlas_data_dir: Path, repo_id: str | None) -> AtlasRepo:
+    repos = list_repos(atlas_data_dir)
+    if not repos:
+        raise RepoNotFoundError("No repository is registered")
+    target = repo_id or repos[0].id
     for repo in repos:
         if repo.id == target:
             return repo
@@ -259,7 +243,6 @@ def resolve_repo(atlas_data_dir: Path, default_repo_root: Path, repo_id: str | N
 
 def register_repo(
     atlas_data_dir: Path,
-    default_repo_root: Path,
     raw_path: str,
     graph_dir: str | None = None,
 ) -> AtlasRepo:
@@ -270,18 +253,14 @@ def register_repo(
     slug = re.sub(r"[^a-z0-9]+", "-", resolved.name.lower()).strip("-") or "repo"
     digest = hashlib.sha256(str(resolved).encode("utf-8")).hexdigest()[:8]
     repo_id = f"{slug[:24]}-{digest}"
-    use_root_data = (
-        not (graph_dir and graph_dir.strip())
-        and resolved == default_repo_root.resolve()
-        and (atlas_data_dir / "ui.json").exists()
-    )
+    custom_dir = graph_dir.strip() if graph_dir else ""
     target_dir = (
-        Path(graph_dir.strip()).expanduser().resolve()
-        if graph_dir and graph_dir.strip()
-        else (atlas_data_dir if use_root_data else atlas_data_dir / "repos" / repo_id)
+        Path(custom_dir).expanduser().resolve()
+        if custom_dir
+        else atlas_data_dir / "repos" / repo_id
     )
     with _REGISTRY_LOCK:
-        entries = _ensure_registry(atlas_data_dir, default_repo_root)
+        entries = _load_registry(atlas_data_dir)
         for entry in entries:
             if Path(entry["path"]).resolve() == resolved:
                 rid = entry["id"]
@@ -296,7 +275,7 @@ def register_repo(
             "name": resolved.name or repo_id,
             "path": str(resolved),
         }
-        if (graph_dir and graph_dir.strip()) or use_root_data:
+        if custom_dir:
             record["data_dir"] = str(target_dir)
         entries.append(record)
         _save_registry(atlas_data_dir, entries)
@@ -310,6 +289,67 @@ def unregister_repo(atlas_data_dir: Path, repo_id: str) -> None:
         if len(kept) == len(entries):
             raise RepoNotFoundError(f"Repository not found: {repo_id}")
         _save_registry(atlas_data_dir, kept)
+
+
+def browse_folder(raw_path: str | None) -> dict[str, Any]:
+    target = Path(raw_path) if raw_path else Path("/")
+    if not target.is_absolute() or not target.is_dir():
+        raise InvalidBrowsePathError(f"Folder does not exist: {raw_path}")
+    resolved = target.resolve()
+    entries: list[dict[str, Any]] = []
+    try:
+        children = list(resolved.iterdir())
+    except OSError as error:
+        raise InvalidBrowsePathError(f"Folder is not readable: {raw_path}") from error
+    for child in children:
+        if child.name.startswith("."):
+            continue
+        try:
+            if not child.is_dir():
+                continue
+            is_repo = (child / ".git").exists()
+        except OSError:
+            continue
+        entries.append({"name": child.name, "path": str(child), "is_repo": is_repo})
+    entries.sort(key=lambda item: item["name"].lower())
+    parent = None if resolved == resolved.parent else str(resolved.parent)
+    return {"path": str(resolved), "parent": parent, "entries": entries}
+
+
+MIGRATION_MARKER = ".migrated-v1"
+
+
+def _legacy_entries(legacy_dir: Path, root_path: Path) -> list[tuple[Path, Path]]:
+    if not _registry_path(legacy_dir).is_file():
+        return [(root_path, legacy_dir)]
+    found: list[tuple[Path, Path]] = []
+    for entry in _load_registry(legacy_dir):
+        custom_dir = entry.get("data_dir")
+        source = Path(custom_dir) if custom_dir else legacy_dir / "repos" / entry["id"]
+        found.append((Path(entry["path"]), source))
+    return found
+
+
+def migrate_legacy_data(atlas_data_dir: Path, legacy_dir: Path, root_path: Path) -> list[str]:
+    marker = atlas_data_dir / MIGRATION_MARKER
+    if marker.exists():
+        return []
+    migrated: list[str] = []
+    for repo_path, source in _legacy_entries(legacy_dir, root_path):
+        if not (source / "ui.json").is_file() or not repo_path.is_dir():
+            continue
+        repo = register_repo(atlas_data_dir, str(repo_path))
+        repo.data_dir.mkdir(parents=True, exist_ok=True)
+        if not (repo.data_dir / "ui.json").exists():
+            shutil.copy2(source / "ui.json", repo.data_dir / "ui.json")
+            if (source / "snapshots").is_dir():
+                shutil.copytree(
+                    source / "snapshots", repo.data_dir / "snapshots", dirs_exist_ok=True
+                )
+        migrated.append(repo.id)
+    atlas_data_dir.mkdir(parents=True, exist_ok=True)
+    marker.write_text("migrated\n", encoding="utf-8")
+    return migrated
 
 
 async def refresh_repo(
@@ -341,29 +381,6 @@ async def refresh_repo(
         detail = stderr.decode("utf-8", errors="replace").strip() or "Atlas sync failed"
         raise SnapshotRefreshError(detail)
     return await asyncio.to_thread(load_snapshot_bytes, repo.data_dir)
-
-
-async def pick_folder(prompt: str = "Select repository folder") -> str | None:
-    if sys.platform != "darwin":
-        raise PickerUnavailableError("Folder picker is only supported on macOS")
-    safe_prompt = prompt.replace("\\", "\\\\").replace('"', '\\"')
-    script = f'POSIX path of (choose folder with prompt "{safe_prompt}")'
-    proc = await asyncio.create_subprocess_exec(
-        "osascript",
-        "-e",
-        script,
-        stdin=asyncio.subprocess.DEVNULL,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
-    stdout, stderr = await proc.communicate()
-    if proc.returncode == 0:
-        chosen = stdout.decode("utf-8", errors="replace").strip().rstrip("/")
-        return chosen or "/"
-    err_text = stderr.decode("utf-8", errors="replace").strip()
-    if "-128" in err_text or "User canceled" in err_text:
-        return None
-    raise PickerUnavailableError(err_text or "Folder picker failed")
 
 
 async def load_or_capture_commit_snapshot(

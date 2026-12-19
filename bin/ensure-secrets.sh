@@ -35,7 +35,7 @@ ensure_key() {
   fi
 }
 
-for key in LITELLM_MASTER_KEY SOSHO_ENGINE_API_TOKEN; do
+for key in LITELLM_MASTER_KEY SOSHO_ENGINE_API_TOKEN SOSHO_ATLAS_SERVICE_TOKEN; do
   ensure_key "$key" "" ""
 done
 

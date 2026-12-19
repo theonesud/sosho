@@ -8,7 +8,7 @@ from backend.runtime.api import create_app
 from backend.runtime.seed import main as run_seed
 from backend.runtime.settings import Settings
 
-USAGE = "usage: python -m backend [serve|worker|seed]"
+USAGE = "usage: python -m backend [serve|worker|seed|atlas]"
 
 
 def serve() -> None:
@@ -31,6 +31,11 @@ def main(argv: list[str]) -> int:
         from backend.runtime.worker import main as run_worker  # noqa: PLC0415
 
         run_worker()
+        return 0
+    if command == "atlas":
+        from backend.runtime.atlas_host import serve as serve_atlas  # noqa: PLC0415
+
+        serve_atlas()
         return 0
     if command == "seed":
         return run_seed()

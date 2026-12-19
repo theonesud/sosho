@@ -6,18 +6,18 @@ from pydantic import BaseModel
 
 from backend.common.paths import REPO_ROOT
 from backend.packages.atlas.service import (
+    InvalidBrowsePathError,
     InvalidRepoPathError,
     InvalidSnapshotIdError,
-    PickerUnavailableError,
     RepoNotFoundError,
     SnapshotInvalidError,
     SnapshotNotFoundError,
     SnapshotRefreshError,
+    browse_folder,
     list_git_commits,
     list_repos,
     load_or_capture_commit_snapshot,
     load_snapshot_bytes,
-    pick_folder,
     refresh_repo,
     register_repo,
     resolve_repo,
@@ -35,15 +35,11 @@ class RegisterRepoRequest(BaseModel):
     deep: bool = True
 
 
-class PickFolderRequest(BaseModel):
-    prompt: str = "Select repository folder"
-
-
 @router.get("/snapshot")
 async def get_snapshot(request: Request, repo: str | None = None) -> Response:
     settings = request.app.state.settings
     try:
-        target = resolve_repo(settings.atlas_data_dir, settings.repo_root, repo)
+        target = resolve_repo(settings.atlas_data_dir, repo)
         raw_bytes, etag = await asyncio.to_thread(load_snapshot_bytes, target.data_dir)
     except RepoNotFoundError as error:
         return JSONResponse(envelope("atlas_repo_not_found", str(error)), status_code=404)
@@ -60,7 +56,7 @@ async def get_snapshot(request: Request, repo: str | None = None) -> Response:
 @router.get("/repos")
 async def get_repos(request: Request) -> JSONResponse:
     settings = request.app.state.settings
-    repos = await asyncio.to_thread(list_repos, settings.atlas_data_dir, settings.repo_root)
+    repos = await asyncio.to_thread(list_repos, settings.atlas_data_dir)
     return JSONResponse({"repos": [r.to_dict() for r in repos]})
 
 
@@ -71,13 +67,12 @@ async def post_repo(request: Request, body: RegisterRepoRequest) -> JSONResponse
         repo = await asyncio.to_thread(
             register_repo,
             settings.atlas_data_dir,
-            settings.repo_root,
             body.path,
             body.graph_dir,
         )
         if body.scan:
             await refresh_repo(repo, REPO_ROOT / "atlas", deep=body.deep)
-            repo = resolve_repo(settings.atlas_data_dir, settings.repo_root, repo.id)
+            repo = resolve_repo(settings.atlas_data_dir, repo.id)
     except InvalidRepoPathError as error:
         return JSONResponse(envelope("atlas_invalid_repo", str(error)), status_code=400)
     except SnapshotRefreshError as error:
@@ -97,21 +92,20 @@ async def delete_repo(request: Request, repo_id: str) -> JSONResponse:
     return JSONResponse({"removed": repo_id})
 
 
-@router.post("/pick-folder")
-async def post_pick_folder(body: PickFolderRequest | None = None) -> JSONResponse:
-    prompt = body.prompt if body else "Select repository folder"
+@router.get("/browse")
+async def get_browse(path: str | None = None) -> JSONResponse:
     try:
-        chosen = await pick_folder(prompt)
-    except PickerUnavailableError as error:
-        return JSONResponse(envelope("atlas_picker_unavailable", str(error)), status_code=400)
-    return JSONResponse({"path": chosen, "cancelled": chosen is None})
+        listing = await asyncio.to_thread(browse_folder, path)
+    except InvalidBrowsePathError as error:
+        return JSONResponse(envelope("atlas_invalid_path", str(error)), status_code=400)
+    return JSONResponse(listing)
 
 
 @router.post("/refresh")
 async def post_refresh(request: Request, repo: str | None = None, deep: bool = True) -> Response:
     settings = request.app.state.settings
     try:
-        target = resolve_repo(settings.atlas_data_dir, settings.repo_root, repo)
+        target = resolve_repo(settings.atlas_data_dir, repo)
         raw_bytes, etag = await refresh_repo(target, REPO_ROOT / "atlas", deep=deep)
     except RepoNotFoundError as error:
         return JSONResponse(envelope("atlas_repo_not_found", str(error)), status_code=404)
@@ -125,7 +119,7 @@ async def post_refresh(request: Request, repo: str | None = None, deep: bool = T
 async def get_snapshots(request: Request, repo: str | None = None) -> JSONResponse:
     settings = request.app.state.settings
     try:
-        target = resolve_repo(settings.atlas_data_dir, settings.repo_root, repo)
+        target = resolve_repo(settings.atlas_data_dir, repo)
         commits = await list_git_commits(target)
     except RepoNotFoundError as error:
         return JSONResponse(envelope("atlas_repo_not_found", str(error)), status_code=404)
@@ -136,7 +130,7 @@ async def get_snapshots(request: Request, repo: str | None = None) -> JSONRespon
 async def get_saved_snapshot(request: Request, snap_id: str, repo: str | None = None) -> Response:
     settings = request.app.state.settings
     try:
-        target = resolve_repo(settings.atlas_data_dir, settings.repo_root, repo)
+        target = resolve_repo(settings.atlas_data_dir, repo)
         raw_bytes, etag = await load_or_capture_commit_snapshot(
             target, REPO_ROOT / "atlas", snap_id
         )

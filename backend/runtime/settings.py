@@ -45,9 +45,13 @@ class Settings(BaseSettings):
     skills_dir: Path = REPO_ROOT / ".agents" / "skills"
     runs_dir: Path = Field(default_factory=lambda: Path.home() / ".sosho" / "runs")
     web_dist: Path = REPO_ROOT / "frontend" / "dist"
-    atlas_data_dir: Path = Field(
-        default=REPO_ROOT / "atlas" / ".atlas",
-        validation_alias=AliasChoices("SOSHO_ATLAS_DATA_DIR"),
+    atlas_service_url: str = Field(
+        default="http://127.0.0.1:3002",
+        validation_alias=AliasChoices("SOSHO_ATLAS_SERVICE_URL"),
+    )
+    atlas_service_token: SecretStr = Field(
+        default=SecretStr(""),
+        validation_alias=AliasChoices("SOSHO_ATLAS_SERVICE_TOKEN"),
     )
     repo_root: Path = Field(default=REPO_ROOT)
     session_client_hosts: list[str] = [LOOPBACK_HOST, "::1", "localhost"]

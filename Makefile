@@ -92,6 +92,7 @@ setup:
 	@$(RUN) uv sync --project backend
 	@$(UV) python bin/generate-model-config.py
 	@./bin/workflow-worker-service.sh install
+	@./bin/atlas-service.sh install
 	@$(MAKE) --no-print-directory up
 
 COVFLAG := $(if $(COV),--cov)
@@ -155,6 +156,7 @@ fix:
 	@if [ -n "$(TOML_FILES)" ]; then $(RUN) taplo fmt $(TOML_FILES); fi
 
 up:
+	@./bin/ensure-secrets.sh
 	@if [ "$(RELOAD)" = "1" ]; then \
 		export SOSHO_ENGINE_PORT=3001; export SOSHO_WEB_PORT=13000; \
 		SOSHO_WEB_PORT=3000 ./run.sh stop || true; \
@@ -164,6 +166,7 @@ up:
 		$(RUN) $(COMPOSE) up --no-start --no-deps litellm phoenix || exit 1; \
 		./bin/workflow-seed.sh || exit 1; \
 		if [ -f "$$HOME/.config/systemd/user/sosho-workflow-worker.service" ]; then ./bin/workflow-worker-service.sh restart; else ./bin/workflow-worker-service.sh install; fi; \
+		./bin/atlas-service.sh install || exit 1; \
 		if [ "$$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://127.0.0.1:13000/)" != 200 ]; then SOSHO_ENGINE_PORT=3001 SOSHO_WEB_PORT=13000 PATH="$(NODE_BIN):$$PATH" $(RUN) ./run.sh start; else echo "Web dev server already running: http://127.0.0.1:13000/"; fi; \
 		PATH="$(NODE_BIN):$$PATH" $(RUN) ./bin/idle-proxy-service.sh restart --with-vite || exit 1; \
 		echo "Sosho UI:    http://127.0.0.1:3000"; \
@@ -177,6 +180,7 @@ up:
 		$(RUN) $(COMPOSE) up --no-start --no-deps litellm phoenix || exit 1; \
 		./bin/workflow-seed.sh || exit 1; \
 		if [ -f "$$HOME/.config/systemd/user/sosho-workflow-worker.service" ]; then ./bin/workflow-worker-service.sh restart; else ./bin/workflow-worker-service.sh install; fi; \
+		./bin/atlas-service.sh install || exit 1; \
 		$(RUN) ./bin/idle-proxy-service.sh restart || exit 1; \
 		echo "Sosho UI:    http://127.0.0.1:$(or $(SOSHO_ENGINE_PORT),3000)"; \
 	fi
@@ -188,11 +192,13 @@ down:
 	@SOSHO_WEB_PORT=13000 ./run.sh stop || true
 	@SOSHO_WEB_PORT=3000 ./run.sh stop || true
 	@./bin/workflow-worker-service.sh stop
+	@./bin/atlas-service.sh stop
 	$(RUN) $(COMPOSE) --profile music down
 
 logs:
 	@trap 'kill 0' INT TERM EXIT; \
 	if [ -f "$$HOME/.config/systemd/user/sosho-workflow-worker.service" ] || [ -f /tmp/sosho-worker/worker.log ]; then ./bin/workflow-worker-service.sh logs & fi; \
+	if [ -f "$$HOME/.config/systemd/user/sosho-atlas.service" ] || [ -f /tmp/sosho-atlas/atlas.log ]; then ./bin/atlas-service.sh logs & fi; \
 	$(RUN) $(COMPOSE) --profile music logs -f $(S); \
 	wait
 
