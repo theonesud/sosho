@@ -1,11 +1,12 @@
 import { z } from "zod";
 import { request } from "../../../shell/api/http";
 import {
+  type AtlasBrowse,
   type AtlasCommitEntry,
   type AtlasRepo,
   type AtlasSnapshot,
+  atlasBrowseSchema,
   atlasCommitListSchema,
-  atlasPickFolderSchema,
   atlasRepoListSchema,
   atlasRepoSchema,
   atlasSnapshotSchema,
@@ -25,20 +26,13 @@ export function fetchAtlasRepos(): Promise<readonly AtlasRepo[]> {
   return request("/atlas/repos", atlasRepoListSchema).then((r) => r.repos);
 }
 
-export function addAtlasRepo(path: string, scan = true, graphDir?: string): Promise<AtlasRepo> {
-  return request("/atlas/repos", atlasRepoSchema, {
-    method: "POST",
-    body: { path, scan, deep: true, ...(graphDir ? { graph_dir: graphDir } : {}) },
-  });
+export function addAtlasRepo(path: string, scan: boolean): Promise<AtlasRepo> {
+  return request("/atlas/repos", atlasRepoSchema, { method: "POST", body: { path, scan } });
 }
 
-export function pickAtlasFolder(
-  prompt = "Select repository folder",
-): Promise<{ readonly path: string | null; readonly cancelled: boolean }> {
-  return request("/atlas/pick-folder", atlasPickFolderSchema, {
-    method: "POST",
-    body: { prompt },
-  });
+export function browseAtlasFolders(path?: string): Promise<AtlasBrowse> {
+  const query = path ? `?path=${encodeURIComponent(path)}` : "";
+  return request(`/atlas/browse${query}`, atlasBrowseSchema);
 }
 
 export function removeAtlasRepo(repoId: string): Promise<{ readonly removed: string }> {

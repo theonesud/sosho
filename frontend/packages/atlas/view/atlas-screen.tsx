@@ -1,4 +1,3 @@
-import { Button } from "@ui-sdk/react/button";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { frameQueue } from "../../../shell/canvas/camera";
 import { isTextTarget } from "../../../shell/canvas/camera-input";
@@ -32,8 +31,10 @@ import {
 } from "../scene/view-graph";
 import { useAtlas } from "../tabs/atlas-context";
 import { AtlasCanvas, type AtlasCanvasProbe } from "./atlas-canvas";
+import { AtlasFolderPicker } from "./atlas-folder-picker";
 import { AtlasHud } from "./atlas-hud";
 import { AtlasInspector } from "./atlas-inspector";
+import { AtlasStatePage } from "./atlas-state-page";
 
 const snapshotDerivedCache = new WeakMap<
   AtlasSnapshot,
@@ -503,38 +504,16 @@ function AtlasReady({
 }
 
 export function AtlasScreen({ route }: { readonly route: RouteBase }) {
-  const { state, refresh } = useAtlas();
+  const { page } = useAtlas();
   if (!isAtlasRoute(route)) return null;
-
-  if (state.kind === "loading") {
-    return (
-      <div className="atlas-state" aria-busy="true">
-        <p>Loading Atlas snapshot...</p>
-      </div>
-    );
-  }
-  if (state.kind === "missing") {
-    return (
-      <div className="atlas-state">
-        <h2>Atlas snapshot not found</h2>
-        <p>{state.message}</p>
-        <code className="atlas-cmd">atlas sync --deep</code>
-        <Button type="button" onClick={refresh}>
-          Retry
-        </Button>
-      </div>
-    );
-  }
-  if (state.kind === "error") {
-    return (
-      <div className="atlas-state">
-        <h2>Failed to load Atlas snapshot</h2>
-        <p>{state.message}</p>
-        <Button type="button" onClick={refresh}>
-          Retry
-        </Button>
-      </div>
-    );
-  }
-  return <AtlasReady key="atlas" repoId={state.repoId} snapshot={state.snapshot} route={route} />;
+  return (
+    <>
+      {page.kind === "ready" ? (
+        <AtlasReady key="atlas" repoId={page.repoId} snapshot={page.snapshot} route={route} />
+      ) : (
+        <AtlasStatePage page={page} />
+      )}
+      <AtlasFolderPicker />
+    </>
+  );
 }

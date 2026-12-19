@@ -256,9 +256,10 @@ export const atlasRepoSchema = z.object({
   generated_at: z.string().nullable(),
 });
 
-export const atlasPickFolderSchema = z.object({
-  path: z.string().nullable(),
-  cancelled: z.boolean(),
+export const atlasBrowseSchema = z.object({
+  path: z.string(),
+  parent: z.string().nullable(),
+  entries: z.array(z.object({ name: z.string(), path: z.string(), is_repo: z.boolean() })),
 });
 
 export const atlasRepoListSchema = z.object({
@@ -329,3 +330,4 @@ export type AtlasGitInfo = z.infer<typeof atlasGitInfoSchema>;
 export type AtlasThresholdsOverrides = z.infer<typeof atlasThresholdsSchema>;
 export type AtlasCommitEntry = z.infer<typeof atlasCommitEntrySchema>;
 export type AtlasRepo = z.infer<typeof atlasRepoSchema>;
+export type AtlasBrowse = z.infer<typeof atlasBrowseSchema>;
