@@ -22,7 +22,12 @@ import type { Point, Rect } from "../../../shell/canvas/scene";
 import { useRunners } from "../../../shell/commands/registry";
 import { type CardSpec, NodeCard } from "../../../shell/inspector/node-card";
 import { plainEdgeLabel } from "../model/business-copy";
-import { type FindingsIndex, issueBreakdownForNode } from "../model/findings-index";
+import {
+  type FindingsIndex,
+  findingsLine,
+  issueBreakdownForNode,
+  nodeTotals,
+} from "../model/findings-index";
 import { canonicalKindLabel } from "../model/labels";
 import { type GraphRenderIndex, hitTestScene } from "../scene/hit-index";
 import { ROOT_ID } from "../scene/layout";
@@ -112,25 +117,59 @@ function hitTestFolderLabel(
   return null;
 }
 
+interface Avoid {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
+function cardAvoid(canvas: HTMLElement): Avoid | null {
+  const card = canvas.parentElement?.querySelector(".node-card");
+  if (!card) return null;
+  const wrap = canvas.getBoundingClientRect();
+  const box = card.getBoundingClientRect();
+  return {
+    left: box.left - wrap.left,
+    top: box.top - wrap.top,
+    right: box.right - wrap.left,
+    bottom: box.bottom - wrap.top,
+  };
+}
+
 function clampTooltipPos(
   px: number,
   py: number,
   wrapW: number,
   wrapH: number,
   tipEl: HTMLDivElement | null,
+  avoid: Avoid | null,
 ): Point {
   const tipW = tipEl?.offsetWidth ?? 220;
   const tipH = tipEl?.offsetHeight ?? 96;
   const gap = 12;
   const margin = 8;
+  const clampX = (x: number) =>
+    Math.max(margin, Math.min(x, Math.max(margin, wrapW - tipW - margin)));
+  const clampY = (y: number) =>
+    Math.max(margin, Math.min(y, Math.max(margin, wrapH - tipH - margin)));
   let tx = px + gap;
   if (tx + tipW > wrapW - margin) tx = px - tipW - gap;
   let ty = py + gap;
   if (ty + tipH > wrapH - margin) ty = py - tipH - gap;
-  return {
-    x: Math.max(margin, Math.min(tx, Math.max(margin, wrapW - tipW - margin))),
-    y: Math.max(margin, Math.min(ty, Math.max(margin, wrapH - tipH - margin))),
-  };
+  const pos = { x: clampX(tx), y: clampY(ty) };
+  if (!avoid) return pos;
+  const hits = (x: number, y: number) =>
+    x < avoid.right && x + tipW > avoid.left && y < avoid.bottom && y + tipH > avoid.top;
+  if (!hits(pos.x, pos.y)) return pos;
+  const candidates = [
+    { x: clampX(px - tipW - gap), y: pos.y },
+    { x: pos.x, y: clampY(py - tipH - gap) },
+    { x: clampX(px - tipW - gap), y: clampY(py - tipH - gap) },
+    { x: clampX(avoid.left - tipW - margin), y: pos.y },
+    { x: clampX(avoid.right + margin), y: pos.y },
+  ];
+  return candidates.find((c) => !hits(c.x, c.y)) ?? pos;
 }
 
 function useAtlasPointer(options: {
@@ -349,7 +388,14 @@ function useAtlasPointer(options: {
     const px = event.clientX - rect.left;
     const py = event.clientY - rect.top;
     rawPointerRef.current = { x: px, y: py };
-    const pos = clampTooltipPos(px, py, rect.width, rect.height, tooltipElRef.current);
+    const pos = clampTooltipPos(
+      px,
+      py,
+      rect.width,
+      rect.height,
+      tooltipElRef.current,
+      cardAvoid(event.currentTarget),
+    );
     tooltipPosRef.current = pos;
     if (tooltipElRef.current) {
       tooltipElRef.current.style.transform = `translate3d(${pos.x}px, ${pos.y}px, 0)`;
@@ -581,7 +627,7 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
     if (!tooltipKey || !tipEl || !canvas) return;
     const rect = canvas.getBoundingClientRect();
     const { x: px, y: py } = pointer.rawPointerRef.current;
-    const pos = clampTooltipPos(px, py, rect.width, rect.height, tipEl);
+    const pos = clampTooltipPos(px, py, rect.width, rect.height, tipEl, cardAvoid(canvas));
     pointer.tooltipPosRef.current = pos;
     tipEl.style.transform = `translate3d(${pos.x}px, ${pos.y}px, 0)`;
   }, [tooltipKey, pointer.tooltipElRef, pointer.rawPointerRef, pointer.tooltipPosRef]);
@@ -660,6 +706,10 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
           const breakdown = findingsIndex
             ? issueBreakdownForNode(findingsIndex, pointer.tooltipNode)
             : [];
+          const totalsLine =
+            findingsIndex && breakdown.length > 0
+              ? findingsLine(nodeTotals(findingsIndex, pointer.tooltipNode))
+              : null;
           const visibleRows = breakdown.slice(0, 6);
           const extraRows = breakdown.length - visibleRows.length;
           return (
@@ -674,6 +724,7 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
               <div className="atlas-tooltip-title">{pointer.tooltipNode.title}</div>
               <div className="atlas-tooltip-meta">
                 <span>{canonicalKindLabel(pointer.tooltipNode.kind)}</span>
+                {totalsLine ? <span>{totalsLine}</span> : null}
                 {breakdown.length === 0 && pointer.tooltipNode.issues.size > 0 ? (
                   <span className="atlas-tooltip-issue">
                     {pointer.tooltipNode.issues.size}{" "}

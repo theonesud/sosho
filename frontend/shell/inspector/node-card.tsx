@@ -1,11 +1,4 @@
-import {
-  type ReactNode,
-  type RefObject,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, type RefObject, useLayoutEffect, useRef } from "react";
 import type { Camera } from "../canvas/camera";
 import type { Rect } from "../canvas/scene";
 import { useEscapeLayer } from "../layers/use-layers";
@@ -16,6 +9,8 @@ export interface CardSpec {
   readonly id: string;
   readonly target: Rect | null;
   readonly onClose: () => void;
+  readonly onFrame?: (() => void) | undefined;
+  readonly onBack?: (() => void) | undefined;
   readonly children: ReactNode;
 }
 
@@ -39,7 +34,6 @@ function useSmallPlacement(
   card: RefObject<HTMLElement | null>,
   bounds: RefObject<HTMLElement | null>,
   props: Props,
-  active: boolean,
 ) {
   const { id } = props;
   const latest = useRef(props);
@@ -47,11 +41,6 @@ function useSmallPlacement(
   const side = useRef<Side | null>(null);
   const shown = useRef<string | null>(null);
   useLayoutEffect(() => {
-    const element = card.current;
-    if (!active) {
-      if (element) element.style.transform = "";
-      return;
-    }
     let frameId = 0;
     const place = (reveal: boolean) => {
       const node = card.current;
@@ -91,39 +80,37 @@ function useSmallPlacement(
     };
     frameId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frameId);
-  }, [card, bounds, active, id]);
+  }, [card, bounds, id]);
 }
 
 export function NodeCard(props: Props) {
-  const { id, onClose, children } = props;
-  const [largeFor, setLargeFor] = useState<string | null>(null);
-  const large = largeFor === id;
+  const { onClose, onBack, onFrame, camera, target, children } = props;
   const card = useRef<HTMLDivElement>(null);
   const bounds = useRef<HTMLDivElement>(null);
-  useSmallPlacement(card, bounds, props, !large);
+  useSmallPlacement(card, bounds, props);
   useEscapeLayer("card", onClose);
-  useEscapeLayer("large-card", large ? () => setLargeFor(null) : null);
-  useEffect(() => {
-    if (!large) return;
-    card.current?.focus();
-  }, [large]);
+  const frame = () => {
+    if (onFrame) {
+      onFrame();
+      return;
+    }
+    if (!target) {
+      camera.fit();
+      return;
+    }
+    const pad = Math.max(120, Math.max(target.width, target.height) * 0.5);
+    camera.fitRect({
+      x: target.x - pad,
+      y: target.y - pad,
+      width: target.width + pad * 2,
+      height: target.height + pad * 2,
+    });
+  };
   return (
-    <div className="node-card-layer" data-large={large ? "" : undefined}>
+    <div className="node-card-layer">
       <div className="node-card-bounds" ref={bounds} aria-hidden="true" />
-      {large ? (
-        // biome-ignore lint/a11y/noStaticElementInteractions: the scrim only collapses the large card
-        // biome-ignore lint/a11y/useKeyWithClickEvents: the Escape layer collapses the large card
-        <div className="node-card-scrim" data-no-pan="" onClick={() => setLargeFor(null)} />
-      ) : null}
-      <div
-        className="node-card"
-        ref={card}
-        tabIndex={-1}
-        data-no-pan=""
-        data-float-card=""
-        data-large={large ? "" : undefined}
-      >
-        <CardSlotContext.Provider value={{ large, toggle: () => setLargeFor(large ? null : id) }}>
+      <div className="node-card" ref={card} tabIndex={-1} data-no-pan="" data-float-card="">
+        <CardSlotContext.Provider value={{ frame, back: onBack }}>
           {children}
         </CardSlotContext.Provider>
       </div>

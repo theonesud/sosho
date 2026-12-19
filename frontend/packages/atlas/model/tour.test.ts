@@ -1,13 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { buildUnifiedGraph } from "../scene/layout";
+import { panelCountsFor } from "./counts";
 import type { AtlasSnapshot } from "./schema";
-import {
-  buildIssueStories,
-  countOverviewIssues,
-  countTourSeverities,
-  countTourStopsByCategory,
-  formatTourPromptForAgent,
-} from "./tour";
+import { buildIssueStories, formatTourPromptForAgent } from "./tour";
 
 const baseSnapshot: AtlasSnapshot = {
   meta: { generated_at: "2026-01-01T00:00:00Z", deep: true, counts: {} },
@@ -181,14 +176,15 @@ describe("buildIssueStories", () => {
     expect(liveRiskOnly).toHaveLength(2);
     expect(typeStory?.items).toHaveLength(2);
 
-    const stopCounts = countTourStopsByCategory(baseSnapshot);
+    const stopCounts = panelCountsFor(baseSnapshot).categories;
     expect(stopCounts).toEqual({
-      live_risk: 2,
+      live_risk: 3,
       tangled: 0,
-      fragile_core: 2,
+      fragile_core: 3,
       waste: 0,
     });
-    expect(countTourSeverities(baseSnapshot)).toEqual({ errors: 3, warnings: 1 });
+    const baseCounts = panelCountsFor(baseSnapshot);
+    expect([baseCounts.errors, baseCounts.warnings]).toEqual([4, 2]);
 
     const combined = formatTourPromptForAgent(baseSnapshot, "live_risk");
     expect(combined).toContain("# Atlas Fix Brief: Live user and security risks");
@@ -238,7 +234,7 @@ describe("buildIssueStories", () => {
         { doc: "docs/b.md", line: 2, kind: "path", target: "missing2.ts" },
       ],
     };
-    const overview = countOverviewIssues(multiIssueSnapshot);
+    const overview = panelCountsFor(multiIssueSnapshot).overview;
     expect(overview).toEqual({
       complexity: 0,
       untested: 2,

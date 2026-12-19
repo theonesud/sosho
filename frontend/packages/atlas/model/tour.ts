@@ -634,46 +634,6 @@ export function buildIssueStories(
   return groupEntries(filtered);
 }
 
-export function countTourStopsByCategory(
-  snapshot: AtlasSnapshot,
-): Readonly<Record<BusinessGroupKey, number>> {
-  const counts: Record<BusinessGroupKey, number> = {
-    live_risk: 0,
-    tangled: 0,
-    fragile_core: 0,
-    waste: 0,
-  };
-  for (const story of groupEntries(collectRawEntries(snapshot, null, EMPTY_TITLES))) {
-    counts[story.categoryKey] += 1;
-  }
-  return counts;
-}
-
-export function countOverviewIssues(
-  snapshot: AtlasSnapshot,
-): Readonly<Record<OverviewGroupKey, number>> {
-  const nonSecretEnv = snapshot.env_drift.filter((e) => e.issue !== "public_secret").length;
-  return {
-    complexity: snapshot.complexity.length,
-    untested: snapshot.untested.length,
-    unused_code: snapshot.dead_symbols.length + snapshot.test_only.length,
-    outdated: snapshot.config_drift.length + nonSecretEnv + snapshot.doc_drift.length,
-  };
-}
-
-export function countTourSeverities(snapshot: AtlasSnapshot): {
-  readonly errors: number;
-  readonly warnings: number;
-} {
-  let errors = 0;
-  let warnings = 0;
-  for (const story of groupEntries(collectRawEntries(snapshot, null, EMPTY_TITLES))) {
-    if (story.severity === "danger") errors += 1;
-    else warnings += 1;
-  }
-  return { errors, warnings };
-}
-
 function collectOverviewPromptBlocks(snapshot: AtlasSnapshot, key: OverviewGroupKey): string[] {
   const blocks: string[] = [];
   if (key === "complexity") {

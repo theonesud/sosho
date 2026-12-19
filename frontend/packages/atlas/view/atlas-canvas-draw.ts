@@ -43,7 +43,6 @@ import {
   drawBatchedCellIssues,
   drawBatchedGlows,
   issueColorRgb,
-  issueMotionBreath,
   primaryIssueKind,
 } from "./atlas-issue-stamps";
 import {
@@ -51,7 +50,6 @@ import {
   buildOverlayWaveLookup,
   buildWaveLookup,
   type CellJiggle,
-  type MembraneBreath,
   seedFromId,
   traceSmoothContainer,
   zoomAlpha,
@@ -92,6 +90,7 @@ export interface DrawState {
   readonly cacheKey?: string | undefined;
   readonly labelCacheKey?: string | undefined;
   readonly cameraMoving?: boolean | undefined;
+  readonly obstacles?: readonly Rect[] | undefined;
   readonly dpr?: number | undefined;
 }
 
@@ -222,19 +221,6 @@ function strokeCellMembrane(
   else ctx.stroke();
 }
 
-const MAX_BREATHING_HULLS = 70;
-
-function breathForHull(
-  hull: AtlasHull,
-  screenSize: number,
-  state: DrawState,
-): MembraneBreath | undefined {
-  if (state.motionTime === undefined || state.cameraMoving || screenSize < 16) return undefined;
-  const node = state.index.nodeById.get(hull.id);
-  const issueKind = hull.kind === "file" ? primaryIssueKind(node, state.activeIssues) : null;
-  return issueMotionBreath(issueKind, hull, node?.hotspotScore ?? 20, state.motionTime);
-}
-
 function drawSingleHull(ctx: CanvasRenderingContext2D, entry: HullEntry, viewK: number): void {
   const { hull, jiggle, breath, isSelected, isSoft, isActive, zoomFade, depth } = entry;
   const invK = 1 / Math.max(hull.kind === "type" || hull.kind === "function" ? 0.25 : 0.15, viewK);
@@ -349,7 +335,6 @@ function drawHulls(
   spotlight: ReadonlySet<string> | null,
   scale: AtlasZoomScale,
   vp: WorldViewport,
-  waveMap: ReadonlyMap<string, CellJiggle> | null,
 ): void {
   const { graph, selectedNodeId, hoveredNodeId, directMatchedNodes } = state;
   const lodFolders: AtlasHull[] = [];
@@ -359,7 +344,6 @@ function drawHulls(
   const filesNormal: HullEntry[] = [];
   const symNormal: HullEntry[] = [];
   const special: HullEntry[] = [];
-  let breathCount = 0;
 
   for (const hull of graph.hulls) {
     if (!rectInViewport(hull.bounds, vp)) continue;
@@ -367,7 +351,7 @@ function drawHulls(
     const depth = hull.depth ?? 1;
     const isSelected = hull.id === selectedNodeId;
     const isSoft = hull.id === hoveredNodeId || (directMatchedNodes?.has(hull.id) ?? false);
-    if (isFolder && depth === 0 && !isSelected && !isSoft) continue;
+    if (isFolder && depth === 0) continue;
     const zoomFade = hullVisibilityAlpha(hull, state, scale);
     if (zoomFade <= 0.01) continue;
     const isActive = spotlight === null || spotlight.has(hull.id);
@@ -381,16 +365,10 @@ function drawHulls(
       }
       continue;
     }
-    const jiggle = waveMap?.get(hull.id);
-    let breath: MembraneBreath | undefined;
-    if (breathCount < MAX_BREATHING_HULLS) {
-      breath = breathForHull(hull, screenSize, state);
-      if (breath) breathCount += 1;
-    }
     const entry: HullEntry = {
       hull,
-      jiggle,
-      breath,
+      jiggle: undefined,
+      breath: undefined,
       isSelected,
       isSoft,
       isActive,
@@ -737,7 +715,7 @@ function drawWorldLayer(
   paintAbyssBackdrop(ctx, state, view, width, height);
   ctx.translate(view.x, view.y);
   ctx.scale(view.k, view.k);
-  drawHulls(ctx, localState, spotlight, scale, vp, waveMap);
+  drawHulls(ctx, localState, spotlight, scale, vp);
   drawDepEdges(ctx, localState, vp, waveMap);
   drawSymbols(ctx, localState, spotlight, scale, vp, waveMap);
   ctx.restore();

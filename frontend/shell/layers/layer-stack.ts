@@ -1,11 +1,4 @@
-export const LAYER_ORDER = [
-  "menu",
-  "large-card",
-  "card",
-  "selection",
-  "tour",
-  "side-panel",
-] as const;
+export const LAYER_ORDER = ["menu", "card", "selection", "tour", "side-panel"] as const;
 
 export type LayerPriority = (typeof LAYER_ORDER)[number];
 

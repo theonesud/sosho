@@ -190,18 +190,14 @@ export function IssueCard({
             </span>
           )}
         </button>
+      ) : visual ? (
+        <IssueVisualBlock visual={visual} />
       ) : (
-        <>
-          {visual ? (
-            <IssueVisualBlock visual={visual} />
-          ) : (
-            <div className="atlas-finding-top">
-              <span className="atlas-pill" data-tone={tone} data-issue={issueKey}>
-                {pillLabel}
-              </span>
-            </div>
-          )}
-        </>
+        <div className="atlas-finding-top">
+          <span className="atlas-pill" data-tone={tone} data-issue={issueKey}>
+            {pillLabel}
+          </span>
+        </div>
       )}
     </li>
   );

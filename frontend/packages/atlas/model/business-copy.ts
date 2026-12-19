@@ -6,11 +6,7 @@ import type {
   AtlasWireKind,
   AtlasZoomScale,
 } from "../scene/types";
-import {
-  type FindingsBucket,
-  matchingCyclesForEdge,
-  matchingHiddenCouplingForEdge,
-} from "./findings-index";
+import type { FindingsBucket } from "./findings-index";
 import { isRealTypeDrift, issueLabel } from "./labels";
 import type { AtlasSnapshot } from "./schema";
 
@@ -356,22 +352,6 @@ export function issueKeysForCategory(key: BusinessGroupKey | null): ReadonlySet<
   return new Set(categoryByKey(key).items);
 }
 
-export function categoryIssueCounts(
-  counts: Readonly<Record<AtlasIssueKey, number>>,
-): Readonly<Record<BusinessGroupKey, number>> {
-  return {
-    live_risk:
-      counts.broken_call +
-      counts.type_drift +
-      counts.public_secret +
-      counts.security_issues +
-      counts.prod_errors,
-    tangled: counts.arch_violations + counts.cycles,
-    fragile_core: counts.god_modules + counts.hotspots + counts.perf_issues + counts.a11y_issues,
-    waste: counts.duplicates + counts.orphan_endpoint,
-  };
-}
-
 export function healthVerdict(
   errors: number,
   warnings: number,
@@ -404,7 +384,6 @@ export function summarizeNodeIssues(bucket: FindingsBucket, isGod: boolean): str
   }
   const changeRisk =
     bucket.hotspots.length +
-    bucket.hiddenCoupling.length +
     bucket.untested.length +
     bucket.perfIssues.length +
     bucket.a11yIssues.length;
@@ -633,16 +612,6 @@ function collectTailBucketBlocks(bucket: FindingsBucket): string[] {
       }),
     );
   }
-  for (const h of bucket.hiddenCoupling) {
-    blocks.push(
-      formatIssueForAgent({
-        issueKey: "hidden_coupling",
-        severity: "Warning",
-        locations: [h.file_a, h.file_b],
-        detail: `${h.shared_commits} shared commits (${Math.round(h.coupling_score * 100)}%)`,
-      }),
-    );
-  }
   for (const c of bucket.configDrift) {
     blocks.push(
       formatIssueForAgent({
@@ -721,95 +690,6 @@ export function formatNodeFindingsForAgent(
   const header = `# Atlas Fix Brief: ${node.title}`;
   if (blocks.length === 0) return `${header}\n\nNo issues in this item.`;
   return `${header}\n\n${blocks.join("\n\n")}`;
-}
-
-export function formatEdgeFindingsForAgent(
-  edge: AtlasGraphEdge,
-  snapshot: AtlasSnapshot,
-  fromTitle: string,
-  toTitle: string,
-): string {
-  const fromFile = edge.from.startsWith("sym:")
-    ? (edge.from.split(":")[1] ?? edge.from)
-    : edge.from;
-  const toFile = edge.to.startsWith("sym:") ? (edge.to.split(":")[1] ?? edge.to) : edge.to;
-  const blocks: string[] = [];
-
-  for (const t of snapshot.type_drift) {
-    if (
-      (t.f_file === fromFile && t.b_file === toFile) ||
-      (t.b_file === fromFile && t.f_file === toFile)
-    ) {
-      blocks.push(
-        formatIssueForAgent({
-          issueKey: "type_drift",
-          title: issueLabel(t.issue),
-          severity: isRealTypeDrift(t.issue) ? "Error" : "Warning",
-          locations: [`${t.b_file}:${t.b_line}`, `${t.f_file}:${t.f_line}`],
-          detail: `${t.method ?? "ANY"} ${t.path_norm} · ${t.field} (${t.detail})`,
-        }),
-      );
-    }
-  }
-  for (const a of snapshot.arch_violations) {
-    if (a.src === fromFile && a.dst === toFile) {
-      blocks.push(
-        formatIssueForAgent({
-          issueKey: "arch_violations",
-          title: issueLabel(a.rule),
-          severity: "Error",
-          locations: [`${a.src}:${a.line}`, a.dst],
-          detail: a.detail,
-        }),
-      );
-    }
-  }
-  for (const c of matchingCyclesForEdge(snapshot, fromFile, toFile)) {
-    blocks.push(
-      formatIssueForAgent({
-        issueKey: "cycles",
-        severity: "Error",
-        locations: [fromFile, toFile],
-        detail: c.cycle,
-      }),
-    );
-  }
-  for (const d of snapshot.duplicates) {
-    if (
-      (d.file_a === fromFile && d.file_b === toFile) ||
-      (d.file_b === fromFile && d.file_a === toFile)
-    ) {
-      blocks.push(
-        formatIssueForAgent({
-          issueKey: "duplicates",
-          severity: "Warning",
-          locations: [`${d.file_a}:${d.start_a}-${d.end_a}`, `${d.file_b}:${d.start_b}-${d.end_b}`],
-          detail: `${d.lines} duplicated lines`,
-        }),
-      );
-    }
-  }
-  for (const h of matchingHiddenCouplingForEdge(snapshot, fromFile, toFile)) {
-    blocks.push(
-      formatIssueForAgent({
-        issueKey: "hidden_coupling",
-        severity: "Warning",
-        locations: [h.file_a, h.file_b],
-        detail: `${h.shared_commits} shared commits (${Math.round(h.coupling_score * 100)}%)`,
-      }),
-    );
-  }
-  if (blocks.length === 0) {
-    blocks.push(
-      formatIssueForAgent({
-        issueKey: edgeIssueKey(edge.kind),
-        severity: edge.severity === "danger" ? "Error" : "Warning",
-        locations: [fromFile, toFile],
-        detail: edge.detail,
-      }),
-    );
-  }
-  return `# Atlas Link Fix Brief: ${fromTitle} -> ${toTitle}\n\n${blocks.join("\n\n")}`;
 }
 
 const DEFAULT_EXPORT_KEYS: readonly RealIssueKey[] = [

@@ -1,8 +1,8 @@
 import { createContext, useContext } from "react";
 
 export interface CardSlot {
-  readonly large: boolean;
-  readonly toggle: () => void;
+  readonly frame: () => void;
+  readonly back: (() => void) | undefined;
 }
 
 export const CardSlotContext = createContext<CardSlot | null>(null);

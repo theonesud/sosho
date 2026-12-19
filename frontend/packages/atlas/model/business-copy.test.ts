@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import type { AtlasGraphEdge, AtlasGraphNode } from "../scene/types";
 import {
   BUSINESS_GROUPS,
-  categoryIssueCounts,
   formatFilteredIssuesForAgent,
   formatIssueForAgent,
   formatNodeFindingsForAgent,
@@ -45,8 +44,8 @@ describe("atlas business copy and agent export", () => {
         { issue: "missing_in_infra", name: "API_URL", file: "a.ts", line: 2 },
       ],
     };
-    expect(countBucketErrors(secretBucket, false)).toBe(1);
-    expect(countBucketErrors(EMPTY_FINDINGS_BUCKET, true)).toBe(1);
+    expect(countBucketErrors(secretBucket, 0)).toBe(1);
+    expect(countBucketErrors(EMPTY_FINDINGS_BUCKET, 1)).toBe(1);
   });
 
   it("formats plain edge labels and agent markdown briefs", () => {
@@ -152,36 +151,6 @@ describe("atlas business copy and agent export", () => {
       new Set(["broken_call", "type_drift", "public_secret", "security_issues", "prod_errors"]),
     );
     expect(issueKeysForCategory(null)).toEqual(new Set());
-
-    const catCounts = categoryIssueCounts({
-      all_issues: 0,
-      broken_call: 1,
-      type_drift: 2,
-      public_secret: 1,
-      security_issues: 2,
-      prod_errors: 1,
-      arch_violations: 1,
-      cycles: 0,
-      hidden_coupling: 2,
-      god_modules: 1,
-      complexity: 3,
-      hotspots: 1,
-      untested: 2,
-      perf_issues: 1,
-      a11y_issues: 2,
-      duplicates: 1,
-      orphan_endpoint: 1,
-      unused_code: 2,
-      config_drift: 1,
-      env_drift: 3,
-      doc_drift: 1,
-    });
-    expect(catCounts).toEqual({
-      live_risk: 7,
-      tangled: 1,
-      fragile_core: 5,
-      waste: 2,
-    });
 
     const richSnapshot: AtlasSnapshot = {
       ...snapshot,

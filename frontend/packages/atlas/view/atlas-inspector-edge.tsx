@@ -1,7 +1,6 @@
 import { formatIssueForAgent } from "../model/business-copy";
-import { matchingCyclesForEdge, matchingHiddenCouplingForEdge } from "../model/findings-index";
+import { edgeFile, type FindingsIndex, findingsForEdge } from "../model/findings-index";
 import { isRealTypeDrift, issueLabel } from "../model/labels";
-import type { AtlasSnapshot } from "../model/schema";
 import type { AtlasGraphEdge } from "../scene/types";
 import { CappedSection, IssueCard } from "./atlas-inspector-cards";
 
@@ -11,36 +10,24 @@ function shortName(path: string): string {
 }
 
 export function EdgeDetails({
-  snapshot,
+  findingsIndex,
   edge,
   nodeTitles,
   onFocusNode,
 }: {
-  readonly snapshot: AtlasSnapshot;
+  readonly findingsIndex: FindingsIndex;
   readonly edge: AtlasGraphEdge;
   readonly nodeTitles: ReadonlyMap<string, string>;
   readonly onFocusNode: (id: string) => void;
 }) {
-  const fromFile = edge.from.startsWith("sym:")
-    ? (edge.from.split(":")[1] ?? edge.from)
-    : edge.from;
-  const toFile = edge.to.startsWith("sym:") ? (edge.to.split(":")[1] ?? edge.to) : edge.to;
-
-  const matchingTypeDrift = snapshot.type_drift.filter(
-    (t) =>
-      (t.f_file === fromFile && t.b_file === toFile) ||
-      (t.b_file === fromFile && t.f_file === toFile),
-  );
-  const matchingArch = snapshot.arch_violations.filter(
-    (a) => a.src === fromFile && a.dst === toFile,
-  );
-  const matchingCycles = matchingCyclesForEdge(snapshot, fromFile, toFile);
-  const matchingDups = snapshot.duplicates.filter(
-    (d) =>
-      (d.file_a === fromFile && d.file_b === toFile) ||
-      (d.file_b === fromFile && d.file_a === toFile),
-  );
-  const matchingHidden = matchingHiddenCouplingForEdge(snapshot, fromFile, toFile);
+  const found = findingsForEdge(findingsIndex, edge.from, edge.to);
+  const matchingTypeDrift = found.typeDrift;
+  const matchingArch = found.archViolations;
+  const matchingCycles = found.cycles;
+  const matchingDups = found.duplicates;
+  const matchingHidden = found.coChange;
+  const fromFile = edgeFile(edge.from);
+  const toFile = edgeFile(edge.to);
 
   const fromTitle = nodeTitles.get(edge.from) ?? edge.from;
   const toTitle = nodeTitles.get(edge.to) ?? edge.to;

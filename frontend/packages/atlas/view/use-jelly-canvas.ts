@@ -1,5 +1,6 @@
 import { type RefObject, useCallback, useEffect, useRef } from "react";
 import { frameQueue, type View } from "../../../shell/canvas/camera";
+import type { Rect } from "../../../shell/canvas/scene";
 import { ROOT_ID } from "../scene/layout";
 import { AbyssBackdropCache } from "./atlas-abyss-bg";
 import { LabelLayerCache, StaticSceneCache } from "./atlas-canvas-cache";
@@ -108,6 +109,23 @@ function buildLabelCacheKey(worldKey: string, st: JellyDrawState): string {
   return `${worldKey}:${st.hoveredNodeId ?? ""}:${st.hoveredEdgeId ?? ""}`;
 }
 
+function screenObstacles(canvas: HTMLCanvasElement): readonly Rect[] {
+  const origin = canvas.getBoundingClientRect();
+  const out: Rect[] = [];
+  for (const el of document.querySelectorAll(".rail, .side-panel, .node-card, [data-no-pan]")) {
+    if (el === canvas || el.contains(canvas)) continue;
+    const box = el.getBoundingClientRect();
+    if (box.width <= 0 || box.height <= 0) continue;
+    out.push({
+      x: box.left - origin.left,
+      y: box.top - origin.top,
+      width: box.width,
+      height: box.height,
+    });
+  }
+  return out;
+}
+
 export function useJellyCanvas(
   canvasRef: RefObject<HTMLCanvasElement | null>,
   folderLabelsRef: RefObject<readonly PlacedFolderLabel[]>,
@@ -190,6 +208,13 @@ export function useJellyCanvas(
       const motionTime = ambientMotion ? now / 1000 : undefined;
       const worldKey = buildWorldCacheKey(st, pal);
 
+      const obstacles = screenObstacles(canvas);
+      const obstacleKey = obstacles
+        .map(
+          (o) =>
+            `${Math.round(o.x)},${Math.round(o.y)},${Math.round(o.width)},${Math.round(o.height)}`,
+        )
+        .join(";");
       folderLabelsRef.current = drawAtlasScene(ctx, {
         ...st,
         view: curView,
@@ -205,8 +230,9 @@ export function useJellyCanvas(
         labelCache: labelCacheRef.current ?? undefined,
         abyssBg: abyssBgRef.current ?? undefined,
         cacheKey: worldKey,
-        labelCacheKey: buildLabelCacheKey(worldKey, st),
+        labelCacheKey: `${buildLabelCacheKey(worldKey, st)}:${obstacleKey}`,
         cameraMoving: cameraMovingRef.current,
+        obstacles,
         dpr,
       });
 

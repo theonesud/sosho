@@ -154,7 +154,7 @@
     align-content: start;
     mask-image: linear-gradient(to bottom, transparent, #000 10px, #000 calc(100% - 14px), transparent);
   }
-  .panel-body [data-slot="textarea"] { min-height: 4.5rem; }
+  .panel-body [data-slot="textarea"] { min-height: 4.5rem; max-height: 18rem; overflow-y: auto; }
   .panel-body :is(.port-card, .summary-body, .value-list, .value-object) [data-slot="textarea"] {
     min-height: var(--control-height);
   }

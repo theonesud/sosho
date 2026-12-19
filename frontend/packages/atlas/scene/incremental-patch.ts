@@ -1,4 +1,5 @@
 import type { Rect, SceneEdge } from "../../../shell/canvas/scene";
+import { worstSeverity } from "./hulls";
 import type { RawAtlasData } from "./layout";
 import type { RawNode } from "./physics";
 import type { AtlasBadge, AtlasGraph, AtlasGraphEdge, AtlasGraphNode } from "./types";
@@ -84,9 +85,26 @@ export function patchAtlasGraph(prev: AtlasGraph, nextRaw: RawAtlasData): AtlasG
   }
   const rects = new Map(nodes.map((n) => [n.id, n.rect]));
   const edges = buildSceneEdgesFromRects(nextRaw.depEdges, rects);
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const hulls = prev.hulls.map((hull) => {
+    let severity = byId.get(hull.id)?.severity ?? hull.severity;
+    let issueCount = byId.get(hull.id)?.issues.size ?? 0;
+    for (const memberId of new Set(hull.memberIds)) {
+      if (memberId === hull.id) continue;
+      const member = byId.get(memberId);
+      if (!member) continue;
+      severity = worstSeverity(severity, member.severity);
+      issueCount += member.issues.size;
+    }
+    return severity === hull.severity && issueCount === hull.issueCount
+      ? hull
+      : { ...hull, severity, issueCount };
+  });
+  const sameHulls = hulls.every((hull, i) => hull === prev.hulls[i]);
   return {
     ...prev,
     nodes,
+    hulls: sameHulls ? prev.hulls : hulls,
     depEdges: nextRaw.depEdges,
     scene: { ...prev.scene, edges },
   };

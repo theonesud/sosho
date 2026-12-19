@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { buildFindingsIndex, repoCounts, totalsOf } from "../model/findings-index";
 import { type AtlasSnapshot, atlasSnapshotSchema } from "../model/schema";
 import { buildGraphRenderIndex } from "./hit-index";
 import { pointInPolygon } from "./hulls";
-import { buildRawAtlasData, buildUnifiedGraph, collectIssueCounts } from "./layout";
+import { patchAtlasGraph } from "./incremental-patch";
+import { buildRawAtlasData, buildUnifiedGraph } from "./layout";
 import type { AtlasIssueKey } from "./types";
 import { matchingRawNodeIds, visibleEdgesFor } from "./view-graph";
 
@@ -315,13 +317,12 @@ describe("atlas unified layout", () => {
     expect(allIssues?.direct.has("sym:frontend/shell/b.ts:2:ItemDto")).toBe(false);
     expect(allIssues?.matched.has("sym:backend/routes/a.py:3:Item")).toBe(true);
 
-    const summary = collectIssueCounts(sample);
-    expect(summary.counts.doc_drift).toBe(1);
-    expect(summary.counts.unused_code).toBe(1);
-    expect(summary.counts.type_drift).toBe(1);
-    expect(summary.counts.orphan_endpoint).toBe(0);
-    expect(summary.errors).toBe(1);
-    expect(summary.warnings).toBe(2);
+    const counts = repoCounts(buildFindingsIndex(sample));
+    expect(counts.get("doc_drift")?.total).toBe(1);
+    expect(counts.get("unused_code")?.total).toBe(1);
+    expect(counts.get("type_drift")?.total).toBe(1);
+    expect(counts.has("orphan_endpoint")).toBe(false);
+    expect(totalsOf(counts)).toEqual({ total: 4, errors: 1, warnings: 3 });
   });
 
   it("parses nullable method, backend_model, and integer symbol_edges", () => {
@@ -407,5 +408,14 @@ describe("atlas unified layout", () => {
         expect(pointInPolygon(pt, parent.points)).toBe(true);
       }
     }
+  });
+
+  it("keeps hull colors and counts equal to a fresh build after a patch", () => {
+    const fresh = buildUnifiedGraph(sample);
+    const patched = patchAtlasGraph(fresh, buildRawAtlasData(sample));
+    expect(patched).not.toBeNull();
+    const pick = (hulls: readonly { id: string; severity: string; issueCount: number }[]) =>
+      hulls.map((h) => [h.id, h.severity, h.issueCount]);
+    expect(pick(patched?.hulls ?? [])).toEqual(pick(fresh.hulls));
   });
 });

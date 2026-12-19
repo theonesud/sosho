@@ -19,7 +19,7 @@ export interface HullBuildContext {
   readonly symbolChildren: ReadonlyMap<string, readonly number[]>;
 }
 
-function worstSeverity(a: AtlasSeverity, b: AtlasSeverity): AtlasSeverity {
+export function worstSeverity(a: AtlasSeverity, b: AtlasSeverity): AtlasSeverity {
   if (a === "danger" || b === "danger") return "danger";
   if (a === "warning" || b === "warning") return "warning";
   return "ok";
@@ -243,6 +243,8 @@ function hashSeed(text: string): number {
   return h * 0.017;
 }
 
+const paddedSeeds = new Set<number>();
+
 function organicBlobHull(
   points: readonly Point[],
   padding: number,
@@ -252,7 +254,11 @@ function organicBlobHull(
   const bounds = boundsOfPoints(points);
   const ratio =
     Math.max(bounds.width, bounds.height, 1) / Math.max(1, Math.min(bounds.width, bounds.height));
-  if (points.length > 2 && ratio > 1.35) {
+  const wasPadded = paddedSeeds.has(seed);
+  const padded = points.length > 2 && ratio > (wasPadded ? 1.2 : 1.5);
+  if (padded) paddedSeeds.add(seed);
+  else paddedSeeds.delete(seed);
+  if (padded) {
     return paddedHull(points, padding, minHalf);
   }
   const cx = bounds.x + bounds.width / 2;

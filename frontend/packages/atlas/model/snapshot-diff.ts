@@ -1,6 +1,6 @@
 import type { BusinessGroupKey, OverviewGroupKey } from "./business-copy";
+import { panelCountsFor } from "./counts";
 import type { AtlasSnapshot } from "./schema";
-import { countOverviewIssues, countTourSeverities, countTourStopsByCategory } from "./tour";
 
 export interface AtlasSnapshotComparison {
   readonly categoryDeltas: Readonly<Record<BusinessGroupKey, number>>;
@@ -14,8 +14,10 @@ export function compareAtlasSnapshots(
   current: AtlasSnapshot,
   baseline: AtlasSnapshot,
 ): AtlasSnapshotComparison {
-  const afterCat = countTourStopsByCategory(current);
-  const beforeCat = countTourStopsByCategory(baseline);
+  const after = panelCountsFor(current);
+  const before = panelCountsFor(baseline);
+  const afterCat = after.categories;
+  const beforeCat = before.categories;
   const categoryDeltas: Record<BusinessGroupKey, number> = {
     live_risk: afterCat.live_risk - beforeCat.live_risk,
     tangled: afterCat.tangled - beforeCat.tangled,
@@ -23,8 +25,8 @@ export function compareAtlasSnapshots(
     waste: afterCat.waste - beforeCat.waste,
   };
 
-  const afterOverview = countOverviewIssues(current);
-  const beforeOverview = countOverviewIssues(baseline);
+  const afterOverview = after.overview;
+  const beforeOverview = before.overview;
   const overviewDeltas: Record<OverviewGroupKey, number> = {
     complexity: afterOverview.complexity - beforeOverview.complexity,
     untested: afterOverview.untested - beforeOverview.untested,
@@ -32,10 +34,8 @@ export function compareAtlasSnapshots(
     outdated: afterOverview.outdated - beforeOverview.outdated,
   };
 
-  const afterSev = countTourSeverities(current);
-  const beforeSev = countTourSeverities(baseline);
-  const errorDelta = afterSev.errors - beforeSev.errors;
-  const warningDelta = afterSev.warnings - beforeSev.warnings;
+  const errorDelta = after.errors - before.errors;
+  const warningDelta = after.warnings - before.warnings;
 
   return {
     categoryDeltas,

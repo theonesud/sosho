@@ -1,5 +1,4 @@
-import type { AtlasGraphNode, AtlasHull, AtlasIssueKey, AtlasWireKind } from "../scene/types";
-import { type MembraneBreath, seedFromId } from "./atlas-membrane-motion";
+import type { AtlasGraphNode, AtlasIssueKey, AtlasWireKind } from "../scene/types";
 
 export type CellIssueKind =
   | "public_secret"
@@ -134,35 +133,6 @@ export function issueColorRgb(kind: CellIssueKind): string {
 
 export function wireIssueRgb(kind: AtlasWireKind): { readonly hex: string; readonly rgb: string } {
   return WIRE_PALETTE[kind];
-}
-
-export function issueMotionBreath(
-  kind: CellIssueKind | null,
-  hull: AtlasHull,
-  score: number,
-  time: number,
-): MembraneBreath | undefined {
-  if (kind === "unused_code") return undefined;
-  const minSpan = Math.min(hull.bounds.width, hull.bounds.height);
-  const base = Math.min(7.5, Math.max(1.4, minSpan * 0.032));
-  const seed = kind === "duplicates" ? 0 : seedFromId(hull.id);
-  if (kind === "god_modules") return { time, seed, amp: base * 1.15, speed: 1.1, tremor: 1.4 };
-  if (kind === "hotspots") {
-    return { time, seed, amp: base * 1.05, speed: 1.6 + Math.min(1.6, score / 45), tremor: 0 };
-  }
-  if (kind === "complexity") return { time, seed, amp: base * 1.1, speed: 2.1, tremor: 0.8 };
-  if (kind === "public_secret") return { time, seed, amp: base * 0.9, speed: 2.6, tremor: 0 };
-  if (kind === "broken_call" || kind === "api_drift") {
-    const stutter = 0.45 + 0.75 * (0.5 + 0.5 * Math.sin(time * 5.2 + seed)) ** 3;
-    return { time, seed, amp: base * stutter, speed: 1.7, tremor: 0 };
-  }
-  if (kind === "duplicates") return { time, seed, amp: base * 1.05, speed: 2.2, tremor: 0 };
-  if (kind === "arch_violation") return { time, seed, amp: base * 0.85, speed: 1.8, tremor: 0.45 };
-  if (kind === "cycle") return { time, seed, amp: base * 0.95, speed: 1.4, tremor: 0 };
-  if (kind === "untested" || kind === "orphan_endpoint" || kind === "drift") {
-    return { time, seed, amp: base * 0.75, speed: 0.85, tremor: 0 };
-  }
-  return { time, seed, amp: base, speed: hull.kind === "folder" ? 0.85 : 1.35, tremor: 0 };
 }
 
 const STAMP_SIZE = 64;

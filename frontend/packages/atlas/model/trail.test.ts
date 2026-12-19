@@ -38,6 +38,10 @@ describe("group counts", () => {
     expect(groupCounts(stories)).toEqual({ groups: 3, findings: 6 });
   });
 
+  it("takes the finding total from the shared source when given", () => {
+    expect(groupCounts(stories, 185)).toEqual({ groups: 3, findings: 185 });
+  });
+
   it("says both meanings", () => {
     expect(countLine(3, groupCounts(stories))).toBe(
       "3 findings here. 3 groups, 6 findings in all.",

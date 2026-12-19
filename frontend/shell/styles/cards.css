@@ -25,24 +25,8 @@
     display: flex;
     pointer-events: auto;
     outline: none;
-    &:not([data-placed]):not([data-large]) { visibility: hidden; }
+    &:not([data-placed]) { visibility: hidden; }
     & > .panel { min-height: 0; }
-    &[data-large] {
-      transform: none;
-      max-height: none;
-      left: calc((100% + var(--sidebar-offset)) / 2);
-      top: 50%;
-      translate: -50% -50%;
-      width: min(60vw, calc(100% - var(--sidebar-offset) - var(--space-6)));
-      height: min(80vh, calc(100% - 10rem));
-    }
-  }
-
-  .node-card-scrim {
-    position: absolute;
-    inset: 0 0 0 var(--sidebar-offset);
-    background: color-mix(in oklch, var(--bg) 55%, transparent);
-    pointer-events: auto;
   }
 
   .group-card-count { font-size: var(--text-md); font-weight: var(--weight-semibold); }
@@ -51,5 +35,4 @@
 
 @layer motion {
   .node-card { animation: enter-fade var(--duration-enter) var(--ease-out) backwards; }
-  .node-card-scrim { animation: enter-fade var(--duration-enter) var(--ease-out) backwards; }
 }

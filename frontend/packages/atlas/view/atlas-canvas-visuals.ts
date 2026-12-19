@@ -577,15 +577,31 @@ export class LabelPlacer {
     readonly h: number;
   }[] = [];
 
-  tryPlace(x: number, y: number, w: number, h: number, pad = 4): boolean {
-    for (const box of this.placed) {
-      if (
-        x - pad < box.x + box.w &&
-        x + w + pad > box.x &&
-        y - pad < box.y + box.h &&
-        y + h + pad > box.y
-      ) {
-        return false;
+  constructor(
+    private readonly width = Number.POSITIVE_INFINITY,
+    private readonly height = Number.POSITIVE_INFINITY,
+    private readonly obstacles: readonly Rect[] = [],
+  ) {}
+
+  fits(x: number, y: number, w: number, h: number): boolean {
+    if (x < 4 || y < 4 || x + w > this.width - 4 || y + h > this.height - 4) return false;
+    return !this.obstacles.some(
+      (o) => x < o.x + o.width && x + w > o.x && y < o.y + o.height && y + h > o.y,
+    );
+  }
+
+  tryPlace(x: number, y: number, w: number, h: number, pad = 4, force = false): boolean {
+    if (!this.fits(x, y, w, h)) return false;
+    if (!force) {
+      for (const box of this.placed) {
+        if (
+          x - pad < box.x + box.w &&
+          x + w + pad > box.x &&
+          y - pad < box.y + box.h &&
+          y + h + pad > box.y
+        ) {
+          return false;
+        }
       }
     }
     this.placed.push({ x, y, w, h });

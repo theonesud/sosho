@@ -327,7 +327,12 @@ function useWheel(
     const element = frame.current;
     if (!element) return;
     const onWheel = (event: WheelEvent) => {
-      if (event.target instanceof Element && event.target.closest("[data-float-card]")) return;
+      if (
+        event.target instanceof Element &&
+        event.target.closest("[data-float-card], [role='dialog'], [data-wheel-own]")
+      ) {
+        return;
+      }
       event.preventDefault();
       hooks.current.onDismiss();
       const rect = element.getBoundingClientRect();

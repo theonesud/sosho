@@ -7,6 +7,7 @@ import type { CardSpec } from "../../../shell/inspector/node-card";
 import { useEscapeLayer } from "../../../shell/layers/use-layers";
 import type { RouteBase } from "../../../shell/package";
 import { categoryByKey } from "../model/business-copy";
+import { panelCounts } from "../model/counts";
 import { buildFindingsIndex } from "../model/findings-index";
 import { type AtlasRoute, isAtlasRoute } from "../model/route";
 import type { AtlasSnapshot } from "../model/schema";
@@ -488,6 +489,8 @@ function AtlasReady({
         id: cardId,
         target: cardTarget,
         onClose: closeCard,
+        onFrame: frameCard,
+        onBack: trail.length > 0 ? goBack : undefined,
         children: (
           <AtlasInspector
             snapshot={snapshot}
@@ -500,9 +503,10 @@ function AtlasReady({
             nodeTitles={nodeTitles}
             onFocusNode={focusNode}
             onFocusItem={focusItem}
-            onFrame={frameCard}
-            onBack={trail.length > 0 ? goBack : undefined}
-            counts={groupCounts(stories)}
+            counts={groupCounts(
+              stories,
+              activeCategory ? panelCounts(findingsIndex).categories[activeCategory] : undefined,
+            )}
             stepLabel={
               cardStory && stories.length > 0
                 ? `Group ${(tourIndex % stories.length) + 1} of ${stories.length}`

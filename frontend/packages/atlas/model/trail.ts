@@ -41,10 +41,11 @@ export interface GroupCounts {
 
 export function groupCounts(
   stories: readonly { readonly items: readonly unknown[] }[],
+  findings?: number,
 ): GroupCounts {
   return {
     groups: stories.length,
-    findings: stories.reduce((sum, story) => sum + story.items.length, 0),
+    findings: findings ?? stories.reduce((sum, story) => sum + story.items.length, 0),
   };
 }
 

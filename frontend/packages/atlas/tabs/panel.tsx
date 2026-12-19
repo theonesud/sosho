@@ -2,15 +2,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { navigate, useRoute } from "../../../shell/frame/router";
 import { IconTip } from "../../../shell/ui/primitives";
 import { BUSINESS_GROUPS, OVERVIEW_GROUPS } from "../model/business-copy";
+import { panelCountsFor } from "../model/counts";
 import { buildFixFirst } from "../model/fix-first";
 import { isAtlasRoute } from "../model/route";
 import { formatRelativeTime } from "../model/snapshot-diff";
-import {
-  countOverviewIssues,
-  countTourSeverities,
-  countTourStopsByCategory,
-  formatTourPromptForAgent,
-} from "../model/tour";
+import { formatTourPromptForAgent } from "../model/tour";
 import { useAtlas } from "./atlas-context";
 import { RepoSwitcher } from "./repo-switcher";
 
@@ -43,7 +39,7 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
   } = useAtlas();
   const [copied, setCopied] = useState(false);
   const [searchText, setSearchText] = useState(commitQuery);
-  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
   const historyCommits = useMemo(() => {
     const selected = activeCommitSha === null ? null : (pinnedCommit ?? null);
     if (!selected || selected.id !== activeCommitSha || commits.some((c) => c.id === selected.id)) {
@@ -63,18 +59,17 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
   }, [commitQuery]);
 
   const canLoadMore = commitsHasMore && !commitsLoading && !commitsError;
+  const historyLength = historyCommits.length;
   useEffect(() => {
-    const node = sentinelRef.current;
-    if (!canLoadMore || !node || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) loadMoreCommits();
-      },
-      { rootMargin: "120px" },
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [canLoadMore, loadMoreCommits]);
+    const node = scrollRef.current;
+    if (!canLoadMore || !node || historyLength < 0) return;
+    const check = () => {
+      if (node.scrollHeight - node.scrollTop - node.clientHeight < 200) loadMoreCommits();
+    };
+    node.addEventListener("scroll", check, { passive: true });
+    check();
+    return () => node.removeEventListener("scroll", check);
+  }, [canLoadMore, loadMoreCommits, historyLength]);
 
   useEffect(() => {
     if (active && !atlasRoute) {
@@ -83,12 +78,10 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
   }, [active, atlasRoute]);
 
   const snapshot = state.kind === "ready" ? state.snapshot : null;
-  const counts = useMemo(() => (snapshot ? countTourStopsByCategory(snapshot) : null), [snapshot]);
-  const overviewCounts = useMemo(
-    () => (snapshot ? countOverviewIssues(snapshot) : null),
-    [snapshot],
-  );
-  const severities = useMemo(() => (snapshot ? countTourSeverities(snapshot) : null), [snapshot]);
+  const panel = useMemo(() => (snapshot ? panelCountsFor(snapshot) : null), [snapshot]);
+  const counts = panel?.categories ?? null;
+  const overviewCounts = panel?.overview ?? null;
+  const severities = panel;
   const currentRepoId = activeRepoId ?? repos[0]?.id ?? "";
   const currentRepo = repos.find((r) => r.id === currentRepoId) ?? repos[0] ?? null;
   const repoMeta = currentRepo
@@ -140,7 +133,7 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
       </div>
       {fixFirst && healthRows ? (
         <>
-          <div className="atlas-panel-scroll">
+          <div className="atlas-panel-scroll" ref={scrollRef}>
             <div className="atlas-section-label">Fix first</div>
             <div className="atlas-view-list">
               {fixFirst.rows.map((row) => {
@@ -153,7 +146,7 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
                     aria-pressed={isActive}
                     data-active={isActive ? "" : undefined}
                     data-accent={row.key}
-                    title={`${row.count} ${row.count === 1 ? "group" : "groups"}`}
+                    title={`${row.count} ${row.count === 1 ? "finding" : "findings"}`}
                     onClick={() => selectCategory(row.key)}
                     onMouseEnter={() => hoverCategory(row.key)}
                     onMouseLeave={() => hoverCategory(null)}
@@ -267,7 +260,9 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
                 ) : historyCommits.length === 0 ? (
                   <div className="atlas-history-status">No matching commits.</div>
                 ) : commitsHasMore ? (
-                  <div ref={sentinelRef} className="atlas-history-sentinel" aria-hidden="true" />
+                  <button type="button" className="atlas-history-more" onClick={loadMoreCommits}>
+                    Load older commits
+                  </button>
                 ) : null}
               </>
             ) : null}

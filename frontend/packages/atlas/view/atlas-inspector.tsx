@@ -1,6 +1,5 @@
 import { useMemo } from "react";
 import { FloatingPanel } from "../../../shell/inspector/floating-panel";
-import { IconTip } from "../../../shell/ui/primitives";
 import {
   formatIssueForAgent,
   healthVerdict,
@@ -15,6 +14,7 @@ import {
   type FindingsBucket,
   type FindingsIndex,
   findingsForNode,
+  findingsLine,
 } from "../model/findings-index";
 import { canonicalKindLabel, isRealTypeDrift, issueLabel } from "../model/labels";
 import type { AtlasSnapshot } from "../model/schema";
@@ -38,8 +38,6 @@ interface AtlasInspectorProps {
   readonly nodeTitles: ReadonlyMap<string, string>;
   readonly onFocusNode: (id: string) => void;
   readonly onFocusItem?: ((item: IssueStoryItem) => void) | undefined;
-  readonly onFrame: () => void;
-  readonly onBack?: (() => void) | undefined;
   readonly counts: GroupCounts;
   readonly stepLabel: string | null;
   readonly onClose: () => void;
@@ -565,50 +563,6 @@ function buildWarningSections(options: {
     });
   }
 
-  if (bucket.hiddenCoupling.length > 0) {
-    const sortedHidden = [...bucket.hiddenCoupling].sort(
-      (a, b) => b.coupling_score - a.coupling_score,
-    );
-    sections.push({
-      key: "hidden_coupling",
-      node: (
-        <CappedSection
-          key="hidden_coupling"
-          title="Hidden co-change"
-          hint={ISSUE_BUSINESS_META.hidden_coupling.shortFix}
-          items={sortedHidden}
-          renderItem={(h) => {
-            const other = h.file_a === file ? h.file_b : h.file_a;
-            const pct = Math.round(h.coupling_score * 100);
-            return (
-              <IssueCard
-                key={`${h.file_a}:${h.file_b}`}
-                issueKey="hidden_coupling"
-                tone="warning"
-                pillLabel={`${pct}% edited together`}
-                visual={{
-                  kind: "pair",
-                  left: shortName(h.file_a),
-                  right: shortName(h.file_b),
-                  badge: `${pct}% edited together`,
-                  symbol: "⇄",
-                }}
-                agentText={formatIssueForAgent({
-                  issueKey: "hidden_coupling",
-                  severity: "Warning",
-                  locations: [h.file_a, h.file_b],
-                  detail: `${h.shared_commits} shared commits (${pct}%)`,
-                })}
-                jumpTo={other && other !== file ? other : undefined}
-                onFocusNode={onFocusNode}
-              />
-            );
-          }}
-        />
-      ),
-    });
-  }
-
   if (bucket.configDrift.length > 0) {
     sections.push({
       key: "config_drift",
@@ -766,7 +720,7 @@ function NodeDetails({
   const file = node.filePath;
   const mod = file ? findingsIndex.moduleByFile.get(file) : undefined;
 
-  const { primary, otherFile } = useMemo(
+  const { primary, otherFile, god } = useMemo(
     () => findingsForNode(findingsIndex, node),
     [findingsIndex, node],
   );
@@ -787,8 +741,8 @@ function NodeDetails({
       ]
     : [];
 
-  const errorCount = countBucketErrors(primary, Boolean(mod?.god));
-  const warningCount = Math.max(0, countBucketFindings(primary) - errorCount);
+  const errorCount = countBucketErrors(primary, god);
+  const warningCount = countBucketFindings(primary, god) - errorCount;
   const verdict = healthVerdict(errorCount, warningCount);
 
   return (
@@ -810,7 +764,17 @@ function NodeDetails({
         ) : null}
       </div>
 
-      {mod?.god ? (
+      {errorCount + warningCount > 0 ? (
+        <p className="atlas-meta">
+          {findingsLine({
+            total: errorCount + warningCount,
+            errors: errorCount,
+            warnings: warningCount,
+          })}
+        </p>
+      ) : null}
+
+      {mod?.god && node.kind === "file" ? (
         <IssueCard
           issueKey="god_modules"
           tone="danger"
@@ -835,7 +799,13 @@ function NodeDetails({
       {shownSections.map((s) => s.node)}
       {ordered.length > 1 ? <ShowAll total={ordered.length} shown={shownSections.length} /> : null}
 
-      {allSections.length === 0 && !mod?.god ? (
+      {god > 0 && node.kind !== "file" ? (
+        <p className="atlas-meta">
+          {god} oversized {god === 1 ? "file" : "files"} in this area.
+        </p>
+      ) : null}
+
+      {allSections.length === 0 && god === 0 ? (
         <p className="atlas-meta">No issues in this area.</p>
       ) : null}
 
@@ -846,21 +816,6 @@ function NodeDetails({
         </details>
       ) : null}
     </div>
-  );
-}
-
-function CardActions({
-  onBack,
-  onFrame,
-}: {
-  readonly onBack: (() => void) | undefined;
-  readonly onFrame: () => void;
-}) {
-  return (
-    <>
-      {onBack ? <IconTip icon="back" label="Back" onClick={onBack} /> : null}
-      <IconTip icon="map" label="Frame on map" onClick={onFrame} />
-    </>
   );
 }
 
@@ -875,13 +830,10 @@ export function AtlasInspector({
   nodeTitles,
   onFocusNode,
   onFocusItem,
-  onFrame,
-  onBack,
   counts,
   stepLabel,
   onClose,
 }: AtlasInspectorProps) {
-  const actions = <CardActions onBack={onBack} onFrame={onFrame} />;
   if (activeStory) {
     return (
       <FloatingPanel
@@ -893,7 +845,6 @@ export function AtlasInspector({
           </span>
         }
         title={<span>{activeStory.title}</span>}
-        actions={actions}
         onClose={onClose}
       >
         <CardDetail>
@@ -918,7 +869,6 @@ export function AtlasInspector({
           </span>
         }
         title={<span>{meta.title}</span>}
-        actions={actions}
         onClose={onClose}
       >
         <CardDetail>
@@ -946,7 +896,6 @@ export function AtlasInspector({
         </span>
       }
       title={<span>{title}</span>}
-      actions={actions}
       onClose={onClose}
     >
       <CardDetail>
@@ -961,7 +910,7 @@ export function AtlasInspector({
           />
         ) : edge ? (
           <EdgeDetails
-            snapshot={snapshot}
+            findingsIndex={findingsIndex}
             edge={edge}
             nodeTitles={nodeTitles}
             onFocusNode={onFocusNode}
