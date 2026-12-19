@@ -43,6 +43,9 @@
 - Address the owner as a business user.
 - Focus on outcomes and business impact.
 - Keep each reply short and crisp.
+- Write replies to the owner as bullet points.
+- Do not repeat information that the owner already has from an earlier reply.
+- Report only the result, the problems, and the decisions that the owner must make.
 - Avoid technical jargon.
 - Mention file names, folder names, or code details only when the task needs them.
 
