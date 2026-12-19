@@ -416,15 +416,11 @@ function AtlasReady({
     "selection",
     selectedNodeId || selectedEdgeId || activeCategory ? clearSelection : null,
   );
-  useEscapeLayer(
-    "tour",
-    tourActive || activeOverview !== null
-      ? () => {
-          clearSelection();
-          probe.current?.fit();
-        }
-      : null,
-  );
+  const closeTour = () => {
+    clearSelection();
+    probe.current?.fit();
+  };
+  useEscapeLayer("tour", !tourActive && activeOverview !== null ? closeTour : null);
 
   const cardId = activeStory
     ? `story:${activeStory.id}:${tourIndex}`
@@ -499,6 +495,7 @@ function AtlasReady({
         tourIndex={tourIndex}
         tourTotal={stories.length}
         onStepTour={stepTour}
+        onCloseTour={closeTour}
         errorCount={issueSummary.errors}
         warningCount={issueSummary.warnings}
         highlightedCount={directMatchedNodes ? directMatchedNodes.size : null}

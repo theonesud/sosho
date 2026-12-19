@@ -29,6 +29,7 @@ interface Props {
   readonly canvas: CanvasProps | null;
   readonly menu?: ReactNode;
   readonly notices: ReactNode;
+  readonly tour?: ReactNode;
 }
 
 export function WorkflowView(props: Props) {
@@ -44,7 +45,9 @@ export function WorkflowView(props: Props) {
         onRename={props.onRename}
         center={props.center}
         tools={
-          runMode ? null : (
+          runMode ? (
+            props.tour
+          ) : (
             <HudTools runMode={false} editable add={props.add} tidy={props.tidy} {...props.undo} />
           )
         }

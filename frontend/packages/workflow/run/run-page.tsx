@@ -5,6 +5,8 @@ import type { CardSpec } from "../../../shell/inspector/node-card";
 import { messageOf } from "../../../shell/lib/message-of";
 import { singleFlight } from "../../../shell/lib/single-flight";
 import { type ToastApi, useToast } from "../../../shell/lib/toast";
+import { stepIndex } from "../../../shell/tour/tour-model";
+import { TourPlayer } from "../../../shell/tour/tour-player";
 import { Callout } from "../../../shell/ui/callout";
 import { PageState } from "../../../shell/ui/page-state";
 import { ApiError, api, inputProblems } from "../api/client";
@@ -23,6 +25,7 @@ import { useNodePositions, useScopedPositions } from "../scene/use-node-position
 import { useWorkspace } from "../tabs/workspace-context";
 import type { FrameActions } from "../view/frame-controls";
 import { WorkflowView } from "../view/workflow-view";
+import { failedPaths } from "./failed-tour";
 import { Results } from "./results";
 import { RunActions } from "./run-actions";
 import { RunBar } from "./run-bar";
@@ -186,6 +189,7 @@ function RunBody({ target, node, name, onRename, onEditor, onOpenRun, onOpenWork
     answered.current.add(waiting.id);
     setSelection({ kind: "node", id: waiting.node_id });
   }, [requests, rootRunId]);
+  const [tourAt, setTourAt] = useState<number | null>(null);
   const rerun = useRerun(view, toast, (id) => setSelection({ kind: "node", id }));
   const subs = useSubs(workflow);
   const collapse = useCollapse();
@@ -279,6 +283,22 @@ function RunBody({ target, node, name, onRename, onEditor, onOpenRun, onOpenWork
     `${pickedAttempt?.status ?? ""}:${state.ended}`,
   );
 
+  const failed = useMemo(
+    () => failedPaths(layout.order, (path) => statusAt(state, path)),
+    [layout, state],
+  );
+  const tourPath = tourAt === null ? null : (failed[tourAt % Math.max(failed.length, 1)] ?? null);
+  const latestLayout = useRef(layout);
+  latestLayout.current = layout;
+  useEffect(() => {
+    if (tourPath === null) return;
+    setSelection({ kind: "node", id: tourPath });
+    const rect = latestLayout.current.nodes.get(tourPath)?.rect;
+    if (rect) probe.current?.centerOn(rect);
+  }, [tourPath]);
+  useEffect(() => {
+    if (tourAt !== null && failed.length === 0) setTourAt(null);
+  }, [tourAt, failed.length]);
   const card: CardSpec | null =
     picked && shown
       ? {
@@ -384,8 +404,35 @@ function RunBody({ target, node, name, onRename, onEditor, onOpenRun, onOpenWork
         onMoveNode: moves,
         card,
       }}
+      tour={
+        tourAt === null ? null : (
+          <TourPlayer
+            index={tourAt}
+            total={failed.length}
+            label="Failed nodes"
+            onStep={(delta) => setTourAt((at) => stepIndex(at ?? 0, delta, failed.length))}
+            onClose={() => {
+              setTourAt(null);
+              setSelection({ kind: "none" });
+            }}
+          />
+        )
+      }
       notices={
         <>
+          {failed.length > 0 && tourAt === null ? (
+            <Callout
+              tone="danger"
+              title={`${failed.length} ${failed.length === 1 ? "node" : "nodes"} failed.`}
+              action={
+                <button type="button" className="link-button" onClick={() => setTourAt(0)}>
+                  Tour failed nodes
+                </button>
+              }
+            >
+              Each step opens the record of one failed node.
+            </Callout>
+          ) : null}
           <Results
             runId={rootRunId}
             open={resultsOpen}

@@ -4,7 +4,9 @@ import { createLayerStack, type LayerPriority, type LayerStack } from "./layer-s
 export const layerStack: LayerStack = createLayerStack();
 
 const TYPING = "input, textarea, select, [contenteditable=''], [contenteditable='true']";
-const OWNS_ESCAPE = "[role='dialog'], [role='alertdialog'], [role='listbox']";
+const OWNS_ESCAPE = ["dialog", "alertdialog", "listbox"]
+  .map((role) => `[role='${role}']:not([hidden]):not([data-closed])`)
+  .join(", ");
 
 export function escapeBlocked(target: EventTarget | null, root: ParentNode): boolean {
   if (target instanceof Element && target.closest(TYPING) !== null) return true;

@@ -82,16 +82,9 @@ The design is in [workflow-ux.md](workflow-ux.md). Open items for this redesign:
 
 ## 9 Shell redesign
 
-The design is in [shell-ux.md](shell-ux.md). Do these steps in order. Finish, check, and commit each step before the next step.
+The design is in [shell-ux.md](shell-ux.md). These items remain.
 
-1. Full-screen canvas. The canvas fills the screen, and the current sidebar and the right sidepanel float over it.
-2. Shell registry, camera, and Escape. Add the section registry, the shared camera with a memory for each section, the zoom level, the minimap switch, and the one Escape handler.
-3. Rail and side panel. Add the rail with Workflows, Atlas, Bell, Settings, and User. Add the hide-on-click rule and the pin. Remove the tabs.
-4. Workflows panel. Add search, the New menu, the Running group, and runs under each workflow. Remove the Runs tab and the versions under each row.
-5. Zones. Move the top bar, the main action, the problems strip, the bottom tools, and the help button to their zones. Show one main action in the run view.
-6. Cards. Replace the right sidepanel with the small card and the large card. Move Rerun to the card. Update the sidepanel and toast rules in `docs/design.md`.
-7. Commands. Add one command list, the `?` help sheet, and the Mod+K command box. Add Mod+S, Space pan, and the arrow keys.
-8. Notifications. Add the Bell list, the unread badge, and the desktop notice.
-9. Atlas panel. Add the repository switcher, Fix first, Health, the History timeline, and the fixed copy button. Align labels left.
-10. Tours. Move the Atlas tour to the shared player. Add the failed-node tour for a failed run.
-11. Settings and user. Add the settings dialog with General, Repositories, and Shortcuts. Add the user menu with the profile name and the avatar.
+1. Atlas: show the "snapshot missing" problem in the problems strip. Today it is a full page.
+2. Run view: the failed-node tour lists only the nodes that the graph shows. Nodes inside a collapsed sub-workflow are not in the tour. Test it with a real failed run.
+3. Editor: the problems strip can sit under a node card that opens near the top center.
+4. Run view: add a follow control to the bottom center zone if the owner wants one.

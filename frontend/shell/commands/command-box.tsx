@@ -48,7 +48,15 @@ export function CommandBox({ section }: { readonly section: string | null }) {
   return (
     <Dialog open={open} onOpenChange={(next) => paletteFlag.set(next)}>
       <DialogBackdrop />
-      <DialogContent className="cmd-dialog">
+      <DialogContent
+        className="cmd-dialog"
+        onKeyDownCapture={(event) => {
+          if (event["key"] !== "Escape") return;
+          event.preventDefault();
+          event.stopPropagation();
+          close();
+        }}
+      >
         <DialogTitle>Command box</DialogTitle>
         <Command onAction={act}>
           <CommandInput

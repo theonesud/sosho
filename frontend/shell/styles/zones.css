@@ -55,3 +55,14 @@
   .hud-run-name { flex: none; font-size: var(--text-sm, inherit); color: var(--text-2); white-space: nowrap; }
   .hud-crumb { flex: none; color: var(--text-3); }
 }
+
+@layer graph {
+  .tour-count {
+    padding-inline: var(--space-2);
+    font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    color: var(--text-2);
+  }
+  .tour-label { color: var(--text-3); }
+}

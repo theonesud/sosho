@@ -1,5 +1,6 @@
 import { Button } from "@ui-sdk/react/button";
 import { TopBar, Zones } from "../../../shell/hud/zones";
+import { TourPlayer } from "../../../shell/tour/tour-player";
 
 interface AtlasHudProps {
   readonly repoName: string;
@@ -9,6 +10,7 @@ interface AtlasHudProps {
   readonly tourIndex: number;
   readonly tourTotal: number;
   readonly onStepTour: (delta: 1 | -1) => void;
+  readonly onCloseTour: () => void;
   readonly errorCount: number;
   readonly warningCount: number;
   readonly highlightedCount: number | null;
@@ -28,6 +30,7 @@ export function AtlasHud(props: AtlasHudProps) {
     tourIndex,
     tourTotal,
     onStepTour,
+    onCloseTour,
     errorCount,
     warningCount,
     highlightedCount,
@@ -40,41 +43,24 @@ export function AtlasHud(props: AtlasHudProps) {
 
   return (
     <Zones
+      bottom={
+        activeCategoryLabel !== null ? (
+          <div className="hud" role="toolbar" aria-label="Tour">
+            <TourPlayer
+              index={tourIndex}
+              total={tourTotal}
+              label={activeCategoryLabel}
+              onStep={onStepTour}
+              onClose={onCloseTour}
+            />
+          </div>
+        ) : null
+      }
       center={
         <TopBar label="Atlas">
           <span className="atlas-hud-repo">{repoName}</span>
           <span className="hud-sep" aria-hidden="true" />
-          {activeCategoryLabel !== null ? (
-            <div className="atlas-hud-tour">
-              {tourTotal > 0 ? (
-                <>
-                  <Button
-                    type="button"
-                    data-variant="ghost"
-                    className="atlas-hud-btn"
-                    aria-label="Previous issue"
-                    onClick={() => onStepTour(-1)}
-                  >
-                    ←
-                  </Button>
-                  <span className="atlas-hud-stats">
-                    {(tourIndex % tourTotal) + 1} / {tourTotal} · {activeCategoryLabel}
-                  </span>
-                  <Button
-                    type="button"
-                    data-variant="ghost"
-                    className="atlas-hud-btn"
-                    aria-label="Next issue"
-                    onClick={() => onStepTour(1)}
-                  >
-                    →
-                  </Button>
-                </>
-              ) : (
-                <span className="atlas-hud-stats">0 issues · {activeCategoryLabel}</span>
-              )}
-            </div>
-          ) : activeOverviewLabel ? (
+          {activeOverviewLabel ? (
             <span className="atlas-hud-stats">
               {activeOverviewCount ?? highlightedCount ?? 0}{" "}
               {(activeOverviewCount ?? highlightedCount ?? 0) === 1 ? "issue" : "issues"} ·{" "}

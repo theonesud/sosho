@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CanvasProbe } from "../../../shell/canvas/canvas-host";
 import type { ContextRequest, Point } from "../../../shell/canvas/scene";
+import { useRunners } from "../../../shell/commands/registry";
 import { useLeaveGuard } from "../../../shell/frame/leave-dialog";
 import { navigate, useRoute } from "../../../shell/frame/router";
 import { HudVersionContext } from "../../../shell/hud/hud";
@@ -209,6 +210,12 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
   saveKey.current = () => {
     if (needsSave && state.status.kind !== "saving") void saveNow();
   };
+  useRunners({
+    "workflow.save": {
+      run: () => saveKey.current(),
+      enabled: () => needsSave && state.status.kind !== "saving",
+    },
+  });
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!isSaveKey(event)) return;
