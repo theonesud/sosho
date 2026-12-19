@@ -158,24 +158,30 @@
 
 @layer graph {
   .workspace {
-    display: grid;
-    grid-template-columns: var(--panel-width) minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr);
+    --panel-inset: var(--space-3);
+    --panel-current-width: var(--panel-width);
+    --sidebar-offset: calc(var(--panel-inset) * 2 + var(--panel-current-width));
+    --toast-inset-start: var(--sidebar-offset);
+    position: relative;
+    width: 100vw;
     height: 100dvh;
-    --toast-inset-start: var(--panel-width);
 
-    &[data-panel="collapsed"] {
-      --toast-inset-start: var(--panel-rail-width);
-      grid-template-columns: var(--panel-rail-width) minmax(0, 1fr);
-    }
+    &[data-panel="collapsed"] { --panel-current-width: var(--panel-rail-width); }
   }
 
   .workspace-panel {
-    position: relative;
+    position: absolute;
+    z-index: var(--z-sticky);
+    inset: var(--panel-inset) auto var(--panel-inset) var(--panel-inset);
+    box-sizing: border-box;
+    width: var(--panel-current-width);
     min-height: 0;
     overflow: clip;
-    border-right: 1px solid var(--line-1);
-    background: var(--surface-1);
+    border: 1px solid var(--line-2);
+    border-radius: var(--radius-2);
+    background: var(--float);
+    backdrop-filter: var(--backdrop-float);
+    box-shadow: var(--specular-top), var(--shadow-float);
   }
 
   .wp-full {
@@ -198,7 +204,7 @@
     flex-direction: column;
     align-items: center;
     gap: var(--space-2);
-    width: calc(var(--panel-rail-width) - 1px);
+    width: calc(var(--panel-rail-width) - 2px);
     padding-top: var(--space-4);
     visibility: hidden;
     opacity: 0;
@@ -221,7 +227,7 @@
   }
 
 
-  .workspace-canvas { position: relative; container: canvas / inline-size; }
+  .workspace-canvas { position: absolute; inset: 0; container: canvas / inline-size; }
   .workspace-panel .wp-tabs {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -469,7 +475,7 @@
 
   .cv-help {
     position: absolute;
-    left: var(--canvas-bar-inset);
+    left: calc(var(--sidebar-offset) + var(--space-3));
     bottom: var(--canvas-bar-inset);
     z-index: var(--z-popup);
     cursor: auto;

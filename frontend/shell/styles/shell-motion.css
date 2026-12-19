@@ -20,12 +20,14 @@
 }
 
 @layer motion {
-  .workspace {
-    transition: grid-template-columns var(--duration-expand) var(--ease-out);
+  .workspace-panel {
+    transition: width var(--duration-expand) var(--ease-out);
 
-    &[data-panel="collapsed"] {
-      transition: grid-template-columns var(--duration-collapse) var(--ease-in);
-    }
+    &[data-collapsed] { transition: width var(--duration-collapse) var(--ease-in); }
+  }
+
+  .cv-help {
+    transition: left var(--duration-expand) var(--ease-out);
   }
 
   .wp-full,
@@ -42,7 +44,8 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .workspace,
+    .workspace-panel,
+    .cv-help,
     .wp-full,
     .wp-rail { transition: none; }
   }
