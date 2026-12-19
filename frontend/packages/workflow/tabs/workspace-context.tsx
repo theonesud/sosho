@@ -1,20 +1,13 @@
-import {
-  createContext,
-  type ReactNode,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-} from "react";
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo } from "react";
 import { navigate, useRoute } from "../../../shell/frame/router";
 import { useToast } from "../../../shell/lib/toast";
 import { useFetch } from "../../../shell/lib/use-fetch";
 import { api } from "../api/client";
 import { isRoute, type Route } from "../model/route";
 import type { WorkflowSummary } from "../model/schema/workflow";
-import { coldRedirectTarget, isWorkflowMissing, listWithout } from "./action-rules";
+import { homeRedirectTarget, isWorkflowMissing, listWithout } from "./action-rules";
 import { useWorkflowActions } from "./actions";
+import { readLastWorkflow, writeLastWorkflow } from "./last-workflow";
 import { type RunListModel, useRunList } from "./run-list";
 import { useWaiting } from "./waiting";
 
@@ -71,14 +64,14 @@ export function WorkspaceProvider({ children }: { readonly children: ReactNode }
     () => (list.data === null ? null : listWithout(list.data, gone)),
     [list.data, gone],
   );
-  const cold = useRef(route.kind === "home");
   useEffect(() => {
-    if (route.kind !== "home") cold.current = false;
-    const recent = coldRedirectTarget(cold.current, route.kind, items);
-    if (recent === null) return;
-    cold.current = false;
+    if (workflowId !== null) writeLastWorkflow(workflowId);
+  }, [workflowId]);
+  useEffect(() => {
+    const target = homeRedirectTarget(readLastWorkflow(), route.kind, items);
+    if (target === null) return;
     navigate(
-      { kind: "workflow", id: recent, version: null, runId: null, node: null },
+      { kind: "workflow", id: target, version: null, runId: null, node: null },
       { replace: true, force: true },
     );
   }, [route.kind, items]);

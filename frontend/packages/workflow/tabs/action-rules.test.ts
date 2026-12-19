@@ -3,9 +3,9 @@ import { ApiError } from "../../../shell/api/http";
 import type { Workflow, WorkflowSummary } from "../model/schema/workflow";
 import { endNode, makeWorkflow, plain, startNode } from "../model/test-support";
 import {
-  coldRedirectTarget,
   createdRoute,
   createFree,
+  homeRedirectTarget,
   isWorkflowMissing,
   listWithout,
   NO_FREE_NAME_TEXT,
@@ -117,13 +117,16 @@ describe("J17 a new workflow is not missing while the list reloads", () => {
   });
 });
 
-describe("J19 the first workflow opens only on a cold start at home", () => {
-  it("redirects once, never after the user went home, and waits for the list", () => {
-    const items = [summary("a"), summary("b")];
-    expect(coldRedirectTarget(true, "home", null)).toBeNull();
-    expect(coldRedirectTarget(true, "home", [])).toBeNull();
-    expect(coldRedirectTarget(true, "home", items)).not.toBeNull();
-    expect(coldRedirectTarget(false, "home", items)).toBeNull();
-    expect(coldRedirectTarget(true, "workflow", items)).toBeNull();
+describe("J19 workflow home opens the last opened workflow", () => {
+  it("picks the remembered id, then the newest, and stays home on an empty list", () => {
+    const older = { ...summary("a"), created_at: "2026-01-01T00:00:00Z" };
+    const newer = { ...summary("b"), created_at: "2026-02-01T00:00:00Z" };
+    const items = [older, newer];
+    expect(homeRedirectTarget("a", "home", null)).toBeNull();
+    expect(homeRedirectTarget("a", "home", items)).toBe("a");
+    expect(homeRedirectTarget("deleted", "home", items)).toBe("b");
+    expect(homeRedirectTarget(null, "home", items)).toBe("b");
+    expect(homeRedirectTarget("a", "home", [])).toBeNull();
+    expect(homeRedirectTarget("a", "workflow", items)).toBeNull();
   });
 });

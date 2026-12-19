@@ -85,11 +85,12 @@ export function listWithout(
   return summaries.filter((item) => !gone.includes(item.id));
 }
 
-export function coldRedirectTarget(
-  cold: boolean,
+export function homeRedirectTarget(
+  remembered: string | null,
   kind: Route["kind"],
   items: readonly WorkflowSummary[] | null,
 ): string | null {
-  if (!cold || kind !== "home" || items === null) return null;
+  if (kind !== "home" || items === null) return null;
+  if (remembered !== null && items.some((item) => item.id === remembered)) return remembered;
   return latestOfList(items);
 }
