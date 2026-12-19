@@ -51,7 +51,7 @@ export function CommandBox({ section }: { readonly section: string | null }) {
       <DialogContent
         className="cmd-dialog"
         onKeyDownCapture={(event) => {
-          if (event["key"] !== "Escape") return;
+          if (event.key !== "Escape") return;
           event.preventDefault();
           event.stopPropagation();
           close();

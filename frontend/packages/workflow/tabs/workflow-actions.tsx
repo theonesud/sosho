@@ -8,6 +8,7 @@ import {
 } from "@ui-sdk/react/alert-dialog";
 import { Button } from "@ui-sdk/react/button";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
 import { type Ref, useState } from "react";
 import { Icon } from "../../../shell/ui/primitives";
 import {
@@ -70,14 +71,27 @@ interface NewMenuProps {
 export function NewMenu({ busy, buttonRef, onNew, onImport }: NewMenuProps) {
   return (
     <Menu onAction={(value) => (value === "import" ? onImport() : onNew())}>
-      <MenuTrigger
-        render={
-          <Button ref={buttonRef} data-variant="secondary" className="wp-new" disabled={busy} />
-        }
-      >
-        <Icon name="plus" />
-        New
-      </MenuTrigger>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <MenuTrigger
+              render={
+                <Button
+                  ref={buttonRef}
+                  data-variant="secondary"
+                  data-icon=""
+                  className="wp-new"
+                  aria-label="New"
+                  disabled={busy}
+                />
+              }
+            />
+          }
+        >
+          <Icon name="plus" />
+        </TooltipTrigger>
+        <TooltipContent side="bottom">New</TooltipContent>
+      </Tooltip>
       <MenuContent>
         <MenuItem value="new">New workflow</MenuItem>
         <MenuItem value="import">Import</MenuItem>
