@@ -1,26 +1,17 @@
 import {
-  Dialog,
-  DialogBackdrop,
-  DialogClose,
-  DialogContent,
-  DialogTitle,
-} from "@ui-sdk/react/dialog";
-import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
 } from "@ui-sdk/react/select";
-import { useState } from "react";
+import { openSettings } from "../../../shell/settings/settings-state";
 import { useAtlas } from "./atlas-context";
-import { RepositoriesSettings } from "./repositories-settings";
 
 const MANAGE = "__manage__";
 
 export function RepoSwitcher() {
   const { repos, activeRepoId, selectRepo } = useAtlas();
-  const [manageOpen, setManageOpen] = useState(false);
   const currentId = activeRepoId ?? repos[0]?.id ?? null;
   const shown = repos.find((repo) => repo.id === currentId)?.name ?? "No repository";
 
@@ -32,7 +23,7 @@ export function RepoSwitcher() {
         onValueChange={(next, details) => {
           if (next === MANAGE) {
             details.cancel();
-            setManageOpen(true);
+            openSettings("repositories");
           } else if (typeof next === "string") {
             selectRepo(next);
           }
@@ -52,16 +43,6 @@ export function RepoSwitcher() {
           </SelectItem>
         </SelectContent>
       </Select>
-      <Dialog open={manageOpen} onOpenChange={setManageOpen}>
-        <DialogBackdrop />
-        <DialogContent className="atlas-manage">
-          <DialogTitle>Repositories</DialogTitle>
-          <RepositoriesSettings />
-          <div className="dialog-actions">
-            <DialogClose>Close</DialogClose>
-          </div>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

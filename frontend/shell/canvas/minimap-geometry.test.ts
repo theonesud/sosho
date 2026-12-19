@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { clampPoint, padRect, rectsPath, unionRect, viewportRect } from "./minimap-geometry";
+import {
+  clampPoint,
+  minimapRects,
+  padRect,
+  rectsPath,
+  unionRect,
+  viewportRect,
+} from "./minimap-geometry";
 
 describe("minimap geometry", () => {
   it("shows the visible world area for a view", () => {
@@ -29,5 +36,13 @@ describe("minimap geometry", () => {
       { x: 5, y: 5, width: 1, height: 1 },
     ]);
     expect(path).toBe("M0 0h2v3h-2zM5 5h1v1h-1z");
+  });
+
+  it("drops rectangles that cover most of the bounds", () => {
+    const bounds = { x: 0, y: 0, width: 100, height: 100 };
+    const root = { x: 0, y: 0, width: 90, height: 90 };
+    const part = { x: 10, y: 10, width: 20, height: 20 };
+    expect(minimapRects([root, part], bounds)).toEqual([part]);
+    expect(minimapRects([root], { x: 0, y: 0, width: 0, height: 0 })).toEqual([root]);
   });
 });

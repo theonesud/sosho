@@ -53,9 +53,8 @@ describe("canvas camera", () => {
       CANVAS_FIT_INSET,
     );
     expect(insetView.y).toBeGreaterThanOrEqual(CANVAS_FIT_INSET.top);
-    expect(frameDims(1000, 600, true)).toEqual({ width: 620, height: 600 });
-    expect(frameDims(300, 600, true)).toEqual({ width: 200, height: 600 });
-    expect(frameDims(1000, 600, false).width).toBe(1000);
+    expect(frameDims(1000, 600)).toEqual({ width: 1000, height: 600 });
+    expect(frameDims(150, 600)).toEqual({ width: 200, height: 600 });
 
     const view = { x: 10, y: 20, k: 1 };
     const zoomed = zoomAt(view, ZOOM_IN, { x: 110, y: 120 });

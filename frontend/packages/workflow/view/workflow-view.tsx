@@ -28,8 +28,6 @@ interface Props {
   readonly runControl: RunControlProps;
   readonly canvas: CanvasProps | null;
   readonly menu?: ReactNode;
-  readonly panelOpen: boolean;
-  readonly panel: ReactNode;
   readonly notices: ReactNode;
 }
 
@@ -62,13 +60,6 @@ export function WorkflowView(props: Props) {
       />
       {props.canvas ? <Canvas {...props.canvas} /> : <p className="page-note">Loading</p>}
       {props.menu}
-      <div
-        className="panel-slot"
-        data-open={props.panelOpen ? "" : undefined}
-        inert={!props.panelOpen}
-      >
-        {props.panel}
-      </div>
       <div className="notices">{props.notices}</div>
     </div>
   );

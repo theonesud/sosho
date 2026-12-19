@@ -20,34 +20,12 @@
 }
 
 @layer motion {
-  .workspace-panel {
-    transition: width var(--duration-expand) var(--ease-out);
-
-    &[data-collapsed] { transition: width var(--duration-collapse) var(--ease-in); }
-  }
-
   .cv-help {
     transition: left var(--duration-expand) var(--ease-out);
   }
 
-  .wp-full,
-  .wp-rail {
-    transition:
-      opacity var(--duration-expand) var(--ease-out),
-      visibility var(--duration-expand) var(--ease-out);
-  }
-
-  .workspace-panel[data-collapsed] :is(.wp-full, .wp-rail) {
-    transition:
-      opacity var(--duration-collapse) var(--ease-in),
-      visibility var(--duration-collapse) var(--ease-in);
-  }
-
   @media (prefers-reduced-motion: reduce) {
-    .workspace-panel,
-    .cv-help,
-    .wp-full,
-    .wp-rail { transition: none; }
+    .cv-help { transition: none; }
   }
 }
 

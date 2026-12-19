@@ -1,0 +1,112 @@
+@layer graph {
+  .workspace {
+    --panel-inset: var(--space-3);
+    --panel-gap: var(--space-2);
+    --rail-offset: calc(var(--panel-inset) + var(--panel-rail-width));
+    --panel-extent: 0px;
+    --sidebar-offset: calc(var(--rail-offset) + var(--panel-extent) + var(--panel-inset));
+    --toast-inset-start: var(--sidebar-offset);
+    position: relative;
+    width: 100vw;
+    height: 100dvh;
+
+    &[data-panel="open"] { --panel-extent: calc(var(--panel-gap) + var(--panel-width)); }
+  }
+
+  .rail,
+  .side-panel {
+    position: absolute;
+    z-index: var(--z-sticky);
+    top: var(--panel-inset);
+    bottom: var(--panel-inset);
+    box-sizing: border-box;
+    border: 1px solid var(--line-2);
+    border-radius: var(--radius-2);
+    background: var(--float);
+    backdrop-filter: var(--backdrop-float);
+    box-shadow: var(--specular-top), var(--shadow-float);
+  }
+
+  .rail {
+    left: var(--panel-inset);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: center;
+    width: var(--panel-rail-width);
+    padding-block: var(--space-2);
+  }
+
+  .rail-group {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .rail-slot { position: relative; display: inline-flex; }
+  .rail-slot > .wp-rail-dot {
+    position: absolute;
+    top: -0.25rem;
+    right: -0.25rem;
+    min-width: 1rem;
+    height: 1rem;
+    font-size: 0.625rem;
+    pointer-events: none;
+  }
+  .rail-item[aria-pressed="true"] { background: var(--accent-soft); color: var(--text-1); }
+
+  .side-panel {
+    left: calc(var(--panel-inset) + var(--panel-rail-width) + var(--panel-gap));
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    width: var(--panel-width);
+    padding: var(--space-3);
+    overflow: clip;
+    visibility: hidden;
+    opacity: 0;
+    translate: calc(-1 * var(--space-3)) 0;
+
+    &[data-open] {
+      visibility: visible;
+      opacity: 1;
+      translate: 0 0;
+    }
+  }
+
+  .side-panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-inline: var(--space-2) 0;
+  }
+  .side-panel-title {
+    color: var(--text-1);
+    font-size: var(--text-md);
+    font-weight: var(--weight-semibold);
+    letter-spacing: var(--tracking-tight);
+  }
+  .side-panel-head [aria-pressed="true"] { color: var(--focus-ring); }
+}
+
+@layer motion {
+  .side-panel {
+    transition:
+      opacity var(--duration-collapse) var(--ease-in),
+      translate var(--duration-collapse) var(--ease-in),
+      visibility var(--duration-collapse) var(--ease-in);
+
+    &[data-open] {
+      transition:
+        opacity var(--duration-expand) var(--ease-out),
+        translate var(--duration-expand) var(--ease-out),
+        visibility var(--duration-expand) var(--ease-out);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .side-panel,
+    .side-panel[data-open] { transition: none; }
+  }
+}

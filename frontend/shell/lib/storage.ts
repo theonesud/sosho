@@ -32,3 +32,10 @@ export const readCollapsed = (storage: Store = defaultStorage()): boolean =>
   readFlag(PANEL_KEY, storage);
 export const writeCollapsed = (collapsed: boolean, storage: Store = defaultStorage()): void =>
   writeFlag(PANEL_KEY, collapsed, storage);
+
+export const PIN_KEY = `${STORAGE_PREFIX}panel.pinned`;
+
+export const readPinned = (storage: Store = defaultStorage()): boolean =>
+  readFlag(PIN_KEY, storage);
+export const writePinned = (pinned: boolean, storage: Store = defaultStorage()): void =>
+  writeFlag(PIN_KEY, pinned, storage);

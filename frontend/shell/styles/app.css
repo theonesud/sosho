@@ -29,20 +29,6 @@
 
   .editor { position: absolute; inset: 0; overflow: hidden; background: var(--bg); }
 
-  .panel-slot {
-    position: absolute;
-    z-index: var(--z-sticky);
-    top: 4.5rem;
-    right: var(--space-3);
-    bottom: var(--space-3);
-    width: 23rem;
-    display: flex;
-    translate: calc(100% + var(--space-4)) 0;
-    opacity: 0;
-    pointer-events: none;
-    &[data-open] { translate: 0 0; opacity: 1; pointer-events: auto; }
-  }
-
   .panel {
     flex: 1;
     min-width: 0;

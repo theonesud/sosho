@@ -71,9 +71,9 @@ export function WorkspaceProvider({ children }: { readonly children: ReactNode }
     () => (list.data === null ? null : listWithout(list.data, gone)),
     [list.data, gone],
   );
-  const cold = useRef(route.kind === "home");
+  const cold = useRef(current.kind === "home");
   useEffect(() => {
-    if (route.kind !== "home") cold.current = false;
+    if (current.kind !== "home") cold.current = false;
     const recent = coldRedirectTarget(cold.current, route.kind, items);
     if (recent === null) return;
     cold.current = false;
@@ -81,7 +81,7 @@ export function WorkspaceProvider({ children }: { readonly children: ReactNode }
       { kind: "workflow", id: recent, version: null, runId: null, node: null },
       { replace: true, force: true },
     );
-  }, [route.kind, items]);
+  }, [current.kind, route.kind, items]);
   useEffect(() => {
     if (runId !== null) refetchRuns();
   }, [runId, refetchRuns]);

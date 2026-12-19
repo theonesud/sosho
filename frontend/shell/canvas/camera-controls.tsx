@@ -2,7 +2,14 @@ import { Button } from "@ui-sdk/react/button";
 import { type PointerEvent as ReactPointerEvent, type RefObject, useMemo } from "react";
 import { Hint, IconTip } from "../ui/primitives";
 import type { Camera } from "./camera";
-import { clampPoint, padRect, rectsPath, unionRect, viewportRect } from "./minimap-geometry";
+import {
+  clampPoint,
+  minimapRects,
+  padRect,
+  rectsPath,
+  unionRect,
+  viewportRect,
+} from "./minimap-geometry";
 import { useMinimap } from "./minimap-pref";
 import type { Scene } from "./scene";
 
@@ -22,8 +29,14 @@ function Minimap({ camera, scene, frame }: CameraControlsProps) {
   const viewport = viewportRect(camera.view, size);
   const box = padRect(unionRect(scene.bounds, viewport), MINIMAP_PAD);
   const nodes = useMemo(
-    () => rectsPath([...scene.nodes.values()].map((node) => node.rect)),
-    [scene.nodes],
+    () =>
+      rectsPath(
+        minimapRects(
+          [...scene.nodes.values()].map((node) => node.rect),
+          scene.bounds,
+        ),
+      ),
+    [scene.nodes, scene.bounds],
   );
   const move = (event: ReactPointerEvent<SVGSVGElement>) => {
     const svg = event.currentTarget;

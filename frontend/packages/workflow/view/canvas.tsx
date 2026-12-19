@@ -4,6 +4,7 @@ import { HelpBox } from "../../../shell/canvas/help-box";
 import type { CanvasInteractions, ContextRequest } from "../../../shell/canvas/scene";
 import { mergeSelection } from "../../../shell/canvas/select-mode";
 import type { MoveNodes } from "../../../shell/canvas/use-node-drag";
+import type { CardSpec } from "../../../shell/inspector/node-card";
 import type { Marks } from "../model/problems";
 import type { NodeUpdate, ValueSource, Workflow } from "../model/schema/workflow";
 import { wireKey } from "../model/workflow-ops";
@@ -29,7 +30,7 @@ export interface CanvasProps {
   readonly view?: RunView;
   readonly viewKey: string;
   readonly memoryScope?: string;
-  readonly panelOpen?: boolean;
+  readonly card: CardSpec | null;
   readonly onOpenNode?: (id: string) => void;
   readonly onContext?: (request: ContextRequest) => void;
   readonly onDismiss?: () => void;
@@ -115,7 +116,7 @@ export function Canvas(props: CanvasProps) {
       memoryScope={props.memoryScope ?? props.viewKey}
       interactions={interactions}
       {...(props.probe ? { probe: props.probe } : {})}
-      panelOpen={props.panelOpen ?? selection.kind === "node"}
+      card={props.card}
       selectedEdge={selection.kind === "wire" ? selection.id : null}
       markedEdges={markedEdges}
       onSelectEdge={(id) => dispatch({ type: "select", selection: { kind: "wire", id } })}

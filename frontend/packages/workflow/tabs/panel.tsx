@@ -18,7 +18,6 @@ import { api } from "../api/client";
 import type { WorkflowSummary } from "../model/schema/workflow";
 import type { DuplicateSource } from "./actions";
 import { exportText } from "./import-file";
-import { isMuted, setMuted } from "./mute";
 import {
   filterWorkflows,
   RUNS_SHOWN,
@@ -27,32 +26,11 @@ import {
   visibleRuns,
 } from "./panel-model";
 import { type RunRow, runRows } from "./run-list";
-import { RunsTab } from "./run-list-pane";
 import { waitingLabel } from "./waiting";
 import "../styles/panel.css";
 import { DeleteDialog, NewMenu, RowMenu, useDeleteWorkflow } from "./workflow-actions";
 import { RunningGroup, RunsOfWorkflow } from "./workflow-runs";
 import { useWorkspace } from "./workspace-context";
-
-export function SoundToggle() {
-  const [muted, setMutedState] = useState(isMuted);
-  const label = muted ? "Sound off" : "Sound on";
-  return (
-    <div className="wp-footer">
-      <Button
-        data-variant="ghost"
-        aria-pressed={muted}
-        onClick={() => {
-          setMuted(!muted);
-          setMutedState(!muted);
-        }}
-      >
-        <Icon name={muted ? "mute" : "volume"} />
-        {label}
-      </Button>
-    </div>
-  );
-}
 
 export function WaitingBadge() {
   const { waiting } = useWorkspace();
@@ -191,23 +169,6 @@ export function WorkflowsPane() {
         onConfirm={() => void deletion.confirm()}
       />
     </>
-  );
-}
-
-export function RunsPane({ active }: { readonly active: boolean }) {
-  const { list, runList, waiting, runId } = useWorkspace();
-  const names = useMemo(
-    () => new Map((list.data ?? []).map((item) => [item.id, item.name])),
-    [list.data],
-  );
-  const { refetch } = runList;
-  useEffect(() => {
-    if (active) refetch();
-  }, [active, refetch]);
-  return (
-    <div className="wp-list">
-      <RunsTab model={runList} waiting={waiting} names={names} activeRunId={runId} />
-    </div>
   );
 }
 

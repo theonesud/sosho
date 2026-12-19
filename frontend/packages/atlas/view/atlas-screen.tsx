@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { frameQueue } from "../../../shell/canvas/camera";
 import { isTextTarget } from "../../../shell/canvas/camera-input";
 import type { Rect } from "../../../shell/canvas/scene";
+import { unionOf } from "../../../shell/inspector/card-placement";
+import type { CardSpec } from "../../../shell/inspector/node-card";
 import { useEscapeLayer } from "../../../shell/layers/use-layers";
 import type { RouteBase } from "../../../shell/package";
 import { categoryByKey, overviewByKey } from "../model/business-copy";
@@ -32,7 +34,6 @@ import {
 } from "../scene/view-graph";
 import { useAtlas } from "../tabs/atlas-context";
 import { AtlasCanvas, type AtlasCanvasProbe } from "./atlas-canvas";
-import { AtlasFolderPicker } from "./atlas-folder-picker";
 import { AtlasHud } from "./atlas-hud";
 import { AtlasInspector } from "./atlas-inspector";
 import { AtlasStatePage } from "./atlas-state-page";
@@ -310,9 +311,6 @@ function AtlasReady({
     return [];
   }, [activeStory, visibleEdges, edgeById]);
 
-  const panelOpen =
-    activeStory !== null || activeOverview !== null || activeNode !== null || activeEdge !== null;
-
   useEffect(() => {
     setTourTotal(stories.length);
   }, [stories.length, setTourTotal]);
@@ -428,6 +426,69 @@ function AtlasReady({
       : null,
   );
 
+  const cardId = activeStory
+    ? `story:${activeStory.id}:${tourIndex}`
+    : activeNode
+      ? `node:${activeNode.id}`
+      : activeEdge
+        ? `edge:${activeEdge.id}`
+        : activeOverview
+          ? `overview:${activeOverview}`
+          : null;
+  const cardTarget = useMemo((): Rect | null => {
+    const rectOf = (id: string, folder: boolean): Rect[] => {
+      const node = index.nodeById.get(id);
+      if (!node) return [];
+      return [(folder ? index.hullById.get(id)?.bounds : undefined) ?? node.rect];
+    };
+    if (activeStory) {
+      return unionOf(
+        activeStory.nodeIds.flatMap((id) => rectOf(id, activeStory.frameKind === "folder")),
+      );
+    }
+    if (activeNode) return unionOf(rectOf(activeNode.id, true));
+    if (activeEdge)
+      return unionOf([...rectOf(activeEdge.from, false), ...rectOf(activeEdge.to, false)]);
+    return null;
+  }, [activeStory, activeNode, activeEdge, index]);
+  const closeCard = () => {
+    clearCategory();
+    clearOverview();
+    setSelectedNodeId(null);
+    setSelectedEdgeId(null);
+  };
+  const card: CardSpec | null = cardId
+    ? {
+        id: cardId,
+        target: cardTarget,
+        onClose: closeCard,
+        children: (
+          <AtlasInspector
+            snapshot={snapshot}
+            findingsIndex={findingsIndex}
+            activeIssues={activeIssues}
+            activeStory={activeStory}
+            activeOverview={activeOverview}
+            node={activeNode}
+            edge={activeEdge}
+            nodeTitles={nodeTitles}
+            onFocusNode={focusNode}
+            onFrameNode={focusRectFor}
+            onBackToOverview={
+              activeOverview
+                ? () => {
+                    setSelectedNodeId(null);
+                    setSelectedEdgeId(null);
+                    probe.current?.fit();
+                  }
+                : undefined
+            }
+            onClose={closeCard}
+          />
+        ),
+      }
+    : null;
+
   return (
     <div className="editor atlas-stage">
       <AtlasHud
@@ -461,7 +522,7 @@ function AtlasReady({
         activeIssues={activeIssues}
         showTechnical
         storyNodeIds={storyNodeIds}
-        panelOpen={panelOpen}
+        card={card}
         onWakePhysics={wakePhysics}
         onTidy={() => setTidyNonce((n) => n + 1)}
         onSelectNode={(id) => {
@@ -478,35 +539,6 @@ function AtlasReady({
         }}
         onClear={clearSelection}
       />
-      <div className="panel-slot" data-open={panelOpen ? "" : undefined} inert={!panelOpen}>
-        <AtlasInspector
-          snapshot={snapshot}
-          findingsIndex={findingsIndex}
-          activeIssues={activeIssues}
-          activeStory={activeStory}
-          activeOverview={activeOverview}
-          node={activeNode}
-          edge={activeEdge}
-          nodeTitles={nodeTitles}
-          onFocusNode={focusNode}
-          onFrameNode={focusRectFor}
-          onBackToOverview={
-            activeOverview
-              ? () => {
-                  setSelectedNodeId(null);
-                  setSelectedEdgeId(null);
-                  probe.current?.fit();
-                }
-              : undefined
-          }
-          onClose={() => {
-            clearCategory();
-            clearOverview();
-            setSelectedNodeId(null);
-            setSelectedEdgeId(null);
-          }}
-        />
-      </div>
     </div>
   );
 }
@@ -521,7 +553,6 @@ export function AtlasScreen({ route }: { readonly route: RouteBase }) {
       ) : (
         <AtlasStatePage page={page} />
       )}
-      <AtlasFolderPicker />
     </>
   );
 }

@@ -157,62 +157,6 @@
 }
 
 @layer graph {
-  .workspace {
-    --panel-inset: var(--space-3);
-    --panel-current-width: var(--panel-width);
-    --sidebar-offset: calc(var(--panel-inset) * 2 + var(--panel-current-width));
-    --toast-inset-start: var(--sidebar-offset);
-    position: relative;
-    width: 100vw;
-    height: 100dvh;
-
-    &[data-panel="collapsed"] { --panel-current-width: var(--panel-rail-width); }
-  }
-
-  .workspace-panel {
-    position: absolute;
-    z-index: var(--z-sticky);
-    inset: var(--panel-inset) auto var(--panel-inset) var(--panel-inset);
-    box-sizing: border-box;
-    width: var(--panel-current-width);
-    min-height: 0;
-    overflow: clip;
-    border: 1px solid var(--line-2);
-    border-radius: var(--radius-2);
-    background: var(--float);
-    backdrop-filter: var(--backdrop-float);
-    box-shadow: var(--specular-top), var(--shadow-float);
-  }
-
-  .wp-full {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-4);
-    box-sizing: border-box;
-    width: var(--panel-width);
-    height: 100%;
-    padding: var(--space-4);
-  }
-
-  .wp-top { display: flex; align-items: center; justify-content: space-between; }
-  .wp-top .brand { padding-bottom: var(--space-2); }
-
-  .wp-rail {
-    position: absolute;
-    inset: 0 auto auto 0;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--space-2);
-    width: calc(var(--panel-rail-width) - 2px);
-    padding-top: var(--space-4);
-    visibility: hidden;
-    opacity: 0;
-  }
-
-  .workspace-panel[data-collapsed] .wp-rail { visibility: visible; opacity: 1; }
-  .workspace-panel[data-collapsed] .wp-full { visibility: hidden; opacity: 0; }
-
   .wp-rail-dot {
     display: grid;
     place-items: center;
@@ -228,21 +172,6 @@
 
 
   .workspace-canvas { position: absolute; inset: 0; container: canvas / inline-size; }
-  .workspace-panel .wp-tabs {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
-    flex: 1;
-    min-height: 0;
-    gap: var(--space-2);
-  }
-  .workspace-panel .wp-tabs > [role="tablist"] {
-    align-self: stretch;
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(0, 1fr);
-  }
-  .workspace-panel .wp-tabs [role="tab"] { justify-content: center; }
   .wp-pane { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: var(--space-2); }
   .wp-head { display: flex; gap: var(--space-2); }
   .wp-head > button { flex: 1; }
@@ -346,8 +275,6 @@
   .wp-run-sub > .badge { flex: none; }
   .wp-run-main { display: flex; align-items: center; gap: var(--space-2); }
   .wp-run-time { white-space: nowrap; }
-  .wp-footer { padding-top: var(--space-2); border-top: 1px solid var(--line-1); }
-  .wp-footer [data-slot="button"] { padding-inline: var(--space-2); }
   .wp-version { flex: none; color: var(--text-3); font-size: var(--text-xs); }
 
   .hud-wrap {
@@ -590,17 +517,5 @@
     border: 1px solid var(--accent);
     background: var(--accent-soft);
     pointer-events: none;
-  }
-  .editor:has(.panel-slot[data-open]) .cv-camera { right: calc(23rem + var(--space-6)); }
-  .editor:has(.panel-slot[data-open]) .notices {
-    left: calc((100% - 23rem - var(--space-3)) / 2);
-    width: min(var(--toast-width), calc(100% - 23rem - var(--space-7)));
-  }
-  .workspace-canvas:has(.panel-slot[data-open]) [data-slot="toast-region"] {
-    right: calc(23rem + var(--space-3));
-    width: min(
-      var(--toast-width),
-      calc(100vw - var(--toast-inset-start) - 23rem - var(--space-7))
-    );
   }
 }

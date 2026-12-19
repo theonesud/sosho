@@ -102,14 +102,22 @@ export function ShortcutsPage({ rows }: { readonly rows: readonly ShortcutRow[] 
 interface SettingsDialogProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
+  readonly current: string;
+  readonly onPageChange: (page: string) => void;
   readonly pages?: readonly SettingsPage[];
   readonly shortcuts?: readonly ShortcutRow[];
 }
 
 const NoPage = () => null;
 
-export function SettingsDialog({ open, onOpenChange, pages = [], shortcuts }: SettingsDialogProps) {
-  const [current, setCurrent] = useState("general");
+export function SettingsDialog({
+  open,
+  onOpenChange,
+  current,
+  onPageChange,
+  pages = [],
+  shortcuts,
+}: SettingsDialogProps) {
   const all = mergePages(
     { id: "general", label: "General", Page: GeneralPage },
     pages,
@@ -129,7 +137,7 @@ export function SettingsDialog({ open, onOpenChange, pages = [], shortcuts }: Se
                 key={item.id}
                 data-variant="ghost"
                 aria-current={item.id === page?.id ? "page" : undefined}
-                onClick={() => setCurrent(item.id)}
+                onClick={() => onPageChange(item.id)}
               >
                 {item.label}
               </Button>

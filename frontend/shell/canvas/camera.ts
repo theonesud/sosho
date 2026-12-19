@@ -39,7 +39,6 @@ const MAX_ZOOM = 2;
 const FIT_MAX_ZOOM = 1;
 const ZOOM_STEP = 1.25;
 const PAN_THRESHOLD = 4;
-const PANEL_INSET = 380;
 
 export const DEFAULT_ZOOM_BOUNDS: ZoomBounds = { min: MIN_ZOOM, max: MAX_ZOOM };
 
@@ -187,9 +186,8 @@ export function frameQueue<T>(apply: (value: T) => void): FrameQueue<T> {
 
 export const panStarted = (dx: number, dy: number): boolean => Math.hypot(dx, dy) >= PAN_THRESHOLD;
 
-export function frameDims(clientWidth: number, clientHeight: number, panelOpen: boolean) {
-  const width = clientWidth - (panelOpen ? PANEL_INSET : 0);
-  return { width: Math.max(width, 200), height: clientHeight };
+export function frameDims(clientWidth: number, clientHeight: number) {
+  return { width: Math.max(clientWidth, 200), height: clientHeight };
 }
 
 export type LayoutMove = "anchor" | "fit-first" | "keep";
@@ -236,12 +234,13 @@ export interface Camera {
   readonly zoomOut: () => void;
   readonly resetZoom: () => void;
   readonly panTo: (point: Point) => void;
+  readonly panBy: (dx: number, dy: number) => void;
 }
 
-function frameSize(frame: RefObject<HTMLDivElement | null>, panelOpen: boolean) {
+function frameSize(frame: RefObject<HTMLDivElement | null>) {
   const element = frame.current;
   if (!element || element.clientWidth <= 0 || element.clientHeight <= 0) return null;
-  return frameDims(element.clientWidth, element.clientHeight, panelOpen);
+  return frameDims(element.clientWidth, element.clientHeight);
 }
 
 interface Motion {
@@ -326,6 +325,7 @@ function useWheel(
     const element = frame.current;
     if (!element) return;
     const onWheel = (event: WheelEvent) => {
+      if (event.target instanceof Element && event.target.closest("[data-float-card]")) return;
       event.preventDefault();
       hooks.current.onDismiss();
       const rect = element.getBoundingClientRect();
@@ -493,7 +493,6 @@ export function useTweened<T>(
 export function useCamera(
   frame: RefObject<HTMLDivElement | null>,
   scene: Scene,
-  panelOpen: boolean,
   hooks: RefObject<CameraHooks>,
   viewKey: string,
   bounds: ZoomBounds = DEFAULT_ZOOM_BOUNDS,
@@ -534,8 +533,8 @@ export function useCamera(
   }, [motion]);
   const moved = useRef(false);
   const fitted = useRef(false);
-  const latest = useRef({ scene, panelOpen });
-  latest.current = { scene, panelOpen };
+  const latest = useRef({ scene });
+  latest.current = { scene };
   const pinned = useRef<{ path: string; rect: Rect } | null>(null);
   const pin = useCallback((path: string) => {
     const rect = latest.current.scene.nodes.get(path)?.rect;
@@ -547,7 +546,7 @@ export function useCamera(
   }, []);
 
   const fit = useCallback(() => {
-    const size = frameSize(frame, latest.current.panelOpen);
+    const size = frameSize(frame);
     if (!size) return;
     moved.current = false;
     const target = fitView(latest.current.scene.bounds, size, CANVAS_FIT_INSET, bounds);
@@ -558,7 +557,7 @@ export function useCamera(
 
   const fitRect = useCallback(
     (rect: Rect) => {
-      const size = frameSize(frame, latest.current.panelOpen);
+      const size = frameSize(frame);
       if (!size) return;
       moved.current = true;
       const target = fitView(rect, size, CANVAS_FIT_INSET, bounds);
@@ -571,7 +570,7 @@ export function useCamera(
 
   const reveal = useCallback(
     (rect: Rect) => {
-      const size = frameSize(frame, latest.current.panelOpen);
+      const size = frameSize(frame);
       if (!size) return;
       const from = motion.target();
       const target = revealView(from, rect, size);
@@ -586,7 +585,7 @@ export function useCamera(
 
   const centerOn = useCallback(
     (rect: Rect, minZoom?: number) => {
-      const size = frameSize(frame, latest.current.panelOpen);
+      const size = frameSize(frame);
       if (!size) return;
       moved.current = true;
       const target = centerView(motion.target(), rect, size, minZoom, bounds);
@@ -609,7 +608,7 @@ export function useCamera(
       moved.current = false;
       pinned.current = null;
     }
-    const size = frameSize(frame, panelOpen);
+    const size = frameSize(frame);
     if (!size || scene.nodes.size === 0) return;
     const anchor = pinned.current;
     pinned.current = null;
@@ -628,7 +627,7 @@ export function useCamera(
       initial.current = null;
       motion.jump(remembered ?? fitView(scene.bounds, size, CANVAS_FIT_INSET, bounds));
     }
-  }, [frame, scene, panelOpen, motion, viewKey, bounds]);
+  }, [frame, scene, motion, viewKey, bounds]);
 
   useWheel(frame, motion, moved, hooks, bounds);
   const onPointerDown = usePan(motion, moved, setPanning, hooks);
@@ -636,7 +635,7 @@ export function useCamera(
 
   const zoomBy = useCallback(
     (factor: number) => {
-      const size = frameSize(frame, false);
+      const size = frameSize(frame);
       if (!size) return;
       moved.current = true;
       const target = zoomAt(
@@ -656,7 +655,7 @@ export function useCamera(
   const resetZoom = useCallback(() => zoomBy(1 / motion.target().k), [zoomBy, motion]);
   const panTo = useCallback(
     (point: Point) => {
-      const size = frameSize(frame, latest.current.panelOpen);
+      const size = frameSize(frame);
       if (!size) return;
       moved.current = true;
       motion.jump(
@@ -670,6 +669,17 @@ export function useCamera(
       );
     },
     [frame, motion, bounds],
+  );
+  const panBy = useCallback(
+    (dx: number, dy: number) => {
+      if (dx === 0 && dy === 0) return;
+      moved.current = true;
+      const target = panView(motion.target(), dx, dy);
+      const timing = tweenTiming();
+      if (timing) motion.tween(target, timing);
+      else motion.jump(target);
+    },
+    [motion],
   );
   useZoomKeys({ zoomIn, zoomOut, fit, reset: resetZoom });
   return {
@@ -688,6 +698,7 @@ export function useCamera(
     zoomOut,
     resetZoom,
     panTo,
+    panBy,
   };
 }
 

@@ -46,3 +46,11 @@ export function rectsPath(rects: Iterable<Rect>): string {
   }
   return path;
 }
+
+const LARGE_SHARE = 0.5;
+
+export function minimapRects(rects: readonly Rect[], bounds: Rect): readonly Rect[] {
+  const total = bounds.width * bounds.height;
+  if (total <= 0) return rects;
+  return rects.filter((rect) => rect.width * rect.height <= total * LARGE_SHARE);
+}

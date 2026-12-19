@@ -8,9 +8,9 @@ import {
   PopoverTrigger,
 } from "@ui-sdk/react/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
-import { useState } from "react";
 import { initials } from "./profile";
 import { SettingsDialog, type ShortcutRow, useProfileName } from "./settings-dialog";
+import { openSettings, settings, useSettings } from "./settings-state";
 import type { SettingsPage } from "./types";
 import "../styles/settings.css";
 
@@ -54,7 +54,7 @@ interface SettingsButtonProps {
 }
 
 export function SettingsButton({ pages, shortcuts }: SettingsButtonProps) {
-  const [open, setOpen] = useState(false);
+  const { open, page } = useSettings();
   return (
     <>
       <Tooltip>
@@ -64,7 +64,7 @@ export function SettingsButton({ pages, shortcuts }: SettingsButtonProps) {
               data-variant="ghost"
               data-icon=""
               aria-label="Settings"
-              onClick={() => setOpen(true)}
+              onClick={() => openSettings()}
             />
           }
         >
@@ -86,7 +86,9 @@ export function SettingsButton({ pages, shortcuts }: SettingsButtonProps) {
       </Tooltip>
       <SettingsDialog
         open={open}
-        onOpenChange={setOpen}
+        onOpenChange={settings.setOpen}
+        current={page}
+        onPageChange={settings.setPage}
         {...(pages ? { pages } : {})}
         {...(shortcuts ? { shortcuts } : {})}
       />

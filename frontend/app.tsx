@@ -10,12 +10,10 @@ import type { RouteBase } from "./shell/package";
 
 const codecs = packages.map((item) => item.routes);
 setRouteCodecs(codecs);
-const tabs = packages.flatMap((item) => item.tabs);
 const screens = packages.flatMap((item) => item.screens);
 const providers = packages.flatMap((item) =>
   item.Provider ? [{ id: item.id, Provider: item.Provider }] : [],
 );
-const Footer = packages.find((item) => item.Footer)?.Footer ?? null;
 
 function Providers({ children }: { readonly children: ReactNode }) {
   return providers.reduceRight(
@@ -50,7 +48,7 @@ function Body({ route }: { readonly route: RouteBase }) {
   return (
     <ToastProvider>
       <Providers>
-        <Frame tabs={tabs} Footer={Footer}>
+        <Frame packages={packages}>
           <screen.Screen route={route} />
         </Frame>
       </Providers>

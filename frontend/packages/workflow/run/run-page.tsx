@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CanvasProbe } from "../../../shell/canvas/canvas-host";
 import { navigate } from "../../../shell/frame/router";
+import type { CardSpec } from "../../../shell/inspector/node-card";
 import { messageOf } from "../../../shell/lib/message-of";
 import { singleFlight } from "../../../shell/lib/single-flight";
 import { type ToastApi, useToast } from "../../../shell/lib/toast";
@@ -176,6 +177,15 @@ function RunBody({ target, node, name, onRename, onEditor, onOpenRun, onOpenWork
     seenStatus.current = panelStatus;
     void refreshWorkflows();
   }, [panelStatus, refreshWorkflows]);
+  const answered = useRef(new Set<string>());
+  useEffect(() => {
+    const waiting = requests.find(
+      (item) => item.run_id === rootRunId && !answered.current.has(item.id),
+    );
+    if (!waiting) return;
+    answered.current.add(waiting.id);
+    setSelection({ kind: "node", id: waiting.node_id });
+  }, [requests, rootRunId]);
   const rerun = useRerun(view, toast, (id) => setSelection({ kind: "node", id }));
   const subs = useSubs(workflow);
   const collapse = useCollapse();
@@ -207,9 +217,7 @@ function RunBody({ target, node, name, onRename, onEditor, onOpenRun, onOpenWork
   const pinned = selection.kind === "wire" ? selection.id : null;
   const place =
     selection.kind === "node" ? layout.order.find((item) => item.path === selection.id) : undefined;
-  const lastPlace = useRef<Placement | undefined>(undefined);
-  if (place) lastPlace.current = place;
-  const shown = place ?? lastPlace.current;
+  const shown = place;
   const picked = shown?.node;
   const canRerun = (path: string, type: NodeType) => {
     const scope = scopeAt(state, path);
@@ -243,13 +251,11 @@ function RunBody({ target, node, name, onRename, onEditor, onOpenRun, onOpenWork
         usage={item.depth === 0 ? usageOf(item.node.id) : null}
         now={now}
         selected={selection.kind === "node" && selection.id === item.path}
-        canRerun={canRerun(item.path, item.node.type)}
         runId={scopeRun.runId}
         actions={actions}
         wired={wired}
         inputValue={inputValue}
         onSelect={() => setSelection({ kind: "node", id: item.path })}
-        onRerun={() => void rerun(item.path)}
       />
     );
   };
@@ -272,6 +278,40 @@ function RunBody({ target, node, name, onRename, onEditor, onOpenRun, onOpenWork
     shown && shown.depth > 0 ? (pickedScope?.runId ?? null) : null,
     `${pickedAttempt?.status ?? ""}:${state.ended}`,
   );
+
+  const card: CardSpec | null =
+    picked && shown
+      ? {
+          id: shown.path,
+          target: layout.nodes.get(shown.path)?.rect ?? null,
+          onClose: () => setSelection({ kind: "none" }),
+          children: (
+            <RunPanel
+              key={shown.path}
+              node={picked}
+              status={statusAt(state, shown.path)}
+              attempts={pickedScope?.run?.nodes[pickedId] ?? []}
+              history={
+                shown.depth > 0
+                  ? inner.history.filter((item) => item.node_id === pickedId)
+                  : (detail?.history.filter((item) => item.node_id === pickedId) ?? [])
+              }
+              request={requests.find(
+                (item) => item.node_id === pickedId && item.run_id === pickedScope?.runId,
+              )}
+              now={now}
+              stopCode={detail?.stop_reason?.code ?? null}
+              runInputs={shown.depth === 0 ? (detail?.run.inputs ?? {}) : {}}
+              runOutputs={shown.depth === 0 ? (detail?.outputs ?? {}) : {}}
+              onOpenRun={(id, runId) => onOpenRun(id, runId)}
+              canRerun={canRerun(shown.path, picked.type)}
+              onRerun={() => void rerun(shown.path)}
+              onAnswered={view.refresh}
+              onClose={() => setSelection({ kind: "none" })}
+            />
+          ),
+        }
+      : null;
 
   return (
     <WorkflowView
@@ -352,35 +392,8 @@ function RunBody({ target, node, name, onRename, onEditor, onOpenRun, onOpenWork
         onOpen: onOpenWorkflow,
         onToggleFrame: collapse.toggle,
         onMoveNode: moves,
+        card,
       }}
-      panelOpen={place !== undefined}
-      panel={
-        picked && shown ? (
-          <RunPanel
-            key={shown.path}
-            node={picked}
-            status={statusAt(state, shown.path)}
-            attempts={pickedScope?.run?.nodes[pickedId] ?? []}
-            history={
-              shown.depth > 0
-                ? inner.history.filter((item) => item.node_id === pickedId)
-                : (detail?.history.filter((item) => item.node_id === pickedId) ?? [])
-            }
-            request={requests.find(
-              (item) => item.node_id === pickedId && item.run_id === pickedScope?.runId,
-            )}
-            now={now}
-            stopCode={detail?.stop_reason?.code ?? null}
-            runInputs={shown.depth === 0 ? (detail?.run.inputs ?? {}) : {}}
-            runOutputs={shown.depth === 0 ? (detail?.outputs ?? {}) : {}}
-            onOpenRun={(id, runId) => onOpenRun(id, runId)}
-            canRerun={canRerun(shown.path, picked.type)}
-            onRerun={() => void rerun(shown.path)}
-            onAnswered={view.refresh}
-            onClose={() => setSelection({ kind: "none" })}
-          />
-        ) : null
-      }
       notices={
         <>
           <Results

@@ -6,6 +6,8 @@ import {
   useMemo,
   useRef,
 } from "react";
+import type { CardSpec } from "../inspector/node-card";
+import { NodeCard } from "../inspector/node-card";
 import { useEscapeLayer } from "../layers/use-layers";
 import { DROP_RADIUS, dotNear } from "./anchors";
 import { useBoxSelect, useSpaceHeld } from "./box-select";
@@ -39,7 +41,7 @@ interface CanvasHostProps {
   readonly viewKey: string;
   readonly memoryScope: string;
   readonly interactions: CanvasInteractions | null;
-  readonly panelOpen: boolean;
+  readonly card: CardSpec | null;
   readonly selectedEdge: string | null;
   readonly markedEdges: ReadonlySet<string>;
   readonly onSelectEdge: (id: string) => void;
@@ -110,6 +112,7 @@ function useGestures({
   const onPointerDownCapture = (event: ReactPointerEvent) => {
     const element = frame.current;
     if (!element || interactions === null || event.button !== 0) return;
+    if (event.target instanceof Element && event.target.closest("[data-no-pan]")) return;
     const k = viewRef.current.k;
     const rect = element.getBoundingClientRect();
     const at = toWorld(viewRef.current, rect, event.clientX, event.clientY);
@@ -145,10 +148,8 @@ function useProbe(
   probe: RefObject<CanvasProbe | null> | undefined,
   frame: RefObject<HTMLDivElement | null>,
   camera: Camera,
-  panelOpen: boolean,
   last: RefObject<Point | null>,
 ) {
-  const open = useLatest(panelOpen);
   useEffect(() => {
     if (!probe) return;
     const world = (clientX: number, clientY: number): Point => {
@@ -163,7 +164,7 @@ function useProbe(
       center: () => {
         const element = frame.current;
         if (!element) return world(0, 0);
-        const size = frameDims(element.clientWidth, element.clientHeight, open.current);
+        const size = frameDims(element.clientWidth, element.clientHeight);
         const rect = element.getBoundingClientRect();
         return world(rect.left + size.width / 2, rect.top + size.height / 2);
       },
@@ -171,7 +172,7 @@ function useProbe(
     return () => {
       probe.current = null;
     };
-  }, [probe, frame, camera, open, last]);
+  }, [probe, frame, camera, last]);
 }
 
 export function CanvasHost(props: CanvasHostProps) {
@@ -191,7 +192,6 @@ export function CanvasHost(props: CanvasHostProps) {
   const camera = useCamera(
     frame,
     props.fitScene,
-    props.panelOpen,
     hooks,
     props.viewKey,
     DEFAULT_ZOOM_BOUNDS,
@@ -199,7 +199,7 @@ export function CanvasHost(props: CanvasHostProps) {
   );
   const hasSelection = props.selectedNodes.length > 0 || props.selectedEdge !== null;
   useEscapeLayer("selection", hasSelection ? onClear : null);
-  useProbe(props.probe, frame, camera, props.panelOpen, lastPointer);
+  useProbe(props.probe, frame, camera, lastPointer);
   const { box, wire, onPointerDownCapture, onPointerDown } = useGestures({
     frame,
     scene,
@@ -262,6 +262,7 @@ export function CanvasHost(props: CanvasHostProps) {
       ) : null}
       <CameraControls camera={camera} scene={props.fitScene} frame={frame} />
       {props.help}
+      {props.card ? <NodeCard frame={frame} camera={camera} {...props.card} /> : null}
     </div>
   );
 }

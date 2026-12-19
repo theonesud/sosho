@@ -19,6 +19,7 @@ import { CameraControls } from "../../../shell/canvas/camera-controls";
 import { isTextTarget } from "../../../shell/canvas/camera-input";
 import { HelpBox, type HelpRow } from "../../../shell/canvas/help-box";
 import type { Point, Rect } from "../../../shell/canvas/scene";
+import { type CardSpec, NodeCard } from "../../../shell/inspector/node-card";
 import { plainEdgeLabel } from "../model/business-copy";
 import { type FindingsIndex, issueBreakdownForNode } from "../model/findings-index";
 import { canonicalKindLabel } from "../model/labels";
@@ -52,7 +53,7 @@ interface AtlasCanvasProps {
   readonly activeIssues?: ReadonlySet<AtlasIssueKey> | undefined;
   readonly showTechnical?: boolean | undefined;
   readonly storyNodeIds?: ReadonlySet<string> | null | undefined;
-  readonly panelOpen: boolean;
+  readonly card: CardSpec | null;
   readonly onWakePhysics: () => void;
   readonly onTidy: () => void;
   readonly onSelectNode: (id: string) => void;
@@ -60,7 +61,7 @@ interface AtlasCanvasProps {
   readonly onClear: () => void;
 }
 
-const ATLAS_HELP_ROWS: readonly HelpRow[] = [
+export const ATLAS_HELP_ROWS: readonly HelpRow[] = [
   { action: "Zoom in", keys: ["mod+="] },
   { action: "Zoom out", keys: ["mod+-"] },
   { action: "Reset zoom", keys: ["mod+0"] },
@@ -455,7 +456,7 @@ function useAtlasShortcuts(options: { readonly onTidy: () => void }) {
 }
 
 export function AtlasCanvas(props: AtlasCanvasProps) {
-  const { probe, graph, index, findingsIndex, layoutKey, panelOpen } = props;
+  const { probe, graph, index, findingsIndex, layoutKey } = props;
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const folderLabelsRef = useRef<readonly PlacedFolderLabel[]>([]);
@@ -468,7 +469,7 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
   });
   const zoomBounds = useMemo(() => atlasZoomBounds(graph.scene.bounds), [graph.scene.bounds]);
   const memory = useMemo(() => ({ section: "atlas", scope: layoutKey }), [layoutKey]);
-  const camera = useCamera(wrapRef, graph.scene, panelOpen, hooks, layoutKey, zoomBounds, memory);
+  const camera = useCamera(wrapRef, graph.scene, hooks, layoutKey, zoomBounds, memory);
   const jellyRef = useRef<{
     triggerJiggle: (
       id: string,
@@ -493,8 +494,7 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
       fitRect: (rect) => camera.fitRect(rect),
       frameTourRect: (rect) => {
         const view = camera.live.current;
-        const panelW = panelOpen ? 360 : 0;
-        const visibleW = Math.max(200, size.width - panelW);
+        const visibleW = Math.max(200, size.width);
         const marginX = visibleW * 0.1;
         const marginY = size.height * 0.1;
         const sx1 = view.x + rect.x * view.k;
@@ -539,7 +539,6 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
     camera.fitRect,
     camera.fit,
     camera.live,
-    panelOpen,
     size.width,
     size.height,
     graph.scene.bounds.width,
@@ -725,6 +724,7 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
       ) : null}
       <CameraControls camera={camera} scene={graph.scene} frame={wrapRef} />
       <HelpBox rows={ATLAS_HELP_ROWS} />
+      {props.card ? <NodeCard frame={wrapRef} camera={camera} {...props.card} /> : null}
     </div>
   );
 }

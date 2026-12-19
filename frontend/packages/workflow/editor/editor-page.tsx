@@ -3,6 +3,9 @@ import type { CanvasProbe } from "../../../shell/canvas/canvas-host";
 import type { ContextRequest, Point } from "../../../shell/canvas/scene";
 import { useLeaveGuard } from "../../../shell/frame/leave-dialog";
 import { navigate, useRoute } from "../../../shell/frame/router";
+import { HudVersionContext } from "../../../shell/hud/hud";
+import { unionOf } from "../../../shell/inspector/card-placement";
+import type { CardSpec } from "../../../shell/inspector/node-card";
 import { useToast } from "../../../shell/lib/toast";
 import { Callout } from "../../../shell/ui/callout";
 import { PageState } from "../../../shell/ui/page-state";
@@ -25,9 +28,11 @@ import { WorkflowView } from "../view/workflow-view";
 import { addableTypes } from "./addable";
 import { CanvasMenu, type CanvasMenuState } from "./canvas-menu";
 import { type Catalog, CatalogContext, nodeRoles } from "./catalog";
+import { GroupCard } from "./group-card";
 import { AddNodeMenu, SaveButton } from "./hud-parts";
 import { NodePanel } from "./panel/panel";
 import { type Loaded, useEditor, useLoaded } from "./use-editor";
+import { VersionMenu } from "./version-menu";
 
 interface Props {
   readonly workflowId: string;
@@ -104,9 +109,6 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
   }, [panelId, shownId]);
   const selected: WorkflowNode | undefined =
     shownId === null ? undefined : state.workflow.nodes.find((node) => node.id === shownId);
-  const lastSelected = useRef<WorkflowNode | undefined>(undefined);
-  if (selected) lastSelected.current = selected;
-  const shown = selected ?? lastSelected.current;
   const toast = useToast();
   const status = state.status;
   const failureToast = useRef<string | null>(null);
@@ -264,128 +266,147 @@ function Ready(props: Props & { readonly data: Extract<Loaded, { kind: "ready" }
     if (selection) dispatch({ type: "select", selection });
     setMenu({ x: request.x, y: request.y, target });
   };
+  const clearSelection = () => dispatch({ type: "select", selection: { kind: "none" } });
+  const groupIds = state.selection.kind === "nodes" ? state.selection.ids : null;
+  const card: CardSpec | null = selected
+    ? {
+        id: selected.id,
+        target: layout.nodes.get(selected.id)?.rect ?? null,
+        onClose: clearSelection,
+        children: (
+          <NodePanel
+            key={selected.id}
+            node={selected}
+            workflowId={workflowId}
+            wires={state.workflow.wires}
+            labelOf={labelOf}
+            ports={check.derived[selected.id] ?? NO_PORTS}
+            sources={check.sources[selected.id] ?? NO_SOURCES}
+            problems={check.problems}
+            update={check.updates[selected.id]}
+            onChange={(next) =>
+              dispatch({ type: "patch", nodeId: selected.id, change: () => next })
+            }
+            onRename={(title) => rename(selected.id, title)}
+            onDelete={() => dispatch({ type: "delete-selection" })}
+            onSelectNode={(id) => {
+              dispatch({ type: "select", selection: { kind: "node", id } });
+              setPanelId(id);
+            }}
+            onClose={clearSelection}
+          />
+        ),
+      }
+    : groupIds
+      ? {
+          id: "group",
+          target: unionOf(groupIds.flatMap((id) => layout.nodes.get(id)?.rect ?? [])),
+          onClose: clearSelection,
+          children: <GroupCard count={groupIds.length} edit={edit} onClose={clearSelection} />,
+        }
+      : null;
   return (
     <CatalogContext.Provider value={catalog}>
-      <WorkflowView
-        mode="edit"
-        workflowId={workflowId}
-        name={props.name ?? data.name}
-        version={state.openedVersion === 0 ? null : state.openedVersion}
-        dirty={dirty}
-        onRename={props.onRename}
-        lead={<AddNodeMenu types={types} onAdd={(type) => add(type, below())} />}
-        undo={{
-          canUndo: state.past.length > 0,
-          canRedo: state.future.length > 0,
-          onUndo: () => dispatch({ type: "undo" }),
-          onRedo: () => dispatch({ type: "redo" }),
-        }}
-        beforeHistory={
-          <SaveButton
-            show={needsSave}
-            saving={state.status.kind === "saving"}
-            onSave={() => void saveNow()}
-          />
-        }
-        currentRunId={null}
-        onOpenRun={onOpenRun}
-        runControl={{
-          workflow: state.workflow,
-          version: state.openedVersion,
-          needsSave,
-          save: saveNow,
-          disabledReason: null,
-          onStarted: onOpenRun,
-          onRefused: () =>
-            dispatch({ type: "refused", message: "The run was refused. Hover the red marks." }),
-          onError: (message) => toast.danger(message),
-        }}
-        canvas={
-          ready
-            ? {
-                viewKey: `${workflowId}:${state.loadId}`,
-                memoryScope: workflowId,
-                workflow: ported,
-                layout,
-                settled,
-                marks,
-                selection: state.selection,
-                updates: check.updates,
-                sources: check.sources,
-                dispatch,
-                openBlock: dirty ? OPEN_BLOCK : null,
-                onOpen: onOpenWorkflow,
-                onToggleFrame: collapse.toggle,
-                panelOpen: selected !== undefined,
-                onOpenNode: setPanelId,
-                onContext: openMenu,
-                onDismiss: closeMenu,
-                probe,
-                onMoveNode: moves,
-              }
-            : null
-        }
-        menu={
-          <CanvasMenu
-            menu={menu}
-            edit={edit}
-            types={types}
-            onAdd={(type) => add(type, menu ? probe.current?.world(menu.x, menu.y) : undefined)}
-            place={(x, y) => probe.current?.world(x, y)}
-            onClose={closeMenu}
-          />
-        }
-        panelOpen={selected !== undefined}
-        panel={
-          shown ? (
-            <NodePanel
-              key={shown.id}
-              node={shown}
-              workflowId={workflowId}
-              wires={state.workflow.wires}
-              labelOf={labelOf}
-              ports={check.derived[shown.id] ?? NO_PORTS}
-              sources={check.sources[shown.id] ?? NO_SOURCES}
-              problems={check.problems}
-              update={check.updates[shown.id]}
-              onChange={(next) => dispatch({ type: "patch", nodeId: shown.id, change: () => next })}
-              onRename={(title) => rename(shown.id, title)}
-              onDelete={() => dispatch({ type: "delete-selection" })}
-              onSelectNode={(id) => {
-                dispatch({ type: "select", selection: { kind: "node", id } });
-                setPanelId(id);
-              }}
-              onClose={() => dispatch({ type: "select", selection: { kind: "none" } })}
+      <HudVersionContext.Provider
+        value={(version) => <VersionMenu workflowId={workflowId} version={version} />}
+      >
+        <WorkflowView
+          mode="edit"
+          workflowId={workflowId}
+          name={props.name ?? data.name}
+          version={state.openedVersion === 0 ? null : state.openedVersion}
+          dirty={dirty}
+          onRename={props.onRename}
+          lead={<AddNodeMenu types={types} onAdd={(type) => add(type, below())} />}
+          undo={{
+            canUndo: state.past.length > 0,
+            canRedo: state.future.length > 0,
+            onUndo: () => dispatch({ type: "undo" }),
+            onRedo: () => dispatch({ type: "redo" }),
+          }}
+          beforeHistory={
+            <SaveButton
+              show={needsSave}
+              saving={state.status.kind === "saving"}
+              onSave={() => void saveNow()}
             />
-          ) : null
-        }
-        notices={
-          <>
-            {state.status.kind === "conflict" ? (
-              <Callout
-                tone="danger"
-                title="This workflow changed elsewhere."
-                action={
-                  <button
-                    type="button"
-                    className="link-button"
-                    onClick={() => window.location.reload()}
-                  >
-                    Reload
-                  </button>
+          }
+          currentRunId={null}
+          onOpenRun={onOpenRun}
+          runControl={{
+            workflow: state.workflow,
+            version: state.openedVersion,
+            needsSave,
+            save: saveNow,
+            disabledReason: null,
+            onStarted: onOpenRun,
+            onRefused: () =>
+              dispatch({ type: "refused", message: "The run was refused. Hover the red marks." }),
+            onError: (message) => toast.danger(message),
+          }}
+          canvas={
+            ready
+              ? {
+                  viewKey: `${workflowId}:${state.loadId}`,
+                  memoryScope: workflowId,
+                  workflow: ported,
+                  layout,
+                  settled,
+                  marks,
+                  selection: state.selection,
+                  updates: check.updates,
+                  sources: check.sources,
+                  dispatch,
+                  openBlock: dirty ? OPEN_BLOCK : null,
+                  onOpen: onOpenWorkflow,
+                  onToggleFrame: collapse.toggle,
+                  card,
+                  onOpenNode: setPanelId,
+                  onContext: openMenu,
+                  onDismiss: closeMenu,
+                  probe,
+                  onMoveNode: moves,
                 }
-              >
-                Reload to continue. Your unsaved edits are lost.
-              </Callout>
-            ) : null}
-            {marks.workflow.map((message) => (
-              <Callout key={message} tone="warning" title="Workflow problem">
-                {message}
-              </Callout>
-            ))}
-          </>
-        }
-      />
+              : null
+          }
+          menu={
+            <CanvasMenu
+              menu={menu}
+              edit={edit}
+              types={types}
+              onAdd={(type) => add(type, menu ? probe.current?.world(menu.x, menu.y) : undefined)}
+              place={(x, y) => probe.current?.world(x, y)}
+              onClose={closeMenu}
+            />
+          }
+          notices={
+            <>
+              {state.status.kind === "conflict" ? (
+                <Callout
+                  tone="danger"
+                  title="This workflow changed elsewhere."
+                  action={
+                    <button
+                      type="button"
+                      className="link-button"
+                      onClick={() => window.location.reload()}
+                    >
+                      Reload
+                    </button>
+                  }
+                >
+                  Reload to continue. Your unsaved edits are lost.
+                </Callout>
+              ) : null}
+              {marks.workflow.map((message) => (
+                <Callout key={message} tone="warning" title="Workflow problem">
+                  {message}
+                </Callout>
+              ))}
+            </>
+          }
+        />
+      </HudVersionContext.Provider>
     </CatalogContext.Provider>
   );
 }

@@ -1,5 +1,5 @@
 import { NodeShell } from "../../../shell/canvas/node-shell";
-import { Hint, Icon, IconTip } from "../../../shell/ui/primitives";
+import { Hint, Icon } from "../../../shell/ui/primitives";
 import { KINDS } from "../model/kinds";
 import type { JsonValue } from "../model/schema/json";
 import type { Usage } from "../model/schema/run";
@@ -20,13 +20,11 @@ export interface RunNodeProps {
   readonly usage: Usage | null;
   readonly now: number;
   readonly selected: boolean;
-  readonly canRerun: boolean;
   readonly runId: string | null;
   readonly actions: FrameActions | null;
   readonly wired: ReadonlySet<string>;
   readonly inputValue: (port: string) => JsonValue | undefined;
   readonly onSelect: () => void;
-  readonly onRerun: () => void;
 }
 
 function Line({ node, attempt }: Pick<RunNodeProps, "node" | "attempt">) {
@@ -44,7 +42,7 @@ function Line({ node, attempt }: Pick<RunNodeProps, "node" | "attempt">) {
 }
 
 function HeaderExtras(props: RunNodeProps) {
-  const { status, attempt, usage, now, canRerun, onRerun } = props;
+  const { status, attempt, usage, now } = props;
   const time = attempt ? formatDuration(attempt.startedAt, attempt.finishedAt, now) : null;
   const cost = formatCost(usage?.cost);
   return (
@@ -71,17 +69,6 @@ function HeaderExtras(props: RunNodeProps) {
       {cost ? <span className="node-cost">{cost}</span> : null}
       {props.actions && props.layout.frame ? (
         <FrameControls frame={props.layout.frame} actions={props.actions} />
-      ) : null}
-      {canRerun ? (
-        <span onPointerDown={(event) => event.stopPropagation()}>
-          <IconTip
-            icon="refresh"
-            label="Rerun this node"
-            side="top"
-            disabled={status === "running"}
-            onClick={onRerun}
-          />
-        </span>
       ) : null}
     </>
   );

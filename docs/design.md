@@ -83,11 +83,11 @@ components:
     backgroundColor: "{colors.surface-1}"
     textColor: "{colors.text-primary}"
     rounded: "{rounded.md}"
-  sidepanel:
+  node-detail-card:
     backgroundColor: "{colors.float-glass}"
     textColor: "{colors.text-primary}"
     rounded: "{rounded.md}"
-    width: "23rem"
+    width: "22rem"
   hud:
     backgroundColor: "{colors.float-glass}"
     textColor: "{colors.text-primary}"
@@ -160,7 +160,6 @@ A toast shows a short, temporary result of a user action or a request. Call `use
 
 - Place toasts at the bottom center of the canvas, above the canvas bottom bar.
 - Set the vertical offset with `--toast-bottom`.
-- Recenter toasts in the open canvas when the right sidepanel is open.
 - Place toasts above `.notices` with CSS anchor positioning.
 - Place toasts above modal dialogs.
 - Set the width with `--toast-width`.

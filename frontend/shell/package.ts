@@ -1,4 +1,6 @@
 import type { ComponentType, ReactNode } from "react";
+import type { HelpRow } from "./canvas/help-box";
+import type { SettingsPage } from "./settings/types";
 import type { IconName } from "./ui/primitives";
 
 export interface RouteBase {
@@ -41,5 +43,6 @@ export interface ShellPackage {
   readonly screens: readonly ScreenDef[];
   readonly routes: RouteCodec;
   readonly Provider?: ComponentType<{ readonly children: ReactNode }>;
-  readonly Footer?: ComponentType;
+  readonly settingsPages?: readonly SettingsPage[];
+  readonly shortcuts?: readonly HelpRow[];
 }

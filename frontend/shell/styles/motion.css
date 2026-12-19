@@ -402,16 +402,6 @@
 
   .wire { transition: stroke var(--duration-base) var(--ease-out), stroke-width var(--duration-base) var(--ease-out); }
 
-  .panel-slot {
-    transition:
-      translate var(--duration-enter) var(--ease-out),
-      opacity var(--duration-enter) var(--ease-out);
-    &:not([data-open]) {
-      transition-duration: var(--duration-exit);
-      transition-timing-function: var(--ease-in);
-    }
-  }
-
   .item-card, .port-card, .value-row, .chip, .add-row { animation: enter-fade var(--duration-enter) var(--ease-out) backwards; }
   .add-row { transition: var(--transition-interactive); }
   .notices > * { animation: enter-up var(--duration-enter) var(--ease-out) backwards; }
