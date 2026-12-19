@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { navigate, useRoute } from "../../../shell/frame/router";
 import { BUSINESS_GROUPS, OVERVIEW_GROUPS } from "../model/business-copy";
+import { buildFixFirst } from "../model/fix-first";
 import { isAtlasRoute } from "../model/route";
 import { formatRelativeTime } from "../model/snapshot-diff";
 import {
@@ -9,7 +10,7 @@ import {
   formatTourPromptForAgent,
 } from "../model/tour";
 import { useAtlas } from "./atlas-context";
-import { PanelProjects } from "./panel-projects";
+import { RepoSwitcher } from "./repo-switcher";
 
 export function AtlasPane({ active }: { readonly active: boolean }) {
   const route = useRoute();
@@ -51,6 +52,18 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
     [snapshot, activeCategory, activeOverview, repoMeta],
   );
 
+  const fixFirst = useMemo(
+    () => (counts ? buildFixFirst(BUSINESS_GROUPS, counts) : null),
+    [counts],
+  );
+  const healthRows = useMemo(
+    () =>
+      overviewCounts
+        ? OVERVIEW_GROUPS.map((group) => ({ ...group, count: overviewCounts[group.key] }))
+        : null,
+    [overviewCounts],
+  );
+
   if (!active) return null;
 
   const handleCopy = () => {
@@ -63,107 +76,104 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
 
   return (
     <div className="atlas-pane">
-      <PanelProjects />
-
-      {counts ? (
+      <RepoSwitcher />
+      {fixFirst && healthRows ? (
         <>
-          <div className="atlas-section-label">Guided tour</div>
-          <div className="atlas-view-list">
-            {BUSINESS_GROUPS.map((group) => {
-              const count = counts[group.key];
-              const isActive = activeCategory === group.key;
-              return (
-                <button
-                  key={group.key}
-                  type="button"
-                  className="atlas-nav-row"
-                  aria-pressed={isActive}
-                  data-active={isActive ? "" : undefined}
-                  data-accent={group.key}
-                  onClick={() => selectCategory(group.key)}
-                >
-                  <span className="atlas-dot" data-accent={group.key} aria-hidden="true" />
-                  <span className="atlas-unit-name">{group.title}</span>
-                  <span
-                    className="atlas-badge-count"
-                    data-tone={count > 0 ? group.tone : undefined}
+          <div className="atlas-panel-scroll">
+            <div className="atlas-section-label">Fix first</div>
+            <div className="atlas-view-list">
+              {fixFirst.rows.map((row) => {
+                const isActive = activeCategory === row.key;
+                return (
+                  <button
+                    key={row.key}
+                    type="button"
+                    className="atlas-nav-row"
+                    aria-pressed={isActive}
+                    data-active={isActive ? "" : undefined}
+                    data-accent={row.key}
+                    onClick={() => selectCategory(row.key)}
                   >
-                    {count}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-          {overviewCounts ? (
-            <>
-              <div className="atlas-section-label">Overview highlights</div>
-              <div className="atlas-view-list">
-                {OVERVIEW_GROUPS.map((group) => {
-                  const count = overviewCounts[group.key];
-                  const isActive = activeOverview === group.key;
-                  return (
-                    <button
-                      key={group.key}
-                      type="button"
-                      className="atlas-nav-row"
-                      aria-pressed={isActive}
-                      data-active={isActive ? "" : undefined}
-                      data-accent={group.key}
-                      onClick={() => selectOverview(group.key)}
+                    <span className="atlas-dot" data-accent={row.key} aria-hidden="true" />
+                    <span className="atlas-unit-name">{row.title}</span>
+                    <span className="atlas-badge-count" data-tone={row.tone}>
+                      {row.count}
+                    </span>
+                  </button>
+                );
+              })}
+              {fixFirst.emptyTitles.length > 0 ? (
+                <p className="atlas-nothing" title={fixFirst.emptyTitles.join(", ")}>
+                  Nothing found
+                  {fixFirst.rows.length > 0 ? ` in ${fixFirst.emptyTitles.length} more` : ""}
+                </p>
+              ) : null}
+            </div>
+            <div className="atlas-section-label">Health</div>
+            <div className="atlas-view-list">
+              {healthRows.map((row) => {
+                const isActive = activeOverview === row.key;
+                return (
+                  <button
+                    key={row.key}
+                    type="button"
+                    className="atlas-nav-row"
+                    aria-pressed={isActive}
+                    data-active={isActive ? "" : undefined}
+                    data-accent={row.key}
+                    onClick={() => selectOverview(row.key)}
+                  >
+                    <span className="atlas-dot" data-accent={row.key} aria-hidden="true" />
+                    <span className="atlas-unit-name">{row.title}</span>
+                    <span
+                      className="atlas-badge-count"
+                      data-tone={row.count > 0 ? row.tone : undefined}
                     >
-                      <span className="atlas-dot" data-accent={group.key} aria-hidden="true" />
-                      <span className="atlas-unit-name">{group.title}</span>
-                      <span
-                        className="atlas-badge-count"
-                        data-tone={count > 0 ? group.tone : undefined}
-                      >
-                        {count}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </>
-          ) : null}
+                      {row.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            {commits.length > 0 ? (
+              <>
+                <div className="atlas-section-label">History</div>
+                <ol className="atlas-timeline">
+                  {commits.map((commit) => {
+                    const isSelected =
+                      activeCommitSha === null ? commit.is_head : activeCommitSha === commit.id;
+                    const rel = formatRelativeTime(commit.committed_at);
+                    return (
+                      <li key={commit.id} className="atlas-timeline-item">
+                        <button
+                          type="button"
+                          className="atlas-timeline-row"
+                          aria-pressed={isSelected}
+                          data-active={isSelected ? "" : undefined}
+                          title={`${commit.id}\n${commit.subject}`}
+                          onClick={() => selectCommit(commit.is_head ? null : commit.id)}
+                        >
+                          <span className="atlas-timeline-dot" aria-hidden="true" />
+                          <span className="atlas-timeline-subject">{commit.subject}</span>
+                          <span className="atlas-timeline-meta">
+                            {[commit.short_sha, rel].filter(Boolean).join(" · ")}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </>
+            ) : null}
+          </div>
           <button
             type="button"
-            className="atlas-sidebar-copy"
+            className="atlas-sidebar-copy atlas-panel-copy"
             data-copied={copied ? "" : undefined}
             onClick={handleCopy}
           >
             {copied ? "Copied fix prompt" : "Copy agent fix prompt"}
           </button>
-          {commits.length > 0 ? (
-            <div className="atlas-snapshots-section">
-              <div className="atlas-snapshots-header">
-                <span className="atlas-section-label">History</span>
-              </div>
-              <div className="atlas-snapshot-list">
-                {commits.map((commit) => {
-                  const isSelected =
-                    activeCommitSha === null ? commit.is_head : activeCommitSha === commit.id;
-                  const rel = formatRelativeTime(commit.committed_at);
-                  const sub = [commit.short_sha, rel].filter(Boolean).join(" · ");
-                  return (
-                    <button
-                      key={commit.id}
-                      type="button"
-                      className="atlas-nav-row"
-                      aria-pressed={isSelected}
-                      data-active={isSelected ? "" : undefined}
-                      title={`${commit.id}\n${commit.subject}`}
-                      onClick={() => selectCommit(commit.is_head ? null : commit.id)}
-                    >
-                      <span className="atlas-snap-meta">
-                        <span className="atlas-unit-name">{commit.subject}</span>
-                        <span className="atlas-snap-sub">{sub}</span>
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ) : null}
         </>
       ) : null}
     </div>

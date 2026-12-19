@@ -17,14 +17,14 @@ const STATUS_TEXT: Readonly<Record<RepoStatus, string | null>> = {
   failed: "Failed",
 };
 
-export function PanelProjects() {
+export function RepositoriesSettings() {
   const { repos, scans, activeRepoId, selectRepo, openPicker, scanRepo, removeRepo } = useAtlas();
   const [removeOpen, setRemoveOpen] = useState(false);
   const [target, setTarget] = useState({ id: "", name: "" });
   const currentId = activeRepoId ?? repos[0]?.id ?? "";
 
   return (
-    <div className="atlas-repo-bar">
+    <div className="atlas-repo-bar" data-settings="">
       <button type="button" className="atlas-sidebar-copy" onClick={openPicker}>
         Add project
       </button>

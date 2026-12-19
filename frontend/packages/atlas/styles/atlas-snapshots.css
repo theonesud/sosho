@@ -40,3 +40,138 @@
     white-space: nowrap;
   }
 }
+
+@layer surfaces {
+  .atlas-pane {
+    text-align: left;
+    align-items: stretch;
+  }
+
+  .atlas-switcher-trigger {
+    width: 100%;
+    justify-content: space-between;
+    text-align: left;
+  }
+
+  .atlas-switcher-manage {
+    border-top: 1px solid var(--line-1);
+    color: var(--text-2);
+  }
+
+  .atlas-manage {
+    width: min(32rem, 92vw);
+  }
+
+  .atlas-manage .atlas-repo-bar {
+    border-bottom: 0;
+    max-height: 60vh;
+    overflow-y: auto;
+  }
+
+  .atlas-panel-scroll {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    text-align: left;
+  }
+
+  .atlas-panel-scroll .atlas-section-label {
+    padding-left: 0;
+    margin-top: var(--space-2);
+    text-align: left;
+  }
+
+  .atlas-panel-copy {
+    flex: none;
+  }
+
+  .atlas-nothing {
+    margin: 0;
+    padding: 3px var(--space-2);
+    font-size: var(--text-xs);
+    color: var(--text-3);
+  }
+
+  .atlas-timeline {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .atlas-timeline-item {
+    position: relative;
+  }
+
+  .atlas-timeline-item:not(:last-child)::before {
+    content: "";
+    position: absolute;
+    left: 8px;
+    top: 14px;
+    bottom: -8px;
+    width: 1px;
+    background: var(--line-1);
+  }
+
+  .atlas-timeline-row {
+    display: grid;
+    grid-template-columns: 14px minmax(0, 1fr);
+    column-gap: var(--space-2);
+    align-items: center;
+    width: 100%;
+    padding: 3px var(--space-1);
+    border: 0;
+    border-radius: var(--radius-1);
+    background: transparent;
+    color: var(--text-2);
+    font-size: var(--text-sm);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .atlas-timeline-row:hover {
+    background: var(--surface-2);
+    color: var(--text-1);
+  }
+
+  .atlas-timeline-row[data-active] {
+    color: var(--text-1);
+  }
+
+  .atlas-timeline-dot {
+    width: 7px;
+    height: 7px;
+    margin-left: 3px;
+    border-radius: 50%;
+    background: var(--line-2);
+    position: relative;
+    z-index: 1;
+  }
+
+  .atlas-timeline-row[data-active] .atlas-timeline-dot {
+    background: var(--accent);
+  }
+
+  .atlas-timeline-subject {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .atlas-timeline-meta {
+    grid-column: 2;
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    color: var(--text-3);
+  }
+}
+
+@layer surfaces {
+  .atlas-nav-row .atlas-unit-name {
+    flex: 1;
+    min-width: 0;
+    text-align: left;
+  }
+}
