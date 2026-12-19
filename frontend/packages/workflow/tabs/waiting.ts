@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { announce } from "../../../shell/notify/desktop";
 import { api } from "../api/client";
 import type { HumanRequest } from "../model/schema/run";
 import { rootRunId } from "../run/root";
@@ -62,7 +63,17 @@ export function useWaiting(): ReadonlySet<string> {
         .then(waitingRoots)
         .then((next) => {
           if (!alive || !gate.isCurrent(ticket)) return;
-          if (newWaitingIds(seen.current, next).length > 0) playChime();
+          const fresh = newWaitingIds(seen.current, next);
+          if (fresh.length > 0) playChime();
+          for (const id of fresh) {
+            announce({
+              tone: "warning",
+              text: "A run waits for you.",
+              route: { kind: "home", runId: id },
+              attention: true,
+              dedupe: `waiting:${id}`,
+            });
+          }
           seen.current = new Set(next);
           setIds(next);
         })

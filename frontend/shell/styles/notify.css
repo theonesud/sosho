@@ -1,0 +1,104 @@
+@layer overlays {
+  .notify-bell {
+    position: relative;
+  }
+
+  .notify-badge {
+    position: absolute;
+    top: 0;
+    right: 0;
+    min-width: 1rem;
+    height: 1rem;
+    padding: 0 0.25rem;
+    border-radius: var(--radius-round);
+    background: var(--accent);
+    color: var(--bg);
+    font-size: 0.6875rem;
+    line-height: 1rem;
+    text-align: center;
+    pointer-events: none;
+
+    &[data-attention] {
+      background: var(--status-failed);
+    }
+  }
+
+  .notify-pop {
+    width: min(22rem, calc(100vw - var(--space-5)));
+    max-height: min(26rem, 70vh);
+    overflow-y: auto;
+    background: oklch(0.22 0.009 260 / 0.78);
+    backdrop-filter: var(--backdrop-float);
+    box-shadow: var(--shadow-float), inset 0 1px 0 oklch(1 0 0 / 0.07);
+  }
+
+  .notify-empty {
+    margin: 0;
+    padding: var(--space-3) 0;
+  }
+
+  .notify-list {
+    display: grid;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .notify-row {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    gap: var(--space-2);
+    align-items: start;
+    width: 100%;
+    padding: var(--space-2);
+    border: 0;
+    border-radius: var(--radius-1);
+    background: transparent;
+    color: var(--text-1);
+    font: inherit;
+    text-align: start;
+    cursor: default;
+
+    &[data-link] {
+      cursor: pointer;
+    }
+
+    &[data-attention] {
+      background: oklch(1 0 0 / 0.05);
+    }
+
+    &:hover,
+    &:focus-visible {
+      background: oklch(1 0 0 / 0.09);
+    }
+  }
+
+  .notify-dot {
+    width: 0.5rem;
+    height: 0.5rem;
+    margin-top: 0.3rem;
+    border-radius: var(--radius-round);
+    background: var(--text-3);
+
+    &[data-tone="success"] { background: var(--status-succeeded); }
+    &[data-tone="warning"] { background: var(--status-waiting); }
+    &[data-tone="danger"] { background: var(--status-failed); }
+    &[data-tone="info"] { background: var(--accent); }
+  }
+
+  .notify-body {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .notify-desc,
+  .notify-time {
+    font-size: var(--text-xs);
+  }
+
+  .notify-time {
+    white-space: nowrap;
+  }
+}

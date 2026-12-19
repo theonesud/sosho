@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { announce } from "../../../shell/notify/desktop";
 import type { PanelStatus } from "../parts/status-badge";
 import { noticeFor } from "./run-facts";
 
@@ -15,12 +16,19 @@ export function useNotifyPermission() {
   return { permission, ask };
 }
 
-export function useRunNotice(status: PanelStatus | null, name: string): void {
+export function useRunNotice(status: PanelStatus | null, name: string, runId: string): void {
   const previous = useRef<PanelStatus | null>(null);
   useEffect(() => {
-    const notice = noticeFor(previous.current, status, name, permissionNow());
+    const notice = noticeFor(previous.current, status, name, "granted");
     previous.current = status;
-    if (notice === null || (document.visibilityState === "visible" && document.hasFocus())) return;
-    new Notification(notice.title, { body: notice.body });
-  }, [status, name]);
+    if (notice === null) return;
+    announce({
+      tone: status === "failed" ? "danger" : status === "waiting" ? "warning" : "success",
+      text: notice.body,
+      description: notice.title,
+      route: { kind: "home", runId },
+      attention: status === "waiting",
+      ...(status === "waiting" ? { dedupe: `waiting:${runId}` } : {}),
+    });
+  }, [status, name, runId]);
 }

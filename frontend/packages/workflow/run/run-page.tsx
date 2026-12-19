@@ -168,7 +168,7 @@ function RunBody({ target, node, name, onRename, onEditor, onOpenRun, onOpenWork
   );
   const [resultsOpen, setResultsOpen] = useState(false);
   const notify = useNotifyPermission();
-  useRunNotice(panelStatus, name ?? target.name);
+  useRunNotice(panelStatus, name ?? target.name, rootRunId);
   const { refresh: refreshWorkflows } = useWorkspace();
   const seenStatus = useRef(panelStatus);
   useEffect(() => {
