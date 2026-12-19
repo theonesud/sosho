@@ -25,7 +25,6 @@ TOML_FILES = $(shell $(LS) -- '*.toml' $(EXCL) | ($(EXISTS)))
 PY_FILES = $(shell $(LS) -- '*.py' $(EXCL) ':(exclude)atlas' | ($(EXISTS)))
 TSCONFIGS = $(shell $(LS) -- frontend/tsconfig.json | ($(EXISTS)))
 MD_FILES = $(shell $(LS) -- '*.md' $(EXCL_MD) | ($(EXISTS)))
-ALL_FILES = $(shell $(LS) $(EXCL) | ($(EXISTS)))
 SHFMT := $(RUN) shfmt -i 2 -ci
 
 .DEFAULT_GOAL := _usage
@@ -109,12 +108,12 @@ ifeq ($(FAST),)
 	@$(MAKE) --no-print-directory up RELOAD=1 || exit 1
 	@$(RUN) $(COMPOSE) up -d --wait || exit 1
 endif
-	@rc=0; \
+	@rc=0; files="$$($(LS) $(EXCL) | ($(EXISTS)))"; \
 	echo "== agent docs"; ./bin/check-agent-docs.sh || rc=1; \
-	echo "== comments"; $(UV) python bin/check-comments.py $(ALL_FILES) || rc=1; \
-	echo "== motion"; $(UV) python bin/check-motion.py $(ALL_FILES) || rc=1; \
-	echo "== test rules"; $(UV) python bin/check-tests.py $(ALL_FILES) || rc=1; \
-	echo "== file length"; $(UV) python bin/check-file-length.py $(ALL_FILES) || rc=1; \
+	echo "== comments"; $(UV) python bin/check-comments.py $$files || rc=1; \
+	echo "== motion"; $(UV) python bin/check-motion.py $$files || rc=1; \
+	echo "== test rules"; $(UV) python bin/check-tests.py $$files || rc=1; \
+	echo "== file length"; $(UV) python bin/check-file-length.py $$files || rc=1; \
 	echo "== biome"; $(PNPM) exec biome check --no-errors-on-unmatched . || rc=1; \
 	echo "== tsc"; \
 	if [ -z "$(TSCONFIGS)" ]; then echo "NOTE: no TypeScript project found. Skip tsc."; \
