@@ -33,3 +33,13 @@
   .wp-run-dot[data-status="cancelled"] { --tone: var(--status-cancelled); }
   .wp-more-runs { align-self: flex-start; }
 }
+@layer components {
+  .hud-version-menu {
+    flex: none;
+    height: 1.5rem;
+    padding-inline: var(--space-2);
+    color: var(--text-3);
+    font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
+  }
+}

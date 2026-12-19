@@ -1,7 +1,9 @@
 import { Separator } from "@ui-sdk/react/separator";
-import type { ReactNode } from "react";
+import { createContext, type ReactNode, useContext } from "react";
 import { InlineName } from "../ui/inline-name";
 import { Hint } from "../ui/primitives";
+
+export const HudVersionContext = createContext<((version: number) => ReactNode) | null>(null);
 
 interface HudProps {
   readonly label: string;
@@ -16,6 +18,7 @@ interface HudProps {
 }
 
 export function Hud(props: HudProps) {
+  const versionMenu = useContext(HudVersionContext);
   return (
     <div className="hud-wrap">
       <div className="hud" role="toolbar" aria-label={props.label}>
@@ -26,7 +29,8 @@ export function Hud(props: HudProps) {
           readOnly={props.readOnlyName}
           onCommit={props.onRename}
         />
-        {props.version === null ? null : (
+        {props.version !== null && versionMenu !== null ? versionMenu(props.version) : null}
+        {props.version === null || versionMenu !== null ? null : (
           <Hint
             label="Opened version"
             render={

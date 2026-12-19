@@ -22,7 +22,7 @@ Each zone has one job. The position of a zone is the same in all sections.
 | :--- | :--- | :--- | :--- | :--- |
 | Rail, left edge | Where you are | Section icons. Bell, Settings, and User at the bottom. | Same | Same |
 | Side panel | Pick an item | Workflow list with runs | Same | Repository switcher, Fix first, Health, History |
-| Top center | What you look at | Name, version, unsaved dot | Workflow › run, status, elapsed time | Repository, commit, health counts |
+| Top center | What you look at | Name, version menu, unsaved dot | Workflow › run, status, elapsed time | Repository, commit, health counts |
 | Top right | The main action | Run, history | One action: Stop, Resume, or Edit. Results. | Refresh |
 | Below the top bar | Problems that last | Conflict, workflow problems | Run failed, run stopped | Snapshot missing |
 | Bottom center | Tools | Add node, undo, redo, tidy | Follow the run. Tour of failed nodes. | Tour player |
@@ -60,7 +60,7 @@ Rules:
 - Each workflow row expands to show its runs, newest first. Each run has a status dot: running, done, failed, or waiting.
 - A row shows its last 10 runs and a "Show more" link.
 - No separate Runs tab and no "All runs" view exist.
-- Versions open from the history button in the top bar. The workflow row does not list versions.
+- Versions open from the version menu in the top bar. The workflow row does not list versions.
 
 ### 4.2 Atlas panel
 
