@@ -9,7 +9,7 @@ import {
 } from "@ui-sdk/react/dialog";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { singleFlight } from "../../../shell/lib/single-flight";
-import { breadcrumbSegments, canAddFolder } from "../model/folder-picker";
+import { breadcrumbSegments, canAddFolder, folderName, pickTarget } from "../model/folder-picker";
 import { useAtlas } from "../tabs/atlas-context";
 import { AtlasFolderList } from "./atlas-folder-list";
 import { useFolderListing } from "./use-folder-listing";
@@ -22,6 +22,7 @@ interface BodyProps {
 function PickerBody({ start, onAdd }: BodyProps) {
   const [target, setTarget] = useState(start);
   const listing = useFolderListing(target);
+  const [selected, setSelected] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
   const mounted = useRef(true);
@@ -34,6 +35,7 @@ function PickerBody({ start, onAdd }: BodyProps) {
   useEffect(() => {
     void target;
     setAddError(null);
+    setSelected(null);
   }, [target]);
 
   const add = useMemo(
@@ -49,7 +51,8 @@ function PickerBody({ start, onAdd }: BodyProps) {
   const current = ready?.path ?? target;
   const parent = ready?.parent ?? null;
   const crumbs = breadcrumbSegments(current);
-  const addable = canAddFolder(current);
+  const chosen = pickTarget(selected, current);
+  const addable = canAddFolder(chosen);
   const goUp = () => parent !== null && setTarget(parent);
 
   return (
@@ -96,6 +99,7 @@ function PickerBody({ start, onAdd }: BodyProps) {
             entries={ready.entries}
             onOpen={setTarget}
             onUp={goUp}
+            onSelect={setSelected}
           />
         ) : null}
       </div>
@@ -112,9 +116,13 @@ function PickerBody({ start, onAdd }: BodyProps) {
         <Button
           type="button"
           disabled={ready === null || !addable || adding}
-          onClick={() => void add(current)}
+          onClick={() => void add(chosen)}
         >
-          {adding ? "Adding..." : "Add this folder"}
+          {adding
+            ? "Adding..."
+            : selected !== null
+              ? `Add "${folderName(selected)}"`
+              : "Add this folder"}
         </Button>
       </div>
     </>

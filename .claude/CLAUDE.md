@@ -6,18 +6,7 @@
 2. If a hook blocks an action, read the reason. Do not try to bypass the hook.
 3. `.mcp.json` at the repository root defines the MCP servers.
 4. Skills come from `.claude/skills`. This path is a symlink to `.agents/skills`.
-5. Use subagents for broad searches.
-6. The main Claude Code session acts as a coordinator only.
-   Give all coding work to a subagent with the model `sonnet`.
-   Coding work covers these tasks:
-   - Write or change code.
-   - Write or change tests.
-   - Write or change configs.
-   Give all other work to a subagent with the model `haiku`.
-   Other work covers these tasks:
-   - Search for code or text.
-   - Read files.
-   - Edit docs.
-   - Make mechanical moves.
-   - Write reports.
-7. Use a subagent only when it is necessary. Do a small task in the main session. Examples are a known file read, a short search, and a small edit.
+5. Subagent models for `AGENTS.md` 4.7: use `sonnet` for code, tests, and configs. Use `haiku` for all other subagent work.
+6. To find a live subagent, run `ListAgents`. To continue it, use `SendMessage`.
+7. If a task needs the main session context, use a `fork` subagent. A fork runs on the main model.
+8. To start subagents at the same time, put all `Agent` calls in one message.

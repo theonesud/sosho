@@ -40,3 +40,11 @@ export function isPickerKey(key: string): key is PickerKey {
 export function canAddFolder(path: string): boolean {
   return path !== "/";
 }
+
+export function pickTarget(selected: string | null, current: string): string {
+  return selected ?? current;
+}
+
+export function folderName(path: string): string {
+  return breadcrumbSegments(path).at(-1)?.name ?? path;
+}

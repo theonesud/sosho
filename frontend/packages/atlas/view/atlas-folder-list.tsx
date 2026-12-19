@@ -6,14 +6,21 @@ interface Props {
   readonly entries: AtlasBrowse["entries"];
   readonly onOpen: (path: string) => void;
   readonly onUp: () => void;
+  readonly onSelect: (path: string) => void;
 }
 
-export function AtlasFolderList({ entries, onOpen, onUp }: Props) {
-  const [focus, setFocus] = useState(0);
+export function AtlasFolderList({ entries, onOpen, onUp, onSelect }: Props) {
+  const [focus, setFocus] = useState<number | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
-  const moveTo = (index: number) => {
+  const select = (index: number) => {
     setFocus(index);
+    const entry = entries[index];
+    if (entry) onSelect(entry.path);
+  };
+
+  const moveTo = (index: number) => {
+    select(index);
     listRef.current?.querySelectorAll<HTMLElement>('[role="option"]')[index]?.focus();
   };
 
@@ -21,9 +28,9 @@ export function AtlasFolderList({ entries, onOpen, onUp }: Props) {
     const { key } = press;
     if (isPickerKey(key)) {
       press.preventDefault();
-      moveTo(moveFocus(key, focus, entries.length));
+      moveTo(moveFocus(key, focus ?? 0, entries.length));
     } else if (key === "Enter") {
-      const entry = entries[focus];
+      const entry = entries[focus ?? 0];
       if (entry) {
         press.preventDefault();
         onOpen(entry.path);
@@ -41,11 +48,11 @@ export function AtlasFolderList({ entries, onOpen, onUp }: Props) {
           key={entry.path}
           role="option"
           aria-selected={index === focus}
-          tabIndex={index === focus ? 0 : -1}
+          tabIndex={index === (focus ?? 0) ? 0 : -1}
           className="atlas-folder-row"
           onClick={() => moveTo(index)}
           onKeyDown={onKeyDown}
-          onFocus={() => setFocus(index)}
+          onFocus={() => select(index)}
           onDoubleClick={() => onOpen(entry.path)}
         >
           <span className="atlas-folder-name">{entry.name}</span>

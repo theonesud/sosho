@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   breadcrumbSegments,
   canAddFolder,
+  folderName,
   moveFocus,
   parentPath,
+  pickTarget,
   startFolder,
 } from "./folder-picker";
 
@@ -45,5 +47,15 @@ describe("canAddFolder", () => {
   it("rejects the top folder and accepts any folder below it", () => {
     expect(canAddFolder("/")).toBe(false);
     expect(canAddFolder("/home")).toBe(true);
+  });
+});
+
+describe("pickTarget", () => {
+  it("adds the selected row, or the current folder when nothing is selected", () => {
+    expect(pickTarget(null, "/home/sud")).toBe("/home/sud");
+    expect(pickTarget("/home/sud/fitness-tracker", "/home/sud")).toBe("/home/sud/fitness-tracker");
+    expect(canAddFolder(pickTarget(null, "/"))).toBe(false);
+    expect(canAddFolder(pickTarget("/home", "/"))).toBe(true);
+    expect(folderName("/home/sud/fitness-tracker")).toBe("fitness-tracker");
   });
 });

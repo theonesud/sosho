@@ -78,6 +78,17 @@ CAUTION: Destructive and outward-facing actions are hard to undo.
 
 4.3 Implement. Make small diffs that stay within the task scope. Section 9.1 defines the scope.
 
+4.3.1 Debug, fix, and test by the shortest path:
+
+1. Reproduce the defect with the smallest test or command. Quote the exact error.
+2. Find the code with the `atlas` MCP server first. Use `atlas_blast` for callers and `atlas_slice` for a domain.
+3. If `atlas` has no answer, use one direct text search.
+4. Read only the code on the failure path. Do not read whole folders.
+5. Fix the cause, not the symptom. Keep the diff small.
+6. Run the failing test again. Then run `atlas_verify` to list the affected tests, and run only those.
+7. Use `uv run pytest <path>` or `pnpm exec vitest run <path>` for targeted tests.
+8. If the same fix fails two times, stop. Check the cause again before the next try.
+
 4.4 Verify. Run the checks from section 5 and from each standard that applies.
 
 4.5 Follow these behavior rules in every task:
@@ -93,6 +104,30 @@ CAUTION: Destructive and outward-facing actions are hard to undo.
 - Before each commit, run the targeted tests that cover the step. Run `make test FAST=1` on important steps only, such as shared contracts, cross-package refactors, or the end of a milestone.
 - If a subagent did the step, evaluate the result yourself. Do not trust the subagent report.
 - To evaluate, read the diff, compare it with the plan item by item, and run the checks again.
+
+4.7 Use subagents when your tool supports them:
+
+- The main session plans, writes briefs, reviews diffs, and runs the final checks. Give the other work to subagents.
+- Do a task in the main session only if it needs one tool call.
+- Use a strong coding model for code, tests, and configs. Use a small fast model for searches, reads, docs, and reports.
+- Start independent subagents at the same time.
+- Do not do the same work in the main session and in a subagent.
+
+4.8 Reuse subagent context:
+
+- Before you start a new subagent, check for a live subagent that already knows the area. Send the task to it.
+- Keep one subagent for each area in a session, for example backend and frontend. Send it the follow-up fixes for that area.
+- Start a new subagent when the area changes or when large changes make the old context out of date.
+
+4.9 Write each subagent brief with these items:
+
+- The goal.
+- The files and the `atlas` entry points.
+- What is already ruled out.
+- The parts that must stay unchanged.
+- The tests to run.
+
+Ask each subagent for a short result: the changed files, the test result with exit code, and the open issues.
 
 ## 5 Verification
 
