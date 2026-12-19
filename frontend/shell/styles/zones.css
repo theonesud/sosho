@@ -6,21 +6,21 @@
     left: calc(var(--sidebar-offset) + var(--space-3));
     right: var(--space-3);
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     align-items: start;
     gap: var(--space-3);
     pointer-events: none;
   }
   .zone-top > * { pointer-events: auto; }
   .hud-wrap {
-    grid-column: 1;
+    grid-column: 2;
     display: flex;
     justify-content: center;
     min-width: 0;
     max-width: 100%;
   }
   .zone-right {
-    grid-column: 2;
+    grid-column: 3;
     justify-self: end;
     display: flex;
     min-width: 0;

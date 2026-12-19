@@ -117,6 +117,7 @@
     --glow-blur: 6px;
     --duration-glow: 900ms;
     --glow-start-scale: 0.28;
+    --glow-hold-scale: 0.7;
     --glow-end-scale: 0.92;
 
     --transition-interactive:
@@ -134,6 +135,9 @@
     --toast-width: 30rem;
     --canvas-bar-inset: var(--space-4);
     --canvas-bar-height: 2.25rem;
+    --hud-height: var(--canvas-bar-height);
+    --hud-pad: var(--space-1);
+    --hud-button: 1.75rem;
     --toast-bottom: calc(var(--canvas-bar-inset) + var(--canvas-bar-height) + var(--space-2));
     --toast-gap: var(--space-2);
     --toast-peek: var(--space-2);
