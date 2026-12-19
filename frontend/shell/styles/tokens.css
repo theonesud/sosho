@@ -108,6 +108,9 @@
     --reveal-scale: 0.8;
     --stack-scale-step: 0.05;
     --glow-blur: 6px;
+    --duration-glow: 900ms;
+    --glow-start-scale: 0.28;
+    --glow-end-scale: 0.92;
 
     --transition-interactive:
       background-color var(--duration-fast) var(--ease-out),

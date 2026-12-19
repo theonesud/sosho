@@ -11,6 +11,8 @@ The canvas fills the full screen. All other parts float on top of the canvas.
 - The shell owns the frame: the rail, the side panel, the zones, the camera, the cards, the tours, the shortcuts, the notifications, and the settings.
 - A section supplies only its content. Workflows and Atlas are sections today. More sections come later.
 - A shell part never moves or resizes the canvas.
+- A soft gradient stage sits behind all sections.
+- A click on the canvas shows a short soft glow at the click point. The glow does not show when the system requests reduced motion.
 
 Why: Each section shows different nodes on the same canvas. One frame keeps the controls in the same place in all sections.
 
@@ -39,15 +41,23 @@ Rules:
 ## 3 Rail
 
 - The rail is about 48 pixels wide and always visible.
-- The top group has one icon for each section: Workflows, then Atlas. A new section adds one icon.
+- The rail and the open side panel form one connected card. The card has one frosted surface. With the panel hidden, the rail alone is the card.
+- The top group has one icon for each section: Atlas, then Workflows. A new section adds one icon.
+- Atlas is the home screen at `/`. Workflows is at `/workflows`.
 - The bottom group has Bell, Settings, and User, in this order.
+- When the pointer enters the rail, the side panel opens.
 - A click on a section icon opens that section and its side panel.
-- A click on the icon of the open section closes or opens the side panel.
+- A click on the icon of the open section keeps the side panel open.
 - Each icon has a tooltip with its name and its shortcut.
 
 ## 4 Side panel
 
-- The side panel floats over the canvas with the same frosted surface as the top bar.
+- The side panel is part of the connected card in section 3.
+- A panel that a click opened stays open until one of these actions occurs:
+  - A click on the canvas.
+  - Escape.
+  - `Mod+\`.
+- If hover opened the panel and the panel is not pinned, the panel closes a short time after the pointer leaves the rail and the panel.
 - A click on the canvas hides the side panel.
 - A pin button in the panel header keeps the panel open. The shell remembers the pin state.
 - Escape hides an unpinned panel when no other layer is open.

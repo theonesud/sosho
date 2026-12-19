@@ -372,6 +372,7 @@ export function hitTestHullIndexed(
   }
   for (let i = index.folderHulls.length - 1; i >= 0; i -= 1) {
     const hull = index.folderHulls[i];
+    if (hull && (hull.depth ?? 1) === 0) continue;
     if (hull && pointInRect(point, hull.bounds) && pointInPolygon(point, hull.points)) {
       return hull;
     }

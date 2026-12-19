@@ -1,7 +1,6 @@
 @layer graph {
   .workspace {
     --panel-inset: var(--space-3);
-    --panel-gap: var(--space-2);
     --rail-offset: calc(var(--panel-inset) + var(--panel-rail-width));
     --panel-extent: 0px;
     --sidebar-offset: calc(var(--rail-offset) + var(--panel-extent) + var(--panel-inset));
@@ -10,7 +9,7 @@
     width: 100vw;
     height: 100dvh;
 
-    &[data-panel="open"] { --panel-extent: calc(var(--panel-gap) + var(--panel-width)); }
+    &[data-panel="open"] { --panel-extent: var(--panel-width); }
   }
 
   .rail,
@@ -37,6 +36,13 @@
     padding-block: var(--space-2);
   }
 
+  .workspace[data-panel="open"] .rail {
+    border-inline-end-color: var(--line-1);
+    border-start-end-radius: 0;
+    border-end-end-radius: 0;
+    clip-path: inset(-2rem 0 -2rem -2rem);
+  }
+
   .rail-group {
     display: flex;
     flex-direction: column;
@@ -57,7 +63,11 @@
   .rail-item[aria-pressed="true"] { background: var(--accent-soft); color: var(--text-1); }
 
   .side-panel {
-    left: calc(var(--panel-inset) + var(--panel-rail-width) + var(--panel-gap));
+    left: calc(var(--panel-inset) + var(--panel-rail-width));
+    border-left-width: 0;
+    border-start-start-radius: 0;
+    border-end-start-radius: 0;
+    clip-path: inset(-2rem -2rem -2rem 0);
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
@@ -91,6 +101,17 @@
 }
 
 @layer motion {
+  .rail {
+    transition:
+      border-radius var(--duration-collapse) var(--ease-in),
+      border-color var(--duration-collapse) var(--ease-in);
+  }
+  .workspace[data-panel="open"] .rail {
+    transition:
+      border-radius var(--duration-expand) var(--ease-out),
+      border-color var(--duration-expand) var(--ease-out);
+  }
+
   .side-panel {
     transition:
       opacity var(--duration-collapse) var(--ease-in),
@@ -106,6 +127,8 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .rail,
+    .workspace[data-panel="open"] .rail,
     .side-panel,
     .side-panel[data-open] { transition: none; }
   }

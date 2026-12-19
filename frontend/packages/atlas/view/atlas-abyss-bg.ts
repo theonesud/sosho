@@ -72,8 +72,6 @@ export class AbyssBackdropCache {
 
   draw(ctx: CanvasRenderingContext2D, width: number, height: number): void {
     if (typeof document === "undefined" || width <= 0 || height <= 0) {
-      ctx.fillStyle = "#06131c";
-      ctx.fillRect(0, 0, width, height);
       return;
     }
     if (!this.canvas) this.canvas = document.createElement("canvas");
@@ -82,23 +80,22 @@ export class AbyssBackdropCache {
       this.canvas.height = height;
       const offCtx = this.canvas.getContext("2d");
       if (offCtx) {
-        offCtx.fillStyle = "#03080e";
-        offCtx.fillRect(0, 0, width, height);
+        offCtx.clearRect(0, 0, width, height);
         const cx = width * 0.48;
         const cy = height * 0.42;
         const maxR = Math.max(width, height) * 0.78;
         const g1 = offCtx.createRadialGradient(cx, cy, 0, cx, cy, maxR);
-        g1.addColorStop(0, "#091b27");
-        g1.addColorStop(0.48, "#06131c");
-        g1.addColorStop(1, "#03080e");
+        g1.addColorStop(0, "rgba(14, 62, 86, 0.12)");
+        g1.addColorStop(0.55, "rgba(8, 28, 42, 0.06)");
+        g1.addColorStop(1, "rgba(2, 8, 14, 0)");
         offCtx.fillStyle = g1;
         offCtx.fillRect(0, 0, width, height);
 
-        const bx = width * 0.65;
-        const by = height * 0.62;
-        const g2 = offCtx.createRadialGradient(bx, by, 0, bx, by, maxR * 0.65);
-        g2.addColorStop(0, "rgba(14, 62, 78, 0.24)");
-        g2.addColorStop(1, "rgba(14, 62, 78, 0)");
+        const bx = width * 0.68;
+        const by = height * 0.68;
+        const g2 = offCtx.createRadialGradient(bx, by, 0, bx, by, maxR * 0.6);
+        g2.addColorStop(0, "rgba(24, 96, 122, 0.08)");
+        g2.addColorStop(1, "rgba(24, 96, 122, 0)");
         offCtx.fillStyle = g2;
         offCtx.fillRect(0, 0, width, height);
       }

@@ -12,6 +12,7 @@ import { Rail } from "../sidebar/rail";
 import { SidePanel } from "../sidebar/side-panel";
 import { usePanel } from "../sidebar/use-panel";
 import { ToastHost } from "../ui/toast-host";
+import { ClickGlow } from "./click-glow";
 import { routeMemory } from "./last-route";
 import { navigate, useRoute } from "./router";
 
@@ -88,11 +89,14 @@ export function Frame({ packages, children }: FrameProps) {
 
   return (
     <div className="workspace" data-panel={panel.state.open ? "open" : "hidden"}>
+      <div className="workspace-stage" aria-hidden="true" />
       <Rail
         packages={packages}
         activeId={activeId}
         panelOpen={panel.state.open}
         onSection={openSection}
+        onShow={panel.show}
+        onLeave={panel.leave}
         settingsPages={settingsPages}
         shortcuts={shortcuts}
       />
@@ -101,8 +105,11 @@ export function Frame({ packages, children }: FrameProps) {
         open={panel.state.open}
         pinned={panel.state.pinned}
         onPin={panel.pin}
+        onEnter={panel.keep}
+        onLeave={panel.leave}
       />
       <main className="workspace-canvas" onPointerDown={onCanvasPointerDown}>
+        <ClickGlow />
         {children}
         <ToastHost />
       </main>

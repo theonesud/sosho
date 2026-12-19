@@ -636,6 +636,7 @@ function drawInteractiveOverlay(
   for (const id of targetIds) {
     const hull = index.hullById.get(id);
     if (hull) {
+      if (hull.kind === "folder" && (hull.depth ?? 1) === 0) continue;
       if (!rectInViewport(hull.bounds, vp)) continue;
       const zoomFade = hullVisibilityAlpha(hull, state, scale);
       if (zoomFade <= 0.01) continue;
@@ -692,9 +693,6 @@ function paintAbyssBackdrop(
 ): void {
   if (state.abyssBg) {
     state.abyssBg.draw(ctx, width, height);
-  } else {
-    ctx.fillStyle = "#06131c";
-    ctx.fillRect(0, 0, width, height);
   }
   drawAbyssParticles(ctx, view, width, height, state.motionTime);
 }
@@ -712,6 +710,7 @@ function drawWorldLayer(
   const localState = view === state.view ? state : { ...state, view };
   const waveMap = buildWaveLookup(localState.waves, localState.index);
   ctx.save();
+  ctx.clearRect(0, 0, width, height);
   paintAbyssBackdrop(ctx, state, view, width, height);
   ctx.translate(view.x, view.y);
   ctx.scale(view.k, view.k);
@@ -736,6 +735,7 @@ export function drawAtlasScene(
     cameraMoving,
     dpr,
   } = state;
+  ctx.clearRect(0, 0, width, height);
   const scale = scaleForZoom(view.k);
   const spotlight = computeSpotlightSet(state);
   const labelKey = `${labelCacheKey ?? cacheKey ?? ""}:${Math.round(view.x * 2)}:${Math.round(view.y * 2)}:${Math.round(view.k * 1000)}:${width}:${height}`;

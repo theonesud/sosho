@@ -1,7 +1,9 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { readPinned, writePinned } from "../lib/storage";
 import {
   canvasClick,
+  HOVER_CLOSE_DELAY_MS,
+  hoverLeave,
   openPanel,
   type PanelState,
   sectionClick,
@@ -12,14 +14,27 @@ import {
 export interface PanelApi {
   readonly state: PanelState;
   readonly clickSection: (activeId: string | null, clickedId: string) => boolean;
-  readonly open: () => void;
+  readonly show: () => void;
+  readonly keep: () => void;
+  readonly leave: () => void;
   readonly toggle: () => void;
   readonly hide: () => void;
   readonly pin: (pinned: boolean) => void;
 }
 
 export function usePanel(): PanelApi {
-  const [state, setState] = useState<PanelState>(() => ({ open: true, pinned: readPinned() }));
+  const [state, setState] = useState<PanelState>(() => ({
+    open: true,
+    pinned: readPinned(),
+    via: "click",
+  }));
+  const timer = useRef<number | null>(null);
+  const keep = useCallback(() => {
+    if (timer.current === null) return;
+    window.clearTimeout(timer.current);
+    timer.current = null;
+  }, []);
+  useEffect(() => keep, [keep]);
   const clickSection = useCallback(
     (activeId: string | null, clickedId: string) => {
       const next = sectionClick(state, activeId, clickedId);
@@ -28,12 +43,22 @@ export function usePanel(): PanelApi {
     },
     [state],
   );
-  const open = useCallback(() => setState(openPanel), []);
+  const show = useCallback(() => {
+    keep();
+    setState((current) => openPanel(current, "hover"));
+  }, [keep]);
+  const leave = useCallback(() => {
+    keep();
+    timer.current = window.setTimeout(() => {
+      timer.current = null;
+      setState(hoverLeave);
+    }, HOVER_CLOSE_DELAY_MS);
+  }, [keep]);
   const toggle = useCallback(() => setState(togglePanel), []);
   const hide = useCallback(() => setState(canvasClick), []);
   const pin = useCallback((pinned: boolean) => {
     writePinned(pinned);
     setState((current) => setPinned(current, pinned));
   }, []);
-  return { state, clickSection, open, toggle, hide, pin };
+  return { state, clickSection, show, keep, leave, toggle, hide, pin };
 }
