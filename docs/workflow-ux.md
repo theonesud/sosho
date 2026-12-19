@@ -23,7 +23,7 @@ Why: The owner wants the fewest controls that do the most work. Many current set
 - The canvas is the map. It shows the shape of the workflow and its health.
 - The panel is the specification in edit mode. The panel is the record in run mode. Both modes use the same sections in the same order.
 - The panel shows as a card near the clicked node. [shell-ux.md](shell-ux.md) section 5 sets the card rules.
-- The focus view is the large card. It shows long or rich content: the prompt editor, the code editor, the full agent transcript, a file, or a full value.
+- The focus view is a dialog of the standard dialog size. It shows long or rich content: the prompt editor, the code editor, the full agent transcript, a file, or a full value.
 - The Results layer shows what a run gives back: the workflow outputs, the files, and the links.
 
 Why: Edit mode and run mode show the same node. The layout must not change between them. Only the content changes.

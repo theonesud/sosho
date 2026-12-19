@@ -954,10 +954,6 @@
     }
   }
 
-  .atlas-picker {
-    width: min(36rem, calc(100vw - 2rem));
-  }
-
   .atlas-folder-bar {
     display: flex;
     align-items: center;

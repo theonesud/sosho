@@ -1,5 +1,4 @@
 @layer components {
-  .cmd-dialog { width: min(36rem, calc(100vw - 2rem)); }
   .cmd-dialog [data-slot="command-list"] { max-height: min(24rem, 55dvh); overflow-y: auto; }
   .cmd-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .cmd-hint { color: var(--text-3); font-size: var(--text-xs); }

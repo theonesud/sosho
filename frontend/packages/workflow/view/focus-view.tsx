@@ -19,7 +19,7 @@ export function FocusView({ open, title, actions, onOpenChange, children }: Prop
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogBackdrop />
-      <DialogContent className="focus-dialog">
+      <DialogContent className="focus-dialog" initialFocus="content">
         <DialogTitle>{title}</DialogTitle>
         <div className="focus-body">{children}</div>
         <div className="dialog-actions">

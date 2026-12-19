@@ -1,5 +1,4 @@
 @layer components {
-  .st-dialog { width: min(40rem, calc(100vw - 2rem)); }
   .st-body { display: grid; grid-template-columns: 9rem 1fr; gap: var(--space-4); min-height: 14rem; }
   .st-nav { display: flex; flex-direction: column; gap: var(--space-1); }
   .st-nav > [aria-current="page"] { background: var(--accent-soft); color: var(--text-1); }

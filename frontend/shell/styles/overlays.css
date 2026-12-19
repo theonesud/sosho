@@ -24,6 +24,7 @@
   [data-slot="drawer-content"] { z-index: var(--z-modal); }
 
   [data-slot="drawer-content"] { border-radius: var(--radius-2) 0 0 var(--radius-2); }
+  :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]):focus-visible { outline: none; }
 
   [data-slot="dialog-backdrop"],
   [data-slot="alert-dialog-backdrop"],
