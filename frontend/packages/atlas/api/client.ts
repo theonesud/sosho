@@ -2,7 +2,7 @@ import { z } from "zod";
 import { request } from "../../../shell/api/http";
 import {
   type AtlasBrowse,
-  type AtlasCommitEntry,
+  type AtlasCommitPage,
   type AtlasRepo,
   type AtlasSnapshot,
   atlasBrowseSchema,
@@ -49,10 +49,21 @@ export function refreshAtlasSnapshot(repoId?: string | null): Promise<AtlasSnaps
   });
 }
 
-export function fetchAtlasCommits(repoId?: string | null): Promise<readonly AtlasCommitEntry[]> {
-  return request(`/atlas/snapshots${repoQuery(repoId)}`, atlasCommitListSchema).then(
-    (r) => r.commits,
-  );
+export interface AtlasCommitPageParams {
+  readonly offset: number;
+  readonly limit: number;
+  readonly q: string;
+}
+
+export function fetchAtlasCommits(
+  repoId: string | null | undefined,
+  { offset, limit, q }: AtlasCommitPageParams,
+): Promise<AtlasCommitPage> {
+  const params = new URLSearchParams({ offset: String(offset), limit: String(limit) });
+  if (repoId) params.set("repo", repoId);
+  const text = q.trim();
+  if (text) params.set("q", text);
+  return request(`/atlas/snapshots?${params.toString()}`, atlasCommitListSchema);
 }
 
 export function fetchAtlasCommitSnapshot(

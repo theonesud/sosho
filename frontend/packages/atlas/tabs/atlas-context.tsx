@@ -49,6 +49,13 @@ interface AtlasContextValue {
   readonly repos: readonly AtlasRepo[];
   readonly activeRepoId: string | null;
   readonly commits: readonly AtlasCommitEntry[];
+  readonly commitsHasMore: boolean;
+  readonly commitsLoading: boolean;
+  readonly commitsError: string | null;
+  readonly commitQuery: string;
+  readonly setCommitQuery: (query: string) => void;
+  readonly loadMoreCommits: () => void;
+  readonly pinnedCommit: AtlasCommitEntry | null;
   readonly activeCommitSha: string | null;
   readonly switchingCommit: boolean;
   readonly refreshing: boolean;
@@ -71,6 +78,8 @@ interface AtlasContextValue {
   readonly stepTour: (delta: 1 | -1) => void;
 }
 
+const COMMIT_PAGE_SIZE = 50;
+
 const AtlasContext = createContext<AtlasContextValue | null>(null);
 
 function errorText(error: unknown, fallback: string): string {
@@ -87,6 +96,13 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
   const [reposLoaded, setReposLoaded] = useState(false);
   const [activeRepoId, setActiveRepoId] = useState<string | null>(null);
   const [commits, setCommits] = useState<readonly AtlasCommitEntry[]>([]);
+  const [commitsHasMore, setCommitsHasMore] = useState(false);
+  const [commitsLoading, setCommitsLoading] = useState(false);
+  const [commitsError, setCommitsError] = useState<string | null>(null);
+  const [commitQuery, setCommitQuery] = useState("");
+  const [pinnedCommit, setPinnedCommit] = useState<AtlasCommitEntry | null>(null);
+  const commitsRef = useRef<readonly AtlasCommitEntry[]>([]);
+  const commitsTokenRef = useRef(0);
   const [activeCommitSha, setActiveCommitSha] = useState<string | null>(null);
   const [switchingCommit, setSwitchingCommit] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
@@ -136,15 +152,39 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
     scansRef.current = next;
     setScans(next);
   }, []);
-  const loadCommitsList = useCallback(() => {
-    if (!activeRepoId) {
-      setCommits([]);
-      return;
-    }
-    void fetchAtlasCommits(activeRepoId)
-      .then((list) => setCommits(list))
-      .catch(() => setCommits([]));
-  }, [activeRepoId]);
+  const fetchCommitsPage = useCallback(
+    (append: boolean) => {
+      const token = ++commitsTokenRef.current;
+      if (!activeRepoId) {
+        commitsRef.current = [];
+        setCommits([]);
+        setCommitsHasMore(false);
+        setCommitsLoading(false);
+        setCommitsError(null);
+        return;
+      }
+      const offset = append ? commitsRef.current.length : 0;
+      setCommitsLoading(true);
+      setCommitsError(null);
+      void fetchAtlasCommits(activeRepoId, { offset, limit: COMMIT_PAGE_SIZE, q: commitQuery })
+        .then((page) => {
+          if (token !== commitsTokenRef.current) return;
+          const next = append ? [...commitsRef.current, ...page.commits] : [...page.commits];
+          commitsRef.current = next;
+          setCommits(next);
+          setCommitsHasMore(page.has_more);
+          setCommitsLoading(false);
+        })
+        .catch((error: unknown) => {
+          if (token !== commitsTokenRef.current) return;
+          setCommitsLoading(false);
+          setCommitsError(errorText(error, "The history did not load."));
+        });
+    },
+    [activeRepoId, commitQuery],
+  );
+  const loadCommitsList = useCallback(() => fetchCommitsPage(false), [fetchCommitsPage]);
+  const loadMoreCommits = useCallback(() => fetchCommitsPage(true), [fetchCommitsPage]);
 
   useEffect(() => {
     void loadReposList();
@@ -193,7 +233,13 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
         snapshotCacheRef.current.set(cacheKey, snapshot);
         setSwitchingCommit(false);
         setState({ kind: "ready", repoId: activeRepoId, snapshot });
-        if (activeCommitSha) loadCommitsList();
+        if (activeCommitSha) {
+          const next = commitsRef.current.map((c) =>
+            c.id === activeCommitSha ? { ...c, cached: true } : c,
+          );
+          commitsRef.current = next;
+          setCommits(next);
+        }
       })
       .catch((error: unknown) => {
         if (!active) return;
@@ -211,7 +257,7 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
     return () => {
       active = false;
     };
-  }, [reposLoaded, activeRepoId, activeHasSnapshot, activeCommitSha, nonce, loadCommitsList]);
+  }, [reposLoaded, activeRepoId, activeHasSnapshot, activeCommitSha, nonce]);
 
   const activeIssues = useMemo(
     () =>
@@ -278,12 +324,15 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
     setActiveCategory(null);
     setActiveOverview(null);
     setActiveCommitSha(null);
+    setPinnedCommit(null);
+    setCommitQuery("");
     setActiveRepoId(id);
   }, []);
 
   const selectCommit = useCallback((sha: string | null) => {
     setTourIndex(0);
     setActiveCommitSha(sha);
+    setPinnedCommit(sha ? (commitsRef.current.find((c) => c.id === sha) ?? null) : null);
   }, []);
 
   const addRepo = useCallback(
@@ -375,6 +424,13 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
         repos,
         activeRepoId,
         commits,
+        commitsHasMore,
+        commitsLoading,
+        commitsError,
+        commitQuery,
+        setCommitQuery,
+        loadMoreCommits,
+        pinnedCommit,
         activeCommitSha,
         switchingCommit,
         refreshing,

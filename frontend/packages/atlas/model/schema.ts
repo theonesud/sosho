@@ -42,6 +42,7 @@ export const atlasCommitEntrySchema = z.object({
 
 export const atlasCommitListSchema = z.object({
   commits: z.array(atlasCommitEntrySchema),
+  has_more: z.boolean(),
 });
 
 export const atlasUnitSchema = z.object({
@@ -328,6 +329,7 @@ export type AtlasHotspot = z.infer<typeof atlasHotspotSchema>;
 export type AtlasSymbolEdge = z.infer<typeof atlasSymbolEdgeSchema>;
 export type AtlasGitInfo = z.infer<typeof atlasGitInfoSchema>;
 export type AtlasThresholdsOverrides = z.infer<typeof atlasThresholdsSchema>;
+export type AtlasCommitPage = z.infer<typeof atlasCommitListSchema>;
 export type AtlasCommitEntry = z.infer<typeof atlasCommitEntrySchema>;
 export type AtlasRepo = z.infer<typeof atlasRepoSchema>;
 export type AtlasBrowse = z.infer<typeof atlasBrowseSchema>;

@@ -107,16 +107,13 @@ def _validate_snapshot_id(snap_id: str) -> str:
     return snap_id
 
 
-async def list_git_commits(repo: AtlasRepo, limit: int = 50) -> list[dict[str, Any]]:
+async def _run_git(repo: AtlasRepo, *args: str) -> str | None:
     git_bin = shutil.which("git")
     if git_bin is None:
-        return []
+        return None
     proc = await asyncio.create_subprocess_exec(
         git_bin,
-        "log",
-        "-n",
-        str(limit),
-        "--format=%H%x1f%h%x1f%cI%x1f%s",
+        *args,
         cwd=repo.path,
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
@@ -124,25 +121,47 @@ async def list_git_commits(repo: AtlasRepo, limit: int = 50) -> list[dict[str, A
     )
     stdout, _ = await proc.communicate()
     if proc.returncode != 0:
-        return []
-    commits: list[dict[str, Any]] = []
-    for line in stdout.decode("utf-8", errors="replace").splitlines():
+        return None
+    return stdout.decode("utf-8", errors="replace")
+
+
+async def list_git_commits(
+    repo: AtlasRepo, limit: int = 50, offset: int = 0, q: str | None = None
+) -> tuple[list[dict[str, Any]], bool]:
+    head = await _run_git(repo, "rev-parse", "HEAD")
+    head_sha = head.strip() if head else ""
+    needle = (q or "").strip().lower()
+    log_format = "--format=%H%x1f%h%x1f%cI%x1f%s"
+    if needle:
+        out = await _run_git(repo, "log", log_format)
+    else:
+        out = await _run_git(repo, "log", "--skip", str(offset), "-n", str(limit + 1), log_format)
+    if out is None:
+        return [], False
+    rows: list[list[str]] = []
+    for line in out.splitlines():
         parts = line.split("\x1f", 3)
         if len(parts) != 4:
             continue
-        sha, short_sha, committed_at, subject = parts
-        cached = (repo.data_dir / "snapshots" / sha / "ui.json").is_file()
+        if needle and needle not in parts[3].lower() and not parts[0].startswith(needle):
+            continue
+        rows.append(parts)
+    if needle:
+        rows = rows[offset:]
+    has_more = len(rows) > limit
+    commits: list[dict[str, Any]] = []
+    for sha, short_sha, committed_at, subject in rows[:limit]:
         commits.append(
             {
                 "id": sha,
                 "short_sha": short_sha,
                 "subject": subject,
                 "committed_at": committed_at,
-                "is_head": len(commits) == 0,
-                "cached": cached,
+                "is_head": sha == head_sha,
+                "cached": (repo.data_dir / "snapshots" / sha / "ui.json").is_file(),
             }
         )
-    return commits
+    return commits, has_more
 
 
 def load_saved_snapshot_bytes(atlas_data_dir: Path, snap_id: str) -> tuple[bytes, str]:

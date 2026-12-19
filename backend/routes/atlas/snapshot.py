@@ -1,6 +1,6 @@
 import asyncio
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 
@@ -116,14 +116,20 @@ async def post_refresh(request: Request, repo: str | None = None, deep: bool = T
 
 
 @router.get("/snapshots")
-async def get_snapshots(request: Request, repo: str | None = None) -> JSONResponse:
+async def get_snapshots(
+    request: Request,
+    repo: str | None = None,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+    q: str | None = Query(None, max_length=200),
+) -> JSONResponse:
     settings = request.app.state.settings
     try:
         target = resolve_repo(settings.atlas_data_dir, repo)
-        commits = await list_git_commits(target)
+        commits, has_more = await list_git_commits(target, limit=limit, offset=offset, q=q)
     except RepoNotFoundError as error:
         return JSONResponse(envelope("atlas_repo_not_found", str(error)), status_code=404)
-    return JSONResponse({"commits": commits})
+    return JSONResponse({"commits": commits, "has_more": has_more})
 
 
 @router.get("/snapshots/{snap_id}")

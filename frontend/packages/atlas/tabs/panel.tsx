@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { navigate, useRoute } from "../../../shell/frame/router";
 import { BUSINESS_GROUPS, OVERVIEW_GROUPS } from "../model/business-copy";
 import { buildFixFirst } from "../model/fix-first";
@@ -20,6 +20,13 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
     repos,
     activeRepoId,
     commits,
+    commitsHasMore,
+    commitsLoading,
+    commitsError,
+    commitQuery,
+    setCommitQuery,
+    loadMoreCommits,
+    pinnedCommit,
     activeCommitSha,
     selectCommit,
     activeCategory,
@@ -28,6 +35,39 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
     selectOverview,
   } = useAtlas();
   const [copied, setCopied] = useState(false);
+  const [searchText, setSearchText] = useState(commitQuery);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const historyCommits = useMemo(() => {
+    const selected = activeCommitSha === null ? null : (pinnedCommit ?? null);
+    if (!selected || selected.id !== activeCommitSha || commits.some((c) => c.id === selected.id)) {
+      return commits;
+    }
+    return [selected, ...commits];
+  }, [commits, pinnedCommit, activeCommitSha]);
+
+  useEffect(() => {
+    if (searchText.trim() === commitQuery.trim()) return;
+    const timer = window.setTimeout(() => setCommitQuery(searchText), 300);
+    return () => window.clearTimeout(timer);
+  }, [searchText, commitQuery, setCommitQuery]);
+
+  useEffect(() => {
+    if (commitQuery === "") setSearchText("");
+  }, [commitQuery]);
+
+  const canLoadMore = commitsHasMore && !commitsLoading && !commitsError;
+  useEffect(() => {
+    const node = sentinelRef.current;
+    if (!canLoadMore || !node || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) loadMoreCommits();
+      },
+      { rootMargin: "120px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [canLoadMore, loadMoreCommits]);
 
   useEffect(() => {
     if (active && !atlasRoute) {
@@ -135,11 +175,19 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
                 );
               })}
             </div>
-            {commits.length > 0 ? (
+            {historyCommits.length > 0 || commitQuery !== "" || commitsLoading || commitsError ? (
               <>
                 <div className="atlas-section-label">History</div>
+                <input
+                  type="search"
+                  className="atlas-history-search"
+                  placeholder="Search by message or id"
+                  aria-label="Search history"
+                  value={searchText}
+                  onChange={(event) => setSearchText(event.target.value)}
+                />
                 <ol className="atlas-timeline">
-                  {commits.map((commit) => {
+                  {historyCommits.map((commit) => {
                     const isSelected =
                       activeCommitSha === null ? commit.is_head : activeCommitSha === commit.id;
                     const rel = formatRelativeTime(commit.committed_at);
@@ -163,6 +211,22 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
                     );
                   })}
                 </ol>
+                {commitsError ? (
+                  <div className="atlas-history-status" role="alert">
+                    <span>{commitsError}</span>
+                    <button type="button" className="atlas-history-retry" onClick={loadMoreCommits}>
+                      Retry
+                    </button>
+                  </div>
+                ) : commitsLoading ? (
+                  <div className="atlas-history-status" role="status">
+                    Loading history...
+                  </div>
+                ) : historyCommits.length === 0 ? (
+                  <div className="atlas-history-status">No matching commits.</div>
+                ) : commitsHasMore ? (
+                  <div ref={sentinelRef} className="atlas-history-sentinel" aria-hidden="true" />
+                ) : null}
               </>
             ) : null}
           </div>
