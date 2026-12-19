@@ -62,6 +62,45 @@ interface PinnedState {
   lastY: number;
   dragVx: number;
   dragVy: number;
+  readonly originX: number;
+  readonly originY: number;
+  readonly startX: number;
+  readonly startY: number;
+  maxDrag: number;
+  readonly snapshot: LayoutSnapshot;
+}
+
+interface GroupSnapshot {
+  readonly bodies: ReadonlyMap<string, { x: number; y: number; r: number }>;
+  readonly offsets: ReadonlyMap<string, Point>;
+  readonly radius: number;
+}
+
+interface LayoutSnapshot {
+  readonly groups: ReadonlyMap<SiblingGroupState, GroupSnapshot>;
+  readonly folderRadius: ReadonlyMap<string, number>;
+}
+
+interface ReturningState {
+  readonly from: LayoutSnapshot;
+  readonly to: LayoutSnapshot;
+  t: number;
+}
+
+export const NODE_DRAG_MAX_PX = 24;
+const RETURN_EASE = 0.22;
+const RETURN_DONE = 0.002;
+const NEIGHBOR_DRIFT_RATIO = 0.25;
+
+export function limitDragOffset(
+  dx: number,
+  dy: number,
+  cap: number,
+): { readonly x: number; readonly y: number } {
+  const dist = Math.hypot(dx, dy);
+  if (dist < 1e-9 || cap <= 0) return { x: 0, y: 0 };
+  const scale = (cap * Math.tanh(dist / cap)) / dist;
+  return { x: dx * scale, y: dy * scale };
 }
 
 function clampVal(v: number, min: number, max: number): number {
@@ -450,6 +489,7 @@ export class PhysicsSimulation {
   private rootGroup: SiblingGroupState | null;
   private alpha = 0;
   private pinned: PinnedState | null = null;
+  private returning: ReturningState | null = null;
   energy = 0;
   settled = true;
 
@@ -783,32 +823,101 @@ export class PhysicsSimulation {
     return this.pinned !== null;
   }
 
-  pinNode(id: string, worldX: number, worldY: number): boolean {
+  pinNode(id: string, worldX: number, worldY: number, maxDrag = NODE_DRAG_MAX_PX): boolean {
     const group = this.groupByChildId.get(id);
     if (!group) return false;
     const body = group.byId.get(id);
     if (!body) return false;
+    this.finishReturn();
+    const snapshot = this.captureLayout();
     const pCenter = this.parentCenterFor(group.parentId);
-    body.x = worldX - pCenter.x;
-    body.y = worldY - pCenter.y;
+    const originX = pCenter.x + body.x;
+    const originY = pCenter.y + body.y;
     body.vx = 0;
     body.vy = 0;
-    group.offsets.set(id, { x: body.x, y: body.y });
     this.pinned = {
       id,
       group,
-      targetX: worldX,
-      targetY: worldY,
-      lastX: worldX,
-      lastY: worldY,
+      targetX: originX,
+      targetY: originY,
+      lastX: originX,
+      lastY: originY,
       dragVx: 0,
       dragVy: 0,
+      originX,
+      originY,
+      startX: worldX,
+      startY: worldY,
+      maxDrag,
+      snapshot,
     };
     this.alpha = Math.max(this.alpha, 0.45);
     this.energy = Math.max(this.energy, 1);
     this.settled = false;
     this.syncWorldPositions();
     return true;
+  }
+
+  private captureLayout(): LayoutSnapshot {
+    const groups = new Map<SiblingGroupState, GroupSnapshot>();
+    for (const group of this.groups) {
+      const bodies = new Map<string, { x: number; y: number; r: number }>();
+      for (const b of group.bodies) bodies.set(b.id, { x: b.x, y: b.y, r: b.r });
+      const offsets = new Map<string, Point>();
+      for (const [id, o] of group.offsets) offsets.set(id, { x: o.x, y: o.y });
+      groups.set(group, { bodies, offsets, radius: group.radius });
+    }
+    return { groups, folderRadius: new Map(this.folderRadius) };
+  }
+
+  private applyLayout(from: LayoutSnapshot, to: LayoutSnapshot, t: number): void {
+    const mix = (a: number, b: number) => (t >= 1 ? b : a + (b - a) * t);
+    for (const [group, target] of to.groups) {
+      const source = from.groups.get(group) ?? target;
+      for (const b of group.bodies) {
+        const end = target.bodies.get(b.id);
+        if (!end) continue;
+        const start = source.bodies.get(b.id) ?? end;
+        b.x = mix(start.x, end.x);
+        b.y = mix(start.y, end.y);
+        b.r = mix(start.r, end.r);
+        b.vx = 0;
+        b.vy = 0;
+      }
+      const offsets = new Map<string, Point>();
+      for (const [id, end] of target.offsets) {
+        const start = source.offsets.get(id) ?? end;
+        offsets.set(id, { x: mix(start.x, end.x), y: mix(start.y, end.y) });
+      }
+      group.offsets = offsets;
+      group.radius = mix(source.radius, target.radius);
+      if (group.parentId) this.localOffsets.set(group.parentId, offsets);
+    }
+    for (const [id, end] of to.folderRadius) {
+      this.folderRadius.set(id, mix(from.folderRadius.get(id) ?? end, end));
+    }
+    this.syncWorldPositions();
+  }
+
+  private finishReturn(): void {
+    const ret = this.returning;
+    if (!ret) return;
+    this.returning = null;
+    this.applyLayout(ret.to, ret.to, 1);
+  }
+
+  private clampNeighborsToSnapshot(group: SiblingGroupState, pin: PinnedState): void {
+    const snap = pin.snapshot.groups.get(group);
+    if (!snap) return;
+    const cap = pin.maxDrag * NEIGHBOR_DRIFT_RATIO;
+    for (const b of group.bodies) {
+      if (group === pin.group && b.id === pin.id) continue;
+      const start = snap.bodies.get(b.id);
+      if (!start) continue;
+      const off = limitDragOffset(b.x - start.x, b.y - start.y, cap);
+      b.x = start.x + off.x;
+      b.y = start.y + off.y;
+    }
   }
 
   private pushSiblingsAway(
@@ -830,20 +939,25 @@ export class PhysicsSimulation {
     }
   }
 
-  movePinnedNode(worldX: number, worldY: number): void {
-    if (!this.pinned) return;
-    const dx = worldX - this.pinned.lastX;
-    const dy = worldY - this.pinned.lastY;
-    this.pinned.dragVx = this.pinned.dragVx * 0.55 + clampVal(dx * 0.48, -16, 16) * 0.45;
-    this.pinned.dragVy = this.pinned.dragVy * 0.55 + clampVal(dy * 0.48, -16, 16) * 0.45;
-    this.pinned.lastX = worldX;
-    this.pinned.lastY = worldY;
-    this.pinned.targetX = worldX;
-    this.pinned.targetY = worldY;
-    const body = this.pinned.group.byId.get(this.pinned.id);
+  movePinnedNode(worldX: number, worldY: number, maxDrag?: number): void {
+    const pin = this.pinned;
+    if (!pin) return;
+    if (maxDrag !== undefined) pin.maxDrag = maxDrag;
+    const off = limitDragOffset(worldX - pin.startX, worldY - pin.startY, pin.maxDrag);
+    const nextX = pin.originX + off.x;
+    const nextY = pin.originY + off.y;
+    const dx = nextX - pin.lastX;
+    const dy = nextY - pin.lastY;
+    pin.dragVx = pin.dragVx * 0.55 + clampVal(dx * 0.48, -16, 16) * 0.45;
+    pin.dragVy = pin.dragVy * 0.55 + clampVal(dy * 0.48, -16, 16) * 0.45;
+    pin.lastX = nextX;
+    pin.lastY = nextY;
+    pin.targetX = nextX;
+    pin.targetY = nextY;
+    const body = pin.group.byId.get(pin.id);
     const speed = Math.hypot(dx, dy);
     if (body && speed > 0.5) {
-      this.pushSiblingsAway(this.pinned.group, body, clampVal(speed * 0.88, 0, 30), 1.6);
+      this.pushSiblingsAway(pin.group, body, clampVal(speed * 0.5, 0, 8), 0.4);
     }
     this.alpha = Math.max(this.alpha, 0.45);
     this.energy = Math.max(this.energy, 1);
@@ -851,13 +965,10 @@ export class PhysicsSimulation {
   }
 
   releasePinnedNode(): void {
-    if (!this.pinned) return;
-    const body = this.pinned.group.byId.get(this.pinned.id);
-    if (body) {
-      body.vx = clampVal(this.pinned.dragVx * 0.8, -14, 14);
-      body.vy = clampVal(this.pinned.dragVy * 0.8, -14, 14);
-    }
+    const pin = this.pinned;
+    if (!pin) return;
     this.pinned = null;
+    this.returning = { from: this.captureLayout(), to: pin.snapshot, t: 0 };
     this.alpha = Math.max(this.alpha, 0.42);
     this.energy = Math.max(this.energy, 0.6);
     this.settled = false;
@@ -887,26 +998,42 @@ export class PhysicsSimulation {
   }
 
   step(): boolean {
-    if (this.settled && !this.pinned) return false;
-    if (this.pinned) {
-      const pCenter = this.parentCenterFor(this.pinned.group.parentId);
-      const body = this.pinned.group.byId.get(this.pinned.id);
+    if (this.settled && !this.pinned && !this.returning) return false;
+    const ret = this.returning;
+    if (ret) {
+      ret.t = 1 - (1 - ret.t) * (1 - RETURN_EASE);
+      if (1 - ret.t < RETURN_DONE) {
+        this.returning = null;
+        this.applyLayout(ret.from, ret.to, 1);
+        this.alpha = 0;
+        this.energy = 0;
+        this.settled = true;
+        return false;
+      }
+      this.applyLayout(ret.from, ret.to, ret.t);
+      return true;
+    }
+    const held = this.pinned;
+    if (held) {
+      const pCenter = this.parentCenterFor(held.group.parentId);
+      const body = held.group.byId.get(held.id);
       if (body) {
-        body.x = this.pinned.targetX - pCenter.x;
-        body.y = this.pinned.targetY - pCenter.y;
+        body.x = held.targetX - pCenter.x;
+        body.y = held.targetY - pCenter.y;
         body.vx = 0;
         body.vy = 0;
       }
     }
 
     let totalEnergy = 0;
-    const pinnedId = this.pinned?.id ?? null;
+    const pinnedId = held?.id ?? null;
     for (const group of this.groups) {
       if (group.bodies.length <= 1) continue;
-      if (this.pinned && group !== this.pinned.group && this.alpha < 0.05) continue;
-      const gPinned = group === this.pinned?.group ? pinnedId : null;
+      if (held && group !== held.group && this.alpha < 0.05) continue;
+      const gPinned = group === held?.group ? pinnedId : null;
       totalEnergy += stepSiblingGroup(group, this.alpha, gPinned);
       separateSiblings(group.bodies, group.gap, 4);
+      if (this.pinned) this.clampNeighborsToSnapshot(group, this.pinned);
       this.syncGroupRadius(group, gPinned);
     }
 

@@ -26,7 +26,7 @@ import type { FindingsIndex } from "../model/findings-index";
 import { canonicalKindLabel } from "../model/labels";
 import { type GraphRenderIndex, hitTestScene } from "../scene/hit-index";
 import { ROOT_ID } from "../scene/layout";
-import type { PhysicsSimulation } from "../scene/physics";
+import { NODE_DRAG_MAX_PX, type PhysicsSimulation } from "../scene/physics";
 import type { AtlasGraph, AtlasGraphEdge, AtlasGraphNode, AtlasIssueKey } from "../scene/types";
 import { type CanvasPalette, type PlacedFolderLabel, readCanvasPalette } from "./atlas-canvas-draw";
 import { atlasZoomBounds } from "./atlas-canvas-perf";
@@ -325,10 +325,10 @@ function useAtlasPointer(options: {
         setDragging(true);
         clearHover();
         event.currentTarget.setPointerCapture(event.pointerId);
-        sim.pinNode(drag.id, pt.x, pt.y);
+        sim.pinNode(drag.id, pt.x, pt.y, NODE_DRAG_MAX_PX / view.k);
         options.onJiggle(
           drag.id,
-          0.55,
+          0.3,
           pointerDirRef.current.x,
           pointerDirRef.current.y,
           pt.x,
@@ -336,8 +336,8 @@ function useAtlasPointer(options: {
         );
         options.onWakePhysics();
       } else if (drag.active) {
-        sim.movePinnedNode(pt.x, pt.y);
-        options.onStir(drag.id, moveVx * 0.6, moveVy * 0.6);
+        sim.movePinnedNode(pt.x, pt.y, NODE_DRAG_MAX_PX / view.k);
+        options.onStir(drag.id, moveVx * 0.25, moveVy * 0.25);
         options.onWakePhysics();
       }
       return;

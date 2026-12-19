@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { pointInPolygon } from "./hulls";
-import { buildAtlasGraphFromSim, PhysicsSimulation, type RawNode } from "./physics";
+import {
+  buildAtlasGraphFromSim,
+  limitDragOffset,
+  PhysicsSimulation,
+  type RawNode,
+} from "./physics";
 import type { AtlasGraphEdge, AtlasIssueKey } from "./types";
 
 function makeNode(partial: Partial<RawNode> & Pick<RawNode, "id" | "kind" | "title">): RawNode {
@@ -315,6 +320,11 @@ describe("compound physics simulation", () => {
       },
     ];
     const sim = new PhysicsSimulation(rawNodes, depEdges);
+    sim.settle();
+    const feStartCenter = sim.folderCenters.get("frontend");
+    expect(feStartCenter).toBeDefined();
+    if (!feStartCenter) return;
+    const feStart = { x: feStartCenter.x, y: feStartCenter.y };
     const pinned = sim.pinNode("frontend", 260, -140);
     expect(pinned).toBe(true);
     expect(sim.isPinned()).toBe(true);
@@ -324,8 +334,11 @@ describe("compound physics simulation", () => {
     expect(sim.step()).toBe(true);
 
     const feCenter = sim.folderCenters.get("frontend");
-    expect(feCenter?.x).toBeCloseTo(300, 0);
-    expect(feCenter?.y).toBeCloseTo(-160, 0);
+    expect(feCenter).toBeDefined();
+    if (!feCenter) return;
+    const pulled = Math.hypot(feCenter.x - feStart.x, feCenter.y - feStart.y);
+    expect(pulled).toBeGreaterThan(0);
+    expect(pulled).toBeLessThanOrEqual(24);
 
     sim.releasePinnedNode();
     expect(sim.isPinned()).toBe(false);
@@ -391,7 +404,7 @@ describe("compound physics simulation", () => {
     expect(distCore).toBeLessThan(distLeaf);
   });
 
-  it("imparts release momentum after drag and settles cleanly without overlap", () => {
+  it("limits a drag with a soft cap and returns the node and its neighbors to rest", () => {
     const rawNodes: RawNode[] = [
       makeNode({ id: "root", kind: "folder", title: "Repository" }),
       makeNode({ id: "src", kind: "folder", title: "src", parentId: "root" }),
@@ -401,31 +414,85 @@ describe("compound physics simulation", () => {
     ];
     const sim = new PhysicsSimulation(rawNodes, []);
     sim.settle();
-    const startCenter = sim.fileCenters.get("src/a.ts");
-    expect(startCenter).toBeDefined();
-    if (!startCenter) return;
+    const snap = () =>
+      new Map(
+        ["src/a.ts", "src/b.ts", "src/c.ts"].map((id) => {
+          const c = sim.fileCenters.get(id);
+          return [id, { x: c?.x ?? Number.NaN, y: c?.y ?? Number.NaN }] as const;
+        }),
+      );
+    const rest = snap();
+    const parentRest = sim.folderCenters.get("src");
+    const radiusRest = sim.folderRadius.get("src");
+    expect(parentRest).toBeDefined();
+    const start = rest.get("src/a.ts");
+    expect(start).toBeDefined();
+    if (!start) return;
 
-    sim.pinNode("src/a.ts", startCenter.x, startCenter.y);
-    sim.movePinnedNode(startCenter.x + 18, startCenter.y - 8);
-    sim.movePinnedNode(startCenter.x + 42, startCenter.y - 16);
+    sim.pinNode("src/a.ts", start.x, start.y, 24);
+    sim.movePinnedNode(start.x + 10, start.y, 24);
     sim.step();
-    const atReleaseA = sim.fileCenters.get("src/a.ts");
-    const atReleaseB = sim.fileCenters.get("src/b.ts");
+    const small = sim.fileCenters.get("src/a.ts");
+    expect(small?.x).toBeGreaterThan(start.x);
+    expect(small?.x).toBeLessThan(start.x + 10);
+
+    sim.movePinnedNode(start.x + 4000, start.y - 3000, 24);
+    sim.step();
+    const far = sim.fileCenters.get("src/a.ts");
+    expect(far).toBeDefined();
+    if (!far) return;
+    expect(Math.hypot(far.x - start.x, far.y - start.y)).toBeLessThanOrEqual(24.5);
+    expect(Math.hypot(far.x - start.x, far.y - start.y)).toBeGreaterThan(20);
+
+    for (let i = 0; i < 20; i += 1) {
+      sim.movePinnedNode(start.x + 4000, start.y - 3000, 24);
+      sim.step();
+    }
+    const during = snap();
+    for (const id of ["src/b.ts", "src/c.ts"]) {
+      const p = rest.get(id);
+      const q = during.get(id);
+      expect(p && q).toBeTruthy();
+      if (!p || !q) return;
+      expect(Math.hypot(q.x - p.x, q.y - p.y)).toBeLessThanOrEqual(8);
+    }
+
     sim.releasePinnedNode();
-    sim.step();
-    const afterGlideA = sim.fileCenters.get("src/a.ts");
-    const afterGlideB = sim.fileCenters.get("src/b.ts");
-    expect(atReleaseA).toBeDefined();
-    expect(atReleaseB).toBeDefined();
-    expect(afterGlideA).toBeDefined();
-    expect(afterGlideB).toBeDefined();
-    if (!atReleaseA || !atReleaseB || !afterGlideA || !afterGlideB) return;
-    expect(afterGlideA.x - afterGlideB.x).toBeGreaterThan(atReleaseA.x - atReleaseB.x);
-
+    expect(sim.isPinned()).toBe(false);
     let steps = 0;
-    while (sim.step() && steps < 200) steps += 1;
-    expect(steps).toBeLessThan(200);
+    while (sim.step() && steps < 300) steps += 1;
+    expect(steps).toBeLessThan(300);
     expect(sim.settled).toBe(true);
+    const after = snap();
+    for (const [id, p] of rest) {
+      const q = after.get(id);
+      expect(q).toBeDefined();
+      if (!q) return;
+      expect(Math.hypot(q.x - p.x, q.y - p.y)).toBeLessThan(0.5);
+    }
+    const parentAfter = sim.folderCenters.get("src");
+    expect(parentAfter).toBeDefined();
+    if (!parentAfter || !parentRest) return;
+    expect(Math.hypot(parentAfter.x - parentRest.x, parentAfter.y - parentRest.y)).toBeLessThan(
+      0.5,
+    );
+    expect(Math.abs((sim.folderRadius.get("src") ?? 0) - (radiusRest ?? 0))).toBeLessThan(0.5);
+  });
+
+  it("computes a soft drag limit that grows smoothly and never exceeds the cap", () => {
+    expect(limitDragOffset(0, 0, 24)).toEqual({ x: 0, y: 0 });
+    const near = limitDragOffset(3, 4, 24);
+    expect(Math.hypot(near.x, near.y)).toBeCloseTo(24 * Math.tanh(5 / 24), 6);
+    expect(near.x / near.y).toBeCloseTo(0.75, 6);
+    let prev = 0;
+    for (const d of [1, 6, 12, 24, 48, 120]) {
+      const o = limitDragOffset(d, 0, 24);
+      expect(o.x).toBeGreaterThan(prev);
+      expect(o.x).toBeLessThanOrEqual(24);
+      expect(o.y).toBe(0);
+      prev = o.x;
+    }
+    expect(limitDragOffset(1e6, 0, 24).x).toBeCloseTo(24, 6);
   });
 
   it("nudges target and nearby siblings while preserving containment after settle", () => {
