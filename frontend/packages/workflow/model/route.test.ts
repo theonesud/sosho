@@ -3,8 +3,8 @@ import { formatRoute, parseRoute, workflowRoutes } from "./route";
 
 describe("J9 workspace routes", () => {
   it("parses known paths and the run query, and formats routes so that parse inverts format", () => {
-    expect(parseRoute("/", "")).toEqual({ kind: "home", runId: null });
-    expect(parseRoute("/", "?run=r1")).toEqual({ kind: "home", runId: "r1" });
+    expect(parseRoute("/workflows", "")).toEqual({ kind: "home", runId: null });
+    expect(parseRoute("/workflows", "?run=r1")).toEqual({ kind: "home", runId: "r1" });
     expect(parseRoute("/workflow/w/a-b/", "?run=r%201")).toEqual({
       kind: "workflow",
       id: "a-b",
@@ -22,7 +22,7 @@ describe("J9 workspace routes", () => {
     expect(parseRoute("/workflow/w/a", "?v=0")).toMatchObject({ version: null });
     expect(parseRoute("/workflow/w/a", "?v=x")).toMatchObject({ version: null });
     expect(parseRoute("/workflow/w/x/y", "")).toEqual({ kind: "not-found" });
-    expect(parseRoute("/workflows", "")).toEqual({ kind: "not-found" });
+    expect(parseRoute("/", "")).toEqual({ kind: "not-found" });
 
     const split = (url: string) => {
       const [path = "", query = ""] = url.split("?");
@@ -37,7 +37,7 @@ describe("J9 workspace routes", () => {
 
     expect(workflowRoutes.parse("/nope", "")).toBeNull();
     expect(workflowRoutes.parse("/workflow/w/a/b", "")).toBeNull();
-    expect(workflowRoutes.parse("/", "")).toEqual({ kind: "home", runId: null });
+    expect(workflowRoutes.parse("/workflows", "")).toEqual({ kind: "home", runId: null });
     expect(workflowRoutes.parse("/workflow/w/a", "")).toMatchObject({ kind: "workflow", id: "a" });
   });
 
@@ -46,12 +46,12 @@ describe("J9 workspace routes", () => {
     expect(formatRoute(withNode)).toBe("/workflow/w/a?v=2&run=r1&node=n%201");
     expect(parseRoute("/workflow/w/a", "?v=2&run=r1&node=n%201")).toEqual(withNode);
     expect(formatRoute({ ...withNode, runId: null })).toBe("/workflow/w/a?v=2");
-    expect(formatRoute({ kind: "home", runId: "r 1" })).toBe("/?run=r%201");
-    expect(formatRoute({ kind: "home", runId: null })).toBe("/");
-    expect(parseRoute("/", "?run=r%201")).toEqual({ kind: "home", runId: "r 1" });
+    expect(formatRoute({ kind: "home", runId: "r 1" })).toBe("/workflows?run=r%201");
+    expect(formatRoute({ kind: "home", runId: null })).toBe("/workflows");
+    expect(parseRoute("/workflows", "?run=r%201")).toEqual({ kind: "home", runId: "r 1" });
     expect(formatRoute({ kind: "not-found" })).toBe("/");
     expect(parseRoute("/workflow/w/%E0%A4%A", "")).toEqual({ kind: "not-found" });
-    expect(parseRoute("", "")).toEqual({ kind: "home", runId: null });
+    expect(parseRoute("", "")).toEqual({ kind: "not-found" });
     expect(parseRoute("/workflow/w/a", "?v=1.5")).toMatchObject({ version: null });
     expect(workflowRoutes.format({ kind: "not-found" })).toBeNull();
     expect(workflowRoutes.format({ kind: "elsewhere" })).toBeNull();

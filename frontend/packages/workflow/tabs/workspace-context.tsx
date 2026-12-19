@@ -46,7 +46,7 @@ export function useWorkspace(): WorkspaceModel {
 
 export function WorkspaceProvider({ children }: { readonly children: ReactNode }) {
   const current = useRoute();
-  const route: Route = isRoute(current) ? current : { kind: "home", runId: null };
+  const route: Route = isRoute(current) ? current : { kind: "not-found" };
   const toast = useToast();
   const list = useFetch(() => api.listWorkflows(), "workflows");
   const runList = useRunList();
@@ -71,9 +71,9 @@ export function WorkspaceProvider({ children }: { readonly children: ReactNode }
     () => (list.data === null ? null : listWithout(list.data, gone)),
     [list.data, gone],
   );
-  const cold = useRef(current.kind === "home");
+  const cold = useRef(route.kind === "home");
   useEffect(() => {
-    if (current.kind !== "home") cold.current = false;
+    if (route.kind !== "home") cold.current = false;
     const recent = coldRedirectTarget(cold.current, route.kind, items);
     if (recent === null) return;
     cold.current = false;
@@ -81,7 +81,7 @@ export function WorkspaceProvider({ children }: { readonly children: ReactNode }
       { kind: "workflow", id: recent, version: null, runId: null, node: null },
       { replace: true, force: true },
     );
-  }, [current.kind, route.kind, items]);
+  }, [route.kind, items]);
   useEffect(() => {
     if (runId !== null) refetchRuns();
   }, [runId, refetchRuns]);

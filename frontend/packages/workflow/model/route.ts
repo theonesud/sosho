@@ -17,7 +17,7 @@ export function parseRoute(pathname: string, search: string): Route {
   const runId = params.get("run") || null;
   const asked = Number(params.get("v"));
   const version = Number.isInteger(asked) && asked > 0 ? asked : null;
-  if (path === "/") return { kind: "home", runId };
+  if (path === "/workflows") return { kind: "home", runId };
   const match = /^\/workflow\/w\/([^/]+)$/.exec(path);
   if (match?.[1]) {
     try {
@@ -45,7 +45,7 @@ export function formatRoute(route: Route): string {
   };
   switch (route.kind) {
     case "home":
-      return `/${query(route.runId)}`;
+      return `/workflows${query(route.runId)}`;
     case "workflow":
       return `/workflow/w/${encodeURIComponent(route.id)}${query(route.runId, route.version, route.node)}`;
     case "not-found":
