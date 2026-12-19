@@ -77,8 +77,8 @@ Cards replace the right sidepanel. A card shows the same sections in the same or
 
 Three levels of detail:
 
-1. Hover: a tooltip shows the name, the status, and one value.
-2. Click: a small card opens beside the node. This applies to all node types.
+1. Hover: a tooltip shows the name, the status, and the key counts or value.
+2. Click: a small card opens beside the node when the section uses cards.
 3. Expand: an expand button opens the large card. The large card shows the same content at full size. Long content uses it: a prompt, code, a transcript, or results.
 
 Card rules:
@@ -91,7 +91,7 @@ Card rules:
 - A click on empty canvas closes the card.
 - When a run waits for the owner, its answer card opens on the Human node.
 - When the owner selects more than one node, a small card shows the actions for the group.
-- In Atlas, the issue card attaches to the highlighted area and moves with each tour step.
+- In Atlas, hover shows the category counts. A click selects the node or edge. A click on a folder container zooms in. A second click on the same folder container restores the previous view. Atlas does not open a click card.
 - Rerun is on the card only. It is not on the node.
 
 ## 6 Camera
@@ -107,7 +107,7 @@ The shell owns the camera for all sections.
 
 One tour player serves all sections.
 
-- A tour step has an area on the canvas and a card.
+- A tour step has an area on the canvas. A section that uses cards also shows a card.
 - The player sits at the bottom center: back, "3 / 12", next, and close.
 - Atlas issues use the player.
 - A failed run offers a tour of its failed nodes. Each step opens the record card of one failed node.

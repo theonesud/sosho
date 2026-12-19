@@ -20,14 +20,9 @@ import { isTextTarget } from "../../../shell/canvas/camera-input";
 import { HelpBox } from "../../../shell/canvas/help-box";
 import type { Point, Rect } from "../../../shell/canvas/scene";
 import { useRunners } from "../../../shell/commands/registry";
-import { type CardSpec, NodeCard } from "../../../shell/inspector/node-card";
 import { plainEdgeLabel } from "../model/business-copy";
-import {
-  type FindingsIndex,
-  findingsLine,
-  issueBreakdownForNode,
-  nodeTotals,
-} from "../model/findings-index";
+import { categoryCountsForEdge, categoryCountsForNode } from "../model/counts";
+import type { FindingsIndex } from "../model/findings-index";
 import { canonicalKindLabel } from "../model/labels";
 import { type GraphRenderIndex, hitTestScene } from "../scene/hit-index";
 import { ROOT_ID } from "../scene/layout";
@@ -35,6 +30,7 @@ import type { PhysicsSimulation } from "../scene/physics";
 import type { AtlasGraph, AtlasGraphEdge, AtlasGraphNode, AtlasIssueKey } from "../scene/types";
 import { type CanvasPalette, type PlacedFolderLabel, readCanvasPalette } from "./atlas-canvas-draw";
 import { atlasZoomBounds } from "./atlas-canvas-perf";
+import { CategoryCountCard } from "./atlas-category-card";
 import { useJellyCanvas } from "./use-jelly-canvas";
 
 export interface AtlasCanvasProbe {
@@ -61,7 +57,6 @@ interface AtlasCanvasProps {
   readonly activeIssues?: ReadonlySet<AtlasIssueKey> | undefined;
   readonly showTechnical?: boolean | undefined;
   readonly storyNodeIds?: ReadonlySet<string> | null | undefined;
-  readonly card: CardSpec | null;
   readonly onWakePhysics: () => void;
   readonly onTidy: () => void;
   readonly onSelectNode: (id: string) => void;
@@ -117,33 +112,12 @@ function hitTestFolderLabel(
   return null;
 }
 
-interface Avoid {
-  readonly left: number;
-  readonly top: number;
-  readonly right: number;
-  readonly bottom: number;
-}
-
-function cardAvoid(canvas: HTMLElement): Avoid | null {
-  const card = canvas.parentElement?.querySelector(".node-card");
-  if (!card) return null;
-  const wrap = canvas.getBoundingClientRect();
-  const box = card.getBoundingClientRect();
-  return {
-    left: box.left - wrap.left,
-    top: box.top - wrap.top,
-    right: box.right - wrap.left,
-    bottom: box.bottom - wrap.top,
-  };
-}
-
 function clampTooltipPos(
   px: number,
   py: number,
   wrapW: number,
   wrapH: number,
   tipEl: HTMLDivElement | null,
-  avoid: Avoid | null,
 ): Point {
   const tipW = tipEl?.offsetWidth ?? 220;
   const tipH = tipEl?.offsetHeight ?? 96;
@@ -157,19 +131,7 @@ function clampTooltipPos(
   if (tx + tipW > wrapW - margin) tx = px - tipW - gap;
   let ty = py + gap;
   if (ty + tipH > wrapH - margin) ty = py - tipH - gap;
-  const pos = { x: clampX(tx), y: clampY(ty) };
-  if (!avoid) return pos;
-  const hits = (x: number, y: number) =>
-    x < avoid.right && x + tipW > avoid.left && y < avoid.bottom && y + tipH > avoid.top;
-  if (!hits(pos.x, pos.y)) return pos;
-  const candidates = [
-    { x: clampX(px - tipW - gap), y: pos.y },
-    { x: pos.x, y: clampY(py - tipH - gap) },
-    { x: clampX(px - tipW - gap), y: clampY(py - tipH - gap) },
-    { x: clampX(avoid.left - tipW - margin), y: pos.y },
-    { x: clampX(avoid.right + margin), y: pos.y },
-  ];
-  return candidates.find((c) => !hits(c.x, c.y)) ?? pos;
+  return { x: clampX(tx), y: clampY(ty) };
 }
 
 function useAtlasPointer(options: {
@@ -388,14 +350,7 @@ function useAtlasPointer(options: {
     const px = event.clientX - rect.left;
     const py = event.clientY - rect.top;
     rawPointerRef.current = { x: px, y: py };
-    const pos = clampTooltipPos(
-      px,
-      py,
-      rect.width,
-      rect.height,
-      tooltipElRef.current,
-      cardAvoid(event.currentTarget),
-    );
+    const pos = clampTooltipPos(px, py, rect.width, rect.height, tooltipElRef.current);
     tooltipPosRef.current = pos;
     if (tooltipElRef.current) {
       tooltipElRef.current.style.transform = `translate3d(${pos.x}px, ${pos.y}px, 0)`;
@@ -586,15 +541,6 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
     graph.scene.bounds.height,
   ]);
 
-  const activateNode = useCallback(
-    (id: string, rect: Rect) => {
-      props.onSelectNode(id);
-      if (index.hullById.has(id)) camera.fitRect(rect);
-      else camera.centerOn(rect, CENTER_MIN_ZOOM);
-    },
-    [props.onSelectNode, index, camera.fitRect, camera.centerOn],
-  );
-
   useAtlasShortcuts({
     onTidy: () => {
       props.onTidy();
@@ -627,7 +573,7 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
     if (!tooltipKey || !tipEl || !canvas) return;
     const rect = canvas.getBoundingClientRect();
     const { x: px, y: py } = pointer.rawPointerRef.current;
-    const pos = clampTooltipPos(px, py, rect.width, rect.height, tipEl, cardAvoid(canvas));
+    const pos = clampTooltipPos(px, py, rect.width, rect.height, tipEl);
     pointer.tooltipPosRef.current = pos;
     tipEl.style.transform = `translate3d(${pos.x}px, ${pos.y}px, 0)`;
   }, [tooltipKey, pointer.tooltipElRef, pointer.rawPointerRef, pointer.tooltipPosRef]);
@@ -646,24 +592,6 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
     showTechnical: props.showTechnical,
     storyNodeIds: props.storyNodeIds,
   });
-
-  const handleDoubleClick = (event: React.MouseEvent<HTMLCanvasElement>) => {
-    const rect = event.currentTarget.getBoundingClientRect();
-    const labelHit = hitTestFolderLabel(
-      folderLabelsRef.current,
-      event.clientX - rect.left,
-      event.clientY - rect.top,
-    );
-    if (labelHit) {
-      activateNode(labelHit.id, labelHit.bounds);
-      return;
-    }
-    const view = camera.live.current;
-    const pt = toWorld(view, rect, event.clientX, event.clientY);
-    const hit = hitTestScene(graph, index, props.visibleEdges, pt, view.k);
-    if (hit?.kind !== "node") return;
-    activateNode(hit.node.id, hit.node.rect);
-  };
 
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the background pans and clears the selection
@@ -699,19 +627,12 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
         onPointerUp={pointer.onPointerUp}
         onPointerCancel={pointer.onPointerCancel}
         onPointerLeave={pointer.onPointerLeave}
-        onDoubleClick={handleDoubleClick}
       />
       {pointer.tooltipNode ? (
         (() => {
-          const breakdown = findingsIndex
-            ? issueBreakdownForNode(findingsIndex, pointer.tooltipNode)
-            : [];
-          const totalsLine =
-            findingsIndex && breakdown.length > 0
-              ? findingsLine(nodeTotals(findingsIndex, pointer.tooltipNode))
-              : null;
-          const visibleRows = breakdown.slice(0, 6);
-          const extraRows = breakdown.length - visibleRows.length;
+          const counts = findingsIndex
+            ? categoryCountsForNode(findingsIndex, pointer.tooltipNode)
+            : null;
           return (
             <div
               ref={pointer.tooltipElRef}
@@ -724,29 +645,8 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
               <div className="atlas-tooltip-title">{pointer.tooltipNode.title}</div>
               <div className="atlas-tooltip-meta">
                 <span>{canonicalKindLabel(pointer.tooltipNode.kind)}</span>
-                {totalsLine ? <span>{totalsLine}</span> : null}
-                {breakdown.length === 0 && pointer.tooltipNode.issues.size > 0 ? (
-                  <span className="atlas-tooltip-issue">
-                    {pointer.tooltipNode.issues.size}{" "}
-                    {pointer.tooltipNode.issues.size === 1 ? "issue" : "issues"}
-                  </span>
-                ) : null}
               </div>
-              {visibleRows.length > 0 ? (
-                <div className="atlas-tooltip-breakdown">
-                  {visibleRows.map((item) => (
-                    <div key={item.key} className="atlas-tooltip-row" data-issue={item.key}>
-                      <span className="atlas-tooltip-row-dot" aria-hidden="true" />
-                      <span>
-                        {item.count} {item.label}
-                      </span>
-                    </div>
-                  ))}
-                  {extraRows > 0 ? (
-                    <div className="atlas-tooltip-more">+{extraRows} more types</div>
-                  ) : null}
-                </div>
-              ) : null}
+              {counts ? <CategoryCountCard counts={counts} /> : null}
             </div>
           );
         })()
@@ -766,11 +666,13 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
               {index.nodeById.get(pointer.tooltipEdge.to)?.title ?? pointer.tooltipEdge.to}
             </span>
           </div>
+          {findingsIndex ? (
+            <CategoryCountCard counts={categoryCountsForEdge(findingsIndex, pointer.tooltipEdge)} />
+          ) : null}
         </div>
       ) : null}
       <CameraControls camera={camera} scene={graph.scene} frame={wrapRef} />
       <HelpBox section="atlas" />
-      {props.card ? <NodeCard frame={wrapRef} camera={camera} {...props.card} /> : null}
     </div>
   );
 }

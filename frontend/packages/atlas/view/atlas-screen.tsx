@@ -1,18 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { frameQueue } from "../../../shell/canvas/camera";
+import { frameQueue, type View } from "../../../shell/canvas/camera";
 import { isTextTarget } from "../../../shell/canvas/camera-input";
 import type { Rect } from "../../../shell/canvas/scene";
-import { unionOf } from "../../../shell/inspector/card-placement";
-import type { CardSpec } from "../../../shell/inspector/node-card";
 import { useEscapeLayer } from "../../../shell/layers/use-layers";
 import type { RouteBase } from "../../../shell/package";
 import { categoryByKey } from "../model/business-copy";
-import { panelCounts } from "../model/counts";
 import { buildFindingsIndex } from "../model/findings-index";
 import { type AtlasRoute, isAtlasRoute } from "../model/route";
 import type { AtlasSnapshot } from "../model/schema";
 import { buildIssueStories, type IssueStory } from "../model/tour";
-import { groupCounts, popTrail, pushTrail, type TrailEntry } from "../model/trail";
+import { containerFocusRect, SYMBOL_FOCUS_ZOOM } from "../scene/focus";
 import {
   buildGraphRenderIndex,
   type GraphRenderIndex,
@@ -31,7 +28,6 @@ import {
 import { useAtlas } from "../tabs/atlas-context";
 import { AtlasCanvas, type AtlasCanvasProbe } from "./atlas-canvas";
 import { AtlasHud } from "./atlas-hud";
-import { AtlasInspector } from "./atlas-inspector";
 import { AtlasStatePage } from "./atlas-state-page";
 
 const snapshotDerivedCache = new WeakMap<
@@ -124,12 +120,12 @@ function AtlasReady({
     tourIndex,
     setTourTotal,
     stepTour,
+    activeCommitSha,
   } = useAtlas();
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(route.node);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
-  const [detour, setDetour] = useState(false);
-  const [trail, setTrail] = useState<readonly TrailEntry[]>([]);
   const [tidyNonce, setTidyNonce] = useState(0);
+  const zoomedRef = useRef<{ readonly id: string; readonly view: View } | null>(null);
   const probe = useRef<AtlasCanvasProbe | null>(null);
   const layoutCacheRef = useRef<{
     repoId: string | null;
@@ -220,32 +216,22 @@ function AtlasReady({
     prevIndexRef.current = { sim, settledGraph, index: next };
     return next;
   }, [sim, settledGraph, graph, settled]);
-  const nodeTitles = useMemo(
-    () => new Map(settledGraph.nodes.map((n) => [n.id, n.title])),
-    [settledGraph.nodes],
-  );
-
   const focusRectFor = useCallback(
     (id: string) => {
+      const hull = index.hullById.get(id);
+      if (hull?.kind === "folder") {
+        probe.current?.fitRect(containerFocusRect(hull.bounds));
+        return;
+      }
       const target = index.nodeById.get(id);
       if (!target) return;
-      if (index.hullById.has(id)) {
-        const r = target.rect;
-        const pad = Math.max(420, Math.max(r.width, r.height) * 1.25);
-        probe.current?.fitRect({
-          x: r.x - pad,
-          y: r.y - pad,
-          width: r.width + pad * 2,
-          height: r.height + pad * 2,
-        });
-      } else {
-        probe.current?.centerOn(target.rect, 0.45);
-      }
+      probe.current?.centerOn(target.rect, SYMBOL_FOCUS_ZOOM);
     },
     [index],
   );
 
   useEffect(() => {
+    zoomedRef.current = null;
     setSelectedNodeId(route.node);
     setSelectedEdgeId(null);
     if (!route.node) return;
@@ -274,8 +260,6 @@ function AtlasReady({
     for (const e of visibleEdges) map.set(e.id, e);
     return map;
   }, [graph.depEdges, visibleEdges]);
-  const activeEdge = selectedEdgeId ? (edgeById.get(selectedEdgeId) ?? null) : null;
-
   const stories = useMemo(
     () => buildIssueStories(snapshot, settledGraph, activeIssues, ""),
     [snapshot, settledGraph, activeIssues],
@@ -350,8 +334,7 @@ function AtlasReady({
     const key = `${activeStory.id}:${tourIndex}`;
     if (lastFramedRef.current === key) return;
     lastFramedRef.current = key;
-    setDetour(false);
-    setTrail([]);
+    zoomedRef.current = null;
     const firstVisible =
       activeStory.nodeIds.find((id) => index.nodeById.has(id)) ?? activeStory.nodeIds[0] ?? null;
     setSelectedNodeId(firstVisible);
@@ -361,6 +344,7 @@ function AtlasReady({
 
   useEffect(() => {
     if (!activeOverview) return;
+    zoomedRef.current = null;
     setSelectedNodeId(null);
     setSelectedEdgeId(null);
     probe.current?.fit();
@@ -383,37 +367,19 @@ function AtlasReady({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [tourActive, activeOverview, stories.length, stepTour]);
 
-  const rememberHere = () =>
-    setTrail((prev) =>
-      pushTrail(prev, {
-        nodeId: selectedNodeId,
-        edgeId: selectedEdgeId,
-        detour,
-        view: probe.current?.getView() ?? null,
-      }),
-    );
-  const focusNode = (id: string) => {
-    rememberHere();
-    setDetour(true);
-    setSelectedNodeId(id);
-    setSelectedEdgeId(null);
-    focusRectFor(id);
-  };
-  const goBack = () => {
-    const { entry, rest } = popTrail(trail);
-    if (!entry) return;
-    setTrail(rest);
-    setDetour(entry.detour);
-    setSelectedNodeId(entry.nodeId);
-    setSelectedEdgeId(entry.edgeId);
-    if (entry.view) probe.current?.setView(entry.view);
-  };
-
   const activeCategoryLabel = activeCategory ? categoryByKey(activeCategory).title : null;
   const layoutKey = `${repoId}:${tidyNonce}`;
+  useEffect(() => {
+    void activeCommitSha;
+    zoomedRef.current = null;
+    clearCategory();
+    clearOverview();
+    setSelectedNodeId(null);
+    setSelectedEdgeId(null);
+  }, [activeCommitSha, clearCategory, clearOverview]);
+
   const clearSelection = () => {
-    setDetour(false);
-    setTrail([]);
+    zoomedRef.current = null;
     clearCategory();
     clearOverview();
     setSelectedNodeId(null);
@@ -429,76 +395,30 @@ function AtlasReady({
   };
   useEscapeLayer("tour", !tourActive && activeOverview !== null ? closeTour : null);
 
-  const cardStory = detour ? null : activeStory;
-  const cardId = cardStory
-    ? `story:${cardStory.id}:${tourIndex}`
-    : activeNode
-      ? `node:${activeNode.id}`
-      : activeEdge
-        ? `edge:${activeEdge.id}`
-        : activeOverview
-          ? `overview:${activeOverview}`
-          : null;
-  const cardTarget = useMemo((): Rect | null => {
-    const rectOf = (id: string, folder: boolean): Rect[] => {
-      const node = index.nodeById.get(id);
-      if (!node) return [];
-      return [(folder ? index.hullById.get(id)?.bounds : undefined) ?? node.rect];
-    };
-    if (cardStory) {
-      return unionOf(
-        cardStory.nodeIds.flatMap((id) => rectOf(id, cardStory.frameKind === "folder")),
-      );
-    }
-    if (activeNode) return unionOf(rectOf(activeNode.id, true));
-    if (activeEdge)
-      return unionOf([...rectOf(activeEdge.from, false), ...rectOf(activeEdge.to, false)]);
-    return null;
-  }, [cardStory, activeNode, activeEdge, index]);
-  const focusItem = (item: { readonly nodeIds?: readonly string[] | undefined }) => {
-    const id = item.nodeIds?.find((nodeId) => index.nodeById.has(nodeId));
-    if (id) focusNode(id);
-  };
-  const closeCard = () => {
-    setDetour(false);
-    setTrail([]);
+  const selectNode = (id: string) => {
     clearCategory();
     clearOverview();
-    setSelectedNodeId(null);
+    setSelectedNodeId(id);
     setSelectedEdgeId(null);
-  };
-  const card: CardSpec | null = cardId
-    ? {
-        id: cardId,
-        target: cardTarget,
-        onClose: closeCard,
-        onBack: trail.length > 0 ? goBack : undefined,
-        children: (
-          <AtlasInspector
-            snapshot={snapshot}
-            findingsIndex={findingsIndex}
-            activeIssues={activeIssues}
-            activeStory={cardStory}
-            activeOverview={activeOverview}
-            node={activeNode}
-            edge={activeEdge}
-            nodeTitles={nodeTitles}
-            onFocusNode={focusNode}
-            onFocusItem={focusItem}
-            counts={groupCounts(
-              stories,
-              activeCategory ? panelCounts(findingsIndex).categories[activeCategory] : undefined,
-            )}
-            stepLabel={
-              cardStory && stories.length > 0
-                ? `Group ${(tourIndex % stories.length) + 1} of ${stories.length}`
-                : null
-            }
-            onClose={closeCard}
-          />
-        ),
+    const hull = index.hullById.get(id);
+    const zoom = zoomedRef.current;
+    if (hull?.kind === "folder") {
+      if (zoom?.id === id) {
+        probe.current?.setView(zoom.view);
+        zoomedRef.current = null;
+        return;
       }
-    : null;
+      const view = probe.current?.getView();
+      if (!view) return;
+      zoomedRef.current = { id, view };
+      probe.current?.fitRect(containerFocusRect(hull.bounds));
+      return;
+    }
+    zoomedRef.current = null;
+    const target = index.nodeById.get(id);
+    if (!target) return;
+    probe.current?.centerOn(target.rect, SYMBOL_FOCUS_ZOOM);
+  };
 
   return (
     <div className="editor atlas-stage">
@@ -524,20 +444,11 @@ function AtlasReady({
         activeIssues={activeIssues}
         showTechnical
         storyNodeIds={storyNodeIds}
-        card={card}
         onWakePhysics={wakePhysics}
         onTidy={() => setTidyNonce((n) => n + 1)}
-        onSelectNode={(id) => {
-          setDetour(false);
-          setTrail([]);
-          clearCategory();
-          clearOverview();
-          setSelectedNodeId(id);
-          setSelectedEdgeId(null);
-        }}
+        onSelectNode={selectNode}
         onSelectEdge={(id) => {
-          setDetour(false);
-          setTrail([]);
+          zoomedRef.current = null;
           clearCategory();
           clearOverview();
           setSelectedEdgeId(id);

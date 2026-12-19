@@ -146,3 +146,18 @@
 @layer surfaces {
   .atlas-pane-head .atlas-switcher { flex: 1; min-width: 0; }
 }
+
+@layer surfaces {
+  .atlas-card-categories {
+    gap: 2px;
+  }
+
+  .atlas-card-categories .atlas-nav-row {
+    cursor: default;
+  }
+
+  .atlas-card-categories .atlas-nav-row:hover {
+    background: transparent;
+    color: var(--text-2);
+  }
+}

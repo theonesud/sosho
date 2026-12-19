@@ -33,6 +33,11 @@ function folderBucket(filePath: string): string {
   return filePath;
 }
 
+function areaName(bucket: string): string {
+  const parts = bucket.split("/").filter(Boolean);
+  return parts[parts.length - 1] ?? bucket;
+}
+
 function appendUserRiskEntries(
   snapshot: AtlasSnapshot,
   graph: AtlasGraph | null,
@@ -50,7 +55,7 @@ function appendUserRiskEntries(
     entries.push({
       groupKey: `area:${bucket}`,
       singleTitle: `Broken action in ${area}`,
-      areaTitle: bucket,
+      areaTitle: areaName(bucket),
       whatIsWrong: `The ${area} area calls a server action that does not exist.`,
       nodeIds: [d.file],
       edgeId: null,
@@ -89,7 +94,7 @@ function appendUserRiskEntries(
     entries.push({
       groupKey: connGroupKey(feBucket, beBucket),
       singleTitle: `Data mismatch: ${feArea} and ${beArea}`,
-      areaTitle: `${feBucket} & ${beBucket}`,
+      areaTitle: `${areaName(feBucket)} & ${areaName(beBucket)}`,
       whatIsWrong: `The ${feArea} screen and ${beArea} service disagree on required data fields.`,
       nodeIds: [t.f_file, t.b_file],
       edgeId: findEdgeId(graph, "api_drift", t.f_file, t.b_file),
@@ -128,7 +133,7 @@ function appendUserRiskEntries(
     entries.push({
       groupKey: `area:${bucket}`,
       singleTitle: `Exposed secret in ${area}`,
-      areaTitle: bucket,
+      areaTitle: areaName(bucket),
       whatIsWrong: `The ${area} area exposes a private secret setting to browser code.`,
       nodeIds: [e.file],
       edgeId: null,
@@ -156,7 +161,7 @@ function appendUserRiskEntries(
     entries.push({
       groupKey: `area:${bucket}`,
       singleTitle: `${issueLabel(s.rule)} in ${area}`,
-      areaTitle: bucket,
+      areaTitle: areaName(bucket),
       whatIsWrong: `${area} has a ${issueLabel(s.rule).toLowerCase()} (${s.detail}).`,
       nodeIds: [s.file],
       edgeId: null,
@@ -184,7 +189,7 @@ function appendUserRiskEntries(
     entries.push({
       groupKey: `area:${bucket}`,
       singleTitle: `Live error in ${area}`,
-      areaTitle: bucket,
+      areaTitle: areaName(bucket),
       whatIsWrong: `${area} reported ${pe.count} production errors: ${pe.message}.`,
       nodeIds: [pe.file],
       edgeId: null,
@@ -230,7 +235,7 @@ function appendStructureEntries(
     entries.push({
       groupKey: connGroupKey(srcBucket, dstBucket),
       singleTitle: `Layer breach: ${srcArea} to ${dstArea}`,
-      areaTitle: `${srcBucket} & ${dstBucket}`,
+      areaTitle: `${areaName(srcBucket)} & ${areaName(dstBucket)}`,
       whatIsWrong: `${srcArea} reaches directly into ${dstArea} across a forbidden boundary.`,
       nodeIds: [a.src, a.dst],
       edgeId: findEdgeId(graph, "violation", a.src, a.dst),
@@ -304,7 +309,7 @@ function appendCoreAndWasteEntries(
     entries.push({
       groupKey: `area:${bucket}`,
       singleTitle: `Oversized core in ${area}`,
-      areaTitle: bucket,
+      areaTitle: areaName(bucket),
       whatIsWrong: `${area} has grown too large and carries too many connections across the app.`,
       nodeIds: [mod.path],
       edgeId: null,
@@ -339,7 +344,7 @@ function appendCoreAndWasteEntries(
     entries.push({
       groupKey: `area:${bucket}`,
       singleTitle: `Fragile hotspot in ${area}`,
-      areaTitle: bucket,
+      areaTitle: areaName(bucket),
       whatIsWrong: `${area} changes often and has low automated test coverage.`,
       nodeIds: [h.path],
       edgeId: null,
@@ -377,7 +382,7 @@ function appendCoreAndWasteEntries(
     entries.push({
       groupKey: sameBucket ? `area:${aBucket}` : connGroupKey(aBucket, bBucket),
       singleTitle: `Copied logic: ${aArea} and ${bArea}`,
-      areaTitle: sameBucket ? aBucket : `${aBucket} & ${bBucket}`,
+      areaTitle: sameBucket ? areaName(aBucket) : `${areaName(aBucket)} & ${areaName(bBucket)}`,
       whatIsWrong: `${aArea} and ${bArea} repeat the same logic block.`,
       nodeIds: sameFile ? [d.file_a] : [d.file_a, d.file_b],
       edgeId: `dup:${d.clone_id}`,
@@ -415,7 +420,7 @@ function appendCoreAndWasteEntries(
     entries.push({
       groupKey: `area:${bucket}`,
       singleTitle: `Unused endpoint in ${area}`,
-      areaTitle: bucket,
+      areaTitle: areaName(bucket),
       whatIsWrong: `${area} exposes a server route that no screen calls.`,
       nodeIds: [d.file],
       edgeId: null,
@@ -447,7 +452,7 @@ function appendCoreAndWasteEntries(
     entries.push({
       groupKey: `area:${bucket}`,
       singleTitle: `${issueLabel(p.rule)} in ${area}`,
-      areaTitle: bucket,
+      areaTitle: areaName(bucket),
       whatIsWrong: `${area} has a performance or size issue: ${p.detail}.`,
       nodeIds: [p.file],
       edgeId: null,
@@ -475,7 +480,7 @@ function appendCoreAndWasteEntries(
     entries.push({
       groupKey: `area:${bucket}`,
       singleTitle: `${issueLabel(a.rule)} in ${area}`,
-      areaTitle: bucket,
+      areaTitle: areaName(bucket),
       whatIsWrong: `${area} has an accessibility gap: ${a.detail}.`,
       nodeIds: [a.file],
       edgeId: null,
@@ -513,12 +518,15 @@ function collectRawEntries(
     if (entry.nodeIds.length === 0 || entry.nodeIds.some((id) => mappedPaths.has(id))) {
       return entry;
     }
-    const label = `Off-map ${ISSUE_BUSINESS_META[entry.item.issueKey].label.toLowerCase()}`;
+    const label = ISSUE_BUSINESS_META[entry.item.issueKey].label;
     return {
       ...entry,
       groupKey: `offmap:${entry.item.issueKey}`,
       singleTitle: label,
       areaTitle: label,
+      frameKind: "file",
+      nodeIds: [],
+      edgeId: null,
     };
   });
 }
