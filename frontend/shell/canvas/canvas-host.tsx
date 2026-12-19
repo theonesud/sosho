@@ -214,6 +214,10 @@ export function CanvasHost(props: CanvasHostProps) {
     // biome-ignore lint/a11y/useKeyWithClickEvents: the shell Escape stack clears the selection
     <div
       className="canvas"
+      style={{
+        backgroundSize: `calc(var(--canvas-grid-size) * ${camera.view.k}) calc(var(--canvas-grid-size) * ${camera.view.k})`,
+        backgroundPosition: `${camera.view.x}px ${camera.view.y}px`,
+      }}
       data-press="none"
       ref={frame}
       data-dragging={wire.dragging ? "" : undefined}

@@ -5,8 +5,8 @@
     overflow: hidden;
     cursor: default;
     background-color: transparent;
-    background-image: radial-gradient(oklch(1 0 0 / 0.08) 1px, transparent 1px);
-    background-size: 28px 28px;
+    background-image: radial-gradient(var(--canvas-grid-dot) 1px, transparent 1px);
+    background-size: var(--canvas-grid-size) var(--canvas-grid-size);
     touch-action: none;
     &[data-dragging] { cursor: crosshair; }
     &[data-panning] { cursor: grabbing; }

@@ -16,7 +16,7 @@ import type {
   AtlasIssueKey,
   AtlasZoomScale,
 } from "../scene/types";
-import { type AbyssBackdropCache, drawAbyssParticles } from "./atlas-abyss-bg";
+import { drawAbyssParticles } from "./atlas-abyss-bg";
 import { getHullPath, type LabelLayerCache, type StaticSceneCache } from "./atlas-canvas-cache";
 import { drawScreenLabels, type PlacedFolderLabel } from "./atlas-canvas-labels";
 import { LARGE_GRAPH_HULL_THRESHOLD } from "./atlas-canvas-perf";
@@ -86,7 +86,6 @@ export interface DrawState {
   readonly waves?: readonly ActiveFluidWave[] | undefined;
   readonly staticCache?: StaticSceneCache | undefined;
   readonly labelCache?: LabelLayerCache<PlacedFolderLabel> | undefined;
-  readonly abyssBg?: AbyssBackdropCache | undefined;
   readonly cacheKey?: string | undefined;
   readonly labelCacheKey?: string | undefined;
   readonly cameraMoving?: boolean | undefined;
@@ -691,9 +690,6 @@ function paintAbyssBackdrop(
   width: number,
   height: number,
 ): void {
-  if (state.abyssBg) {
-    state.abyssBg.draw(ctx, width, height);
-  }
   drawAbyssParticles(ctx, view, width, height, state.motionTime);
 }
 

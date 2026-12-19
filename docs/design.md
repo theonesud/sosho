@@ -2,7 +2,7 @@
 name: Sosho
 description: Dark local workbench for AI workflows
 colors:
-  canvas-bg: "oklch(0.145 0.006 260)"
+  stage-core: "#091b27"
   surface-1: "oklch(0.18 0.007 260)"
   surface-2: "oklch(0.215 0.008 260)"
   surface-3: "oklch(0.265 0.009 260)"
@@ -104,7 +104,7 @@ components:
 
 <!-- impeccable:design-map -->
 Name: Sosho
-Colors: canvas-bg oklch(0.145 0.006 260), surface-1 oklch(0.18 0.007 260), surface-2 oklch(0.215 0.008 260), surface-3 oklch(0.265 0.009 260), float-glass oklch(0.22 0.009 260 / 0.78), recess oklch(0.08 0.006 260 / 0.45) (+13 more in the frontmatter)
+Colors: stage-core #091b27, surface-1 oklch(0.18 0.007 260), surface-2 oklch(0.215 0.008 260), surface-3 oklch(0.265 0.009 260), float-glass oklch(0.22 0.009 260 / 0.78), recess oklch(0.08 0.006 260 / 0.45) (+13 more in the frontmatter)
 Fonts: Inter Variable (title, body, label); JetBrains Mono Variable (mono, port); Source Serif 4 Variable (prose)
 Spacing: xs 0.25rem, sm 0.5rem, md 0.75rem, lg 1rem, xl 1.5rem
 Radius: sm 0.375rem, md 0.625rem, lg 0.75rem, full 999px
@@ -112,6 +112,7 @@ North Star: "The Quiet Workbench".
 Elevation:
 - The Flat-By-Default Rule: Static cards, list containers, and table rows stay flat with 1px borders and zero drop shadows.
 - The Specular Edge Rule: Apply a 1px top inner highlight (inset 0 1px 0 oklch(1 0 0 / 0.07)) on node cards and floating glass surfaces so planes separate cleanly without heavy borders.
+- The Stage Rule: One Atlas-style stage sits behind all sections. It is a radial gradient from stage-core #091b27 to #06131c to #03080e, with a soft teal glow. The canvas is see-through. The workflow canvas adds a faint dot grid that follows pan and zoom.
 - The Floating Glass Rule: Apply backdrop-filter: blur(20px) saturate(1.3) and --shadow-float only to floating layers: the rail, the side panel, the top and bottom bars, node cards that float near a node, popups, and dialogs. [shell-ux.md](shell-ux.md) sets the place of each layer.
 - The Concentric Radius Rule: Set outerRadius = innerRadius + padding.
 - The Box-Model Border Rule: Reserve explicit vertical border thickness in every fixed-height bordered container (2px for 1px borders, 4px for 2px frame borders).

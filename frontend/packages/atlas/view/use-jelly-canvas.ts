@@ -2,7 +2,6 @@ import { type RefObject, useCallback, useEffect, useRef } from "react";
 import { frameQueue, type View } from "../../../shell/canvas/camera";
 import type { Rect } from "../../../shell/canvas/scene";
 import { ROOT_ID } from "../scene/layout";
-import { AbyssBackdropCache } from "./atlas-abyss-bg";
 import { LabelLayerCache, StaticSceneCache } from "./atlas-canvas-cache";
 import {
   type ActiveFluidWave,
@@ -150,8 +149,6 @@ export function useJellyCanvas(
   if (!staticCacheRef.current) staticCacheRef.current = new StaticSceneCache();
   const labelCacheRef = useRef<LabelLayerCache<PlacedFolderLabel> | null>(null);
   if (!labelCacheRef.current) labelCacheRef.current = new LabelLayerCache<PlacedFolderLabel>();
-  const abyssBgRef = useRef<AbyssBackdropCache | null>(null);
-  if (!abyssBgRef.current) abyssBgRef.current = new AbyssBackdropCache();
   const cameraMovingRef = useRef(false);
   const settleTimerRef = useRef<number | null>(null);
   const frameTimerRef = useRef<number | null>(null);
@@ -228,7 +225,6 @@ export function useJellyCanvas(
           ? (staticCacheRef.current ?? undefined)
           : undefined,
         labelCache: labelCacheRef.current ?? undefined,
-        abyssBg: abyssBgRef.current ?? undefined,
         cacheKey: worldKey,
         labelCacheKey: `${buildLabelCacheKey(worldKey, st)}:${obstacleKey}`,
         cameraMoving: cameraMovingRef.current,

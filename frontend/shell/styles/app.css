@@ -27,7 +27,7 @@
 
   .page-note { padding: var(--space-6); color: var(--text-3); }
 
-  .editor { position: absolute; inset: 0; overflow: hidden; background: var(--bg); }
+  .editor { position: absolute; inset: 0; overflow: hidden; }
 
   .panel {
     flex: 1;

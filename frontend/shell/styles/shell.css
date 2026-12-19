@@ -517,10 +517,8 @@
     pointer-events: none;
     overflow: hidden;
     background:
-      radial-gradient(1200px 700px at 18% 18%, oklch(0.28 0.05 255 / 0.42), transparent 68%),
-      radial-gradient(900px 600px at 78% 72%, oklch(0.24 0.06 220 / 0.28), transparent 70%),
-      radial-gradient(700px 500px at 72% 18%, oklch(0.3 0.04 290 / 0.16), transparent 72%),
-      linear-gradient(180deg, oklch(0.16 0.012 258) 0%, oklch(0.125 0.01 255) 45%, oklch(0.1 0.008 250) 100%);
+      radial-gradient(ellipse at 65% 62%, var(--stage-glow), transparent 55%),
+      radial-gradient(ellipse at 48% 42%, var(--stage-core) 0%, var(--stage-mid) 55%, var(--stage-edge) 100%);
   }
 
   .workspace-stage::before {
@@ -533,15 +531,6 @@
       radial-gradient(circle at 46% 82%, oklch(1 0 0 / 0.02) 0 1px, transparent 1px);
     background-size: 240px 240px, 320px 320px, 280px 280px;
     opacity: 0.45;
-  }
-
-  .workspace-stage::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background:
-      radial-gradient(ellipse 70% 45% at 50% -5%, oklch(0.72 0.1 250 / 0.12), transparent 72%),
-      radial-gradient(ellipse 45% 35% at 85% 90%, oklch(0.65 0.12 200 / 0.08), transparent 75%);
   }
 
   .click-glow-layer {

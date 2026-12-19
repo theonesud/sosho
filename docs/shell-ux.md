@@ -11,7 +11,7 @@ The canvas fills the full screen. All other parts float on top of the canvas.
 - The shell owns the frame: the rail, the side panel, the zones, the camera, the cards, the tours, the shortcuts, the notifications, and the settings.
 - A section supplies only its content. Workflows and Atlas are sections today. More sections come later.
 - A shell part never moves or resizes the canvas.
-- A soft gradient stage sits behind all sections.
+- One Atlas-style stage sits behind all sections. It is a deep teal-navy gradient with a soft teal glow. The workflow canvas adds a dot grid on the stage.
 - A click on the canvas shows a short soft glow at the click point. The glow does not show when the system requests reduced motion.
 
 Why: Each section shows different nodes on the same canvas. One frame keeps the controls in the same place in all sections.
