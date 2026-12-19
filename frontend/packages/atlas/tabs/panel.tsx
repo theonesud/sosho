@@ -81,7 +81,6 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
   const panel = useMemo(() => (snapshot ? panelCountsFor(snapshot) : null), [snapshot]);
   const counts = panel?.categories ?? null;
   const overviewCounts = panel?.overview ?? null;
-  const severities = panel;
   const currentRepoId = activeRepoId ?? repos[0]?.id ?? "";
   const currentRepo = repos.find((r) => r.id === currentRepoId) ?? repos[0] ?? null;
   const repoMeta = currentRepo
@@ -168,19 +167,7 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
                 </p>
               ) : null}
             </div>
-            <div className="atlas-section-label">
-              Health
-              {severities ? (
-                <span className="atlas-health-counts">
-                  <span className="atlas-badge-count" data-tone="danger">
-                    {severities.errors} {severities.errors === 1 ? "error" : "errors"}
-                  </span>
-                  <span className="atlas-badge-count" data-tone="warning">
-                    {severities.warnings} {severities.warnings === 1 ? "warning" : "warnings"}
-                  </span>
-                </span>
-              ) : null}
-            </div>
+            <div className="atlas-section-label">Health</div>
             <div className="atlas-view-list">
               {healthRows.map((row) => {
                 const isActive = activeOverview === row.key;

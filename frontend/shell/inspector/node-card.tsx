@@ -9,7 +9,6 @@ export interface CardSpec {
   readonly id: string;
   readonly target: Rect | null;
   readonly onClose: () => void;
-  readonly onFrame?: (() => void) | undefined;
   readonly onBack?: (() => void) | undefined;
   readonly children: ReactNode;
 }
@@ -84,35 +83,16 @@ function useSmallPlacement(
 }
 
 export function NodeCard(props: Props) {
-  const { onClose, onBack, onFrame, camera, target, children } = props;
+  const { onClose, onBack, children } = props;
   const card = useRef<HTMLDivElement>(null);
   const bounds = useRef<HTMLDivElement>(null);
   useSmallPlacement(card, bounds, props);
   useEscapeLayer("card", onClose);
-  const frame = () => {
-    if (onFrame) {
-      onFrame();
-      return;
-    }
-    if (!target) {
-      camera.fit();
-      return;
-    }
-    const pad = Math.max(120, Math.max(target.width, target.height) * 0.5);
-    camera.fitRect({
-      x: target.x - pad,
-      y: target.y - pad,
-      width: target.width + pad * 2,
-      height: target.height + pad * 2,
-    });
-  };
   return (
     <div className="node-card-layer">
       <div className="node-card-bounds" ref={bounds} aria-hidden="true" />
       <div className="node-card" ref={card} tabIndex={-1} data-no-pan="" data-float-card="">
-        <CardSlotContext.Provider value={{ frame, back: onBack }}>
-          {children}
-        </CardSlotContext.Provider>
+        <CardSlotContext.Provider value={{ back: onBack }}>{children}</CardSlotContext.Provider>
       </div>
     </div>
   );

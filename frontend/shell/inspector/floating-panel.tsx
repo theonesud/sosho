@@ -29,7 +29,6 @@ export function FloatingPanel({
           <div className="panel-badge-slot">{badge}</div>
           <div className="panel-actions">
             {slot?.back ? <IconTip icon="back" label="Back" onClick={slot.back} /> : null}
-            {slot ? <IconTip icon="map" label="Frame on map" onClick={slot.frame} /> : null}
             {actions}
             <IconTip icon="x" label="Close card" onClick={onClose} />
           </div>

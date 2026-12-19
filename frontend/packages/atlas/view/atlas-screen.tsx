@@ -459,23 +459,6 @@ function AtlasReady({
     const id = item.nodeIds?.find((nodeId) => index.nodeById.has(nodeId));
     if (id) focusNode(id);
   };
-  const frameCard = () => {
-    if (!cardStory && activeNode) {
-      focusRectFor(activeNode.id);
-      return;
-    }
-    if (!cardTarget) {
-      probe.current?.fit();
-      return;
-    }
-    const pad = Math.max(120, Math.max(cardTarget.width, cardTarget.height) * 0.5);
-    probe.current?.fitRect({
-      x: cardTarget.x - pad,
-      y: cardTarget.y - pad,
-      width: cardTarget.width + pad * 2,
-      height: cardTarget.height + pad * 2,
-    });
-  };
   const closeCard = () => {
     setDetour(false);
     setTrail([]);
@@ -489,7 +472,6 @@ function AtlasReady({
         id: cardId,
         target: cardTarget,
         onClose: closeCard,
-        onFrame: frameCard,
         onBack: trail.length > 0 ? goBack : undefined,
         children: (
           <AtlasInspector

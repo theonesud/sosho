@@ -1,7 +1,6 @@
 import { createContext, useContext } from "react";
 
 export interface CardSlot {
-  readonly frame: () => void;
   readonly back: (() => void) | undefined;
 }
 
