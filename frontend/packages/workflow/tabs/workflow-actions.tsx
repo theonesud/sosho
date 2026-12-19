@@ -8,7 +8,7 @@ import {
 } from "@ui-sdk/react/alert-dialog";
 import { Button } from "@ui-sdk/react/button";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
-import { useState } from "react";
+import { type Ref, useState } from "react";
 import { Icon } from "../../../shell/ui/primitives";
 import {
   askDelete,
@@ -55,6 +55,32 @@ export function RowMenu({ label, items, onAction }: RowMenuProps) {
             {item.label}
           </MenuItem>
         ))}
+      </MenuContent>
+    </Menu>
+  );
+}
+
+interface NewMenuProps {
+  readonly busy: boolean;
+  readonly buttonRef: Ref<HTMLButtonElement>;
+  readonly onNew: () => void;
+  readonly onImport: () => void;
+}
+
+export function NewMenu({ busy, buttonRef, onNew, onImport }: NewMenuProps) {
+  return (
+    <Menu onAction={(value) => (value === "import" ? onImport() : onNew())}>
+      <MenuTrigger
+        render={
+          <Button ref={buttonRef} data-variant="secondary" className="wp-new" disabled={busy} />
+        }
+      >
+        <Icon name="plus" />
+        New
+      </MenuTrigger>
+      <MenuContent>
+        <MenuItem value="new">New workflow</MenuItem>
+        <MenuItem value="import">Import</MenuItem>
       </MenuContent>
     </Menu>
   );
