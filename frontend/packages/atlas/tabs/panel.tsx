@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { navigate, useRoute } from "../../../shell/frame/router";
+import { IconTip } from "../../../shell/ui/primitives";
 import { BUSINESS_GROUPS, OVERVIEW_GROUPS } from "../model/business-copy";
 import { buildFixFirst } from "../model/fix-first";
 import { isAtlasRoute } from "../model/route";
 import { formatRelativeTime } from "../model/snapshot-diff";
 import {
   countOverviewIssues,
+  countTourSeverities,
   countTourStopsByCategory,
   formatTourPromptForAgent,
 } from "../model/tour";
@@ -33,6 +35,11 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
     selectCategory,
     activeOverview,
     selectOverview,
+    hoverCategory,
+    hoverOverview,
+    refresh,
+    refreshing,
+    switchingCommit,
   } = useAtlas();
   const [copied, setCopied] = useState(false);
   const [searchText, setSearchText] = useState(commitQuery);
@@ -81,6 +88,7 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
     () => (snapshot ? countOverviewIssues(snapshot) : null),
     [snapshot],
   );
+  const severities = useMemo(() => (snapshot ? countTourSeverities(snapshot) : null), [snapshot]);
   const currentRepoId = activeRepoId ?? repos[0]?.id ?? "";
   const currentRepo = repos.find((r) => r.id === currentRepoId) ?? repos[0] ?? null;
   const repoMeta = currentRepo
@@ -116,7 +124,20 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
 
   return (
     <div className="atlas-pane">
-      <RepoSwitcher />
+      <div className="atlas-pane-head">
+        <RepoSwitcher />
+        {switchingCommit ? (
+          <span className="atlas-pill" data-tone="info" role="status">
+            Loading
+          </span>
+        ) : null}
+        <IconTip
+          icon="refresh"
+          label={refreshing ? "Scanning" : "Scan again"}
+          disabled={refreshing}
+          onClick={refresh}
+        />
+      </div>
       {fixFirst && healthRows ? (
         <>
           <div className="atlas-panel-scroll">
@@ -132,7 +153,12 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
                     aria-pressed={isActive}
                     data-active={isActive ? "" : undefined}
                     data-accent={row.key}
+                    title={`${row.count} ${row.count === 1 ? "group" : "groups"}`}
                     onClick={() => selectCategory(row.key)}
+                    onMouseEnter={() => hoverCategory(row.key)}
+                    onMouseLeave={() => hoverCategory(null)}
+                    onFocus={() => hoverCategory(row.key)}
+                    onBlur={() => hoverCategory(null)}
                   >
                     <span className="atlas-dot" data-accent={row.key} aria-hidden="true" />
                     <span className="atlas-unit-name">{row.title}</span>
@@ -149,7 +175,19 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
                 </p>
               ) : null}
             </div>
-            <div className="atlas-section-label">Health</div>
+            <div className="atlas-section-label">
+              Health
+              {severities ? (
+                <span className="atlas-health-counts">
+                  <span className="atlas-badge-count" data-tone="danger">
+                    {severities.errors} {severities.errors === 1 ? "error" : "errors"}
+                  </span>
+                  <span className="atlas-badge-count" data-tone="warning">
+                    {severities.warnings} {severities.warnings === 1 ? "warning" : "warnings"}
+                  </span>
+                </span>
+              ) : null}
+            </div>
             <div className="atlas-view-list">
               {healthRows.map((row) => {
                 const isActive = activeOverview === row.key;
@@ -162,6 +200,10 @@ export function AtlasPane({ active }: { readonly active: boolean }) {
                     data-active={isActive ? "" : undefined}
                     data-accent={row.key}
                     onClick={() => selectOverview(row.key)}
+                    onMouseEnter={() => hoverOverview(row.key)}
+                    onMouseLeave={() => hoverOverview(null)}
+                    onFocus={() => hoverOverview(row.key)}
+                    onBlur={() => hoverOverview(null)}
                   >
                     <span className="atlas-dot" data-accent={row.key} aria-hidden="true" />
                     <span className="atlas-unit-name">{row.title}</span>

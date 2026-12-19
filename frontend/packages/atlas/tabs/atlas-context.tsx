@@ -67,6 +67,9 @@ interface AtlasContextValue {
   readonly activeCategory: BusinessGroupKey | null;
   readonly activeOverview: OverviewGroupKey | null;
   readonly activeIssues: ReadonlySet<AtlasIssueKey>;
+  readonly hoverIssues: ReadonlySet<AtlasIssueKey>;
+  readonly hoverCategory: (key: BusinessGroupKey | null) => void;
+  readonly hoverOverview: (key: OverviewGroupKey | null) => void;
   readonly selectCategory: (key: BusinessGroupKey) => void;
   readonly selectOverview: (key: OverviewGroupKey) => void;
   readonly clearCategory: () => void;
@@ -264,6 +267,25 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
       activeCategory ? issueKeysForCategory(activeCategory) : issueKeysForOverview(activeOverview),
     [activeCategory, activeOverview],
   );
+  const [hover, setHover] = useState<
+    | { readonly kind: "category"; readonly key: BusinessGroupKey }
+    | { readonly kind: "overview"; readonly key: OverviewGroupKey }
+    | null
+  >(null);
+  const hoverIssues = useMemo(() => {
+    if (hover === null) return new Set<AtlasIssueKey>();
+    return hover.kind === "category"
+      ? issueKeysForCategory(hover.key)
+      : issueKeysForOverview(hover.key);
+  }, [hover]);
+  const hoverCategory = useCallback(
+    (key: BusinessGroupKey | null) => setHover(key ? { kind: "category", key } : null),
+    [],
+  );
+  const hoverOverview = useCallback(
+    (key: OverviewGroupKey | null) => setHover(key ? { kind: "overview", key } : null),
+    [],
+  );
   const tourActive = activeCategory !== null;
   const page = useMemo(
     () =>
@@ -446,6 +468,9 @@ export function AtlasProvider({ children }: { readonly children: ReactNode }) {
         selectOverview,
         clearCategory,
         clearOverview,
+        hoverIssues,
+        hoverCategory,
+        hoverOverview,
         tourActive,
         tourIndex,
         tourTotal,

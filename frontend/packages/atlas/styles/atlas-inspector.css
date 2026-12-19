@@ -121,3 +121,30 @@
     align-self: center;
   }
 }
+
+@layer surfaces {
+  .atlas-finding-hit {
+    display: grid;
+    gap: var(--space-1);
+    box-sizing: border-box;
+    width: calc(100% + var(--space-2) * 2);
+    margin-inline: calc(var(--space-2) * -1);
+    padding: var(--space-1) var(--space-2);
+    border: 0;
+    border-radius: var(--radius-1);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    &:hover:not(:disabled), &:focus-visible { background: color-mix(in oklch, var(--accent) 12%, transparent); }
+    &:disabled { cursor: default; }
+  }
+  .atlas-pane-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding-bottom: var(--space-2); }
+  .atlas-health-counts { margin-left: auto; display: inline-flex; gap: var(--space-2); font-size: var(--text-xs); text-transform: none; letter-spacing: 0; }
+}
+
+@layer surfaces {
+  .atlas-pane-head .atlas-switcher { flex: 1; min-width: 0; }
+  .atlas-section-label:has(.atlas-health-counts) { display: flex; align-items: center; justify-content: space-between; }
+}

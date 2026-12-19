@@ -550,7 +550,7 @@ function groupEntries(entries: readonly RawEntry[]): IssueStory[] {
     const list = [...rawList].sort(compareEntries);
     const first = list[0];
     if (!first) continue;
-    const items = list.map((e) => e.item);
+    const items = list.map((e) => ({ ...e.item, nodeIds: e.nodeIds }));
     const meta = ISSUE_BUSINESS_META[first.item.issueKey];
     const nodeIds = [...new Set(list.flatMap((e) => e.nodeIds))];
     const edgeId = list.find((e) => e.edgeId !== null)?.edgeId ?? null;

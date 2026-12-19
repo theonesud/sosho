@@ -236,6 +236,7 @@ export interface Camera {
   readonly resetZoom: () => void;
   readonly panTo: (point: Point) => void;
   readonly panBy: (dx: number, dy: number) => void;
+  readonly viewTo: (view: View) => void;
 }
 
 function frameSize(frame: RefObject<HTMLDivElement | null>) {
@@ -682,6 +683,15 @@ export function useCamera(
     },
     [motion],
   );
+  const viewTo = useCallback(
+    (target: View) => {
+      moved.current = true;
+      const timing = tweenTiming();
+      if (timing) motion.tween(target, timing);
+      else motion.jump(target);
+    },
+    [motion],
+  );
   useZoomKeys({ zoomIn, zoomOut, fit, reset: resetZoom });
   useRunners({
     "camera.zoom-in": { run: zoomIn },
@@ -706,6 +716,7 @@ export function useCamera(
     resetZoom,
     panTo,
     panBy,
+    viewTo,
   };
 }
 

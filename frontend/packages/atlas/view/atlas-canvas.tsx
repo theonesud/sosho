@@ -37,6 +37,8 @@ export interface AtlasCanvasProbe {
   readonly fitRect: (rect: Rect) => void;
   readonly frameTourRect: (rect: Rect) => void;
   readonly fit: () => void;
+  readonly getView: () => View;
+  readonly setView: (view: View) => void;
 }
 
 interface AtlasCanvasProps {
@@ -482,6 +484,8 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
     probe.current = {
       centerOn: (rect, minZoom = CENTER_MIN_ZOOM) => camera.centerOn(rect, minZoom),
       fitRect: (rect) => camera.fitRect(rect),
+      getView: () => camera.live.current,
+      setView: (target) => camera.viewTo(target),
       frameTourRect: (rect) => {
         const view = camera.live.current;
         const visibleW = Math.max(200, size.width);
@@ -527,6 +531,7 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
     probe,
     camera.centerOn,
     camera.fitRect,
+    camera.viewTo,
     camera.fit,
     camera.live,
     size.width,

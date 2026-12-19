@@ -1,10 +1,9 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { ISSUE_BUSINESS_META, type OverviewGroupKey } from "../model/business-copy";
 import { issueLabel } from "../model/labels";
 import type { AtlasSnapshot } from "../model/schema";
+import { CARD_CAP, ShowAll, useCardDetail } from "./atlas-card-detail";
 import { CappedSection } from "./atlas-inspector-cards";
-
-const FILE_CAP = 15;
 
 function shortName(path: string): string {
   const parts = path.split("/").filter(Boolean);
@@ -25,8 +24,8 @@ function FileRowList({
   readonly rows: readonly FileSummaryRow[];
   readonly onFocusNode: (id: string) => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
-  const visible = expanded ? rows : rows.slice(0, FILE_CAP);
+  const detail = useCardDetail();
+  const visible = detail.open ? rows : rows.slice(0, CARD_CAP);
 
   return (
     <>
@@ -48,11 +47,7 @@ function FileRowList({
           </li>
         ))}
       </ul>
-      {rows.length > FILE_CAP ? (
-        <button type="button" className="atlas-clear-btn" onClick={() => setExpanded((v) => !v)}>
-          {expanded ? "Show fewer files" : `Show all ${rows.length} files`}
-        </button>
-      ) : null}
+      {rows.length > CARD_CAP ? <ShowAll total={rows.length} shown={visible.length} /> : null}
     </>
   );
 }

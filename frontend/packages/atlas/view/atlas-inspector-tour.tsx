@@ -1,9 +1,8 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { ISSUE_BUSINESS_META, type RealIssueKey } from "../model/business-copy";
 import type { IssueStory, IssueStoryItem } from "../model/tour";
+import { CARD_CAP, ShowAll, useCardDetail } from "./atlas-card-detail";
 import { IssueVisualBlock } from "./atlas-inspector-cards";
-
-const GROUP_ROW_CAP = 10;
 
 interface IssueGroup {
   readonly key: RealIssueKey;
@@ -16,6 +15,7 @@ interface IssueGroup {
 interface BrokenFileCluster {
   readonly file: string;
   readonly routes: readonly string[];
+  readonly item: IssueStoryItem;
 }
 
 function groupStoryItems(items: readonly IssueStoryItem[]): readonly IssueGroup[] {
@@ -41,25 +41,31 @@ function groupStoryItems(items: readonly IssueStoryItem[]): readonly IssueGroup[
 }
 
 function clusterBrokenLinks(items: readonly IssueStoryItem[]): readonly BrokenFileCluster[] {
-  const byFile = new Map<string, string[]>();
+  const byFile = new Map<string, { routes: string[]; item: IssueStoryItem }>();
   for (const item of items) {
     if (item.visual.kind !== "broken_link") continue;
-    const list = byFile.get(item.visual.left);
-    if (list) {
-      if (!list.includes(item.visual.right)) list.push(item.visual.right);
+    const entry = byFile.get(item.visual.left);
+    if (entry) {
+      if (!entry.routes.includes(item.visual.right)) entry.routes.push(item.visual.right);
     } else {
-      byFile.set(item.visual.left, [item.visual.right]);
+      byFile.set(item.visual.left, { routes: [item.visual.right], item });
     }
   }
   return [...byFile.entries()]
-    .sort((a, b) => b[1].length - a[1].length)
-    .map(([file, routes]) => ({ file, routes }));
+    .sort((a, b) => b[1].routes.length - a[1].routes.length)
+    .map(([file, entry]) => ({ file, routes: entry.routes, item: entry.item }));
 }
 
-function BrokenLinksClusterList({ items }: { readonly items: readonly IssueStoryItem[] }) {
-  const [expanded, setExpanded] = useState(false);
+function BrokenLinksClusterList({
+  items,
+  onFocusItem,
+}: {
+  readonly items: readonly IssueStoryItem[];
+  readonly onFocusItem: ((item: IssueStoryItem) => void) | undefined;
+}) {
+  const detail = useCardDetail();
   const clusters = useMemo(() => clusterBrokenLinks(items), [items]);
-  const visible = expanded ? clusters : clusters.slice(0, GROUP_ROW_CAP);
+  const visible = detail.open ? clusters : clusters.slice(0, CARD_CAP);
 
   return (
     <>
@@ -69,35 +75,46 @@ function BrokenLinksClusterList({ items }: { readonly items: readonly IssueStory
           const extra = cluster.routes.length - shownRoutes.length;
           return (
             <li key={cluster.file} className="atlas-compact-item">
-              <div className="atlas-compact-top">
-                <span className="atlas-compact-name">{cluster.file}</span>
-                <span className="atlas-badge-count">{cluster.routes.length}</span>
-              </div>
-              <div className="atlas-chip-list">
-                {shownRoutes.map((route) => (
-                  <span key={route} className="atlas-route-chip">
-                    {route}
-                  </span>
-                ))}
-                {extra > 0 ? <span className="atlas-compact-more">+{extra} more</span> : null}
-              </div>
+              <button
+                type="button"
+                className="atlas-finding-hit"
+                disabled={!onFocusItem}
+                onClick={() => onFocusItem?.(cluster.item)}
+              >
+                <div className="atlas-compact-top">
+                  <span className="atlas-compact-name">{cluster.file}</span>
+                  <span className="atlas-badge-count">{cluster.routes.length}</span>
+                </div>
+                <div className="atlas-chip-list">
+                  {shownRoutes.map((route) => (
+                    <span key={route} className="atlas-route-chip">
+                      {route}
+                    </span>
+                  ))}
+                  {extra > 0 ? <span className="atlas-compact-more">+{extra} more</span> : null}
+                </div>
+              </button>
             </li>
           );
         })}
       </ul>
-      {clusters.length > GROUP_ROW_CAP ? (
-        <button type="button" className="atlas-clear-btn" onClick={() => setExpanded((v) => !v)}>
-          {expanded ? "Show fewer files" : `Show all ${clusters.length} files`}
-        </button>
+      {clusters.length > CARD_CAP ? (
+        <ShowAll total={clusters.length} shown={visible.length} />
       ) : null}
     </>
   );
 }
 
-function TourGroupSection({ group }: { readonly group: IssueGroup }) {
-  const [expanded, setExpanded] = useState(false);
+function TourGroupSection({
+  group,
+  onFocusItem,
+}: {
+  readonly group: IssueGroup;
+  readonly onFocusItem: ((item: IssueStoryItem) => void) | undefined;
+}) {
+  const detail = useCardDetail();
   const allBroken = group.items.every((i) => i.visual.kind === "broken_link");
-  const visible = expanded ? group.items : group.items.slice(0, GROUP_ROW_CAP);
+  const visible = detail.open ? group.items : group.items.slice(0, CARD_CAP);
 
   return (
     <section className="atlas-tour-group">
@@ -109,24 +126,25 @@ function TourGroupSection({ group }: { readonly group: IssueGroup }) {
       </div>
       <div className="atlas-insp-hint">{group.shortFix}</div>
       {allBroken ? (
-        <BrokenLinksClusterList items={group.items} />
+        <BrokenLinksClusterList items={group.items} onFocusItem={onFocusItem} />
       ) : (
         <>
           <ul className="atlas-compact-list">
             {visible.map((item) => (
               <li key={item.id} className="atlas-compact-item">
-                <IssueVisualBlock visual={item.visual} />
+                <button
+                  type="button"
+                  className="atlas-finding-hit"
+                  disabled={!onFocusItem}
+                  onClick={() => onFocusItem?.(item)}
+                >
+                  <IssueVisualBlock visual={item.visual} />
+                </button>
               </li>
             ))}
           </ul>
-          {group.items.length > GROUP_ROW_CAP ? (
-            <button
-              type="button"
-              className="atlas-clear-btn"
-              onClick={() => setExpanded((v) => !v)}
-            >
-              {expanded ? "Show less" : `Show all ${group.items.length}`}
-            </button>
+          {group.items.length > CARD_CAP ? (
+            <ShowAll total={group.items.length} shown={visible.length} />
           ) : null}
         </>
       )}
@@ -134,28 +152,28 @@ function TourGroupSection({ group }: { readonly group: IssueGroup }) {
   );
 }
 
-export function TourStoryPanel({ story }: { readonly story: IssueStory }) {
+export function TourStoryPanel({
+  story,
+  summary,
+  onFocusItem,
+}: {
+  readonly story: IssueStory;
+  readonly summary: string;
+  readonly onFocusItem?: ((item: IssueStoryItem) => void) | undefined;
+}) {
   const groups = useMemo(() => groupStoryItems(story.items), [story.items]);
+  const detail = useCardDetail();
+  const shown = detail.open ? groups : groups.slice(0, 1);
 
   return (
     <div className="atlas-insp-body">
-      {groups.length > 1 ? (
-        <div className="atlas-tour-summary">
-          {groups.map((g) => (
-            <span key={g.key} className="atlas-tooltip-row" data-issue={g.key}>
-              <span className="atlas-tooltip-row-dot" aria-hidden="true" />
-              <span>
-                {g.items.length} {g.label}
-              </span>
-            </span>
-          ))}
-        </div>
-      ) : null}
+      <p className="atlas-meta">{summary}</p>
       <div className="atlas-story-list">
-        {groups.map((group) => (
-          <TourGroupSection key={group.key} group={group} />
+        {shown.map((group) => (
+          <TourGroupSection key={group.key} group={group} onFocusItem={onFocusItem} />
         ))}
       </div>
+      {groups.length > 1 ? <ShowAll total={groups.length} shown={shown.length} /> : null}
     </div>
   );
 }

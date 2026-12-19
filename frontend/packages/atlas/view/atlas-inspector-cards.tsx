@@ -1,8 +1,7 @@
 import { useState } from "react";
-import { ISSUE_BUSINESS_META, type RealIssueKey } from "../model/business-copy";
+import type { RealIssueKey } from "../model/business-copy";
 import type { IssueVisual } from "../model/tour";
-
-const DEFAULT_CAP = 12;
+import { CARD_CAP, ShowAll, useCardDetail } from "./atlas-card-detail";
 
 export function CopyButton({
   value,
@@ -61,30 +60,16 @@ export function CappedSection<T>({
   readonly items: readonly T[];
   readonly renderItem: (item: T, idx: number) => React.ReactNode;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const detail = useCardDetail();
   if (items.length === 0) return null;
-  const visible = expanded ? items : items.slice(0, DEFAULT_CAP);
-  const truncated = items.length > DEFAULT_CAP;
+  const visible = detail.open ? items : items.slice(0, CARD_CAP);
   return (
     <Section title={title} count={items.length}>
       {hint ? <div className="atlas-insp-hint">{hint}</div> : null}
-      <ul className="atlas-finding-list" data-grouped={hint ? "" : undefined}>
+      <ul className="atlas-finding-list" data-grouped="">
         {visible.map(renderItem)}
       </ul>
-      {truncated ? (
-        <div className="atlas-insp-more">
-          <span className="atlas-insp-cap-note">
-            Showing {visible.length} of {items.length}
-          </span>
-          <button
-            type="button"
-            className="atlas-clear-btn"
-            onClick={() => setExpanded((prev) => !prev)}
-          >
-            {expanded ? "Show less" : "Show all"}
-          </button>
-        </div>
-      ) : null}
+      {items.length > CARD_CAP ? <ShowAll total={items.length} shown={visible.length} /> : null}
     </Section>
   );
 }
@@ -180,7 +165,6 @@ export function IssueCard({
   tone,
   pillLabel,
   visual,
-  shortFix,
   jumpTo,
   onFocusNode,
 }: {
@@ -193,25 +177,32 @@ export function IssueCard({
   readonly jumpTo?: string | undefined;
   readonly onFocusNode?: ((id: string) => void) | undefined;
 }) {
-  const meta = ISSUE_BUSINESS_META[issueKey];
+  const target = jumpTo && onFocusNode ? () => onFocusNode(jumpTo) : null;
   return (
-    <li className="atlas-finding">
-      <div className="atlas-finding-top">
-        <span className="atlas-pill" data-tone={tone} data-issue={issueKey}>
-          {pillLabel}
-        </span>
-      </div>
-      {visual ? <IssueVisualBlock visual={visual} /> : null}
-      <div className="atlas-short-fix">{shortFix ?? meta.shortFix}</div>
-      {jumpTo && onFocusNode ? (
-        <button
-          type="button"
-          className="atlas-clear-btn atlas-finding-focus"
-          onClick={() => onFocusNode(jumpTo)}
-        >
-          Show connected area
+    <li className="atlas-finding" data-clickable={target ? "" : undefined}>
+      {target ? (
+        <button type="button" className="atlas-finding-hit" onClick={target}>
+          {visual ? (
+            <IssueVisualBlock visual={visual} />
+          ) : (
+            <span className="atlas-pill" data-tone={tone} data-issue={issueKey}>
+              {pillLabel}
+            </span>
+          )}
         </button>
-      ) : null}
+      ) : (
+        <>
+          {visual ? (
+            <IssueVisualBlock visual={visual} />
+          ) : (
+            <div className="atlas-finding-top">
+              <span className="atlas-pill" data-tone={tone} data-issue={issueKey}>
+                {pillLabel}
+              </span>
+            </div>
+          )}
+        </>
+      )}
     </li>
   );
 }

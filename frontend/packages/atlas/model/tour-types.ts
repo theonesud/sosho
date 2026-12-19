@@ -53,6 +53,7 @@ export interface IssueStoryItem {
   readonly visual: IssueVisual;
   readonly shortFix: string;
   readonly agentPrompt: string;
+  readonly nodeIds?: readonly string[];
 }
 
 export interface IssueStory {

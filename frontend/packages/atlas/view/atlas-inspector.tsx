@@ -1,6 +1,6 @@
-import { Button } from "@ui-sdk/react/button";
 import { useMemo } from "react";
 import { FloatingPanel } from "../../../shell/inspector/floating-panel";
+import { IconTip } from "../../../shell/ui/primitives";
 import {
   formatIssueForAgent,
   healthVerdict,
@@ -18,8 +18,10 @@ import {
 } from "../model/findings-index";
 import { canonicalKindLabel, isRealTypeDrift, issueLabel } from "../model/labels";
 import type { AtlasSnapshot } from "../model/schema";
-import type { IssueStory } from "../model/tour";
+import type { IssueStory, IssueStoryItem } from "../model/tour";
+import { countLine, type GroupCounts } from "../model/trail";
 import type { AtlasGraphEdge, AtlasGraphNode, AtlasIssueKey } from "../scene/types";
+import { CardDetail, ShowAll, useCardDetail } from "./atlas-card-detail";
 import { CappedSection, IssueCard } from "./atlas-inspector-cards";
 import { EdgeDetails } from "./atlas-inspector-edge";
 import { OverviewIssuesPanel } from "./atlas-inspector-overview";
@@ -35,8 +37,11 @@ interface AtlasInspectorProps {
   readonly edge: AtlasGraphEdge | null;
   readonly nodeTitles: ReadonlyMap<string, string>;
   readonly onFocusNode: (id: string) => void;
-  readonly onFrameNode: (id: string) => void;
-  readonly onBackToOverview?: (() => void) | undefined;
+  readonly onFocusItem?: ((item: IssueStoryItem) => void) | undefined;
+  readonly onFrame: () => void;
+  readonly onBack?: (() => void) | undefined;
+  readonly counts: GroupCounts;
+  readonly stepLabel: string | null;
   readonly onClose: () => void;
 }
 
@@ -769,8 +774,12 @@ function NodeDetails({
   const errorSections = buildErrorSections({ bucket: primary, file, onFocusNode });
   const warningSections = buildWarningSections({ bucket: primary, file, onFocusNode });
   const allSections = [...errorSections, ...warningSections];
-  const pinnedSections = allSections.filter((s) => activeIssues.has(s.key));
-  const restSections = allSections.filter((s) => !activeIssues.has(s.key));
+  const detail = useCardDetail();
+  const ordered = [
+    ...allSections.filter((s) => activeIssues.has(s.key)),
+    ...allSections.filter((s) => !activeIssues.has(s.key)),
+  ];
+  const shownSections = detail.open ? ordered : ordered.slice(0, 1);
   const otherSections = otherFile
     ? [
         ...buildErrorSections({ bucket: otherFile, file, onFocusNode }),
@@ -823,20 +832,35 @@ function NodeDetails({
         />
       ) : null}
 
-      {pinnedSections.map((s) => s.node)}
-      {restSections.map((s) => s.node)}
+      {shownSections.map((s) => s.node)}
+      {ordered.length > 1 ? <ShowAll total={ordered.length} shown={shownSections.length} /> : null}
 
       {allSections.length === 0 && !mod?.god ? (
         <p className="atlas-meta">No issues in this area.</p>
       ) : null}
 
-      {otherSections.length > 0 && otherFile ? (
+      {detail.open && otherSections.length > 0 && otherFile ? (
         <details className="atlas-insp-details">
           <summary>Other findings in file ({countBucketFindings(otherFile)})</summary>
           <div className="atlas-insp-details-body">{otherSections.map((s) => s.node)}</div>
         </details>
       ) : null}
     </div>
+  );
+}
+
+function CardActions({
+  onBack,
+  onFrame,
+}: {
+  readonly onBack: (() => void) | undefined;
+  readonly onFrame: () => void;
+}) {
+  return (
+    <>
+      {onBack ? <IconTip icon="back" label="Back" onClick={onBack} /> : null}
+      <IconTip icon="map" label="Frame on map" onClick={onFrame} />
+    </>
   );
 }
 
@@ -850,24 +874,35 @@ export function AtlasInspector({
   edge,
   nodeTitles,
   onFocusNode,
-  onFrameNode,
-  onBackToOverview,
+  onFocusItem,
+  onFrame,
+  onBack,
+  counts,
+  stepLabel,
   onClose,
 }: AtlasInspectorProps) {
+  const actions = <CardActions onBack={onBack} onFrame={onFrame} />;
   if (activeStory) {
     return (
       <FloatingPanel
         label="Issue tour"
         badge={
           <span className="atlas-pill" data-tone={activeStory.severity}>
-            {activeStory.categoryLabel} · {activeStory.items.length}{" "}
-            {activeStory.items.length === 1 ? "issue" : "issues"}
+            {activeStory.categoryLabel}
+            {stepLabel ? ` · ${stepLabel}` : ""}
           </span>
         }
         title={<span>{activeStory.title}</span>}
+        actions={actions}
         onClose={onClose}
       >
-        <TourStoryPanel story={activeStory} />
+        <CardDetail>
+          <TourStoryPanel
+            story={activeStory}
+            summary={countLine(activeStory.items.length, counts)}
+            onFocusItem={onFocusItem}
+          />
+        </CardDetail>
       </FloatingPanel>
     );
   }
@@ -883,13 +918,16 @@ export function AtlasInspector({
           </span>
         }
         title={<span>{meta.title}</span>}
+        actions={actions}
         onClose={onClose}
       >
-        <OverviewIssuesPanel
-          snapshot={snapshot}
-          overviewKey={activeOverview}
-          onFocusNode={onFocusNode}
-        />
+        <CardDetail>
+          <OverviewIssuesPanel
+            snapshot={snapshot}
+            overviewKey={activeOverview}
+            onFocusNode={onFocusNode}
+          />
+        </CardDetail>
       </FloatingPanel>
     );
   }
@@ -908,39 +946,28 @@ export function AtlasInspector({
         </span>
       }
       title={<span>{title}</span>}
-      actions={
-        node ? (
-          <div className="atlas-insp-actions">
-            {activeOverview && onBackToOverview ? (
-              <Button type="button" className="atlas-hud-btn" onClick={onBackToOverview}>
-                Back to overview
-              </Button>
-            ) : null}
-            <Button type="button" className="atlas-hud-btn" onClick={() => onFrameNode(node.id)}>
-              Frame on map
-            </Button>
-          </div>
-        ) : undefined
-      }
+      actions={actions}
       onClose={onClose}
     >
-      {node ? (
-        <NodeDetails
-          key={node.id}
-          findingsIndex={findingsIndex}
-          activeIssues={activeIssues}
-          node={node}
-          nodeTitles={nodeTitles}
-          onFocusNode={onFocusNode}
-        />
-      ) : edge ? (
-        <EdgeDetails
-          snapshot={snapshot}
-          edge={edge}
-          nodeTitles={nodeTitles}
-          onFocusNode={onFocusNode}
-        />
-      ) : null}
+      <CardDetail>
+        {node ? (
+          <NodeDetails
+            key={node.id}
+            findingsIndex={findingsIndex}
+            activeIssues={activeIssues}
+            node={node}
+            nodeTitles={nodeTitles}
+            onFocusNode={onFocusNode}
+          />
+        ) : edge ? (
+          <EdgeDetails
+            snapshot={snapshot}
+            edge={edge}
+            nodeTitles={nodeTitles}
+            onFocusNode={onFocusNode}
+          />
+        ) : null}
+      </CardDetail>
     </FloatingPanel>
   );
 }

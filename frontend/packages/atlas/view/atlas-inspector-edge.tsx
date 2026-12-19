@@ -66,6 +66,8 @@ export function EdgeDetails({
               <IssueCard
                 key={`${t.issue}:${t.method ?? "ANY"}:${t.path_norm}:${t.field}:${t.b_line}:${t.f_line}`}
                 issueKey="type_drift"
+                jumpTo={edge.to}
+                onFocusNode={onFocusNode}
                 tone={tone}
                 pillLabel={issueLabel(t.issue)}
                 visual={{
@@ -96,6 +98,8 @@ export function EdgeDetails({
             <IssueCard
               key={`${a.rule}:${a.src}:${a.line}:${a.dst}`}
               issueKey="arch_violations"
+              jumpTo={edge.to}
+              onFocusNode={onFocusNode}
               tone="danger"
               pillLabel={issueLabel(a.rule)}
               visual={{
@@ -124,6 +128,8 @@ export function EdgeDetails({
             <IssueCard
               key={c.cycle}
               issueKey="cycles"
+              jumpTo={edge.to}
+              onFocusNode={onFocusNode}
               tone="danger"
               pillLabel={`Dependency cycle (${c.length})`}
               visual={{
@@ -152,6 +158,8 @@ export function EdgeDetails({
             <IssueCard
               key={d.clone_id}
               issueKey="duplicates"
+              jumpTo={edge.to}
+              onFocusNode={onFocusNode}
               tone="warning"
               pillLabel={`Duplicate (${d.lines} lines)`}
               visual={{
@@ -185,6 +193,8 @@ export function EdgeDetails({
               <IssueCard
                 key={`${h.file_a}:${h.file_b}`}
                 issueKey="hidden_coupling"
+                jumpTo={edge.to}
+                onFocusNode={onFocusNode}
                 tone="warning"
                 pillLabel={`${pct}% edited together`}
                 visual={{
