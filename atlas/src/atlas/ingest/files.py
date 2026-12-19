@@ -10,6 +10,10 @@ from atlas.ingest.shell import run
 
 
 def tracked_files(root: Path) -> list[str]:
+    if (root / ".jj").is_dir():
+        run(["jj", "status"], root)
+        listed = run(["jj", "file", "list"], root)
+        return sorted(rel for rel in listed.splitlines() if rel and (root / rel).is_file())
     inside = run(["git", "rev-parse", "--is-inside-work-tree"], root).strip()
     if inside != "true":
         raise RuntimeError(f"{root} is not a git work tree. Run git init or fix --root.")
